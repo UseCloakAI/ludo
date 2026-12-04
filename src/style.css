@@ -67,15 +67,24 @@ body.lit #ambient { opacity: 1; }
   font-weight: 400; opacity: 0; transition: opacity .2s; pointer-events: none; }
 .tile.sel { width: var(--ts); height: var(--ts); border-radius: var(--rs); margin-top: calc(-.3 * var(--u)); }
 .tile.sel .name { opacity: 1; top: calc(var(--t) + calc(1.2 * var(--u))); }
-/* Selector: a ring of slowly rotating light around the focused tile */
+/* Selector: one floating cursor that follows focus. Ring of slowly rotating light; on a move it
+   stretches toward the next item, dips in opacity, overshoots and settles (see moveCursor in app.js). */
 @property --spin { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-.tile.sel.ring::after { content: ""; position: absolute; inset: calc(-1 * var(--ro)); border-radius: calc(var(--rs) + var(--ro)); padding: 2.5px;
+#cursor { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .2s; will-change: transform, width, height; }
+#cursor.on { opacity: 1; }
+#cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2.5px;
   background: conic-gradient(from var(--spin), #fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  box-shadow: 0 0 calc(1.2 * var(--u)) rgba(255,255,255,.25); animation: spin-ring 4s linear infinite, ring-in .25s var(--ease); pointer-events: none; }
+  box-shadow: 0 0 calc(1.2 * var(--u)) rgba(255,255,255,.25); animation: spin-ring 4s linear infinite; }
 @keyframes spin-ring { to { --spin: 360deg; } }
-@keyframes ring-in { from { opacity: 0; transform: scale(.96); } }
+
+/* Sheen: a soft transparent highlight that sweeps across the item you leave and the one you land on */
+.tile .art::after, .card .bg::after, .btn::after { content: ""; position: absolute; top: -10%; bottom: -10%; left: 20%; width: 60%; pointer-events: none; opacity: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,.3) 50%, transparent); transform: skewX(-14deg); }
+.sheen-in .art::after, .sheen-in .bg::after, .btn.sheen-in::after { animation: sheen .6s cubic-bezier(.3,.6,.2,1) both; }
+.sheen-out .art::after, .sheen-out .bg::after, .btn.sheen-out::after { animation: sheen .45s ease-out both; }
+@keyframes sheen { 0% { opacity: 0; transform: translateX(calc(var(--dir, 1) * -150%)) skewX(-14deg); } 25% { opacity: 1; } 100% { opacity: 0; transform: translateX(calc(var(--dir, 1) * 150%)) skewX(-14deg); } }
 .tile.dim { opacity: .55; }
 .tile .badge { display: none; }
 .tile .bar { position: absolute; left: 12%; right: 12%; bottom: calc(-.55 * var(--u)); height: 2px; border-radius: 2px; background: rgba(255,255,255,.75); }
@@ -87,7 +96,7 @@ body.lit #ambient { opacity: 1; }
 .hero-title { font: 300 max(26px, calc(2.85 * var(--u)))/1.15 Inter, sans-serif; margin: calc(1.5 * var(--u)) 0 calc(1 * var(--u)); letter-spacing: -.005em; }
 .hero-blurb { font-size: max(13px, calc(1.45 * var(--u))); line-height: 1.5; color: rgba(255,255,255,.75); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .actions { display: flex; gap: calc(.9 * var(--u)); margin-top: calc(1.5 * var(--u)); }
-.btn { height: max(36px, calc(3.6 * var(--u))); border-radius: calc(.55 * var(--u)); background: rgba(255,255,255,.16); font-size: max(13px, calc(1.35 * var(--u))); font-weight: 400;
+.btn { position: relative; overflow: hidden; height: max(36px, calc(3.6 * var(--u))); border-radius: calc(.55 * var(--u)); background: rgba(255,255,255,.16); font-size: max(13px, calc(1.35 * var(--u))); font-weight: 400;
   transition: background .15s, color .15s, transform .15s var(--ease); }
 .btn.primary { min-width: calc(13 * var(--u)); padding: 0 calc(2 * var(--u)); }
 .btn.round { width: max(36px, calc(3.6 * var(--u))); font-size: max(10px, calc(.9 * var(--u))); letter-spacing: 1px; }
@@ -102,7 +111,7 @@ body.lit #ambient { opacity: 1; }
 .card .cap { position: absolute; right: calc(.8 * var(--u)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; left: calc(.8 * var(--u)); bottom: calc(.9 * var(--u)); z-index: 1; font-size: max(11px, calc(1.12 * var(--u))); font-weight: 400; }
 .card .pl { position: absolute; left: calc(.8 * var(--u)); bottom: calc(3.2 * var(--u)); z-index: 1; width: calc(1.8 * var(--u)); height: calc(1.8 * var(--u)); border-radius: 50%; background: rgba(255,255,255,.85); display: grid; place-items: center; }
 .card .pl::before { content: ""; border-left: calc(.55 * var(--u)) solid #333; border-top: calc(.35 * var(--u)) solid transparent; border-bottom: calc(.35 * var(--u)) solid transparent; margin-left: calc(.15 * var(--u)); }
-.card.focus { transform: scale(1.05); box-shadow: 0 0 0 2px #fff, 0 10px 30px rgba(0,0,0,.5); z-index: 2; }
+.card.focus { transform: scale(1.04); box-shadow: 0 10px 30px rgba(0,0,0,.5); z-index: 2; }
 
 /* Launch */
 .overlay { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,5,6,0); pointer-events: none; transition: background .5s; }

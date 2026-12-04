@@ -152,17 +152,72 @@ function select(i, quiet) {
   paintFocus();
 }
 
+/* ---------- Selector cursor ---------- */
+const cursor = $('#cursor');
+let curEl = null, moveDir = { x: 1, y: 0 };
+const focusedEl = () =>
+  state.zone === 'row' ? row.children[state.sel]
+  : state.zone === 'actions' ? actions[state.act]
+  : state.zone === 'cards' ? document.querySelectorAll('.card')[state.card]
+  : null;
+
+// Spring-follow the focused element. Velocity drives the contortion: the ring stretches and leans along
+// its motion and fades while travelling, then settles. Tile growth and row/card scrolling are tracked exactly.
+const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0, w: 0, h: 0 };
+let placed = false;
+function follow() {
+  if (curEl && state.screen === 'home') {
+    const r = curEl.getBoundingClientRect(), o = .4 * vw();
+    const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
+    if (!placed) { Object.assign(P, T); placed = true; }
+    for (const k in P) { V[k] = (V[k] + (T[k] - P[k]) * .2) * .64; P[k] += V[k]; }
+    const sp = Math.hypot(V.x, V.y);
+    const sx = 1 + Math.min(.32, Math.abs(V.x) / 90) - Math.min(.1, Math.abs(V.y) / 260);
+    const sy = 1 + Math.min(.28, Math.abs(V.y) / 70) - Math.min(.12, Math.abs(V.x) / 220);
+    const sk = Math.max(-6, Math.min(6, -V.x * .25));
+    const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
+    Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
+      transform: `translate(${P.x}px, ${P.y}px)` });
+    const ring = cursor.firstElementChild;
+    ring.style.transform = `translate(${V.x * .6}px, ${V.y * .6}px) scale(${sx}, ${sy}) skewX(${sk}deg)`;
+    ring.style.opacity = 1 - Math.min(.7, sp / 28);
+  }
+  requestAnimationFrame(follow);
+}
+requestAnimationFrame(follow);
+
+function sheen(el, cls, dir) {
+  if (!el) return;
+  el.style.setProperty('--dir', dir);
+  el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), 650);
+}
+
+// On a move, the ring is flung toward the next item. In the game row the focused slot stays put while
+// the row slides, so the kick alone gives it anticipation: it leans ahead, overshoots and springs back.
+function moveCursor(from, to) {
+  const { x, y } = moveDir;
+  V.x += x * 26; V.y += y * 18;
+  const d = x || y || 1;
+  sheen(from, 'sheen-out', d); sheen(to, 'sheen-in', d);
+}
+
 function paintFocus() {
   tabs.forEach((t, i) => {
     t.classList.toggle('active', t.dataset.tab === state.tab);
     t.classList.toggle('focus', state.zone === 'tabs' && i === state.tabFocus);
   });
-  [...row.children].forEach((el, j) => el.classList.toggle('ring', state.zone === 'row' && j === state.sel));
   actions.forEach((b, i) => b.classList.toggle('focus', state.zone === 'actions' && i === state.act));
   const cards = [...document.querySelectorAll('.card')];
   cards.forEach((c, i) => c.classList.toggle('focus', state.zone === 'cards' && i === state.card));
   const shift = state.zone === 'cards' ? Math.max(0, state.card - 2) * 20.8 * vw() : 0;
   $('#cards').style.transform = `translateX(${-shift}px)`;
+
+  const el = focusedEl();
+  cursor.classList.toggle('on', !!el);
+  if (el && el !== curEl && curEl) moveCursor(curEl, el);
+  curEl = el || curEl;
+  if (!el) { curEl = null; placed = false; }
 }
 
 function switchTab(name) {
@@ -233,6 +288,7 @@ addEventListener('keydown', (e) => {
 
   const n = items().length, z = state.zone;
   const step = (d) => {
+    moveDir = { x: d, y: 0 };
     if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return; select(j); }
     else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return; state.act = j; }
     else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return; state.tabFocus = j; }
@@ -244,7 +300,7 @@ addEventListener('keydown', (e) => {
     state.zone = ZONES[j];
     if (state.zone === 'tabs') state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab);
     if (state.zone === 'actions') state.act = 0;
-    sfx.move(); paintFocus();
+    moveDir = { x: 0, y: d }; sfx.move(); paintFocus();
   };
   switch (e.key) {
     case 'ArrowRight': step(1); break;
