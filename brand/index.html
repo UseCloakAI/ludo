@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ludo Brand Mark</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, premium hardware launch
+   IDEA: a design studio identity sheet
+   PICTURE: the mark huge on black, then lockups and icon tiles
+   COLOUR and TYPE: black / white / one ember accent; Inter
+   LAYOUT: hero band, then grid of lockup tiles */
+:root{color-scheme:light dark;--bg:light-dark(#f4f4f5,#0a0a0b);--ink:light-dark(#0a0a0b,#f4f4f5);--mute:light-dark(#6b6b72,#8b8b93);--line:light-dark(#e2e2e5,#1e1e22);--acc:#ff5b2e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(28px,4vw,64px) max(5vw,16px)}
+.hero{background:#050506;color:#fff;display:grid;place-items:center;min-height:62vh;gap:28px;text-align:center}
+.hero svg.big{width:min(220px,40vw);height:auto}
+.hero .wm{width:min(420px,70vw);height:auto}
+h1{font-size:clamp(28px,4vw,40px);line-height:1.05;margin:0 0 6px;font-weight:600}
+p{margin:0;color:var(--mute);max-width:62ch}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:28px}
+.tile{border:1px solid var(--line);border-radius:18px;padding:28px;display:grid;gap:18px}
+.tile .art{border-radius:12px;display:grid;place-items:center;min-height:180px;padding:24px}
+.tile svg{max-width:100%;height:auto}
+.dk{background:#050506;color:#fff}.lt{background:#fff;color:#0a0a0b}.ac{background:var(--acc);color:#fff}
+.tile b{font-weight:600}.tile span{color:var(--mute);font-size:14px}
+.icons{display:flex;gap:18px;flex-wrap:wrap;align-items:end}
+.ic{border-radius:22%;background:#050506;display:grid;place-items:center}
+.sw{display:flex;gap:12px;flex-wrap:wrap}.sw div{width:120px;border-radius:12px;overflow:hidden;border:1px solid var(--line);font-size:13px}
+.sw i{display:block;height:64px}.sw div p{padding:8px 10px;color:var(--ink)}
+</style></head><body>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <!-- Mark on a 100 grid: stem 24 wide, gap 12 (half stem), half-disc r40 matching stem height 80.
+      Disc overshoots 1 unit for optical balance; whole mark centred. -->
+ <symbol id="mark" viewBox="0 0 100 100">
+  <rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/>
+  <path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/>
+ </symbol>
+ <!-- Wordmark: mark height = ascender of "l", baseline-aligned; gap = one disc radius -->
+ <symbol id="word" viewBox="0 0 224 72">
+  <use href="#mark" x="-7" y="8" width="60" height="60"/>
+  <text x="70" y="62" font-family="Sora, Inter, sans-serif" font-weight="600" font-size="64" letter-spacing="-2" textLength="150" lengthAdjust="spacingAndGlyphs" fill="currentColor">ludo</text>
+ </symbol>
+</defs></svg>
+
+<section class="band hero">
+ <svg class="big" viewBox="0 0 100 100"><use href="#mark"/></svg>
+ <svg class="wm" viewBox="0 0 224 72"><use href="#word"/></svg>
+</section>
+
+<section class="band">
+ <h1>Ludo</h1>
+ <p>Latin for "I play." The mark is a stem and a half-disc held apart: an abstract l and d, quiet enough to sit next to a product rather than a toy. Lowercase wordmark, tight spacing, no gaming tropes.</p>
+ <div class="grid">
+  <div class="tile"><div class="art dk"><svg width="260" viewBox="0 0 224 72"><use href="#word"/></svg></div><b>Wordmark, dark</b><span>Primary. Boot screen and site header.</span></div>
+  <div class="tile"><div class="art lt"><svg width="260" viewBox="0 0 224 72"><use href="#word"/></svg></div><b>Wordmark, light</b><span>Docs, press, light UI.</span></div>
+  <div class="tile"><div class="art ac"><svg width="110" viewBox="0 0 100 100"><use href="#mark"/></svg></div><b>Mark on ember</b><span>Accent moments: store, drops, loading.</span></div>
+    <div class="tile"><div class="art lt"><div class="icons">
+   <div class="ic" style="width:96px;height:96px"><svg width="58" viewBox="0 0 100 100" style="color:#fff"><use href="#mark"/></svg></div>
+   <div class="ic" style="width:56px;height:56px;background:var(--acc)"><svg width="34" viewBox="0 0 100 100" style="color:#fff"><use href="#mark"/></svg></div>
+   <div class="ic" style="width:32px;height:32px"><svg width="20" viewBox="0 0 100 100" style="color:#fff"><use href="#mark"/></svg></div>
+  </div></div><b>App icon and favicon</b><span>Holds up at 16px.</span></div>
+  <div class="tile"><div class="sw">
+   <div><i style="background:#050506"></i><p>Void #050506</p></div>
+   <div><i style="background:#f4f4f5"></i><p>Bone #F4F4F5</p></div>
+   <div><i style="background:#ff5b2e"></i><p>Ember #FF5B2E</p></div>
+  </div><b>Palette</b><span>Black first, like the hardware. Ember only for one moment per screen.</span></div>
+ </div>
+</section>
+</body></html>
