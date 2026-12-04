@@ -1,7 +1,12 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "New Store: a featured game up top and rows of games below, laid out like a console store.",
+      "Search works: find games, the Store, your Library and any setting from the home screen or the Store. Type, or use the on-screen keyboard with a controller.",
+      "Game Library is now a grid of app icons.",
+      "Settings has a plain gear icon, and its list no longer slides up over the “Settings” title."
+    ]
   },
   "releases": [
     {
