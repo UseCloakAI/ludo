@@ -1,0 +1,27 @@
+# Ludo — notes for Claude
+
+Browser game console (PS5-style shell). Static site, vanilla ES modules, **no build, no npm, no tests**.
+Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push to `main` → `.github/workflows/pages.yml` (GitHub Pages).
+
+## Map (read only what the task needs)
+| Path | What |
+|---|---|
+| `index.html` | All screens' markup (power, setup, boot, home, launch, dialogs) |
+| `src/app.js` | Shell controller. Sections marked `/* ---------- Name ---------- */`: Ambient background, Rendering, Selector cursor, Actions, Launch, Power + boot, Pages/dialogs/installs, Mouse, Keyboard, Controller. Grep the banner, then read that range |
+| `src/style.css` | All styles (one file, ~40 KB): grep the selector, don't read whole |
+| `src/games.js` | Catalogue (`GAMES`, `APPS`, `GLYPHS`). Add a game here |
+| `src/shop.js` | Store + Game Library screen |
+| `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |
+| `src/setup.js`, `src/dualsense.js` | Controller setup flow; DualSense WebHID extras |
+| `src/account.js` | Accounts client → Supabase edge fn `supabase/functions/account/index.ts`; schema in `supabase/migrations/` |
+| `src/disk.js`, `sw.js` | Offline installs: download a game's `ludo.json` (files + sha256), verify, switch atomically; SW serves from Cache Storage |
+| `src/sfx.js`, `src/ps5audio.js` | UI sounds, synthesized live (no audio files). `ps5audio.js` is a self-contained engine; rarely needs reading |
+| `tools/manifest.py` | Builds Ludo's own `ludo.json` at deploy |
+| `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
+| `brand/` | Brand sheet + mark |
+
+## Conventions
+- Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
+- Updates are manual only, never automatic (Settings > System > Update Ludo; a game's Update button).
+- Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.
+- Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path the Pages build copies (`index.html sw.js src brand games`).
