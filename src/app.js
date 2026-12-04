@@ -318,7 +318,17 @@ function preload(it) {
   gframe = Object.assign(document.createElement('iframe'), { src: it.url, title: it.title, className: 'gameframe' });
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
+  gframe.addEventListener('load', muzzle);
 }
+// The game reads the controller itself and turns presses into key presses, so a preloaded frame would
+// hear Ludo's A press as "any key" and start its intro (and music) behind the home screen. Until Play, the
+// frame sees no controllers. Re-applied every frame in case the frame navigated to a fresh document.
+const NOPADS = () => [];
+function muzzle() {
+  if (!gframe || state.screen === 'game') return;
+  try { const n = gframe.contentWindow.navigator; if (n.getGamepads !== NOPADS) n.getGamepads = NOPADS; } catch (e) {}
+}
+function unmuzzle() { try { delete gframe.contentWindow.navigator.getGamepads; } catch (e) {} }
 
 let launchTimer;
 function launch(it) {
@@ -335,7 +345,7 @@ function launch(it) {
     fade.classList.add('on');
     setTimeout(() => {
       state.screen = 'game';
-      document.body.classList.add('ingame');
+      document.body.classList.add('ingame'); unmuzzle();
       try { const gate = gframe.contentDocument && gframe.contentDocument.getElementById('gate'); if (gate) { gate.click(); started = true; } } catch (e) {}
       gframe.classList.add('on'); gframe.focus();
       try { gframe.contentWindow.focus(); } catch (e) {}
@@ -476,6 +486,7 @@ function padKeys(gp) {
   return keys;
 }
 function pollPads(t) {
+  muzzle();
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   const down = new Set(); pads.forEach((gp) => padKeys(gp).forEach((k) => down.add(k)));
   if (state.screen === 'game') { held.clear(); down.forEach((k) => held.set(k, { next: Infinity, n: 0 })); }
