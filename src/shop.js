@@ -43,7 +43,7 @@ export function createShop(ctx) {
     const L = list();
     builtFor = S.mode + ':' + L.map((g) => g.id).join();
     S.pick = Math.max(0, Math.min(S.pick, L.length - 1));
-    el.innerHTML = `<header class="top"><nav class="tabs"><span class="tab active">${title()}</span></nav>
+    el.innerHTML = `<header class="top"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><nav class="tabs"><span class="tab active">${title()}</span></nav>
         <div class="status"><span class="pg-note" hidden>Offline</span></div></header>
       <div class="rowwrap"><div class="row">${L.map((g, i) => `<div class="tile" data-i="${i}" data-id="${g.id}"><div class="art img"><img src="${g.icon}" alt=""></div><span class="name">${esc(g.title)}</span><span class="tprog"><i></i></span><span class="tbadge"></span></div>`).join('')}</div></div>
       <div class="hero"><div class="hero-meta"></div><h1 class="hero-title"></h1><p class="hero-blurb"></p><div class="actions"></div></div>
@@ -135,5 +135,5 @@ export function createShop(ctx) {
   disk.onChange(() => S.open && update());
   addEventListener('online', () => S.open && update()); addEventListener('offline', () => S.open && update());
   addEventListener('resize', () => S.open && update());
-  return { open, close, key, focused, render: update, get isOpen() { return S.open; } };
+  return { open, close, key, focused, render: update, back: () => { sfx.back(); close(); }, get isOpen() { return S.open; } };
 }

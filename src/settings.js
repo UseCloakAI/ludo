@@ -143,12 +143,12 @@ export function createSettings(ctx) {
     if (key !== built) {
       built = key; rowsKey = '';
       if (S.level === 0) {
-        el.innerHTML = `<header class="pg-head"><h2>Settings</h2></header>
+        el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Settings</h2></header>
           <div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div>`;
         el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
       } else {
         const c = cur();
-        el.innerHTML = `<header class="pg-head"><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
+        el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
           <div class="set-split"><nav class="set-side">${c.sections.map((x, i) => `<div class="set-sec" data-i="${i}">${esc(x.name)}</div>`).join('')}</nav><div class="set-main"></div></div>`;
         el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
       }
@@ -249,5 +249,7 @@ export function createSettings(ctx) {
   disk.onChange(() => S.open && render());
   addEventListener('online', () => S.open && render()); addEventListener('offline', () => S.open && render());
   addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
-  return { open, close, key, focused, targetRect, render, get isOpen() { return S.open; } };
+  // Mouse: the back button / right click goes up one screen at a time
+  function back() { sfx.back(); if (S.level) { S.level = 0; render(); } else close(); }
+  return { open, close, key, focused, targetRect, render, back, get level() { return S.level; }, get isOpen() { return S.open; } };
 }

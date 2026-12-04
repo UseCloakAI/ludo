@@ -267,3 +267,57 @@ body.calm *, body.calm *::before, body.calm *::after { transition-duration: .01s
   .set-split { grid-template-columns: 1fr; }
   .set-side { flex-direction: row; overflow: auto; border: 0; padding: 0; }
 }
+
+/* ---------- Mouse mode (body.mouse) ----------
+   The selector fades out; items answer the pointer instead. Focus styling steps back so only what's under
+   the pointer lights up, and switching back to keys or a pad brings the selector straight back. */
+#cursor { transition: opacity .25s ease; }
+body.mouse #cursor { opacity: 0 !important; }
+body.lit:not(.mouse) #home, body.lit:not(.mouse) .page, body.lit:not(.mouse) #dialog { cursor: none; }   /* keys/pad: no pointer in the way */
+body.mouse :is(.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back) { cursor: pointer; }
+
+/* hover */
+.tile .art { transition: transform .3s var(--ease), box-shadow .3s ease; }
+body.mouse .tile:hover .art { transform: scale(1.045); box-shadow: 0 0 0 max(2px, calc(.2 * var(--u))) rgba(255,255,255,.92), 0 12px 28px rgba(0,0,0,.45); }
+body.mouse .tile:active .art { transform: scale(.97); transition-duration: .12s; }
+body.mouse .btn:hover { background: #fff; color: #111; transform: scale(1.025); box-shadow: 0 0 0 calc(.25 * var(--u)) rgba(255,255,255,.2); }
+body.mouse .btn:active { transform: scale(.96); transition-duration: .1s; }
+body.mouse .card:hover { transform: scale(1.025); box-shadow: 0 10px 30px rgba(0,0,0,.5); z-index: 2; }
+body.mouse .tab:hover { color: #fff; }
+body.mouse .gear:hover { background: #fff; }
+body.mouse .gear:hover svg { fill: #111; }
+body.mouse :is(.set-item, .set-row, .set-sec):hover { background: rgba(255,255,255,.1); }
+body.mouse :is(.set-item, .set-row, .set-sec):active { background: rgba(255,255,255,.14); }
+
+/* keyboard focus steps back while the mouse is in charge (only the hovered item lights up) */
+body.mouse .btn.focus:not(:hover) { background: rgba(255,255,255,.16); color: #fff; transform: none; box-shadow: none; }
+body.mouse .btn.prog.focus:not(:hover) { background: linear-gradient(90deg, rgba(255,255,255,.34) var(--p), rgba(255,255,255,.12) var(--p)); }
+body.mouse .tab.focus:not(:hover) { text-shadow: none; }
+body.mouse .gear.focus:not(:hover) { background: none; }
+body.mouse .gear.focus:not(:hover) svg { fill: #fff; }
+body.mouse :is(.set-item, .set-row).focus:not(:hover) { background: none; }
+body.mouse .card.focus:not(:hover) { transform: none; box-shadow: none; }
+
+/* back button on pages: slides in with the mouse */
+.pg-back { display: grid; place-items: center; flex: none; width: 0; height: max(34px, calc(3.4 * var(--u))); margin-right: calc(-1.2 * var(--u)); border-radius: 50%; opacity: 0; overflow: hidden;
+  transform: translateX(-8px); pointer-events: none; transition: width .35s var(--ease), margin .35s var(--ease), opacity .3s ease, transform .35s var(--ease), background .2s ease; }
+.pg-back svg { width: 46%; height: 46%; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: stroke .2s; }
+body.mouse .pg-back { width: max(34px, calc(3.4 * var(--u))); margin-right: calc(.4 * var(--u)); opacity: 1; transform: none; pointer-events: auto; background: rgba(255,255,255,.1); }
+body.mouse .pg-back:hover { background: #fff; }
+body.mouse .pg-back:hover svg { stroke: #111; }
+#store .top { justify-content: flex-start; gap: calc(1.2 * var(--u)); }
+#store .top .status { margin-left: auto; }
+
+/* ---------- Notice: PS5-style notification card, top right ---------- */
+#notice { position: fixed; z-index: 27; right: clamp(16px, 3.4vw, 56px); top: max(76px, calc(7.4 * var(--u))); width: min(92vw, 420px); display: flex; gap: 16px; align-items: flex-start;
+  padding: 16px 18px 18px; border-radius: 18px; background: rgba(32,34,42,.94); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 50px rgba(0,0,0,.5);
+  opacity: 0; transform: translateX(24px) scale(.98); pointer-events: none; transition: opacity .35s ease, transform .45s var(--ease); overflow: hidden; cursor: pointer; }
+#notice.on { opacity: 1; transform: none; pointer-events: auto; }
+.nt-ico { flex: none; width: 46px; height: 46px; border-radius: 12px; background: linear-gradient(145deg, #3b6cff, #6a3bd1); display: grid; place-items: center; }
+.nt-ico svg { width: 34px; height: 34px; fill: none; stroke: #fff; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+.nt-ico svg .f { fill: #fff; stroke: none; }
+.nt-copy b { display: block; font-weight: 500; font-size: 15px; line-height: 1.35; }
+.nt-copy small { display: block; margin-top: 4px; font-size: 13px; line-height: 1.45; color: rgba(255,255,255,.7); }
+.nt-time { position: absolute; left: 0; bottom: 0; height: 2px; width: 100%; background: rgba(255,255,255,.35); transform-origin: left; transform: scaleX(0); }
+#notice.on .nt-time { animation: nt-run 8s linear forwards; }
+@keyframes nt-run { from { transform: scaleX(1); } to { transform: scaleX(0); } }

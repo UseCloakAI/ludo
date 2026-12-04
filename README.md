@@ -21,6 +21,7 @@ Ludo installs itself on the first visit and every game is downloaded from the St
 
 ## Controls
 Keyboard: arrows move, Enter selects, Esc goes back, F fullscreen, M toggles sound.
+Mouse: moving it swaps the selector for a pointer UI (hover, back button, wheel, right click = back); any key or pad press brings the selector back.
 Controller (any standard pad): D-pad or left stick moves (hold to repeat), A / Cross selects, B / Circle goes back, LB / RB switches tabs, Start powers on.
 
 ## Deploy

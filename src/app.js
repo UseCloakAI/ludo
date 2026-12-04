@@ -654,6 +654,81 @@ async function afterBoot() {
 GAMES.forEach((g) => disk.setBase(g.id, g.url));
 const diskReady = disk.init(GAMES.map((g) => g.id));
 addEventListener('online', refresh); addEventListener('offline', refresh);
+
+/* ---------- Mouse ----------
+   Ludo is built around the selector, but if someone picks up a mouse (or touches the screen) the selector
+   fades away and the interface becomes a pointer UI: items lift and light up under the pointer with the
+   same sheen, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
+   right click goes back. The first key or controller press brings the selector straight back. Once a day,
+   switching to the mouse shows a notice recommending a keyboard or controller. */
+let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0, wheelT = 0;
+function setMouse(on) {
+  if (on === mouseMode) return;
+  mouseMode = on;
+  document.body.classList.toggle('mouse', on);
+  if (on) { killSheens(); recommendInput(); }
+  else { hoverEl = null; ringDirty = true; paintFocus(); }
+}
+const live = () => state.screen === 'home' && !state.launching;
+addEventListener('pointermove', (e) => {
+  if (!live()) return;
+  if (e.pointerType === 'touch') return setMouse(true);
+  if (e.timeStamp - moveT > 250) moveAcc = 0;      // ignore a nudge of the desk: it takes a real move
+  moveT = e.timeStamp; moveAcc += Math.abs(e.movementX) + Math.abs(e.movementY);
+  if (moveAcc > 24) setMouse(true);
+}, { passive: true });
+addEventListener('pointerdown', () => { if (live()) setMouse(true); }, true);
+
+// hover: a light tick and the sheen, once per item
+const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back';
+document.addEventListener('pointerover', (e) => {
+  if (!mouseMode || !live()) return;
+  const el = e.target.closest(HOVER);
+  if (!el || el === hoverEl) return;
+  hoverEl = el;
+  const t = performance.now(); if (t - hoverT > 45) sfx.hover(); hoverT = t;
+  if (!el.matches('.tab, .gear, .pg-back')) { killSheens(); sheen(el, 1, 620); }
+});
+document.addEventListener('pointerout', (e) => { if (hoverEl && !hoverEl.contains(e.relatedTarget)) hoverEl = null; });
+
+// back: the page's back button, or right click anywhere
+const goBack = () => {
+  if (dlg.open) { sfx.back(); return closeDialog(); }
+  const pg = page(); if (pg) { pg.back(); return paintFocus(); }
+  if (state.zone !== 'row') { sfx.back(); state.zone = 'row'; paintFocus(); }
+};
+document.addEventListener('click', (e) => { if (e.target.closest('[data-back]')) goBack(); });
+addEventListener('contextmenu', (e) => { if (!live()) return; e.preventDefault(); goBack(); });
+
+// wheel: through the game row on the home screen, and down the Settings list
+addEventListener('wheel', (e) => {
+  if (!live() || dlg.open) return;
+  const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+  const t = performance.now(); if (Math.abs(d) < 4 || t - wheelT < 150) return; wheelT = t;
+  if (settings.isOpen) { if (settings.level === 0) input(d > 0 ? 'ArrowDown' : 'ArrowUp'); }
+  else if (!shop.isOpen) { state.zone = 'row'; input(d > 0 ? 'ArrowRight' : 'ArrowLeft'); }
+}, { passive: true });
+
+// The notice: once a day, the first time the mouse takes over
+function recommendInput() {
+  const last = +localStorage.getItem('ludo.inputTip') || 0;
+  if (Date.now() - last < 864e5) return;
+  localStorage.setItem('ludo.inputTip', Date.now());
+  notify({ title: 'Ludo is best with a keyboard or controller',
+    text: 'Move with the arrow keys or D-pad, select with Enter or A, go back with Esc or B. Your mouse still works.', icon: 'input' });
+}
+const NOTE_ICONS = {
+  input: '<svg viewBox="0 0 48 48"><path d="M15 15h18a8 8 0 0 1 7.7 5.8l2.6 9.4a4.6 4.6 0 0 1-7.9 4.3L31 30H17l-4.4 4.5a4.6 4.6 0 0 1-7.9-4.3l2.6-9.4A8 8 0 0 1 15 15z"/><path d="M15 20v6M12 23h6"/><circle cx="32" cy="20.5" r="1.6" class="f"/><circle cx="36" cy="24.5" r="1.6" class="f"/></svg>',
+};
+let noteTimer;
+function notify({ title, text, icon }) {
+  const n = $('#notice');
+  n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[icon] || ''}</span><span class="nt-copy"><b>${esc(title)}</b><small>${esc(text)}</small></span><i class="nt-time"></i>`;
+  n.classList.remove('on'); void n.offsetWidth; n.classList.add('on');
+  sfx.section(1);
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), 8000);
+}
+$('#notice').addEventListener('click', () => { clearTimeout(noteTimer); $('#notice').classList.remove('on'); });
 $('#powerBtn').addEventListener('click', powerOn);
 
 /* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
@@ -668,7 +743,7 @@ addEventListener('pointerdown', () => { if (state.screen === 'home') goFullscree
 
 /* ---------- Keyboard ---------- */
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
-addEventListener('keydown', (e) => { if (input(e.key)) e.preventDefault(); });
+addEventListener('keydown', (e) => { if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false); if (input(e.key)) e.preventDefault(); });
 
 // One input path for keyboard and controller. Returns true when the key was used.
 function input(key) {
@@ -745,7 +820,7 @@ function pollPads(t) {
   else {
     down.forEach((k) => {
       const h = held.get(k);
-      if (!h) { held.set(k, { next: t + 380, n: 0 }); input(k); }                       // first press
+      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); input(k); }                       // first press
       else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); input(k); }   // hold: repeat, speeding up
     });
   }

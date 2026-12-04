@@ -95,6 +95,8 @@ function tick({ f = 4200, body = 1900, lvl = 0.15, pan = 0, q = 2.5, len = 0.016
 export const sfx = {
   // moving along a row; `dir` pans it a little toward the way you went
   move(dir = 0) { if (live()) tick({ pan: dir * 0.18 }); },
+  // mouse hover: the same tick, lighter, brighter and shorter, so sweeping across items stays quiet
+  hover() { if (live()) tick({ f: 5200, body: 2400, lvl: 0.06, len: 0.01, pan: (Math.random() - .5) * .1 }); },
   // between sections (tabs / row / buttons / cards): a touch lower and rounder
   section(dir = 0) { if (live()) tick({ f: 3000, body: 1300, lvl: 0.13, q: 2, len: 0.02, pan: dir * 0.1 }); },
   tab() { if (live()) { tick({ f: 3000, body: 1500, lvl: 0.14, q: 2, len: 0.02 }); } },
