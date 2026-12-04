@@ -3,7 +3,7 @@
 // everything sits on a small plate and goes through a gentle master (glue, tape, limiter).
 // Each tick is nudged a little in pitch, tone and level so repeats never sound machine-identical.
 let ctx, out, ui, plate, NZ, muted = false;
-const VOL = 0.9;
+let VOL = 0.9;
 
 const rand = (a, b) => a + Math.random() * (b - a);
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
@@ -64,6 +64,8 @@ export function initAudio() {
 
 export function setMuted(m) { muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : VOL, now(), 0.02); }
 export const isMuted = () => muted;
+// Volume 0..10 (Settings > Sound). Perceptual curve so each step sounds like an even change.
+export function setVolume(v) { VOL = 0.9 * Math.pow(Math.max(0, Math.min(10, v)) / 10, 1.6); if (out && !muted) out.gain.setTargetAtTime(VOL, now(), 0.02); }
 const live = () => ctx && !muted;
 
 // FM electric piano note (carrier + modulator + a fast "tine" partial), the same voice the game's menus use

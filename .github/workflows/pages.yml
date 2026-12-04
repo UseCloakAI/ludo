@@ -25,8 +25,11 @@ jobs:
       - name: Build site
         run: |
           mkdir _site
-          cp -r index.html src brand games _site/
+          cp -r index.html sw.js src brand games _site/
           touch _site/.nojekyll
+          # Ludo installs itself from this list (every file, size and sha256). Version reads like a console
+          # firmware number: year.month-build
+          python3 tools/manifest.py _site ludo "$(date -u +%y.%m)-${GITHUB_RUN_NUMBER}"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

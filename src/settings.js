@@ -1,0 +1,208 @@
+/* Settings, laid out like the PS5's: a full-screen list of categories (icon, name, one-line description);
+   opening one shows its sections down the left and that section's options on the right. Everything here
+   is live: Update Ludo installs the new version, Storage deletes games, Sound changes the mix, and so on. */
+import * as disk from './disk.js';
+
+const I = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
+const ICON = {
+  access: I('<circle cx="12" cy="4.5" r="2"/><path d="M4 8.5l8 1.5 8-1.5M12 10v5m0 0l-3.5 6.5M12 15l3.5 6.5"/>'),
+  network: I('<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.5a9.5 9.5 0 0 1 13 0M8.6 16a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19.3" r="1.2" class="f"/>'),
+  system: I('<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>'),
+  storage: I('<rect x="3" y="5" width="18" height="6" rx="1.6"/><rect x="3" y="13" width="18" height="6" rx="1.6"/><circle cx="7" cy="8" r=".9" class="f"/><circle cx="7" cy="16" r=".9" class="f"/>'),
+  sound: I('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
+  screen: I('<rect x="2.5" y="4.5" width="19" height="12.5" rx="1.8"/><path d="M9 20.5h6"/>'),
+  pad: I('<path d="M7 7.5h10a4.5 4.5 0 0 1 4.3 3.2l1 3.9a2.6 2.6 0 0 1-4.5 2.3L15.6 15H8.4l-2.2 1.9a2.6 2.6 0 0 1-4.5-2.3l1-3.9A4.5 4.5 0 0 1 7 7.5z"/><path d="M7 10v3M5.5 11.5h3"/><circle cx="16.5" cy="10.6" r=".8" class="f"/><circle cx="18.2" cy="12.4" r=".8" class="f"/>'),
+  time: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
+};
+
+const LS = 'ludo.settings';
+export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true }, JSON.parse(localStorage.getItem(LS) || '{}'));
+const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
+
+export function createSettings(ctx) {
+  const { el, sfx, toast, paint, dialog, games, apply } = ctx;
+  const S = { open: false, level: 0, cat: 0, side: 0, zone: 'side', row: 0, net: null, info: '' };
+
+  const pct = (j) => j && j.total ? Math.floor(j.done / j.total * 100) : 0;
+  function ludoStatus() {
+    const j = disk.job('ludo');
+    if (j) return j.phase === 'finish' ? 'Installing…' : `Downloading ${pct(j)}%`;
+    if (!disk.supported) return 'Not supported in this browser';
+    if (disk.hasUpdate('ludo')) return `Version ${disk.remote('ludo').version} available`;
+    if (!disk.installed('ludo')) return disk.online() ? 'Not installed' : 'Offline';
+    return S.checking ? 'Checking…' : 'Up to date';
+  }
+  async function updateLudo() {
+    if (disk.job('ludo')) return;
+    if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to update.'); }
+    if (!disk.hasUpdate('ludo')) {
+      S.checking = true; render(); await disk.check('ludo'); S.checking = false; render();
+      if (!disk.hasUpdate('ludo') && disk.installed('ludo')) return toast('Ludo is up to date');
+    }
+    const r = disk.remote('ludo'); if (!r) { sfx.error(); return toast('Couldn’t reach the update server'); }
+    dialog({ title: 'Update Ludo', text: `Version ${r.version} is ready to download${r.built ? ` (built ${r.built.slice(0, 10)})` : ''}. Ludo will restart when it’s installed.`,
+      buttons: [{ label: 'Update', run: () => ctx.updateLudo() }, { label: 'Later' }] });
+  }
+
+  // Each category: name, icon, description, then sections of rows.
+  // Row kinds: { label, sub, value() } info; + run() for an action; toggle()/set() for a switch; slider()/set() for 0..10.
+  const CATS = () => [
+    { name: 'Accessibility', icon: 'access', desc: 'Reduce motion and the animated background', sections: [
+      { name: 'Display and Motion', rows: [
+        { label: 'Reduce Motion', sub: 'Cut down on animation across Ludo.', toggle: () => prefs.reduceMotion, set: (v) => { prefs.reduceMotion = v; } },
+        { label: 'Animated Background', sub: 'The moving light behind the home screen.', toggle: () => prefs.ambient, set: (v) => { prefs.ambient = v; } },
+      ] }] },
+    { name: 'Network', icon: 'network', desc: 'Check your connection and how Ludo works offline', sections: [
+      { name: 'Connection Status', rows: [
+        { label: 'Internet', value: () => disk.online() ? 'Connected' : 'Not Connected' },
+        { label: 'Test Internet Connection', value: () => S.net || '', run: testNet },
+        { label: 'Offline Play', sub: 'Ludo and every installed game run with no connection. You need one to download games and updates.', value: () => disk.installed('ludo') ? 'Ready' : 'Not Ready' },
+      ] }] },
+    { name: 'System', icon: 'system', desc: 'System software, date and time, console information', sections: [
+      { name: 'System Software', rows: [
+        { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
+        { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
+        { label: 'Installed Version', value: () => disk.installed('ludo')?.version || 'Web' },
+      ] },
+      { name: 'Date and Time', rows: [
+        { label: '24-Hour Clock', toggle: () => prefs.clock24, set: (v) => { prefs.clock24 = v; } },
+        { label: 'Time Zone', value: () => Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') },
+      ] },
+      { name: 'Console Information', rows: [
+        { label: 'System Name', value: () => 'Ludo' },
+        { label: 'System Software', value: () => disk.installed('ludo')?.version || 'Web' },
+        { label: 'Installed On', value: () => disk.installed('ludo')?.built?.slice(0, 10) || '-' },
+        { label: 'Browser Storage', value: () => S.info || '…' },
+      ] }] },
+    { name: 'Storage', icon: 'storage', desc: 'See what’s installed and free up space', sections: [
+      { name: 'Console Storage', rows: [
+        { label: 'Used', value: () => S.info || '…', bar: true },
+        { label: 'Ludo', sub: 'System software', value: () => disk.installed('ludo') ? disk.fmtSize(disk.installed('ludo').size) : 'Not installed' },
+        ...games.map((g) => ({ label: g.title, sub: disk.installed(g.id) ? `Version ${disk.installed(g.id).version}` : disk.job(g.id) ? `Downloading ${pct(disk.job(g.id))}%` : 'Not installed',
+          value: () => disk.installed(g.id) ? disk.fmtSize(disk.installed(g.id).size) : '',
+          run: () => disk.installed(g.id) ? dialog({ title: `Delete ${g.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => ctx.remove(g) }, { label: 'Cancel' }] }) : ctx.openStore(g) })),
+      ] }] },
+    { name: 'Sound', icon: 'sound', desc: 'Volume and interface sounds', sections: [
+      { name: 'Volume', rows: [
+        { label: 'Sound', sub: 'Interface sounds in Ludo.', toggle: () => !prefs.muted, set: (v) => { prefs.muted = !v; } },
+        { label: 'Volume', slider: () => prefs.volume, set: (v) => { prefs.volume = v; } },
+      ] }] },
+    { name: 'Screen and Video', icon: 'screen', desc: 'Full screen', sections: [
+      { name: 'Display', rows: [
+        { label: 'Full Screen', sub: 'Press F any time to switch.', toggle: () => !!document.fullscreenElement, set: (v) => ctx.fullscreen(v) },
+      ] }] },
+    { name: 'Controllers', icon: 'pad', desc: 'Connected controllers and vibration', sections: [
+      { name: 'General', rows: [
+        ...pads().map((p) => ({ label: p.name, value: () => 'Connected' })),
+        ...(pads().length ? [] : [{ label: 'No controller connected', sub: 'Connect one with a cable or Bluetooth, then press any button.' }]),
+        { label: 'Test Vibration', value: () => '', run: rumble },
+      ] }] },
+  ];
+  const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean)
+    .map((p) => ({ p, name: p.id.replace(/\s*\(.*\)\s*/g, '').trim() || 'Controller' }));
+  function rumble() {
+    const p = pads().find((x) => x.p.vibrationActuator);
+    if (!p) { sfx.error(); return toast('No controller with vibration connected'); }
+    p.p.vibrationActuator.playEffect('dual-rumble', { duration: 260, strongMagnitude: .7, weakMagnitude: .5 }).catch(() => {});
+  }
+  async function testNet() {
+    if (!disk.online()) { S.net = 'Not Connected'; return render(); }
+    S.net = 'Testing…'; render();
+    const t = performance.now();
+    try { await fetch('ludo.json?t=' + Date.now(), { cache: 'no-store' }); S.net = `Connected · ${Math.round(performance.now() - t)} ms`; }
+    catch (e) { S.net = 'Failed'; }
+    render();
+  }
+  async function info() {
+    const u = await disk.usage();
+    S.info = u.quota ? `${disk.fmtSize(u.used)} of ${disk.fmtSize(u.quota)}` : disk.fmtSize(u.used);
+    S.ratio = u.quota ? u.used / u.quota : 0;
+    if (S.open) render();
+  }
+
+  let cats = CATS();
+  const cur = () => cats[S.cat], sec = () => cur().sections[S.side], rows = () => sec().rows;
+  const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  function rowHtml(r, i) {
+    const v = r.toggle ? `<span class="sw ${r.toggle() ? 'on' : ''}"><i></i></span>`
+      : r.slider ? `<span class="sl"><span class="sl-track"><i style="width:${r.slider() * 10}%"></i></span><b>${r.slider()}</b></span>`
+      : r.value ? `<span class="val ${r.hot && r.hot() ? 'hot' : ''}">${esc(r.value())}</span>` : '';
+    const bar = r.bar ? `<span class="usebar"><i style="width:${Math.max(1, (S.ratio || 0) * 100)}%"></i></span>` : '';
+    return `<div class="set-row ${r.run ? 'go' : ''}" data-i="${i}"><span class="lab"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${bar}</span>${v}${r.run && !r.value ? '<span class="chev"></span>' : ''}</div>`;
+  }
+  function render() {
+    if (!S.open) return;
+    cats = CATS();
+    if (S.level === 0) {
+      el.innerHTML = `<header class="pg-head"><h2>Settings</h2></header>
+        <div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div>`;
+      el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
+      const list = el.querySelector('.set-list'), f = list.children[S.cat];
+      list.style.transform = `translateY(${-Math.max(0, f.offsetTop - list.parentNode.clientHeight * .45 + f.offsetHeight)}px)`;
+    } else {
+      const c = cur();
+      S.row = Math.min(S.row, rows().length - 1);
+      el.innerHTML = `<header class="pg-head"><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
+        <div class="set-split"><nav class="set-side">${c.sections.map((s, i) => `<div class="set-sec ${i === S.side ? 'cur' : ''}" data-i="${i}">${esc(s.name)}</div>`).join('')}</nav>
+        <div class="set-main"><h3>${esc(sec().name)}</h3>${rows().map(rowHtml).join('')}</div></div>`;
+      el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
+      el.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', () => { S.zone = 'main'; S.row = +n.dataset.i; press(); }));
+    }
+    paint();
+  }
+  function focused() {
+    if (!S.open) return null;
+    if (S.level === 0) return el.querySelectorAll('.set-item')[S.cat];
+    return S.zone === 'side' ? el.querySelectorAll('.set-sec')[S.side] : el.querySelectorAll('.set-row')[S.row];
+  }
+  function enter() { S.level = 1; S.side = 0; S.zone = 'side'; S.row = 0; sfx.select(); render(); if (cur().icon === 'storage' || cur().icon === 'system') info(); }
+  function change(r, v) { r.set(v); save(); apply(); render(); }
+  function press() {
+    const r = rows()[S.row]; if (!r) return;
+    if (r.toggle) { sfx.tab(); return change(r, !r.toggle()); }
+    if (r.run) { sfx.select(); return r.run(); }
+    sfx.bump(0);
+  }
+
+  function key(k, mv) {
+    const back = k === 'Escape' || k === 'Backspace';
+    if (S.level === 0) {
+      const n = cats.length;
+      if (k === 'ArrowDown' || k === 'ArrowUp') { const d = k === 'ArrowDown' ? 1 : -1, j = S.cat + d; if (j < 0 || j >= n) return mv.bump(0, d); S.cat = j; mv.dir(0, d); sfx.move(d); render(); }
+      else if (k === 'Enter' || k === ' ' || k === 'ArrowRight') enter();
+      else if (back) { sfx.back(); close(); }
+      else return false;
+      return true;
+    }
+    if (S.zone === 'side') {
+      const n = cur().sections.length;
+      if (k === 'ArrowDown' || k === 'ArrowUp') { const d = k === 'ArrowDown' ? 1 : -1, j = S.side + d; if (j < 0 || j >= n) return mv.bump(0, d); S.side = j; S.row = 0; mv.dir(0, d); sfx.move(d); render(); }
+      else if (k === 'ArrowRight' || k === 'Enter' || k === ' ') { S.zone = 'main'; S.row = 0; mv.dir(1, 0); sfx.section(1); render(); }
+      else if (back || k === 'ArrowLeft') { S.level = 0; sfx.back(); render(); }
+      else return false;
+      return true;
+    }
+    const r = rows()[S.row];
+    if (k === 'ArrowDown' || k === 'ArrowUp') { const d = k === 'ArrowDown' ? 1 : -1, j = S.row + d; if (j < 0 || j >= rows().length) return mv.bump(0, d); S.row = j; mv.dir(0, d); sfx.move(d); render(); }
+    else if (r && r.slider && (k === 'ArrowLeft' || k === 'ArrowRight')) {
+      const d = k === 'ArrowRight' ? 1 : -1, v = r.slider() + d;
+      if (v < 0 || v > 10) return mv.bump(d, 0);
+      change(r, v); sfx.move(d);
+    }
+    else if (k === 'Enter' || k === ' ') press();
+    else if (back || k === 'ArrowLeft') { S.zone = 'side'; mv.dir(-1, 0); sfx.back(); render(); }
+    else return false;
+    return true;
+  }
+
+  function open(path) {
+    S.open = true; S.level = 0; S.cat = 0;
+    if (path) { cats = CATS(); const i = cats.findIndex((c) => c.name === path[0]); if (i >= 0) { S.cat = i; S.level = 1; S.side = Math.max(0, cats[i].sections.findIndex((s) => s.name === path[1])); S.zone = 'main'; S.row = 0; info(); } }
+    el.classList.add('on'); render();
+  }
+  function close() { S.open = false; el.classList.remove('on'); ctx.closed(); }
+  disk.onChange(() => S.open && render());
+  addEventListener('online', () => S.open && render()); addEventListener('offline', () => S.open && render());
+  addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
+  return { open, close, key, focused, render, get isOpen() { return S.open; } };
+}

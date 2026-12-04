@@ -1,10 +1,14 @@
 import { GAMES, MEDIA, GLYPHS } from './games.js';
-import { initAudio, sfx, setMuted, isMuted } from './sfx.js';
+import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
+import * as disk from './disk.js';
+import { createSettings, prefs } from './settings.js';
+import { createShop } from './shop.js';
 
 const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
-const actions = [...document.querySelectorAll('#actions .btn')];
+let actions = [];
+const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Media, then Settings (as on PS5)
 
 const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
@@ -23,8 +27,10 @@ resize();
 
 const lerpHue = (a, b, k) => { let d = ((b - a + 540) % 360) - 180; return (a + d * k + 360) % 360; };
 
+let still = 0;
 function frame(ms) {
-  const t = ms / 1000;
+  if (!prefs.ambient) still += 0; else still = ms;   // Settings > Accessibility: the background holds still
+  const t = (prefs.ambient ? ms : still) / 1000;
   hueA = lerpHue(hueA, tA, .03); hueB = lerpHue(hueB, tB, .03);
   const base = g.createLinearGradient(0, 0, 0, H);
   base.addColorStop(0, `hsl(${hueA} 45% 13%)`); base.addColorStop(1, `hsl(${hueB} 40% 4%)`);
@@ -52,7 +58,7 @@ function frame(ms) {
   }
 
   dust.forEach((d) => {
-    d.y -= d.v / 60; if (d.y < -.02) { d.y = 1.02; d.x = Math.random(); }
+    if (prefs.ambient) d.y -= d.v / 60; if (d.y < -.02) { d.y = 1.02; d.x = Math.random(); }
     const tw = .25 + .25 * Math.sin(t * 1.5 + d.a * 9);
     g.fillStyle = `rgba(255,255,255,${tw * .5})`;
     g.beginPath(); g.arc(d.x * W, d.y * H, (1 + d.a) * DPR, 0, 7); g.fill();
@@ -70,7 +76,13 @@ requestAnimationFrame(frame);
 /* ---------- Rendering ---------- */
 const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on this console, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
 GLYPHS.library = '<g fill="#fff">' + [0,1,2].flatMap(r => [0,1,2].map(c => `<rect x="${24 + c*19}" y="${24 + r*19}" width="14" height="14" rx="2"/>`)).join('') + '</g>';
-const items = () => (state.tab === 'games' ? [...GAMES, LIBRARY] : MEDIA);
+const STORE = { id: 'store', title: 'Store', genre: 'Games for Ludo', blurb: 'Browse and download games. Everything you download runs from this computer, even offline.', hue: [205, 250], glyph: 'store' };
+GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V32 a11 11 0 0 1 22 0 V40" stroke="#fff" stroke-width="5" fill="none"/><path d="M42 56 L50 64 L58 56" stroke="#2a4d8f" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+// Games row, as on PS5: the Store first, then the games on this console, then the Library.
+STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image }));
+LIBRARY.cards = [];
+const onConsole = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
+const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onConsole), LIBRARY] : MEDIA);
 const list = items;
 
 const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
@@ -91,7 +103,7 @@ function keyart(it) {
 }
 
 // Bottom row: per-game media cards.
-const cardsFor = (it) => it.cards || [
+const cardsFor = (it) => (it.id === 'library' ? GAMES.filter((g) => disk.installed(g.id)).map((g) => ({ cap: g.title, img: g.image })) : it.cards) || [
   { cap: `${it.title}: Launch trailer`, play: true },
   { cap: 'Gameplay walkthrough', play: true },
   { cap: 'Screenshots', play: false },
@@ -101,12 +113,23 @@ const cardsFor = (it) => it.cards || [
 
 function renderRow() {
   row.innerHTML = items().map((it, i) =>
-    `<div class="tile" data-i="${i}">${art(it)}<span class="name">${esc(it.title)}</span></div>`).join('');
+    `<div class="tile" data-i="${i}" data-id="${it.id}">${art(it)}<span class="name">${esc(it.title)}</span><span class="tprog"><i></i></span><span class="tbadge"></span></div>`).join('');
+  tileState();
   row.querySelectorAll('.tile').forEach((el) => el.addEventListener('click', () => {
     const i = +el.dataset.i;
     if (i === state.sel && state.zone === 'row') return activate();
     state.zone = 'row'; select(i);
   }));
+}
+
+// Download progress bar and update dot on game tiles.
+function tileState() {
+  row.querySelectorAll('.tile').forEach((t) => {
+    const id = t.dataset.id, j = disk.job(id);
+    t.classList.toggle('dl', !!j);
+    if (j) t.querySelector('.tprog i').style.width = (j.total ? j.done / j.total * 100 : 0) + '%';
+    t.classList.toggle('upd', disk.hasUpdate(id));
+  });
 }
 
 function renderCards(it) {
@@ -119,7 +142,7 @@ function renderCards(it) {
       <svg viewBox="0 0 100 100" style="opacity:${.35 + (i % 3) * .2}">${GLYPHS[it.glyph] || ''}</svg></div>
       ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
   }).join('');
-  state.card = Math.min(state.card, cards.children.length - 1);
+  state.card = Math.max(0, Math.min(state.card, cards.children.length - 1));
   cards.style.transform = 'translateX(0)';
 }
 
@@ -149,7 +172,7 @@ function select(i, quiet) {
     if (it.wordmark) { ht.innerHTML = `<img class="wordmark" src="${it.wordmark}" alt="${esc(it.title)}">`; ht.classList.add('logo'); }
     else { ht.textContent = it.title; ht.classList.remove('logo'); }
     $('#heroBlurb').textContent = it.blurb;
-    actions[0].textContent = it.id === 'library' ? 'Open' : state.tab === 'games' ? (it.url ? 'Play' : 'Coming soon') : 'Open';
+    renderActions(it);
     setBackdrop(it);
     renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
@@ -158,11 +181,38 @@ function select(i, quiet) {
   paintFocus();
 }
 
+// Hero buttons for the focused item: Play / Update / Downloading n% / Open, then •••
+function actionsFor(it) {
+  if (it.id === 'store' || it.id === 'library') return [{ act: 'open', label: 'Open' }];
+  if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
+  const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
+  if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
+  const a = [{ act: 'play', label: 'Play' }];
+  if (disk.hasUpdate(it.id)) a.push({ act: 'update', label: 'Update' });
+  a.push({ act: 'more', label: '•••' });
+  return a;
+}
+function renderActions(it) {
+  const A = actionsFor(it), box = $('#actions');
+  const same = actions.length === A.length && actions.every((b, i) => b.dataset.act === A[i].act);
+  if (!same) {
+    box.innerHTML = A.map((a, i) => `<button class="btn ${a.act === 'more' ? 'round' : 'primary'}" data-act="${a.act}" data-i="${i}"${a.act === 'more' ? ' aria-label="More"' : ''}></button>`).join('');
+    actions = [...box.children];
+    actions.forEach((b, i) => b.addEventListener('click', () => { state.zone = 'actions'; state.act = i; activate(); }));
+    state.act = Math.min(state.act, actions.length - 1);
+  }
+  A.forEach((a, i) => { actions[i].textContent = a.label; actions[i].classList.toggle('prog', a.prog != null); actions[i].style.setProperty('--p', (a.prog || 0) + '%'); });
+  if (!same) paintFocus();
+}
+
 /* ---------- Selector cursor ---------- */
 const cursor = $('#cursor');
-let curEl = null, moveDir = { x: 1, y: 0 };
+let curEl = null, moveDir = { x: 1, y: 0 }, moved = false;
 const focusedEl = () =>
-  state.zone === 'row' ? row.children[state.sel]
+  dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
+  : page() ? page().focused()
+  : state.zone === 'tabs' ? (top[state.tabFocus] === gear ? gear : null)
+  : state.zone === 'row' ? row.children[state.sel]
   : state.zone === 'actions' ? actions[state.act]
   : state.zone === 'cards' ? document.querySelectorAll('.card')[state.card]
   : null;
@@ -173,7 +223,7 @@ const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
 let placed = false, last = performance.now();
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (curEl && state.screen === 'home') {
+  if (curEl && state.screen === 'home' && curEl.isConnected) {
     const r = curEl.getBoundingClientRect(), u = vw();
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
@@ -242,9 +292,10 @@ function moveCursor(from, to) {
 }
 
 function paintFocus() {
-  tabs.forEach((t, i) => {
+  const home = !page() && !dlg.open;
+  top.forEach((t, i) => {
     t.classList.toggle('active', t.dataset.tab === state.tab);
-    t.classList.toggle('focus', state.zone === 'tabs' && i === state.tabFocus);
+    t.classList.toggle('focus', home && state.zone === 'tabs' && i === state.tabFocus);
   });
   actions.forEach((b, i) => b.classList.toggle('focus', state.zone === 'actions' && i === state.act));
   const cards = [...document.querySelectorAll('.card')];
@@ -253,8 +304,13 @@ function paintFocus() {
   $('#cards').style.transform = `translateX(${-shift}px)`;
 
   const el = focusedEl();
+  // pages and dialogs: the focused control gets the white PS5 fill too
+  document.querySelectorAll('.page .focus, #dialog .focus').forEach((n) => n !== el && n.classList.remove('focus'));
+  if (el && !home) el.classList.add('focus');
   cursor.classList.toggle('on', !!el);
-  if (el && el !== curEl && curEl) moveCursor(curEl, el);
+  // pages re-render their DOM (progress, toggles): a new element in the same spot isn't a move
+  if (el && el !== curEl && curEl && (curEl.isConnected || moved)) moveCursor(curEl, el);
+  moved = false;
   curEl = el || curEl;
   if (!el) { curEl = null; placed = false; }
 }
@@ -312,10 +368,14 @@ function setBackdrop(it) {
    continuous fade. The frame is preloaded while the game is focused; when it's same-origin, Play's key
    press also counts as the game's own "press any key", so it starts straight into its opening. */
 let gframe = null, frameFor = null;
+// Where a game runs from: its install on this computer (served by sw.js), or the web where installs aren't supported.
+const playUrl = (it) => !disk.supported ? it.url : disk.installed(it.id) ? disk.localUrl(it.id) : null;
 function preload(it) {
-  if (!it || !it.url || frameFor === it.id) return;
+  const src = it && playUrl(it);
+  if (!src || (frameFor === it.id && gframe && gframe.dataset.src === src)) return;
   if (gframe) gframe.remove();
-  gframe = Object.assign(document.createElement('iframe'), { src: it.url, title: it.title, className: 'gameframe' });
+  gframe = Object.assign(document.createElement('iframe'), { src, title: it.title, className: 'gameframe' });
+  gframe.dataset.src = src;
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
   gframe.addEventListener('load', muzzle);
@@ -345,7 +405,7 @@ function unmuzzle() {
 
 let launchTimer;
 function launch(it) {
-  if (!it.url) { sfx.error(); return toast(`${it.title} is coming soon`); }
+  if (!playUrl(it)) { sfx.error(); return toast(`${it.title} isn't installed. Download it from the Store.`); }
   preload(it);
   state.launching = true;
   const fade = $('#fade'); fade.style.background = it.fade || '#000';
@@ -389,19 +449,31 @@ function nudge(x, y) {
 function activate() {
   const it = items()[state.sel];
   pressFx();
-  if (state.zone === 'row') { sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus(); }
-  if (state.zone === 'tabs') { sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus(); }
+  if (state.zone === 'row') {
+    if (it.id === 'store') { sfx.select(); return shop.open('store'); }
+    if (it.id === 'library') { sfx.select(); return shop.open('library'); }
+    sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus();
+  }
+  if (state.zone === 'tabs') {
+    if (top[state.tabFocus] === gear) { sfx.select(); return settings.open(); }
+    sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
+  }
   if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
   const act = actions[state.act].dataset.act;
-  if (act === 'play') {
-    if (it.id === 'library') { sfx.select(); toast('Library opens in a later build'); }
-    else if (state.tab === 'games') launch(it);
-    else { sfx.select(); toast(`${it.title} opens in a later build`); }
-  } else { sfx.select(); toast('Game info coming soon'); }
+  if (act === 'open') { sfx.select(); return it.id === 'store' ? shop.open('store') : it.id === 'library' ? shop.open('library') : toast(`${it.title} opens in a later build`); }
+  if (act === 'play') return launch(it);
+  if (act === 'update') { sfx.select(); return download(it); }
+  if (act === 'progress') { sfx.select(); return dialog({ title: 'Cancel the download?', text: disk.installed(it.id) ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(it.id) }, { label: 'Keep Going' }] }); }
+  sfx.select();
+  if (state.tab !== 'games') return toast('Options coming soon');
+  dialog({ title: it.title, text: disk.installed(it.id) ? `Version ${disk.installed(it.id).version} · ${disk.fmtSize(disk.installed(it.id).size)} on this computer` : '', buttons: [
+    { label: 'Check for Update', run: async () => { const r = await disk.check(it.id); toast(!r ? 'Couldn’t reach the update server' : disk.hasUpdate(it.id) ? `Version ${r.version} is available` : `${it.title} is up to date`); } },
+    { label: 'View in Store', run: () => shop.open('store', it) },
+    { label: 'Delete', run: () => dialog({ title: `Delete ${it.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => remove(it) }, { label: 'Cancel' }] }) },
+  ] });
 }
 
-actions.forEach((b, i) => b.addEventListener('click', () => { state.zone = 'actions'; state.act = i; activate(); }));
-tabs.forEach((t, i) => t.addEventListener('click', () => { state.zone = 'tabs'; state.tabFocus = i; activate(); }));
+top.forEach((t, i) => t.addEventListener('click', () => { if (page() || dlg.open) return; state.zone = 'tabs'; state.tabFocus = i; activate(); }));
 
 /* ---------- Power + boot ---------- */
 function show(name) {
@@ -416,8 +488,119 @@ function powerOn() {
   setTimeout(() => {
     document.body.classList.add('lit'); show('home');
     renderRow(); select(0, true);
+    afterBoot();
   }, 3600);
 }
+
+/* ---------- Pages (Settings, Store), dialogs, installs ---------- */
+const page = () => settings.isOpen ? settings : shop.isOpen ? shop : null;
+const mv = {
+  dir: (x, y) => { moveDir = { x, y }; moved = true; },
+  bump: (x, y) => { sfx.bump(x || 0); nudge(x, y); return true; },
+};
+const ctxBase = {
+  sfx, toast, dialog: (o) => dialog(o), games: GAMES,
+  paint: () => paintFocus(),
+  closed: () => { moved = true; refresh(); },
+  refresh: () => refresh(),
+  remove: (g) => remove(g), download: (g) => download(g),
+  play: (g) => { shop.isOpen && shop.close(); launch(g); },
+  openStore: (g) => { settings.close(); shop.open('store', g); },
+  fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
+  updateLudo: () => updateLudo(),
+  apply: () => applyPrefs(),
+};
+const settings = createSettings({ ...ctxBase, el: $('#settings') });
+const shop = createShop({ ...ctxBase, el: $('#store') });
+gear.addEventListener('click', () => { if (!page()) { sfx.select(); settings.open(); } });
+
+// Dialog: a small card over everything with a title, a line of text and a row of buttons.
+const dlg = { open: false, i: 0, el: $('#dialog'), buttons: [] };
+function dialog({ title, text, buttons }) {
+  dlg.buttons = buttons; dlg.i = 0; dlg.open = true;
+  dlg.el.innerHTML = `<div class="dlg-card"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+    <div class="dlg-btns">${buttons.map((b, i) => `<button class="btn ${i ? '' : 'primary'}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
+  dlg.el.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', () => { dlg.i = +b.dataset.i; pickDialog(); }));
+  dlg.el.classList.add('on'); moved = true; paintFocus();
+}
+function closeDialog() { dlg.open = false; dlg.el.classList.remove('on'); moved = true; paintFocus(); }
+function pickDialog() { const b = dlg.buttons[dlg.i]; pressFx(); closeDialog(); b && b.run && b.run(); }
+function dialogKey(k) {
+  const n = dlg.buttons.length;
+  if (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'ArrowDown' || k === 'ArrowUp') {
+    const d = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1, j = dlg.i + d;
+    if (j < 0 || j >= n) { sfx.bump(d); nudge(d, 0); return true; }
+    dlg.i = j; mv.dir(d, 0); sfx.move(d); paintFocus();
+  } else if (k === 'Enter' || k === ' ') { sfx.select(); pickDialog(); }
+  else if (k === 'Escape' || k === 'Backspace') { sfx.back(); closeDialog(); }
+  return true;
+}
+
+async function download(g) {
+  if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to download.'); }
+  const upd = !!disk.installed(g.id);
+  toast(`${upd ? 'Updating' : 'Downloading'} ${g.title}`);
+  refresh();
+  try { await disk.install(g.id); sfx.section(1); toast(`${g.title} is ${upd ? 'up to date' : 'ready to play'}`); frameFor = null; }
+  catch (e) {
+    if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
+    else { sfx.error(); toast(e.message === 'unavailable' ? `${g.title} isn't available to download right now` : /quota|space/i.test(e.message + e.name) ? 'Not enough space on this computer' : `${upd ? 'Update' : 'Download'} failed. Try again.`); console.warn(e); }
+  }
+  refresh();
+}
+async function remove(g) {
+  if (gframe && frameFor === g.id) { gframe.remove(); gframe = null; frameFor = null; }
+  await disk.remove(g.id); toast(`${g.title} deleted`); refresh();
+}
+async function updateLudo() {
+  try { await disk.install('ludo'); }
+  catch (e) { sfx.error(); return toast(e.message === 'cancelled' ? 'Update cancelled' : 'Ludo couldn’t update. Try again.'); }
+  dialog({ title: 'Update installed', text: 'Restart Ludo to finish.', buttons: [{ label: 'Restart Now', run: restart }, { label: 'Later' }] });
+}
+function restart() { const f = $('#fade'); f.style.background = '#050506'; f.classList.add('on'); setTimeout(() => location.reload(), 700); }
+
+// Something was installed, removed or progressed: refresh the row, tile bars, hero buttons and the gear badge.
+let lastRow = '';
+function refresh() {
+  gear.classList.toggle('badge', disk.hasUpdate('ludo'));
+  if (state.screen !== 'home') return;
+  const ids = items().map((x) => x.id).join();
+  if (ids !== lastRow) {
+    const cur = items()[state.sel]?.id;
+    lastRow = ids; renderRow();
+    const j = Math.max(0, items().findIndex((x) => x.id === cur));
+    select(j === -1 ? 0 : j, true);
+  }
+  tileState();
+  const it = items()[state.sel]; if (it) renderActions(it);
+}
+disk.onChange(() => refresh());
+
+function applyPrefs() {
+  setMuted(prefs.muted); setVolume(prefs.volume);
+  document.body.classList.toggle('calm', prefs.reduceMotion);
+  document.body.classList.toggle('still', !prefs.ambient);
+  tick();
+}
+applyPrefs();
+
+// After the boot animation: make sure Ludo itself is on this computer (first visit), then look for updates.
+// Looking never installs anything; it only lights the Settings badge and the Update buttons.
+async function afterBoot() {
+  lastRow = items().map((x) => x.id).join();
+  await diskReady;
+  refresh();
+  if (!disk.supported || !disk.online()) return;
+  const fresh = !disk.installed('ludo');
+  await disk.ensureShell();
+  if (fresh && disk.installed('ludo')) toast('Ludo is installed on this computer and now works offline');
+  await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check));
+  refresh();
+  if (disk.hasUpdate('ludo')) setTimeout(() => toast('A Ludo update is available in Settings › System'), fresh ? 2600 : 0);
+}
+GAMES.forEach((g) => disk.setBase(g.id, g.url));
+const diskReady = disk.init(GAMES.map((g) => g.id));
+addEventListener('online', refresh); addEventListener('offline', refresh);
 $('#powerBtn').addEventListener('click', powerOn);
 
 /* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
@@ -440,8 +623,10 @@ function input(key) {
   if (state.screen === 'power') { powerOn(); return true; }
   if (state.screen !== 'home') return false;
   if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
-  if (e.key === 'm' || e.key === 'M') { setMuted(!isMuted()); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
+  if (e.key === 'm' || e.key === 'M') { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
+  if (dlg.open) return dialogKey(key);
+  if (page()) { const r = page().key(key, mv); if (r !== false) paintFocus(); return r !== false; }
 
   const n = items().length, z = state.zone;
   const step = (d) => {
@@ -449,12 +634,13 @@ function input(key) {
     const end = () => { sfx.bump(d); nudge(d, 0); };
     if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return end(); select(j); }
     else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return end(); state.act = j; }
-    else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return end(); state.tabFocus = j; }
+    else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= top.length) return end(); state.tabFocus = j; }
     else if (z === 'cards') { const j = state.card + d; if (j < 0 || j >= document.querySelectorAll('.card').length) return end(); state.card = j; }
     sfx.move(d); paintFocus();
   };
   const vert = (d) => {
     const j = ZONES.indexOf(z) + d; if (j < 0 || j >= ZONES.length) { sfx.bump(0); return nudge(0, d); }
+    if (ZONES[j] === 'cards' && !document.querySelector('.card')) { sfx.bump(0); return nudge(0, d); }
     state.zone = ZONES[j];
     if (state.zone === 'tabs') state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab);
     if (state.zone === 'actions') state.act = 0;
@@ -521,5 +707,5 @@ addEventListener('gamepadconnected', (e) => {
 addEventListener('gamepaddisconnected', () => { if (state.screen === 'home') toast('Controller disconnected'); });
 
 /* ---------- Clock ---------- */
-function tick() { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
+function tick() { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !prefs.clock24 }); }
 tick(); setInterval(tick, 10000);
