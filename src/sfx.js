@@ -1,59 +1,139 @@
-// All sounds are synthesised with WebAudio: no audio files, nothing borrowed.
-let ctx, master, verb, muted = false;
+// Ludo's interface sounds, built live with WebAudio (no files). Same approach as The Vela Keys' menus:
+// navigation is a short filtered-noise tick with a tiny tonal body, confirms are a soft FM electric piano,
+// everything sits on a small plate and goes through a gentle master (glue, tape, limiter).
+// Each tick is nudged a little in pitch, tone and level so repeats never sound machine-identical.
+let ctx, out, ui, plate, NZ, muted = false;
+const VOL = 0.9;
 
-function impulse(seconds = 2.6, decay = 3) {
-  const len = ctx.sampleRate * seconds, buf = ctx.createBuffer(2, len, ctx.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** decay;
+const rand = (a, b) => a + Math.random() * (b - a);
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+const now = () => ctx.currentTime;
+const G = (v = 1) => { const g = ctx.createGain(); g.gain.value = v; return g; };
+const F = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q !== undefined) b.Q.value = q; return b; };
+const O = (type, f, t) => { const o = ctx.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); return o; };
+const P = (v) => { const p = ctx.createStereoPanner(); p.pan.value = v; return p; };
+const chain = (...n) => { for (let i = 0; i < n.length - 1; i++) n[i].connect(n[i + 1]); return n[n.length - 1]; };
+function perc(g, t, a, peak, d) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(peak, t + a);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + a + d);
+}
+function sat(k) { const n = 4096, c = new Float32Array(n); for (let i = 0; i < n; i++) { const x = i / (n - 1) * 2 - 1; c[i] = Math.tanh(k * x) / k; } return c; }
+
+function makeNoise(sec) {
+  const sr = ctx.sampleRate, n = Math.floor(sr * sec);
+  const w = ctx.createBuffer(1, n, sr), p = ctx.createBuffer(1, n, sr), W = w.getChannelData(0), Pk = p.getChannelData(0);
+  let b0 = 0, b1 = 0, b2 = 0, b3 = 0, b4 = 0, b5 = 0, b6 = 0;
+  for (let i = 0; i < n; i++) {
+    const x = Math.random() * 2 - 1; W[i] = x;
+    b0 = 0.99886 * b0 + x * 0.0555179; b1 = 0.99332 * b1 + x * 0.0750759; b2 = 0.969 * b2 + x * 0.153852;
+    b3 = 0.8665 * b3 + x * 0.3104856; b4 = 0.55 * b4 + x * 0.5329522; b5 = -0.7616 * b5 - x * 0.016898;
+    Pk[i] = (b0 + b1 + b2 + b3 + b4 + b5 + b6 + x * 0.5362) * 0.11; b6 = x * 0.115926;
   }
-  return buf;
+  return { white: w, pink: p };
+}
+function noise(kind, t, dur) { const s = ctx.createBufferSource(); s.buffer = NZ[kind]; s.start(t, Math.random() * 3, dur); return s; }
+
+// a small, dark plate: short pre-delay, the tail loses its top end as it decays
+function plateVerb(sec, pre, damp) {
+  const sr = ctx.sampleRate, len = Math.floor(sr * sec), off = Math.floor(sr * pre), buf = ctx.createBuffer(2, len + off, sr);
+  for (let c = 0; c < 2; c++) {
+    const d = buf.getChannelData(c); let lp = 0;
+    for (let i = 0; i < len; i++) {
+      const k = i / len, a = Math.exp(-k * 5.2), cut = 1 - Math.min(0.97, k * damp);
+      lp += cut * ((Math.random() * 2 - 1) - lp); d[off + i] = lp * a;
+    }
+  }
+  const cv = ctx.createConvolver(); cv.buffer = buf; return cv;
 }
 
 export function initAudio() {
-  if (ctx) { ctx.resume(); return; }
-  ctx = new (window.AudioContext || window.webkitAudioContext)();
-  master = ctx.createGain(); master.gain.value = 0.55; master.connect(ctx.destination);
-  verb = ctx.createConvolver(); verb.buffer = impulse();
-  const wet = ctx.createGain(); wet.gain.value = 0.35; verb.connect(wet).connect(master);
+  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  NZ = makeNoise(6);
+  // master: subsonic cut, glue compression, a touch of tape, brickwall limiter
+  out = G(muted ? 0 : VOL);
+  const hp = F('highpass', 30, 0.6), glue = ctx.createDynamicsCompressor(), tape = ctx.createWaveShaper(), lim = ctx.createDynamicsCompressor();
+  glue.threshold.value = -20; glue.knee.value = 12; glue.ratio.value = 2.2; glue.attack.value = 0.02; glue.release.value = 0.25;
+  tape.curve = sat(1.3); tape.oversample = '4x';
+  lim.threshold.value = -2; lim.knee.value = 0; lim.ratio.value = 20; lim.attack.value = 0.001; lim.release.value = 0.1;
+  chain(out, hp, glue, tape, G(0.92), lim, ctx.destination);
+  plate = plateVerb(1.2, 0.012, 1.6); chain(plate, G(0.42), out);
+  ui = G(0.8); ui.connect(out); const s = G(0.16); ui.connect(s); s.connect(plate);
 }
 
-export function setMuted(m) { muted = m; if (master) master.gain.value = m ? 0 : 0.55; }
+export function setMuted(m) { muted = m; if (out) out.gain.setTargetAtTime(m ? 0 : VOL, now(), 0.02); }
 export const isMuted = () => muted;
+const live = () => ctx && !muted;
 
-function tone({ f = 440, f2, type = 'sine', t = 0, dur = 0.12, vol = 0.2, att = 0.004, wet = true, q }) {
-  if (!ctx || muted) return;
-  const now = ctx.currentTime + t, o = ctx.createOscillator(), g = ctx.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, now);
-  if (f2) o.frequency.exponentialRampToValueAtTime(f2, now + dur);
-  g.gain.setValueAtTime(0, now);
-  g.gain.linearRampToValueAtTime(vol, now + att);
-  g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
-  let out = o.connect(g);
-  if (q) { const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = q; out = out.connect(lp); }
-  out.connect(master); if (wet) out.connect(verb);
-  o.start(now); o.stop(now + dur + 0.05);
+// FM electric piano note (carrier + modulator + a fast "tine" partial), the same voice the game's menus use
+function keys(m, t, vel, dur, pan = 0, dest = ui) {
+  const f = mtof(m), car = O('sine', f, t), mod = O('sine', f, t), tine = O('sine', f * 7.01, t);
+  const mi = G(0), ti = G(0), amp = G(0), p = P(pan);
+  mi.gain.setValueAtTime(f * (0.8 + 1.7 * vel), t); mi.gain.setTargetAtTime(f * 0.16, t, 0.5);
+  ti.gain.setValueAtTime(f * 1.3 * vel, t); ti.gain.setTargetAtTime(0, t, 0.022);
+  chain(mod, mi); mi.connect(car.frequency); chain(tine, ti); ti.connect(car.frequency);
+  const pk = 0.11 * (0.3 + 0.7 * vel);
+  amp.gain.setValueAtTime(0, t); amp.gain.linearRampToValueAtTime(pk, t + 0.005);
+  amp.gain.setTargetAtTime(pk * 0.3, t + 0.006, 0.7); amp.gain.setTargetAtTime(0, t + dur, 0.1);
+  chain(car, amp, p, dest);
+  [car, mod, tine].forEach((o) => { o.start(t); o.stop(t + dur + 0.8); });
+}
+
+// the navigation tick: a crisp noise transient (the "click") over a tiny tonal body (the "tock")
+function tick({ f = 4200, body = 1900, lvl = 0.15, pan = 0, q = 2.5, len = 0.016 }) {
+  const t = now() + 0.002, j = rand(0.94, 1.06), pn = P(pan + rand(-0.04, 0.04));
+  const n = noise('white', t, 0.03), bp = F('bandpass', f * j, q), g = G(0);
+  perc(g, t, 0.0008, lvl * rand(0.85, 1.05), len * rand(0.9, 1.15)); chain(n, bp, g, pn, ui);
+  const o = O('sine', body * j, t), og = G(0);
+  o.frequency.exponentialRampToValueAtTime(body * j * 0.82, t + 0.03);
+  perc(og, t, 0.001, lvl * 0.15, 0.03); chain(o, og, pn); o.start(t); o.stop(t + 0.06);
 }
 
 export const sfx = {
-  move()   { tone({ f: 1320, f2: 1180, dur: 0.07, vol: 0.07, wet: false }); tone({ f: 2640, dur: 0.03, vol: 0.02, wet: false }); },
-  tab()    { tone({ f: 880, f2: 990, dur: 0.09, vol: 0.08 }); },
-  select() { tone({ f: 660, dur: 0.18, vol: 0.12 }); tone({ f: 990, t: 0.06, dur: 0.32, vol: 0.12 }); },
-  back()   { tone({ f: 740, f2: 520, dur: 0.16, vol: 0.09 }); },
-  error()  { tone({ f: 220, type: 'triangle', dur: 0.14, vol: 0.1 }); tone({ f: 196, type: 'triangle', t: 0.09, dur: 0.18, vol: 0.1 }); },
-  launch() { [523, 659, 784, 1046].forEach((f, i) => tone({ f, t: i * 0.07, dur: 0.6, vol: 0.08 })); },
-  // Power-on: a slow detuned pad swell, then a bright bell on top.
+  // moving along a row; `dir` pans it a little toward the way you went
+  move(dir = 0) { if (live()) tick({ pan: dir * 0.18 }); },
+  // between sections (tabs / row / buttons / cards): a touch lower and rounder
+  section(dir = 0) { if (live()) tick({ f: 3000, body: 1300, lvl: 0.13, q: 2, len: 0.02, pan: dir * 0.1 }); },
+  tab() { if (live()) { tick({ f: 3000, body: 1500, lvl: 0.14, q: 2, len: 0.02 }); } },
+  // hitting the end of a row: a soft, damped knock instead of a tick
+  bump(dir = 0) {
+    if (!live()) return; const t = now(), pn = P(dir * 0.3);
+    const n = noise('pink', t, 0.06), lp = F('lowpass', 900, 0.8), g = G(0); perc(g, t, 0.002, 0.16, 0.05); chain(n, lp, g, pn, ui);
+    const o = O('sine', 140, t), og = G(0); o.frequency.exponentialRampToValueAtTime(90, t + 0.08); perc(og, t, 0.002, 0.12, 0.07); chain(o, og, pn); o.start(t); o.stop(t + 0.12);
+  },
+  // confirm: two rising electric-piano notes (A5, D6)
+  select() { if (!live()) return; const t = now(); keys(81, t, 0.42, 0.22, -0.1); keys(86, t + 0.055, 0.38, 0.32, 0.1); },
+  // back: the same two, falling
+  back() { if (!live()) return; const t = now(); keys(86, t, 0.36, 0.2, 0.1); keys(81, t + 0.055, 0.34, 0.3, -0.1); },
+  // not available: a low muted double knock and a dull piano note, no buzzer
+  error() {
+    if (!live()) return; const t = now();
+    [0, 0.11].forEach((d, i) => { const n = noise('pink', t + d, 0.07), lp = F('lowpass', 700 - i * 150, 0.9), g = G(0); perc(g, t + d, 0.002, 0.2, 0.06); chain(n, lp, g, ui); });
+    keys(57, t + 0.02, 0.3, 0.25, 0); keys(56, t + 0.13, 0.28, 0.35, 0);
+  },
+  // launching a game: a rolled D major 9 on the piano over a soft air swell
+  launch() {
+    if (!live()) return; const t = now();
+    [62, 66, 69, 73, 76].forEach((m, i) => keys(m, t + i * 0.045, 0.45 - i * 0.03, 1.1, (i - 2) * 0.12));
+    const n = noise('pink', t, 1.6), bp = F('bandpass', 700, 0.7), g = G(0);
+    bp.frequency.exponentialRampToValueAtTime(3200, t + 1.2);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.6); g.gain.linearRampToValueAtTime(0, t + 1.5);
+    chain(n, bp, g, ui);
+  },
+  // power on: a warm pad opens up under a soft noise breath, then the piano rings the logo in
   boot() {
-    if (!ctx || muted) return;
-    const now = ctx.currentTime, lp = ctx.createBiquadFilter(), g = ctx.createGain();
-    lp.type = 'lowpass'; lp.frequency.setValueAtTime(200, now); lp.frequency.exponentialRampToValueAtTime(3200, now + 2.2);
-    g.gain.setValueAtTime(0, now); g.gain.linearRampToValueAtTime(0.16, now + 1.2); g.gain.exponentialRampToValueAtTime(0.0001, now + 4.2);
-    lp.connect(g); g.connect(master); g.connect(verb);
-    [130.8, 196, 261.6, 329.6, 392].forEach((f, i) => [-6, 6].forEach(cents => {
-      const o = ctx.createOscillator(); o.type = i < 2 ? 'sawtooth' : 'triangle';
-      o.frequency.value = f; o.detune.value = cents; o.connect(lp); o.start(now); o.stop(now + 4.3);
+    if (!live()) return; const t = now(), lp = F('lowpass', 180, 0.7), g = G(0);
+    lp.frequency.exponentialRampToValueAtTime(2400, t + 2.4);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.13, t + 1.3); g.gain.setTargetAtTime(0, t + 2.6, 0.6);
+    chain(lp, g, ui);
+    [50, 57, 62, 66, 69].forEach((m, i) => [-7, 7].forEach((c) => {
+      const o = O(i < 2 ? 'sawtooth' : 'triangle', mtof(m), t); o.detune.value = c + rand(-2, 2); o.connect(lp); o.start(t); o.stop(t + 5.5);
     }));
-    tone({ f: 1568, t: 1.35, dur: 2.2, vol: 0.07 });
-    tone({ f: 2093, t: 1.5, dur: 2.0, vol: 0.04 });
+    const n = noise('pink', t, 2.4), nb = F('bandpass', 500, 0.6), ng = G(0);
+    nb.frequency.exponentialRampToValueAtTime(2600, t + 1.8);
+    ng.gain.setValueAtTime(0, t); ng.gain.linearRampToValueAtTime(0.04, t + 1.2); ng.gain.linearRampToValueAtTime(0, t + 2.3);
+    chain(n, nb, ng, ui);
+    keys(81, t + 1.45, 0.4, 1.4, -0.1); keys(86, t + 1.52, 0.36, 1.6, 0.1); keys(93, t + 1.6, 0.25, 1.8, 0);
   },
 };

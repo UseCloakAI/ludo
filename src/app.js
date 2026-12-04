@@ -347,8 +347,25 @@ function launch(it) {
 }
 function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; }
 
+// Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
+// and a sheen passes over it. Smooth ease, no bounce.
+function pressFx() {
+  const el = focusedEl(); if (!el) return;
+  el.animate([{ scale: '1' }, { scale: '.94', offset: .3 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  cursor.firstElementChild.animate([{ scale: '1', filter: 'brightness(1)' }, { scale: '.955', filter: 'brightness(1.6)', offset: .3 }, { scale: '1', filter: 'brightness(1)' }],
+    { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', composite: 'add' });
+  killSheens(); sheen(el, 1, 560);
+}
+// At the end of a row or section: a short lean against the edge, then back.
+function nudge(x, y) {
+  const el = focusedEl(); if (!el) return;
+  const k = [{ translate: '0 0' }, { translate: `${x * 5}px ${y * 4}px`, offset: .35 }, { translate: '0 0' }], o = { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' };
+  el.animate(k, o); cursor.animate(k, { ...o, composite: 'add' });
+}
+
 function activate() {
   const it = items()[state.sel];
+  pressFx();
   if (state.zone === 'row') { sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus(); }
   if (state.zone === 'tabs') { sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus(); }
   if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
@@ -402,18 +419,19 @@ addEventListener('keydown', (e) => {
   const n = items().length, z = state.zone;
   const step = (d) => {
     moveDir = { x: d, y: 0 };
-    if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return; select(j); }
-    else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return; state.act = j; }
-    else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return; state.tabFocus = j; }
-    else if (z === 'cards') { const j = state.card + d; if (j < 0 || j >= document.querySelectorAll('.card').length) return; state.card = j; }
-    sfx.move(); paintFocus();
+    const end = () => { sfx.bump(d); nudge(d, 0); };
+    if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return end(); select(j); }
+    else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return end(); state.act = j; }
+    else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return end(); state.tabFocus = j; }
+    else if (z === 'cards') { const j = state.card + d; if (j < 0 || j >= document.querySelectorAll('.card').length) return end(); state.card = j; }
+    sfx.move(d); paintFocus();
   };
   const vert = (d) => {
-    const j = ZONES.indexOf(z) + d; if (j < 0 || j >= ZONES.length) return;
+    const j = ZONES.indexOf(z) + d; if (j < 0 || j >= ZONES.length) { sfx.bump(0); return nudge(0, d); }
     state.zone = ZONES[j];
     if (state.zone === 'tabs') state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab);
     if (state.zone === 'actions') state.act = 0;
-    moveDir = { x: 0, y: d }; sfx.move(); paintFocus();
+    moveDir = { x: 0, y: d }; sfx.section(d); paintFocus();
   };
   switch (e.key) {
     case 'ArrowRight': step(1); break;
@@ -425,8 +443,8 @@ addEventListener('keydown', (e) => {
       if (z !== 'row') { state.zone = 'row'; sfx.back(); paintFocus(); }
       else if (state.sel > 0) { select(0); sfx.back(); }
       break;
-    case 'Home': if (z === 'row') { select(0); sfx.move(); } break;
-    case 'End': if (z === 'row') { select(n - 1); sfx.move(); } break;
+    case 'Home': if (z === 'row') { select(0); sfx.move(-1); } break;
+    case 'End': if (z === 'row') { select(n - 1); sfx.move(1); } break;
     default: return;
   }
   e.preventDefault();
