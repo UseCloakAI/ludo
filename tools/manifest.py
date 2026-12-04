@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
 """Write <dir>/ludo.json: every file Ludo installs, with its size and sha256.
 
-  python3 manifest.py <dir> <id> <version> [exclude-prefix ...]
+  python3 manifest.py <dir> <id> <build> [--releases releases.json] [exclude-prefix ...]
 
 Ludo downloads exactly these files to the player's disk, checks every hash, and only swaps the new
-version in once all of them match. The same script builds Ludo's own manifest and each game's."""
+version in once all of them match. The same script builds Ludo's own manifest and each game's.
+
+With --releases, the manifest's `version` is the newest release in that file (e.g. 0.1.0-alpha) and carries
+its release notes; <build> (the CI run) goes in `build`. Ludo only offers an update when `version` changes,
+so work merged between releases reaches new installs but never shows up as an update. Without it,
+`version` is <build> (the old behaviour)."""
 import hashlib, json, os, sys, time
 
-root, gid, version, *exclude = sys.argv[1:]
+args = sys.argv[1:]
+releases = None
+if '--releases' in args:
+    i = args.index('--releases'); releases = args[i + 1]; del args[i:i + 2]
+root, gid, build, *exclude = args
 exclude = [e.strip('/') for e in exclude] + ['ludo.json', 'sw.js', '.nojekyll']
 files = {}
 for dp, dn, fn in os.walk(root):
@@ -20,8 +29,16 @@ for dp, dn, fn in os.walk(root):
         with open(full, 'rb') as fh:
             data = fh.read()
         files[rel] = [len(data), hashlib.sha256(data).hexdigest()]
-out = {'id': gid, 'version': version, 'built': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
-       'size': sum(v[0] for v in files.values()), 'files': files}
+out = {'id': gid, 'version': build}
+if releases:
+    with open(releases) as fh:
+        rel = json.load(fh)['releases']
+    out['version'] = rel[0]['version']
+    out['build'] = build
+    out['release'] = rel[0]
+    out['history'] = [{k: r[k] for k in ('version', 'date', 'title') if k in r} for r in rel[1:10]]
+out.update({'built': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+            'size': sum(v[0] for v in files.values()), 'files': files})
 with open(os.path.join(root, 'ludo.json'), 'w') as fh:
     json.dump(out, fh, separators=(',', ':'))
-print(f"{gid} {version}: {len(files)} files, {out['size'] / 1e6:.1f} MB")
+print(f"{gid} {out['version']} ({build}): {len(files)} files, {out['size'] / 1e6:.1f} MB")

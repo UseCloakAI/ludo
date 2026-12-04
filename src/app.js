@@ -539,6 +539,7 @@ function activate() {
   sfx.select();
   if (state.tab !== 'games') return toast('Options coming soon');
   dialog({ title: it.title, text: disk.installed(it.id) ? `Version ${disk.installed(it.id).version} · ${disk.fmtSize(disk.installed(it.id).size)} on this computer` : '', buttons: [
+    ...((disk.installed(it.id) || disk.remote(it.id))?.release ? [{ label: 'Release Notes', run: () => releaseNotes(it.id) }] : []),
     { label: 'Check for Update', run: async () => { const r = await disk.check(it.id); toast(!r ? 'Couldn’t reach the update server' : disk.hasUpdate(it.id) ? `Version ${r.version} is available` : `${it.title} is up to date`); } },
     { label: 'View in Store', run: () => shop.open('store', it) },
     { label: 'Delete', run: () => dialog({ title: `Delete ${it.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => remove(it) }, { label: 'Cancel' }] }) },
@@ -612,6 +613,7 @@ const ctxBase = {
   openStore: (g) => { settings.close(); shop.open('store', g); },
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
+  releaseNotes: (id, m) => releaseNotes(id, m),
   account: () => openAccount(),
   apply: () => applyPrefs(),
 };
@@ -621,9 +623,10 @@ gear.addEventListener('click', () => { if (!page()) { sfx.open(); settings.open(
 
 // Dialog: a small card over everything with a title, a line of text and a row of buttons.
 const dlg = { open: false, i: 0, el: $('#dialog'), buttons: [] };
-function dialog({ title, text, buttons }) {
+function dialog({ title, text, list, buttons }) {
   dlg.buttons = buttons; dlg.i = 0; dlg.open = true;
   dlg.el.innerHTML = `<div class="dlg-card"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
+    ${list && list.length ? `<ul class="dlg-notes">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="dlg-btns">${buttons.map((b, i) => `<button class="btn ${i ? '' : 'primary'}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
   dlg.el.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', () => { dlg.i = +b.dataset.i; pickDialog(); }));
   dlg.el.classList.add('on'); moved = true; paintFocus();
@@ -632,6 +635,14 @@ function closeDialog() { dlg.open = false; dlg.el.classList.remove('on'); moved 
 function pickDialog() { const b = dlg.buttons[dlg.i]; pressFx(); closeDialog(); b && b.run && b.run(); }
 function dialogKey(k) {
   const n = dlg.buttons.length;
+  // release notes: up / down scroll the list, left / right still move between buttons
+  const notes = dlg.el.querySelector('.dlg-notes');
+  if (notes && (k === 'ArrowUp' || k === 'ArrowDown') && notes.scrollHeight > notes.clientHeight + 2) {
+    const d = k === 'ArrowDown' ? 1 : -1, top = notes.scrollTop;
+    notes.scrollBy({ top: d * notes.clientHeight * .6, behavior: prefs.reduceMotion ? 'auto' : 'smooth' });
+    if (notes.scrollTop === top && (d < 0 ? top <= 0 : top + notes.clientHeight >= notes.scrollHeight - 2)) sfx.bump(0); else sfx.move(d);
+    return true;
+  }
   if (k === 'ArrowRight' || k === 'ArrowLeft' || k === 'ArrowDown' || k === 'ArrowUp') {
     const d = k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1, j = dlg.i + d;
     if (j < 0 || j >= n) { sfx.bump(d); nudge(d, 0); return true; }
@@ -646,7 +657,11 @@ async function download(g) {
   const upd = !!disk.installed(g.id);
   toast(`${upd ? 'Updating' : 'Downloading'} ${g.title}`);
   refresh();
-  try { await disk.install(g.id); sfx.notify(); toast(`${g.title} is ${upd ? 'up to date' : 'ready to play'}`); frameFor = null; }
+  try {
+    await disk.install(g.id); frameFor = null;
+    if (upd && disk.installed(g.id)?.release) announce(g.id);          // the update notification, with its release notes
+    else { announce(g.id, { silent: true }); sfx.notify(); toast(`${g.title} is ${upd ? 'up to date' : 'ready to play'}`); }
+  }
   catch (e) {
     if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
     else { sfx.error(); toast(e.message === 'unavailable' ? `${g.title} isn't available to download right now` : /quota|space/i.test(e.message + e.name) ? 'Not enough space on this computer' : `${upd ? 'Update' : 'Download'} failed. Try again.`); console.warn(e); }
@@ -699,6 +714,10 @@ async function afterBoot() {
   const fresh = !disk.installed('ludo');
   await disk.ensureShell();
   if (fresh && disk.installed('ludo')) toast('Ludo is installed on this computer and now works offline');
+  // Updated since last time? One notification each for Ludo and every game, with the release notes a press away.
+  // (Ludo's first install is the welcome, not an update.)
+  announce('ludo', { silent: fresh });
+  GAMES.forEach((g) => announce(g.id));
   await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check));
   refresh();
   if (disk.hasUpdate('ludo')) setTimeout(() => toast('A Ludo update is available in Settings › System'), fresh ? 2600 : 0);
@@ -719,6 +738,7 @@ function setMouse(on) {
   mouseMode = on;
   document.body.classList.toggle('mouse', on);
   if (on) { killSheens(); recommendInput(); }
+  if (noteCur) paintNoteHint();
   else { hoverEl = null; ringDirty = true; paintFocus(); }
 }
 const live = () => state.screen === 'home' && !state.launching;
@@ -772,15 +792,93 @@ function recommendInput() {
 const NOTE_ICONS = {
   input: '<svg viewBox="0 0 48 48"><path d="M15 15h18a8 8 0 0 1 7.7 5.8l2.6 9.4a4.6 4.6 0 0 1-7.9 4.3L31 30H17l-4.4 4.5a4.6 4.6 0 0 1-7.9-4.3l2.6-9.4A8 8 0 0 1 15 15z"/><path d="M15 20v6M12 23h6"/><circle cx="32" cy="20.5" r="1.6" class="f"/><circle cx="36" cy="24.5" r="1.6" class="f"/></svg>',
 };
-let noteTimer;
-function notify({ title, text, icon }) {
-  const n = $('#notice');
-  n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[icon] || ''}</span><span class="nt-copy"><b>${esc(title)}</b><small>${esc(text)}</small></span><i class="nt-time"></i>`;
+NOTE_ICONS.update = '<svg viewBox="0 0 48 48"><path d="M24 9v20M16 21l8 8 8-8"/><path d="M11 31v4a4 4 0 0 0 4 4h18a4 4 0 0 0 4-4v-4"/></svg>';
+
+/* Notices queue up (Ludo and a game can both have updated) and each stays 8 s (12 s with something to open).
+   A notice with `open` shows which button opens it, drawn for whatever the player is using right now:
+   N on a keyboard, Triangle on a PlayStation pad, Y on Xbox, the top face button on anything else, or a
+   click with the mouse. That button (or a click) opens it; the hint redraws if the player switches. */
+let noteTimer, noteCur = null;
+const noteQ = [];
+function notify(o) {
+  noteQ.push(o);
+  if (!noteCur) nextNote();
+}
+function nextNote() {
+  const o = noteCur = noteQ.shift(), n = $('#notice');
+  if (!o) return;
+  const ms = o.open ? 12000 : 8000;
+  n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[o.icon] || ''}</span><span class="nt-copy"><b>${esc(o.title)}</b><small>${esc(o.text)}</small>${o.open ? `<span class="nt-act">${esc(o.action || 'Open')}</span>` : ''}</span><i class="nt-time" style="animation-duration:${ms}ms"></i>`;
+  n.classList.toggle('act', !!o.open);
+  paintNoteHint(true);
   n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); document.body.classList.add('noted');
   sfx.notify();
-  clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.classList.remove('on'); document.body.classList.remove('noted'); }, 8000);
+  clearTimeout(noteTimer); noteTimer = setTimeout(dismissNote, ms);
 }
-$('#notice').addEventListener('click', () => { clearTimeout(noteTimer); $('#notice').classList.remove('on'); document.body.classList.remove('noted'); });
+function dismissNote() {
+  clearTimeout(noteTimer);
+  $('#notice').classList.remove('on'); document.body.classList.remove('noted');
+  noteCur = null;
+  if (noteQ.length) setTimeout(nextNote, 450);
+}
+function openNote() {
+  const o = noteCur; if (!o || !o.open) return false;
+  dismissNote(); sfx.select(); o.open(); return true;
+}
+$('#notice').addEventListener('click', () => { if (!openNote()) dismissNote(); });
+
+// What the player is using: 'mouse', 'key' or a controller kind (dualsense / dualshock / xbox / generic)
+let keyAt = -1e9, via = null;
+addEventListener('keydown', () => { keyAt = performance.now(); }, true);
+const firstPad = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).find(Boolean);
+function inputKind() {
+  if (mouseMode) return 'mouse';
+  const pad = firstPad();
+  if (via === 'pad' && pad) return kindOf(pad.id);
+  if (via === 'key' || !pad) return 'key';
+  return kindOf(pad.id);
+}
+const FACE = {   // the top face button, as printed on each controller
+  dualsense: '<svg viewBox="0 0 24 24"><path class="ps-tri" d="M12 5.2 19.2 17.6H4.8Z"/></svg>',
+  xbox: '<svg viewBox="0 0 24 24"><circle class="xb-y" cx="12" cy="12" r="9.5"/><text x="12" y="16.2">Y</text></svg>',
+  generic: '<svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="3.2" class="on"/><circle cx="5.5" cy="12" r="3.2"/><circle cx="18.5" cy="12" r="3.2"/><circle cx="12" cy="18.5" r="3.2"/></svg>',
+};
+FACE.dualshock = FACE.dualsense;
+function noteHint(k) {
+  if (k === 'mouse') return 'Click <span class="nt-key nt-click"><svg viewBox="0 0 24 24"><rect x="6.5" y="3" width="11" height="18" rx="5.5"/><path d="M12 3v6.5"/><path class="on" d="M12 3a5.5 5.5 0 0 0-5.5 5.5v1H12Z"/></svg></span>';
+  if (k === 'key') return 'Press <kbd class="nt-key nt-kbd">N</kbd>';
+  return `Press <span class="nt-key nt-pad nt-${FACE[k] ? k : 'generic'}">${FACE[k] || FACE.generic}</span>`;
+}
+let hintKind = '';
+function paintNoteHint(force) {
+  const a = $('#notice .nt-act'); if (!a || !noteCur) return;
+  const k = inputKind(); if (!force && k === hintKind) return;
+  hintKind = k;
+  a.innerHTML = `${noteHint(k)}<span>${esc(noteCur.action || 'to open')}</span>`;
+}
+
+/* ---------- Versions and release notes ----------
+   Every install record carries its version (0.1.0-alpha ...) and that release's notes (from releases.json, via
+   ludo.json). The last version each was seen at is kept here; when Ludo or a game comes up on a newer one,
+   a notice says so and opens the release notes. */
+const VKEY = 'ludo.versions';
+const seenV = (() => { try { return JSON.parse(localStorage.getItem(VKEY)) || {}; } catch (e) { return {}; } })();
+const nameOf = (id) => id === 'ludo' ? 'Ludo' : (GAMES.find((g) => g.id === id)?.title || id).replace(/\s*\((alpha|beta)\)\s*$/i, '');
+function announce(id, { silent } = {}) {
+  const m = disk.installed(id); if (!m || seenV[id] === m.version) return;
+  seenV[id] = m.version; try { localStorage.setItem(VKEY, JSON.stringify(seenV)); } catch (e) {}
+  if (silent || !m.release) return;
+  const n = (m.release.notes || []).length;
+  notify({ title: `${nameOf(id)} updated to ${m.version}`, icon: 'update',
+    text: [m.release.title, n ? `${n} change${n > 1 ? 's' : ''} in this update` : ''].filter(Boolean).join(' · '),
+    action: 'for release notes', open: () => releaseNotes(id, m) });
+}
+const fmtDay = (d) => { const t = d && new Date(d + 'T12:00:00Z'); return t && !isNaN(t) ? t.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''; };
+function releaseNotes(id, m = disk.installed(id) || disk.remote(id)) {
+  if (!m || !m.release) { sfx.error(); return toast('No release notes for this version'); }
+  dialog({ title: `${nameOf(id)} ${m.version}`, text: [m.release.title, fmtDay(m.release.date)].filter(Boolean).join(' · '),
+    list: m.release.notes, buttons: [{ label: 'OK' }] });
+}
 $('#powerBtn').addEventListener('click', powerOn);
 
 /* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
@@ -808,12 +906,15 @@ let navT = 0;
 const NAV = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'TabPrev', 'TabNext', 'Home', 'End']);
 function input(key) {
   if (NAV.has(key)) navT = performance.now();
+  via = performance.now() - keyAt < 60 ? 'key' : 'pad';
+  if (noteCur) paintNoteHint();
   const e = { key };
   if (state.screen === 'power') { if (key === 'Enter' || key === ' ') { powerOn(); return true; } return false; }
   if (state.screen === 'setup') return setup.key(key);
   if (acct.open) return acct.key(key);
   if (state.screen === 'game') return quick.open ? quickKey(key) : QUICK_KEYS.has(key) ? (openQuick(), true) : false;
   if (state.screen !== 'home') return false;
+  if ((key === 'Notice' || key === 'n' || key === 'N') && noteCur?.open) return openNote();
   if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
   if (e.key === 'm' || e.key === 'M') { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
@@ -864,7 +965,7 @@ function input(key) {
    Standard-mapping gamepads (Xbox, PlayStation, Switch Pro, most others): D-pad or left stick to move
    (hold to repeat, speeding up), A / Cross to select, B / Circle to go back, LB / RB (L1 / R1) to switch
    tabs, Start / Options to power on. Polled every frame; paused while a game is running in front. */
-const PAD = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', 0: 'Enter', 1: 'Escape', 4: 'TabPrev', 5: 'TabNext', 9: 'Enter', 8: 'Quick' };
+const PAD = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', 0: 'Enter', 1: 'Escape', 3: 'Notice', 4: 'TabPrev', 5: 'TabNext', 9: 'Enter', 8: 'Quick' };
 const REPEAT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const held = new Map();   // key -> { next, n }
 let padSeen = false;

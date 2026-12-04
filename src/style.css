@@ -440,3 +440,20 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
 .ac-guest .su-text b { color: #ffc46b; }
 .ac-tip { margin-top: 16px; }
 @media (max-width: 560px) { .ac-perks { grid-template-columns: 1fr; } }
+
+/* Update notices: the button that opens the release notes, drawn for the current input */
+.nt-act { display: flex; align-items: center; gap: 7px; margin-top: 10px; font-size: 12.5px; color: rgba(255,255,255,.62); }
+.nt-act > span { color: rgba(255,255,255,.62); }
+.nt-key { flex: none; display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); }
+.nt-key svg { width: 20px; height: 20px; fill: none; stroke: #fff; stroke-width: 1.8; stroke-linejoin: round; }
+.nt-kbd { width: auto; min-width: 24px; height: 22px; margin: 0; padding: 0 7px; border-radius: 6px; border: 0; font: 600 12px Inter, sans-serif; color: #fff; border-bottom: 2px solid rgba(255,255,255,.25); }
+.nt-key .ps-tri { stroke: #3ed1a1; stroke-width: 2; }
+.nt-key .xb-y { fill: #f5c518; stroke: none; }
+.nt-key text { fill: #111; stroke: none; font: 700 12px Inter, sans-serif; text-anchor: middle; }
+.nt-generic svg circle { stroke-width: 1.5; }
+.nt-key .on { fill: #fff; }
+.nt-click { border-radius: 7px; }
+.dlg-notes { margin: calc(1.2 * var(--u)) 0 0; padding: 0 calc(.6 * var(--u)) 0 calc(1.6 * var(--u)); max-height: min(44vh, calc(34 * var(--u))); overflow-y: auto; color: rgba(255,255,255,.82);
+  font-size: max(13px, calc(1.35 * var(--u))); line-height: 1.5; scrollbar-width: thin; }
+.dlg-notes li { margin-top: calc(.55 * var(--u)); }
+.dlg-notes li::marker { color: rgba(255,255,255,.4); }

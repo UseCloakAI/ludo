@@ -1,0 +1,21 @@
+{
+  "name": "Ludo",
+  "unreleased": { "notes": [] },
+  "releases": [
+    {
+      "version": "0.1.0-alpha",
+      "date": "2026-12-04",
+      "title": "First alpha",
+      "notes": [
+        "Version numbers: Ludo and every game now show a clear version, starting at 0.1.0-alpha.",
+        "Update notifications: when Ludo or a game updates, a notification shows the new version. Open it for the full release notes.",
+        "Release notes are in Settings › System › What’s New, and in a game’s ••• menu.",
+        "Ludo account: sign in or create one with a username and password. Email is optional.",
+        "Everything installs to this computer and runs offline. Updates only install when you choose.",
+        "Controller setup for DualSense, DualShock 4, Xbox and other controllers, with DualSense haptics and light bar.",
+        "Quick menu in games: hold Create / Share / View to get back to Ludo.",
+        "Move your Vela Keys save to Ludo from the game’s own page."
+      ]
+    }
+  ]
+}
