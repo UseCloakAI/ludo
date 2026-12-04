@@ -3,6 +3,7 @@
    is live: Update Ludo installs the new version, Storage deletes games, Sound changes the mix, and so on. */
 import * as disk from './disk.js';
 import { account, signOut } from './account.js';
+import { haptics } from './haptics.js';
 
 const I = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const ICON = {
@@ -108,16 +109,17 @@ export function createSettings(ctx) {
         ...pads().map((p) => ({ label: p.name, value: () => 'Connected' })),
         ...(pads().length ? [] : [{ label: 'No controller connected', sub: 'Connect one with a cable or Bluetooth, then press any button.' }]),
         { label: 'Test Vibration', value: () => '', run: rumble },
-        { label: 'Menu Haptics', sub: 'A light click as you move around Ludo with a controller.', toggle: () => prefs.menuHaptics !== false, set: (v) => { prefs.menuHaptics = v; } },
+        { label: 'Menu Haptics', sub: 'DualSense only: a light click as you move around Ludo.', toggle: () => prefs.menuHaptics !== false, set: (v) => { prefs.menuHaptics = v; } },
         { label: 'Notification Vibration', sub: 'A buzz for notifications. Critical announcements buzz hard.', toggle: () => prefs.noticeHaptics !== false, set: (v) => { prefs.noticeHaptics = v; } },
       ] }] },
   ];
   const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean)
     .map((p) => ({ p, name: p.id.replace(/\s*\(.*\)\s*/g, '').trim() || 'Controller' }));
+  // through haptics.js: the DualSense over WebHID, everything else through the Gamepad API
   function rumble() {
-    const p = pads().find((x) => x.p.vibrationActuator);
-    if (!p) { sfx.error(); return toast('No controller with vibration connected'); }
-    p.p.vibrationActuator.playEffect('dual-rumble', { duration: 260, strongMagnitude: .7, weakMagnitude: .5 }).catch(() => {});
+    if (haptics.test()) return;
+    sfx.error();
+    toast(haptics.dualsenseConnected() ? 'Pair your DualSense for vibration: turn Ludo off and on with it connected, and follow controller setup' : 'No controller with vibration connected');
   }
   async function testNet() {
     if (!disk.online()) { S.net = 'Not Connected'; sfx.netDone(false); return render(); }

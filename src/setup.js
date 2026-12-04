@@ -96,9 +96,9 @@ export function createSetup({ el, sfx, toast }) {
   }
   async function next(k) {
     if (k === 'dualsense' && !(await ds.paired())) return ds.supported ? dsIntro() : dsUnsupported();
-    hapticsStep();
+    finish();   // menu haptics are DualSense-only and asked in its walk-through (dsDone)
   }
-  // menu haptics: on by default, one press to turn off (Settings › Controllers has it too)
+  // menu haptics (DualSense, while setup has it open): on by default, one press to turn off (Settings › Controllers has it too)
   function hapticsStep() {
     if (S.ctl) haptics.via('setup', (pat) => { const [, d, s, w] = pat[0]; S && S.ctl && S.ctl.rumble(Math.round(s * 255), Math.round(w * 255), d); return true; });
     const set = (v) => { prefs.menuHaptics = v; try { save(); } catch (e) {} };
