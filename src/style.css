@@ -72,7 +72,7 @@ body.lit #ambient { opacity: 1; }
 @property --spin { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 #cursor { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .25s ease; will-change: transform, width, height; }
 #cursor.on { opacity: 1; }
-#cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2.5px;
+#cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2px; /* set in app.js */
   background: conic-gradient(from var(--spin), #fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);

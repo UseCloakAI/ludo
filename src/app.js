@@ -174,7 +174,11 @@ let placed = false, last = performance.now();
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (curEl && state.screen === 'home') {
-    const r = curEl.getBoundingClientRect(), o = .4 * vw();
+    const r = curEl.getBoundingClientRect(), u = vw();
+    // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
+    // item's radius plus that offset, so its corners stay concentric with the item's at any size
+    const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
+    cursor.firstElementChild.style.padding = stroke + 'px';
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; }
     const k = 1 - Math.exp(-dt * 12);
