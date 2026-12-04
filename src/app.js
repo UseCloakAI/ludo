@@ -322,32 +322,6 @@ function follow(now) {
 }
 loop(follow);
 
-// Sheen: transparent highlight sweeping across the ::after of an item. Each sweep is tracked so the next
-// move can fade any sweep still on screen out quickly (from wherever it is) before the new one starts.
-const active = new Map(); // el -> Animation
-const sheenTarget = (el) => el.classList.contains('tile') ? el.querySelector('.art') : el.classList.contains('card') ? el.querySelector('.bg') : el;
-function killSheens() {
-  for (const [t, anim] of active) {
-    const cs = getComputedStyle(t, '::after');
-    const from = { opacity: cs.opacity, transform: cs.transform };
-    anim.cancel();
-    t.animate([from, { opacity: 0, transform: from.transform }], { pseudoElement: '::after', duration: 140, easing: 'ease-out' });
-  }
-  active.clear();
-}
-// PS5-style: one soft, wide diagonal glint that glides across the item once
-function sheen(el, dir, dur, delay = 0) {
-  const t = el && sheenTarget(el); if (!t || prefs.reduceMotion) return;
-  const anim = t.animate([
-    { opacity: 0, transform: `translateX(${-dir * 110}%)` },
-    { opacity: 1, offset: .25 },
-    { opacity: 1, offset: .7 },
-    { opacity: 0, transform: `translateX(${dir * 110}%)` },
-  ], { pseudoElement: '::after', duration: dur, delay, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'backwards' });
-  active.set(t, anim);
-  anim.onfinish = () => active.get(t) === anim && active.delete(t);
-}
-
 // In the game row the focused slot stays put while the row slides, so there's no travel to follow:
 // give the ring one smooth lean toward the move and ease it back (no bounce).
 function moveCursor(from, to) {
@@ -359,11 +333,6 @@ function moveCursor(from, to) {
       { translate: '0 0', scale: '1 1', opacity: 1 },
     ], { duration: 380, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
-  // the glint only follows a real move from one item to another (a key or the pad), never focus that just
-  // lands somewhere (opening a page, closing a dialog, a list re-rendering)
-  if (!(from && to && performance.now() - navT < 250)) return;
-  killSheens();
-  sheen(to, 1, 820, 90);
 }
 
 function paintFocus() {
@@ -523,13 +492,12 @@ function launch(it) {
 function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching'); }
 
 // Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
-// and a sheen passes over it. Smooth ease, no bounce.
+// Smooth ease, no bounce.
 function pressFx() {
   const el = focusedEl(); if (!el) return;
   el.animate([{ scale: '1' }, { scale: '.94', offset: .3 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)' });
   cursor.firstElementChild.animate([{ scale: '1', filter: 'brightness(1)' }, { scale: '.955', filter: 'brightness(1.6)', offset: .3 }, { scale: '1', filter: 'brightness(1)' }],
     { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', composite: 'add' });
-  killSheens();
 }
 // At the end of a row or section: a short lean against the edge, then back.
 function nudge(x, y) {
@@ -752,8 +720,7 @@ addEventListener('online', refresh); addEventListener('offline', refresh);
 
 /* ---------- Mouse ----------
    Ludo is built around the selector, but if someone picks up a mouse (or touches the screen) the selector
-   fades away and the interface becomes a pointer UI: items lift and light up under the pointer with the
-   same sheen, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
+   fades away and the interface becomes a pointer UI: items lift and light up under the pointer, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
    right click goes back. The first key or controller press brings the selector straight back. Once a day,
    switching to the mouse shows a notice recommending a keyboard or controller. */
 let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0, wheelT = 0;
@@ -761,7 +728,7 @@ function setMouse(on) {
   if (on === mouseMode) return;
   mouseMode = on;
   document.body.classList.toggle('mouse', on);
-  if (on) { killSheens(); recommendInput(); }
+  if (on) recommendInput();
   if (noteCur) paintNoteHint();
   else { hoverEl = null; ringDirty = true; paintFocus(); }
 }
@@ -775,7 +742,7 @@ addEventListener('pointermove', (e) => {
 }, { passive: true });
 addEventListener('pointerdown', () => { if (live()) setMouse(true); }, true);
 
-// hover: a light tick and the sheen, once per item
+// hover: a light tick, once per item
 const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back';
 document.addEventListener('pointerover', (e) => {
   if (!mouseMode || !live()) return;
@@ -783,7 +750,6 @@ document.addEventListener('pointerover', (e) => {
   if (!el || el === hoverEl) return;
   hoverEl = el;
   const t = performance.now(); if (t - hoverT > 45) sfx.hover(); hoverT = t;
-  if (!el.matches('.tab, .gear, .pg-back')) { killSheens(); sheen(el, 1, 620); }
 });
 document.addEventListener('pointerout', (e) => { if (hoverEl && !hoverEl.contains(e.relatedTarget)) hoverEl = null; });
 

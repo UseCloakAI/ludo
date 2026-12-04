@@ -10,7 +10,8 @@
       "title": "Instant announcements",
       "notes": [
         "Announcements now arrive the moment they’re sent, instead of up to a minute and a half later.",
-        "Account menu: the highlighted row now lines up with the others instead of growing past them."
+        "Account menu: the highlighted row now lines up with the others instead of growing past them.",
+        "Selected items no longer flash a shine as you move between them."
       ]
     },
     {

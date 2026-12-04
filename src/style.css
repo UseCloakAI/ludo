@@ -94,10 +94,6 @@ body.mouse .avatar { cursor: pointer; } body.mouse .avatar:hover { box-shadow: 0
   animation: spin-ring 4s linear infinite; will-change: transform; }
 @keyframes spin-ring { to { rotate: 360deg; } }
 
-/* Sheen: a soft transparent highlight that sweeps across the item you leave and the one you land on */
-.tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
-  background: linear-gradient(110deg, transparent 32%, rgba(255,255,255,.07) 42%, rgba(255,255,255,.22) 49%, rgba(255,255,255,.3) 50%, rgba(255,255,255,.22) 51%, rgba(255,255,255,.07) 58%, transparent 68%); mix-blend-mode: screen; }
-/* Sheen motion is driven from app.js (Web Animations on ::after) so a new sweep can fade the previous one out fast. */
 .tile.dim { opacity: .55; }
 .tile .badge { display: none; }
 .tile .bar { position: absolute; left: 12%; right: 12%; bottom: calc(-.55 * var(--u)); height: 2px; border-radius: 2px; background: rgba(255,255,255,.75); }
