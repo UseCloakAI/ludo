@@ -5,6 +5,7 @@ import { createSettings, prefs } from './settings.js';
 import { createShop, GEAR } from './shop.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
+import { haptics } from './haptics.js';
 import { createSetup, kindOf, padName } from './setup.js';
 
 const $ = (s) => document.querySelector(s);
@@ -809,6 +810,7 @@ function nextNote() {
   paintNoteHint(true);
   n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); document.body.classList.add('noted');
   o.sev ? sfx.announce(o.sev) : sfx.notify();
+  haptics.notice(o.sev || (o.icon === 'update' ? 'update' : 'general'));
   clearTimeout(noteTimer); noteTimer = setTimeout(dismissNote, ms);
 }
 function dismissNote() {
@@ -857,8 +859,9 @@ function paintNoteHint(force) {
    whole message. Critical ones jump the queue, stay 20 s and show over a running game too. ---------- */
 NOTE_ICONS.info = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><path d="M24 22v11"/><circle cx="24" cy="15.5" r="1.8" class="f"/></svg>';
 NOTE_ICONS.general = '<svg viewBox="0 0 48 48"><path d="M8 20v8a2 2 0 0 0 2 2h5l14 8V10l-14 8h-5a2 2 0 0 0-2 2z"/><path d="M35 18c2 1.6 3 3.6 3 6s-1 4.4-3 6"/></svg>';
+NOTE_ICONS.status = '<svg viewBox="0 0 48 48"><path d="M5 25h8l4-9 6 18 5-13 3 4h12"/></svg>';
 NOTE_ICONS.critical = '<svg viewBox="0 0 48 48"><path d="M24 7L43 40H5z"/><path d="M24 19v10"/><circle cx="24" cy="34.5" r="1.6" class="f"/></svg>';
-const SEV_NAME = { info: 'Heads up', general: 'Announcement', critical: 'Critical' };
+const SEV_NAME = { info: 'Heads up', general: 'Announcement', status: 'Status update', critical: 'Critical' };
 let news = null;
 function showAnnouncement(a) {
   const sev = SEV_NAME[a.severity] ? a.severity : 'general';
@@ -1018,8 +1021,8 @@ function pollPads(t) {
   else {
     down.forEach((k) => {
       const h = held.get(k);
-      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); input(k); }                       // first press
-      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); input(k); }   // hold: repeat, speeding up
+      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); haptics.fromPad(); input(k); }                       // first press
+      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); haptics.fromPad(); input(k); }   // hold: repeat, speeding up
     });
   }
   for (const k of [...held.keys()]) if (!down.has(k)) held.delete(k);
@@ -1092,6 +1095,14 @@ function quickKey(k) {
   return true;
 }
 const toGame = (m) => { try { gframe.contentWindow.postMessage({ ludo: m }, '*'); } catch (e) {} };
+// Notice haptics while a game has the DualSense over WebHID (the Gamepad API goes quiet then): play the
+// pattern through the game's driver, low motor left, high motor right.
+haptics.via('game', (pat) => {
+  const P = state.screen === 'game' && gframe && gframe.contentWindow && gframe.contentWindow.LT_PAD;
+  if (!P || !P.paired) return false;
+  pat.forEach(([t, d, s, w]) => { const hi = w > s; P.tap({ f: hi ? 170 : 85, f1: hi ? 240 : 120, a: Math.min(1, Math.max(s, w) * 0.85), dur: d / 1000, pan: hi ? 0.6 : -0.6, delay: t / 1000 }); });
+  return true;
+});
 // Haptics: through the game's own DualSense driver when it has the pad over WebHID, otherwise the Gamepad API.
 function haptic(open) {
   try {

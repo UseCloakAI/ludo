@@ -816,10 +816,10 @@ export class MetaPS5AudioEngine {
         this.playCrystallineSparkle(NOTES.G5, t + 0.44, 0.7, 0.34, 0.045);
       }
 
-      // 28. Announcement: Critical ~2.1s. Weight first: a felt sub thump and a damped low knock. Then the
+      // 28. Announcement: Status ~2.1s. Weight first: a felt sub thump and a damped low knock. Then the
       // Lydian A against Eb (the tritone) struck twice, the second harder and later, with a dark mallet under
       // it. It doesn't resolve home: it settles on a muted D4 / Bb3 so it reads "stop and read this".
-      announce_critical(t) {
+      announce_status(t) {
         const sub = this.ctx.createOscillator();
         const sg = this.ctx.createGain();
         sub.type = 'sine';
@@ -850,6 +850,44 @@ export class MetaPS5AudioEngine {
         lp.connect(this.inputBus);
         this.playModalTone(NOTES.D4, t + 0.6, 1.25, { gain: 0.12, pan: -0.08, pitchDropCents: 16, woodiness: 0.85, dest: lp });
         this.playModalTone(NOTES.Bb3, t + 0.615, 1.35, { gain: 0.11, pan: 0.08, pitchDropCents: 16, woodiness: 0.9, dest: lp });
+      }
+
+      // 29. Announcement: Critical ~2.6s. An alert, not a buzzer: three calls of a glass two-note figure
+      // (A5 down to Eb5, the tritone) that come faster and louder each time, each over a soft sub pulse, so
+      // it reads as "something's happening" by rhythm and repetition rather than by grit. Everything is
+      // sine / modal glass under a 4.2 kHz lowpass. Ends on an Eb4 + A4 hold that pulses (7 Hz) and never
+      // resolves, so the urgency hangs until the player reads the notice.
+      announce_critical(t) {
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass'; lp.frequency.value = 4200; lp.Q.value = 0.5;
+        lp.connect(this.inputBus);
+        const calls = [{ d: 0.0, g: 0.11, gap: 0.12 }, { d: 0.46, g: 0.13, gap: 0.105 }, { d: 0.84, g: 0.155, gap: 0.09 }];
+        calls.forEach((c, i) => {
+          const pan = i === 1 ? 0.22 : -0.18;
+          // soft sub pulse under each call
+          const sub = this.ctx.createOscillator(), sg = this.ctx.createGain();
+          sub.type = 'sine'; sub.frequency.setValueAtTime(NOTES.Eb2 * 1.06, t + c.d); sub.frequency.exponentialRampToValueAtTime(NOTES.Eb2, t + c.d + 0.15);
+          sg.gain.setValueAtTime(0.0001, t + c.d); sg.gain.linearRampToValueAtTime(0.16 + i * 0.04, t + c.d + 0.02); sg.gain.exponentialRampToValueAtTime(0.0001, t + c.d + 0.36);
+          sub.connect(sg); sg.connect(this.inputBus); sub.start(t + c.d); sub.stop(t + c.d + 0.4);
+          this.playMalletTap(400, t + c.d, { gain: 0.09 + i * 0.02, noiseFreq: 3000, pan, duration: 0.0035, dest: lp });
+          this.playModalTone(NOTES.A5, t + c.d, 0.26, { gain: c.g, pan, pitchDropCents: 30, crystal: true, dest: lp });
+          this.playMalletTap(360, t + c.d + c.gap, { gain: 0.08 + i * 0.02, noiseFreq: 2600, pan: -pan, duration: 0.0035, dest: lp });
+          this.playModalTone(NOTES.Eb5, t + c.d + c.gap, 0.34, { gain: c.g * 0.95, pan: -pan, pitchDropCents: 30, crystal: true, dest: lp });
+        });
+        // the hold: Eb4 + A4, pulsing like a slow alarm light
+        const h = t + 1.12, trem = this.ctx.createGain(), lfo = this.ctx.createOscillator(), depth = this.ctx.createGain();
+        trem.gain.value = 0.75; lfo.type = 'sine'; lfo.frequency.value = 7; depth.gain.value = 0.25;
+        lfo.connect(depth); depth.connect(trem.gain); trem.connect(lp);
+        lfo.start(h); lfo.stop(h + 1.6);
+        [[NOTES.Eb4, -0.25, 0.1], [NOTES.A4, 0.25, 0.085], [NOTES.Eb5, 0, 0.035]].forEach(([f, pan, g]) => {
+          const o = this.ctx.createOscillator(), og = this.ctx.createGain(), pn = this._panner(pan);
+          o.type = 'sine'; o.frequency.value = f;
+          og.gain.setValueAtTime(0.0001, h); og.gain.linearRampToValueAtTime(g, h + 0.05); og.gain.setTargetAtTime(g * 0.7, h + 0.3, 0.3); og.gain.exponentialRampToValueAtTime(0.0001, h + 1.5);
+          o.connect(og); og.connect(pn); pn.connect(trem); o.start(h); o.stop(h + 1.55);
+        });
+        this.playModalTone(NOTES.Eb4, h, 0.9, { gain: 0.12, pan: -0.2, pitchDropCents: 24, woodiness: 0.8, dest: lp });
+        this.playModalTone(NOTES.A4, h + 0.012, 0.95, { gain: 0.11, pan: 0.2, pitchDropCents: 24, woodiness: 0.7, dest: lp });
+        this.playAirSwell(t + 0.8, 1.6, { attackRatio: 0.2, gain: 0.045, freqStart: 900, freqPeak: 2600, freqEnd: 600, panOffset: 0.45 });
       }
     }
 

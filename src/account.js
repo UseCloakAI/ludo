@@ -93,6 +93,7 @@ const ICO = {
 export const SEVERITY = [
   { id: 'general', label: 'General announcement' },
   { id: 'info', label: 'Informational warning' },
+  { id: 'status', label: 'Status update' },
   { id: 'critical', label: 'Critical' },
 ];
 const SEV_LABELS = SEVERITY.map((x) => x.label);

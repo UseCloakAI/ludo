@@ -468,6 +468,9 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
 /* Admin announcements: the notice takes the type's colour */
 #notice.sev-info .nt-ico { background: linear-gradient(145deg, #f2b544, #d27a1e); }
 #notice.sev-general .nt-ico { background: linear-gradient(145deg, #3b6cff, #6a3bd1); }
+#notice.sev-status .nt-ico { background: linear-gradient(145deg, #2ec4d6, #1d6fa8); }
+#notice.sev-status { box-shadow: inset 3px 0 0 #2ec4d6, 0 18px 40px rgba(0,0,0,.45); }
+#notice.sev-status .nt-time { background: rgba(46,196,214,.7); }
 #notice.sev-critical .nt-ico { background: linear-gradient(145deg, #ff5a5f, #b3122a); }
 #notice.sev-info { box-shadow: inset 3px 0 0 #f2b544, 0 18px 40px rgba(0,0,0,.45); }
 #notice.sev-critical { box-shadow: inset 3px 0 0 #ff5a5f, 0 0 0 1px rgba(255,90,95,.45), 0 18px 40px rgba(0,0,0,.5); }
