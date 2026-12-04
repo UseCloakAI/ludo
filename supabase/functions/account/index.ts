@@ -29,6 +29,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status);
 
+const SEVERITIES = ["info", "general", "critical"];
 const USER_RE = /^[a-z0-9_]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normUser = (u: unknown) => String(u ?? "").trim().toLowerCase();
@@ -65,7 +66,8 @@ async function me(id: string) {
   const e = u?.user?.email;
   const masked = isPlaceholder(e) ? null : e!.replace(/^(.)(.*)(@.*)$/, (_m, a, b, c) => a + "•".repeat(Math.min(6, Math.max(2, b.length))) + c);
   const { data: qs } = await admin.rpc("ludo_questions", { p_username: p.username });
-  return { ...p, email: masked, questions: qs || [] };
+  const { data: isAdmin } = await admin.rpc("ludo_is_admin", { p_user: id });
+  return { ...p, email: masked, questions: qs || [], admin: !!isAdmin };
 }
 async function caller(req: Request) {
   const tok = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
@@ -159,6 +161,32 @@ Deno.serve(async (req) => {
           if (e && !isPlaceholder(e)) await anon().auth.resetPasswordForEmail(e, REDIRECTS.some((r) => r.test(redirect)) ? { redirectTo: redirect } : {});
         }
         return json({ ok: true });   // the same answer either way
+      }
+
+      // ---- admins only: announcements (checked here, on the server, against ludo_private.admins) ----
+      case "announce": case "announcements": case "withdraw": {
+        const user = await caller(req);
+        if (!user) return fail("Sign in again.", 401);
+        const { data: ok } = await admin.rpc("ludo_is_admin", { p_user: user.id });
+        if (!ok) return fail("Only Ludo admins can do that.", 403);
+        if (b.action === "announce") {
+          const severity = String(b.severity ?? "");
+          const title = String(b.title ?? "").trim(), body = String(b.body ?? "").trim();
+          if (!SEVERITIES.includes(severity)) return fail("Pick a type: info, general or critical.");
+          if (!title || title.length > 80) return fail("Give it a title (80 characters at most).");
+          if (body.length > 500) return fail("Keep the message under 500 characters.");
+          const hours = Number(b.hours) || 0;
+          const expires_at = hours > 0 ? new Date(Date.now() + Math.min(hours, 336) * 3600e3).toISOString() : null;
+          const { data, error } = await admin.from("announcements").insert({ severity, title, body, author: user.id, expires_at }).select("id, severity, title, body, created_at, expires_at").single();
+          if (error) throw error;
+          return json({ announcement: data });
+        }
+        if (b.action === "withdraw") {
+          const { error } = await admin.from("announcements").update({ withdrawn: true }).eq("id", Number(b.id));
+          if (error) throw error;
+        }
+        const { data: list } = await admin.from("announcements").select("id, severity, title, body, created_at, expires_at, withdrawn").order("created_at", { ascending: false }).limit(20);
+        return json({ announcements: list || [] });
       }
 
       // ---- signed in ----

@@ -1,6 +1,10 @@
 {
   "name": "Ludo",
-  "unreleased": { "notes": [] },
+  "unreleased": {
+    "notes": [
+      "Announcements: news from the Ludo team now pops up as a notice, marked as a heads-up, an announcement or critical, each with its own sound. Open one to read all of it."
+    ]
+  },
   "releases": [
     {
       "version": "0.1.0-alpha",

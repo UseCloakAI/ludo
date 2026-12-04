@@ -35,6 +35,8 @@ export const sfx = {
   open() { play('control_open'); },
   close() { play('control_close'); },
   notify() { play('notification'); },
+  // admin announcements: 'info' | 'general' | 'critical'
+  announce(sev) { play('announce_' + (sev === 'critical' || sev === 'info' ? sev : 'general')); },
   pad() { play('controller_connect'); },
   // Settings > Network > Test Internet Connection
   netStart() { this.netStop(); play('net_test_pulse'); netTimer = setInterval(() => play('net_test_pulse'), 2400); },

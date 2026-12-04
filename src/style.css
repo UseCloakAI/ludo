@@ -457,3 +457,12 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
   font-size: max(13px, calc(1.35 * var(--u))); line-height: 1.5; scrollbar-width: thin; }
 .dlg-notes li { margin-top: calc(.55 * var(--u)); }
 .dlg-notes li::marker { color: rgba(255,255,255,.4); }
+
+/* Admin announcements: the notice takes the type's colour */
+#notice.sev-info .nt-ico { background: linear-gradient(145deg, #f2b544, #d27a1e); }
+#notice.sev-general .nt-ico { background: linear-gradient(145deg, #3b6cff, #6a3bd1); }
+#notice.sev-critical .nt-ico { background: linear-gradient(145deg, #ff5a5f, #b3122a); }
+#notice.sev-info { box-shadow: inset 3px 0 0 #f2b544, 0 18px 40px rgba(0,0,0,.45); }
+#notice.sev-critical { box-shadow: inset 3px 0 0 #ff5a5f, 0 0 0 1px rgba(255,90,95,.45), 0 18px 40px rgba(0,0,0,.5); }
+#notice.sev-info .nt-time { background: rgba(242,181,68,.7); }
+#notice.sev-critical .nt-time { background: rgba(255,90,95,.8); }
