@@ -499,7 +499,7 @@ function activate() {
     sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus();
   }
   if (state.zone === 'tabs') {
-    if (top[state.tabFocus] === gear) { sfx.select(); return settings.open(); }
+    if (top[state.tabFocus] === gear) { sfx.open(); return settings.open(); }
     sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
   }
   if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
@@ -565,7 +565,7 @@ const ctxBase = {
 };
 const settings = createSettings({ ...ctxBase, el: $('#settings') });
 const shop = createShop({ ...ctxBase, el: $('#store') });
-gear.addEventListener('click', () => { if (!page()) { sfx.select(); settings.open(); } });
+gear.addEventListener('click', () => { if (!page()) { sfx.open(); settings.open(); } });
 
 // Dialog: a small card over everything with a title, a line of text and a row of buttons.
 const dlg = { open: false, i: 0, el: $('#dialog'), buttons: [] };
@@ -594,7 +594,7 @@ async function download(g) {
   const upd = !!disk.installed(g.id);
   toast(`${upd ? 'Updating' : 'Downloading'} ${g.title}`);
   refresh();
-  try { await disk.install(g.id); sfx.section(1); toast(`${g.title} is ${upd ? 'up to date' : 'ready to play'}`); frameFor = null; }
+  try { await disk.install(g.id); sfx.notify(); toast(`${g.title} is ${upd ? 'up to date' : 'ready to play'}`); frameFor = null; }
   catch (e) {
     if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
     else { sfx.error(); toast(e.message === 'unavailable' ? `${g.title} isn't available to download right now` : /quota|space/i.test(e.message + e.name) ? 'Not enough space on this computer' : `${upd ? 'Update' : 'Download'} failed. Try again.`); console.warn(e); }
@@ -610,7 +610,7 @@ async function updateLudo() {
   catch (e) { sfx.error(); return toast(e.message === 'cancelled' ? 'Update cancelled' : 'Ludo couldn’t update. Try again.'); }
   dialog({ title: 'Update installed', text: 'Restart Ludo to finish.', buttons: [{ label: 'Restart Now', run: restart }, { label: 'Later' }] });
 }
-function restart() { const f = $('#fade'); f.style.background = '#050506'; f.classList.add('on'); setTimeout(() => location.reload(), 700); }
+function restart() { sfx.powerOff(); const f = $('#fade'); f.style.background = '#050506'; f.classList.add('on'); setTimeout(() => location.reload(), 1400); }
 
 // Something was installed, removed or progressed: refresh the row, tile bars, hero buttons and the gear badge.
 let lastRow = '';
@@ -725,7 +725,7 @@ function notify({ title, text, icon }) {
   const n = $('#notice');
   n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[icon] || ''}</span><span class="nt-copy"><b>${esc(title)}</b><small>${esc(text)}</small></span><i class="nt-time"></i>`;
   n.classList.remove('on'); void n.offsetWidth; n.classList.add('on');
-  sfx.section(1);
+  sfx.notify();
   clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), 8000);
 }
 $('#notice').addEventListener('click', () => { clearTimeout(noteTimer); $('#notice').classList.remove('on'); });
@@ -829,6 +829,7 @@ function pollPads(t) {
 }
 requestAnimationFrame(pollPads);
 addEventListener('gamepadconnected', (e) => {
+  if (state.screen === 'home') sfx.pad();
   if (!padSeen && state.screen === 'home') toast('Controller connected');
   padSeen = true; document.body.classList.add('pad');
 });

@@ -106,11 +106,13 @@ export function createSettings(ctx) {
     p.p.vibrationActuator.playEffect('dual-rumble', { duration: 260, strongMagnitude: .7, weakMagnitude: .5 }).catch(() => {});
   }
   async function testNet() {
-    if (!disk.online()) { S.net = 'Not Connected'; return render(); }
-    S.net = 'Testing…'; render();
-    const t = performance.now();
-    try { await fetch('ludo.json?t=' + Date.now(), { cache: 'no-store' }); S.net = `Connected · ${Math.round(performance.now() - t)} ms`; }
+    if (!disk.online()) { S.net = 'Not Connected'; sfx.netDone(false); return render(); }
+    S.net = 'Testing…'; render(); sfx.netStart();
+    const t = performance.now(), wait = new Promise((r) => setTimeout(r, 2400));
+    let ok = false;
+    try { const r = await fetch('ludo.json?t=' + Date.now(), { cache: 'no-store' }); ok = r.ok; S.net = ok ? `Connected · ${Math.round(performance.now() - t)} ms` : 'Failed'; }
     catch (e) { S.net = 'Failed'; }
+    await wait; sfx.netDone(ok);
     render();
   }
   async function info() {
@@ -215,7 +217,7 @@ export function createSettings(ctx) {
       const n = cats.length;
       if (k === 'ArrowDown' || k === 'ArrowUp') { const d = k === 'ArrowDown' ? 1 : -1, j = S.cat + d; if (j < 0 || j >= n) return mv.bump(0, d); S.cat = j; mv.dir(0, d); sfx.move(d); render(); }
       else if (k === 'Enter' || k === ' ' || k === 'ArrowRight') enter();
-      else if (back) { sfx.back(); close(); }
+      else if (back) { sfx.close(); close(); }
       else return false;
       return true;
     }
@@ -250,6 +252,6 @@ export function createSettings(ctx) {
   addEventListener('online', () => S.open && render()); addEventListener('offline', () => S.open && render());
   addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
   // Mouse: the back button / right click goes up one screen at a time
-  function back() { sfx.back(); if (S.level) { S.level = 0; render(); } else close(); }
+  function back() { if (S.level) { sfx.back(); S.level = 0; render(); } else { sfx.close(); close(); } }
   return { open, close, key, focused, targetRect, render, back, get level() { return S.level; }, get isOpen() { return S.open; } };
 }
