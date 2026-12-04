@@ -34,7 +34,7 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 @keyframes wordIn { to { opacity: .9; transform: none; } }
 
 /* Home — sized in --u (1/100 of the largest 16:9 box that fits), stacked in flow so nothing overlaps at any aspect ratio */
-#home { --u: min(1vw, 1.7778vh); --pad: calc(8.9 * var(--u)); --t: calc(5.5 * var(--u)); --ts: calc(9.2 * var(--u)); --gap: calc(.62 * var(--u));
+#home, #store { --u: min(1vw, 1.7778vh); --pad: calc(8.9 * var(--u)); --t: calc(5.5 * var(--u)); --ts: calc(9.2 * var(--u)); --gap: calc(.62 * var(--u));
   /* Radii scale with tile size (11%), and the ring is concentric: its radius = tile radius + its offset */
   --rt: calc(var(--t) * .11); --rs: calc(var(--ts) * .11); --ro: calc(.4 * var(--u)); font-weight: 300; }
 .keyart { position: absolute; right: 0; top: 0; width: calc(62 * var(--u)); height: 100%; pointer-events: none;
@@ -43,7 +43,12 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 .keyart.swap { opacity: 0; }
 .keyart svg { position: absolute; right: calc(-4 * var(--u)); top: 6vh; width: calc(64 * var(--u)); height: 88vh; }
 
-#home { display: flex; flex-direction: column; padding-bottom: calc(2.5 * var(--u)); overflow: hidden; }
+#home, #store { display: flex; flex-direction: column; padding-bottom: calc(2.5 * var(--u)); overflow: hidden; }
+/* The Store is the home screen's layout over the same background; home fades out under it */
+#store.page { background: none; transform: none; font-weight: 300; }
+#home { transition: opacity .3s ease; }
+body.instore #home { opacity: 0; pointer-events: none; }
+#store .pg-note { margin: 0; }
 .top { position: relative; z-index: 1; margin: calc(2.4 * var(--u)) calc(4.4 * var(--u)) 0 calc(4.8 * var(--u)); display: flex; justify-content: space-between; align-items: center; }
 .tabs { display: flex; gap: calc(2.4 * var(--u)); }
 .tab { font-size: max(16px, calc(1.72 * var(--u))); font-weight: 300; color: rgba(255,255,255,.55); padding: 2px 0; transition: color .25s ease, text-shadow .25s ease; }
@@ -85,7 +90,7 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 @keyframes spin-ring { to { rotate: 360deg; } }
 
 /* Sheen: a soft transparent highlight that sweeps across the item you leave and the one you land on */
-.tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after, .shop-card::after { content: ""; position: absolute; top: -10%; bottom: -10%; left: 20%; width: 60%; pointer-events: none; opacity: 0;
+.tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after { content: ""; position: absolute; top: -10%; bottom: -10%; left: 20%; width: 60%; pointer-events: none; opacity: 0;
   background: linear-gradient(90deg, transparent, rgba(255,255,255,.3) 50%, transparent); transform: skewX(-14deg); }
 /* Sheen motion is driven from app.js (Web Animations on ::after) so a new sweep can fade the previous one out fast. */
 .tile.dim { opacity: .55; }
@@ -137,7 +142,7 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 
 /* Portrait screens: larger unit so tiles and cards stay readable; everything still stacks in flow */
 @media (max-aspect-ratio: 1/1) {
-  #home { --u: min(2.3vw, 1.7778vh); }
+  #home, #store { --u: min(2.3vw, 1.7778vh); }
   #home .status .ico { display: none; }
   /* Key art sits in the open space between the row and the hero, faded so text over it stays legible */
   .keyart { width: 100vw; height: 46vh; top: 22vh; opacity: .22; -webkit-mask-image: radial-gradient(closest-side, #000 55%, transparent); mask-image: radial-gradient(closest-side, #000 55%, transparent); }
@@ -212,7 +217,6 @@ body.ingame #home, body.ingame #ambient, body.ingame #ambientFx, body.ingame #ba
 .set-item small, .set-row small { display: block; color: rgba(255,255,255,.55); font-size: max(12px, calc(1.2 * var(--u))); margin-top: calc(.2 * var(--u)); }
 .set-item:hover, .set-row:hover, .set-sec:hover { background: rgba(255,255,255,.05); }
 .set-item.focus, .set-row.focus, .set-sec.focus { background: rgba(255,255,255,.09); }
-.shop-card.focus .sc-art { box-shadow: 0 10px 30px rgba(0,0,0,.5); }
 
 /* Settings, inside a category: sections on the left, options on the right */
 .set-split { display: grid; grid-template-columns: minmax(180px, calc(28 * var(--u))) 1fr; gap: calc(4 * var(--u)); padding: calc(1 * var(--u)) calc(6 * var(--u)) 0; height: calc(100% - 9 * var(--u)); }
@@ -240,30 +244,9 @@ body.ingame #home, body.ingame #ambient, body.ingame #ambientFx, body.ingame #ba
 .sl-track i { display: block; height: 100%; background: #fff; border-radius: inherit; transition: width .2s var(--ease); }
 .sl b { width: 2ch; text-align: right; font-weight: 400; font-size: max(13px, calc(1.4 * var(--u))); }
 
-/* Store */
-.feat { position: relative; margin: 0 calc(6 * var(--u)); height: calc(100% - 9 * var(--u) - 23.5 * var(--u)); min-height: 0; border-radius: calc(1.4 * var(--u)); overflow: hidden; }
-.feat-art { position: absolute; inset: 0; }
-.feat-art img { width: 100%; height: 100%; object-fit: cover; }
-.feat::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(4,4,6,.88) 0%, rgba(4,4,6,.55) 42%, rgba(4,4,6,0) 70%), linear-gradient(0deg, rgba(4,4,6,.6), transparent 40%); }
-.feat-copy { position: absolute; z-index: 1; left: calc(4 * var(--u)); top: calc(2.4 * var(--u)); bottom: calc(3 * var(--u)); width: min(calc(46 * var(--u)), 80%);
   display: flex; flex-direction: column; justify-content: flex-end; }
-.feat-logo { position: relative; width: calc(22 * var(--u)); flex: none; }
-.feat-logo img { width: 100%; display: block; }
-.feat-logo .bd-the { display: block; margin: 0 0 calc(.6 * var(--u)) .4%; font: 700 max(9px, calc(.8 * var(--u)))/1 Chivo, Inter, sans-serif; letter-spacing: .5em; text-transform: uppercase; color: #FFE9D6; }
-.feat-meta { margin-top: calc(1.2 * var(--u)); font-size: max(12px, calc(1.2 * var(--u))); color: rgba(255,255,255,.75); }
-.feat-blurb { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; margin-top: calc(.6 * var(--u)); font-size: max(13px, calc(1.4 * var(--u))); line-height: 1.5; color: rgba(255,255,255,.85); }
-.shop-h { margin: calc(2 * var(--u)) calc(6 * var(--u)) calc(1.2 * var(--u)); font-weight: 400; font-size: max(14px, calc(1.5 * var(--u))); }
-.shop-row { display: flex; gap: calc(1.6 * var(--u)); padding: 0 calc(6 * var(--u)); }
-.shop-card { position: relative; overflow: hidden; flex: none; width: calc(11 * var(--u)); min-width: 96px; padding-bottom: calc(.6 * var(--u)); border-radius: calc(1 * var(--u)); cursor: pointer; }
-.shop-card .sc-art { aspect-ratio: 1; border-radius: inherit; overflow: hidden; }
-.shop-card .sc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.shop-card b { display: block; margin: calc(.8 * var(--u)) calc(.2 * var(--u)) 0; font-weight: 400; font-size: max(12px, calc(1.25 * var(--u))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.shop-card small { display: block; margin: 0 calc(.2 * var(--u)); color: rgba(255,255,255,.55); font-size: max(11px, calc(1.1 * var(--u))); }
-.shop-empty { display: grid; justify-items: center; gap: calc(1 * var(--u)); margin-top: 18vh; text-align: center; }
-.shop-empty b { font-weight: 400; font-size: max(18px, calc(2 * var(--u))); }
-.shop-empty small { color: var(--mute); font-size: max(13px, calc(1.4 * var(--u))); margin-bottom: calc(1.4 * var(--u)); }
-.page .btn { color: #fff; }
-.page .btn.focus { color: #111; }
+.page .btn, #dialog .btn { color: #fff; }
+.page .btn.focus, #dialog .btn.focus { color: #111; }
 
 /* Dialog */
 #dialog { position: fixed; inset: 0; z-index: 24; display: grid; place-items: center; background: rgba(0,0,0,0); pointer-events: none; transition: background .3s ease; }
@@ -283,5 +266,4 @@ body.calm *, body.calm *::before, body.calm *::after { transition-duration: .01s
   body { --u: min(2.3vw, 1.7778vh); }
   .set-split { grid-template-columns: 1fr; }
   .set-side { flex-direction: row; overflow: auto; border: 0; padding: 0; }
-  .feat-copy { width: auto; right: calc(4 * var(--u)); }
 }

@@ -58,7 +58,7 @@ export function createSettings(ctx) {
         { label: 'Test Internet Connection', value: () => S.net || '', run: testNet },
         { label: 'Offline Play', sub: 'Ludo and every installed game run with no connection. You need one to download games and updates.', value: () => disk.installed('ludo') ? 'Ready' : 'Not Ready' },
       ] }] },
-    { name: 'System', icon: 'system', desc: 'System software, date and time, console information', sections: [
+    { name: 'System', icon: 'system', desc: 'System software, date and time, Ludo information', sections: [
       { name: 'System Software', rows: [
         { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
         { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
@@ -68,14 +68,14 @@ export function createSettings(ctx) {
         { label: '24-Hour Clock', toggle: () => prefs.clock24, set: (v) => { prefs.clock24 = v; } },
         { label: 'Time Zone', value: () => Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') },
       ] },
-      { name: 'Console Information', rows: [
+      { name: 'Ludo Information', rows: [
         { label: 'System Name', value: () => 'Ludo' },
         { label: 'System Software', value: () => disk.installed('ludo')?.version || 'Web' },
         { label: 'Installed On', value: () => disk.installed('ludo')?.built?.slice(0, 10) || '-' },
         { label: 'Browser Storage', value: () => S.info || '…' },
       ] }] },
     { name: 'Storage', icon: 'storage', desc: 'See what’s installed and free up space', sections: [
-      { name: 'Console Storage', rows: [
+      { name: 'Ludo Storage', rows: [
         { label: 'Used', value: () => S.info || '…', bar: true },
         { label: 'Ludo', sub: 'System software', value: () => disk.installed('ludo') ? disk.fmtSize(disk.installed('ludo').size) : 'Not installed' },
         ...games.map((g) => ({ label: g.title, sub: disk.installed(g.id) ? `Version ${disk.installed(g.id).version}` : disk.job(g.id) ? `Downloading ${pct(disk.job(g.id))}%` : 'Not installed',
@@ -123,32 +123,77 @@ export function createSettings(ctx) {
   let cats = CATS();
   const cur = () => cats[S.cat], sec = () => cur().sections[S.side], rows = () => sec().rows;
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // A row's markup holds no toggle/slider state: that is applied to the live nodes in sync(), so switches
+  // slide and sliders glide instead of being replaced.
   function rowHtml(r, i) {
-    const v = r.toggle ? `<span class="sw ${r.toggle() ? 'on' : ''}"><i></i></span>`
-      : r.slider ? `<span class="sl"><span class="sl-track"><i style="width:${r.slider() * 10}%"></i></span><b>${r.slider()}</b></span>`
+    const v = r.toggle ? `<span class="sw"><i></i></span>`
+      : r.slider ? `<span class="sl"><span class="sl-track"><i></i></span><b></b></span>`
       : r.value ? `<span class="val ${r.hot && r.hot() ? 'hot' : ''}">${esc(r.value())}</span>` : '';
-    const bar = r.bar ? `<span class="usebar"><i style="width:${Math.max(1, (S.ratio || 0) * 100)}%"></i></span>` : '';
+    const bar = r.bar ? `<span class="usebar"><i></i></span>` : '';
     return `<div class="set-row ${r.run ? 'go' : ''}" data-i="${i}"><span class="lab"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${bar}</span>${v}${r.run && !r.value ? '<span class="chev"></span>' : ''}</div>`;
   }
+
+  /* The page is built once per screen (the category list, or one category), then only patched: focus
+     moves never rebuild anything, so the list's scroll and the selector glide from where they are. */
+  let built = '', rowsKey = '';
   function render() {
     if (!S.open) return;
     cats = CATS();
-    if (S.level === 0) {
-      el.innerHTML = `<header class="pg-head"><h2>Settings</h2></header>
-        <div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div>`;
-      el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
-      const list = el.querySelector('.set-list'), f = list.children[S.cat];
-      list.style.transform = `translateY(${-Math.max(0, f.offsetTop - list.parentNode.clientHeight * .45 + f.offsetHeight)}px)`;
-    } else {
-      const c = cur();
-      S.row = Math.min(S.row, rows().length - 1);
-      el.innerHTML = `<header class="pg-head"><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
-        <div class="set-split"><nav class="set-side">${c.sections.map((s, i) => `<div class="set-sec ${i === S.side ? 'cur' : ''}" data-i="${i}">${esc(s.name)}</div>`).join('')}</nav>
-        <div class="set-main"><h3>${esc(sec().name)}</h3>${rows().map(rowHtml).join('')}</div></div>`;
-      el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
-      el.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', () => { S.zone = 'main'; S.row = +n.dataset.i; press(); }));
+    const key = S.level === 0 ? 'top' : 'cat' + S.cat;
+    if (key !== built) {
+      built = key; rowsKey = '';
+      if (S.level === 0) {
+        el.innerHTML = `<header class="pg-head"><h2>Settings</h2></header>
+          <div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div>`;
+        el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
+      } else {
+        const c = cur();
+        el.innerHTML = `<header class="pg-head"><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
+          <div class="set-split"><nav class="set-side">${c.sections.map((x, i) => `<div class="set-sec" data-i="${i}">${esc(x.name)}</div>`).join('')}</nav><div class="set-main"></div></div>`;
+        el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
+      }
+      scroll(true);
+    }
+    if (S.level === 0) scroll(false);
+    else {
+      S.row = Math.max(0, Math.min(S.row, rows().length - 1));
+      el.querySelectorAll('.set-sec').forEach((n, i) => n.classList.toggle('cur', i === S.side));
+      const html = `<h3>${esc(sec().name)}</h3>${rows().map(rowHtml).join('')}`;
+      if (html !== rowsKey) {
+        rowsKey = html;
+        const main = el.querySelector('.set-main'); main.innerHTML = html;
+        main.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', () => { S.zone = 'main'; S.row = +n.dataset.i; press(); }));
+      }
+      sync();
     }
     paint();
+  }
+  function sync() {
+    el.querySelectorAll('.set-row').forEach((n, i) => {
+      const r = rows()[i]; if (!r) return;
+      if (r.toggle) n.querySelector('.sw').classList.toggle('on', !!r.toggle());
+      if (r.slider) { n.querySelector('.sl-track i').style.width = r.slider() * 10 + '%'; n.querySelector('.sl b').textContent = r.slider(); }
+      if (r.bar) n.querySelector('.usebar i').style.width = Math.max(1, (S.ratio || 0) * 100) + '%';
+    });
+  }
+  // Category list: keep the focused row in view, sliding the list (snapped in place when first built)
+  function scroll(snap) {
+    const list = el.querySelector('.set-list'); if (!list) return;
+    const f = list.children[S.cat];
+    const y = -Math.max(0, f.offsetTop - list.parentNode.clientHeight * .45 + f.offsetHeight);
+    S.listY = y;
+    if (snap) { list.style.transition = 'none'; list.style.transform = `translateY(${y}px)`; list.offsetHeight; list.style.transition = ''; }
+    else list.style.transform = `translateY(${y}px)`;
+  }
+  // Where the focused row will be once the list has finished sliding: the selector heads straight there
+  // and holds still while the list moves under it (as on PS5), instead of chasing the row mid-slide.
+  function targetRect() {
+    const f = focused(); if (!f) return null;
+    const r = f.getBoundingClientRect();
+    if (S.level !== 0) return r;
+    const list = el.querySelector('.set-list');
+    const now = new DOMMatrixReadOnly(getComputedStyle(list).transform).m42;
+    return { left: r.left, top: r.top + (S.listY - now), width: r.width, height: r.height };
   }
   function focused() {
     if (!S.open) return null;
@@ -198,11 +243,11 @@ export function createSettings(ctx) {
   function open(path) {
     S.open = true; S.level = 0; S.cat = 0;
     if (path) { cats = CATS(); const i = cats.findIndex((c) => c.name === path[0]); if (i >= 0) { S.cat = i; S.level = 1; S.side = Math.max(0, cats[i].sections.findIndex((s) => s.name === path[1])); S.zone = 'main'; S.row = 0; info(); } }
-    el.classList.add('on'); render();
+    built = ''; el.classList.add('on'); render();
   }
   function close() { S.open = false; el.classList.remove('on'); ctx.closed(); }
   disk.onChange(() => S.open && render());
   addEventListener('online', () => S.open && render()); addEventListener('offline', () => S.open && render());
   addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
-  return { open, close, key, focused, render, get isOpen() { return S.open; } };
+  return { open, close, key, focused, targetRect, render, get isOpen() { return S.open; } };
 }

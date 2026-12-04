@@ -36,7 +36,7 @@ function resize() {
 addEventListener('resize', () => { resize(); if (state.screen === 'home') { placeRow(); paintFocus(); } });
 
 const lerpHue = (a, b, k) => { let d = ((b - a + 540) % 360) - 180; return (a + d * k + 360) % 360; };
-const hidden = () => document.hidden || !document.body.classList.contains('lit') || state.screen === 'game' || (state.screen === 'home' && typeof page === 'function' && page());
+const hidden = () => document.hidden || !document.body.classList.contains('lit') || state.screen === 'game' || (state.screen === 'home' && typeof settings === 'object' && settings.isOpen);
 
 let still = 0, lastDraw = 0, prevT = 0;
 function frame(ms) {
@@ -105,15 +105,15 @@ requestAnimationFrame(frame);
 })();
 
 /* ---------- Rendering ---------- */
-const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on this console, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
+const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on Ludo, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
 GLYPHS.library = '<g fill="#fff">' + [0,1,2].flatMap(r => [0,1,2].map(c => `<rect x="${24 + c*19}" y="${24 + r*19}" width="14" height="14" rx="2"/>`)).join('') + '</g>';
 const STORE = { id: 'store', title: 'Store', genre: 'Games for Ludo', blurb: 'Browse and download games. Everything you download runs from this computer, even offline.', hue: [205, 250], glyph: 'store' };
 GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V32 a11 11 0 0 1 22 0 V40" stroke="#fff" stroke-width="5" fill="none"/><path d="M42 56 L50 64 L58 56" stroke="#2a4d8f" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
-// Games row, as on PS5: the Store first, then the games on this console, then the Library.
+// Games row, as on PS5: the Store first, then the games installed on Ludo, then the Library.
 STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image }));
 LIBRARY.cards = [];
-const onConsole = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
-const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onConsole), LIBRARY] : MEDIA);
+const onLudo = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
+const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onLudo), LIBRARY] : MEDIA);
 const list = items;
 
 const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
@@ -193,7 +193,8 @@ function select(i, quiet) {
   });
   placeRow();
   const it = its[state.sel];
-  tA = it.hue[0]; tB = it.hue[1];
+  const front = typeof shop === 'object' && shop.isOpen;   // the Store owns the art and colours while it's up
+  if (!front) { tA = it.hue[0]; tB = it.hue[1]; }
   if (state.tab === 'games' && it.url) setTimeout(() => preload(it), 1200);
   hero.classList.add('swap'); $('#keyart').classList.add('swap');
   clearTimeout(heroTimer);
@@ -204,7 +205,7 @@ function select(i, quiet) {
     else { ht.textContent = it.title; ht.classList.remove('logo'); }
     $('#heroBlurb').textContent = it.blurb;
     renderActions(it);
-    setBackdrop(it);
+    if (!(typeof shop === 'object' && shop.isOpen)) setBackdrop(it);
     renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
     paintFocus();
@@ -256,7 +257,7 @@ function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
   if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || ++idleN % 8 === 0)) {
-    const r = curEl.getBoundingClientRect(), u = vw();
+    const pg = page(), r = (pg && pg.targetRect && pg.targetRect()) || curEl.getBoundingClientRect(), u = vw();
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
     const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
@@ -320,7 +321,7 @@ function sheen(el, dir, dur, delay = 0) {
 // give the ring one smooth lean toward the move and ease it back (no bounce).
 function moveCursor(from, to) {
   const { x, y } = moveDir, d = x || y || 1;
-  if (state.zone === 'row' && x) {
+  if (state.zone === 'row' && x && !page() && !dlg.open) {
     cursor.animate([
       { translate: '0 0', scale: '1 1', opacity: 1 },
       { translate: `${x * 6}px 0`, scale: '1.05 .975', opacity: .7, offset: .45 },
@@ -544,7 +545,16 @@ const mv = {
 const ctxBase = {
   sfx, toast, dialog: (o) => dialog(o), games: GAMES,
   paint: () => paintFocus(),
-  closed: () => { moved = true; refresh(); },
+  closed: () => {
+    moved = true; refresh();
+    const it = items()[state.sel];                       // the home screen's art and colours come back
+    if (it) { tA = it.hue[0]; tB = it.hue[1]; setBackdrop(it); }
+  },
+  vw: () => vw(),
+  backdrop: (g) => {
+    if (g) { tA = g.hue[0]; tB = g.hue[1]; setBackdrop(g); }
+    else { backdropFor = null; backdrop.classList.remove('on'); [...backdrop.children].forEach((n) => n.remove()); }
+  },
   refresh: () => refresh(),
   remove: (g) => remove(g), download: (g) => download(g),
   play: (g) => { shop.isOpen && shop.close(); launch(g); },
