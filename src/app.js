@@ -258,7 +258,7 @@ function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
   if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || ++idleN % 8 === 0)) {
-    const pg = page(), r = (pg && pg.targetRect && pg.targetRect()) || curEl.getBoundingClientRect(), u = vw();
+    const pg = !dlg.open && page(), r = (pg && pg.targetRect && pg.targetRect()) || curEl.getBoundingClientRect(), u = vw();   // a dialog's buttons don't scroll with the page
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
     const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
@@ -467,7 +467,7 @@ let launchTimer;
 function launch(it) {
   if (!playUrl(it)) { sfx.error(); return toast(`${it.title} isn't installed. Download it from the Store.`); }
   preload(it);
-  state.launching = true;
+  state.launching = true; document.body.classList.add('launching');
   const fade = $('#fade'); fade.style.background = it.fade || '#000';
   $('#launchArt').innerHTML = art(it).replace('class="art', 'class="art launch-icon');
   $('#launch').classList.add('on'); sfx.launch();
@@ -482,13 +482,13 @@ function launch(it) {
       try { const gate = gframe.contentDocument && gframe.contentDocument.getElementById('gate'); if (gate) { gate.click(); started = true; } } catch (e) {}
       gframe.classList.add('on'); gframe.focus();
       try { gframe.contentWindow.focus(); } catch (e) {}
-      $('#launch').classList.remove('on'); state.launching = false;
+      $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching');
       setTimeout(() => fade.classList.remove('on'), 120);
       if (!started) toast('Press any key to start');
     }, 700);
   }, 900);
 }
-function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; }
+function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching'); }
 
 // Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
 // and a sheen passes over it. Smooth ease, no bounce.
@@ -746,11 +746,11 @@ let noteTimer;
 function notify({ title, text, icon }) {
   const n = $('#notice');
   n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[icon] || ''}</span><span class="nt-copy"><b>${esc(title)}</b><small>${esc(text)}</small></span><i class="nt-time"></i>`;
-  n.classList.remove('on'); void n.offsetWidth; n.classList.add('on');
+  n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); document.body.classList.add('noted');
   sfx.notify();
-  clearTimeout(noteTimer); noteTimer = setTimeout(() => n.classList.remove('on'), 8000);
+  clearTimeout(noteTimer); noteTimer = setTimeout(() => { n.classList.remove('on'); document.body.classList.remove('noted'); }, 8000);
 }
-$('#notice').addEventListener('click', () => { clearTimeout(noteTimer); $('#notice').classList.remove('on'); });
+$('#notice').addEventListener('click', () => { clearTimeout(noteTimer); $('#notice').classList.remove('on'); document.body.classList.remove('noted'); });
 $('#powerBtn').addEventListener('click', powerOn);
 
 /* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
@@ -973,6 +973,31 @@ addEventListener('message', (e) => {
 /* ---------- Straight to the home screen ----------
    ?home (a game's Quit when it was opened outside Ludo): no power screen, setup or boot. Sound starts with
    the first key or click, as browsers require. */
+/* ?migrate=<game>#save=<data>: a game's own web page moving its player to Ludo. The save travels in the
+   fragment (never sent to a server), is written into Ludo's storage, and the game installs straight away. */
+const Q = new URLSearchParams(location.search);
+function takeSave() {
+  const m = /[#&]save=([^&]+)/.exec(location.hash); if (!m) return 0;
+  try {
+    const b = atob(decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/'));
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))));
+    let n = 0;
+    for (const [k, v] of Object.entries(data)) if (/^lowtide_/.test(k) && typeof v === 'string') { localStorage.setItem(k, v); n++; }
+    return n;
+  } catch (e) { console.warn('Ludo: save transfer', e); return -1; }
+}
+if (Q.has('migrate')) {
+  const g = GAMES.find((x) => x.id === Q.get('migrate'));
+  const n = takeSave();
+  history.replaceState(null, '', location.pathname + '?home');
+  if (g) (async () => {
+    await new Promise((r) => setTimeout(r, 900));
+    notify({ title: n > 0 ? 'Your save moved to Ludo' : n < 0 ? 'Your save couldn’t be moved' : `Welcome to Ludo`,
+      text: n < 0 ? 'Open the game’s page and try again.' : `${g.title} is installing now. It’ll be on your home screen, and it runs offline once it’s in.`, icon: 'input' });
+    await diskReady;
+    if (disk.supported && !disk.installed(g.id)) { await disk.check(g.id); download(g); }
+  })();
+}
 if (new URLSearchParams(location.search).has('home')) {
   history.replaceState(null, '', location.pathname);
   screens.power.classList.remove('on');

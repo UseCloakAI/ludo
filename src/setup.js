@@ -14,7 +14,15 @@ export function kindOf(id = '') {
 }
 // the button held for Ludo's quick menu in a game (standard button 8), by what it's called on that controller
 export const quickBtn = (k) => ({ dualsense: 'Create', dualshock: 'Share', xbox: 'View' }[k] || 'Select / View');
-const quickTip = (k) => `<p class="su-tip"><b>Tip:</b> in a game, hold <b>${quickBtn(k)}</b> to open the quick menu: go back to Ludo’s home screen or exit full screen.</p>`;
+// the button's own symbol, as printed on that controller
+const BTN = {
+  dualsense: '<svg viewBox="0 0 24 24"><path d="M8 17l8.5-8.5"/><path d="M5.5 9.5L7 11M9.5 5.5L11 7M5 5l2 2"/></svg>',
+  dualshock: '<svg viewBox="0 0 34 24"><rect x="12.5" y="9" width="9" height="13" rx="4.5"/><text x="17" y="6.4">SHARE</text></svg>',
+  xbox: '<svg viewBox="0 0 24 24"><rect x="4" y="5" width="11" height="9" rx="1.6"/><rect x="9" y="10" width="11" height="9" rx="1.6" class="fl"/></svg>',
+  generic: '<svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="8" rx="4"/></svg>',
+};
+const btnChip = (k) => `<span class="su-key su-key-${BTN[k] ? k : 'generic'}">${BTN[k] || BTN.generic}</span>`;
+const quickTip = (k) => `<p class="su-tip">${btnChip(k)}<span><b>Tip:</b> in a game, hold <b>${quickBtn(k)}</b> to open the quick menu: go back to Ludo’s home screen or exit full screen.</span></p>`;
 export const padName = (k) => ({ dualsense: 'DualSense', dualshock: 'DualShock 4', xbox: 'Xbox controller' }[k] || 'Controller');
 const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter((p) => p && p.connected);
 
