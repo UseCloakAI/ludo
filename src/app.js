@@ -320,15 +320,28 @@ function preload(it) {
   document.body.append(gframe); frameFor = it.id;
   gframe.addEventListener('load', muzzle);
 }
-// The game reads the controller itself and turns presses into key presses, so a preloaded frame would
-// hear Ludo's A press as "any key" and start its intro (and music) behind the home screen. Until Play, the
-// frame sees no controllers. Re-applied every frame in case the frame navigated to a fresh document.
+// The game reads the controller itself (standard gamepad API, or a DualSense over WebHID) and turns presses
+// into key presses, so a preloaded frame would hear Ludo's A / Cross as "any key", start its intro and
+// music, and go fullscreen over the home screen. Until Play the frame sees no controllers and every key
+// event in it is swallowed before the game's own listeners. Re-applied every frame in case it navigated.
 const NOPADS = () => [];
+const HOLD = ['keydown', 'keyup', 'keypress'];
+const swallow = (e) => { e.stopImmediatePropagation(); e.preventDefault(); };
 function muzzle() {
   if (!gframe || state.screen === 'game') return;
-  try { const n = gframe.contentWindow.navigator; if (n.getGamepads !== NOPADS) n.getGamepads = NOPADS; } catch (e) {}
+  try {
+    const w = gframe.contentWindow;
+    if (w.navigator.getGamepads !== NOPADS) w.navigator.getGamepads = NOPADS;
+    if (!w.__ludoHeld) { w.__ludoHeld = true; HOLD.forEach((t) => w.addEventListener(t, swallow, true)); }
+  } catch (e) {}
 }
-function unmuzzle() { try { delete gframe.contentWindow.navigator.getGamepads; } catch (e) {} }
+function unmuzzle() {
+  try {
+    const w = gframe.contentWindow;
+    delete w.navigator.getGamepads;
+    HOLD.forEach((t) => w.removeEventListener(t, swallow, true)); w.__ludoHeld = false;
+  } catch (e) {}
+}
 
 let launchTimer;
 function launch(it) {
