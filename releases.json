@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Games only load when you press Play, so The Vela Keys takes no memory while you browse the home screen."
+    ]
   },
   "releases": [
     {
