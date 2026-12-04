@@ -12,6 +12,9 @@ export function kindOf(id = '') {
   if (/054c/.test(id) || /dualshock|wireless controller/.test(id)) return 'dualshock';
   return 'generic';
 }
+// the button held for Ludo's quick menu in a game (standard button 8), by what it's called on that controller
+export const quickBtn = (k) => ({ dualsense: 'Create', dualshock: 'Share', xbox: 'View' }[k] || 'Select / View');
+const quickTip = (k) => `<p class="su-tip"><b>Tip:</b> in a game, hold <b>${quickBtn(k)}</b> to open the quick menu: go back to Ludo’s home screen or exit full screen.</p>`;
 export const padName = (k) => ({ dualsense: 'DualSense', dualshock: 'DualShock 4', xbox: 'Xbox controller' }[k] || 'Controller');
 const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter((p) => p && p.connected);
 
@@ -77,8 +80,9 @@ export function createSetup({ el, sfx, toast }) {
   function found(gp) {
     const k = kindOf(gp.id);
     sfx.pad();
-    view('found', head(I.check, `${padName(k)} connected`, k === 'dualsense' && ds.supported ? 'Next, let’s turn on its extras.' : 'You’re all set.'), []);
-    setTimeout(() => { if (S && S.view === 'found') next(k); }, 1500);
+    const more = k === 'dualsense' && ds.supported;
+    view('found', head(I.check, `${padName(k)} connected`, more ? 'Next, let’s turn on its extras.' : 'You’re all set.') + (more ? '' : quickTip(k)), []);
+    setTimeout(() => { if (S && S.view === 'found') next(k); }, more ? 1500 : 3800);
   }
   async function next(k) {
     if (k === 'dualsense' && !(await ds.paired())) return ds.supported ? dsIntro() : dsUnsupported();
@@ -95,7 +99,7 @@ export function createSetup({ el, sfx, toast }) {
     ]);
   }
   function dsUnsupported() {
-    view('ds', head(I.ps, 'DualSense features need Chrome or Edge', 'Your controller works for everything. HD haptics, adaptive triggers and the light bar need a browser with WebHID: Chrome or Edge.'), [{ label: 'Continue', run: () => finish() }]);
+    view('ds', head(I.ps, 'DualSense features need Chrome or Edge', 'Your controller works for everything. HD haptics, adaptive triggers and the light bar need a browser with WebHID: Chrome or Edge.') + quickTip('dualsense'), [{ label: 'Continue', run: () => finish() }]);
   }
   async function dsPair() {
     let dev;
@@ -127,7 +131,7 @@ export function createSetup({ el, sfx, toast }) {
   }
   function dsDone() {
     S.ctl.triggers(false);
-    view('dsd', head(I.check, 'Your DualSense is ready', 'You can pair it again any time from the game’s settings.'), [{ label: 'Continue', run: () => finish() }]);
+    view('dsd', head(I.check, 'Your DualSense is ready', 'You can pair it again any time from the game’s settings.') + quickTip('dualsense'), [{ label: 'Continue', run: () => finish() }]);
   }
   // the pad's own reports (open over WebHID): drive the screen with them and show the trigger pulls
   let prev = new Set();
