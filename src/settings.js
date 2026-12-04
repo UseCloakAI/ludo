@@ -2,6 +2,7 @@
    opening one shows its sections down the left and that section's options on the right. Everything here
    is live: Update Ludo installs the new version, Storage deletes games, Sound changes the mix, and so on. */
 import * as disk from './disk.js';
+import { account, signOut } from './account.js';
 
 const I = (d) => `<svg viewBox="0 0 24 24">${d}</svg>`;
 const ICON = {
@@ -12,6 +13,7 @@ const ICON = {
   sound: I('<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/>'),
   screen: I('<rect x="2.5" y="4.5" width="19" height="12.5" rx="1.8"/><path d="M9 20.5h6"/>'),
   pad: I('<path d="M7 7.5h10a4.5 4.5 0 0 1 4.3 3.2l1 3.9a2.6 2.6 0 0 1-4.5 2.3L15.6 15H8.4l-2.2 1.9a2.6 2.6 0 0 1-4.5-2.3l1-3.9A4.5 4.5 0 0 1 7 7.5z"/><path d="M7 10v3M5.5 11.5h3"/><circle cx="16.5" cy="10.6" r=".8" class="f"/><circle cx="18.2" cy="12.4" r=".8" class="f"/>'),
+  users: I('<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 20c.7-3.6 3.3-5.5 6.5-5.5s5.8 1.9 6.5 5.5"/><path d="M15.5 5.3a3.5 3.5 0 0 1 0 6.4M18 14.8c2 .8 3.2 2.5 3.6 5.2"/>'),
   time: I('<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>'),
 };
 
@@ -47,6 +49,14 @@ export function createSettings(ctx) {
   // Each category: name, icon, description, then sections of rows.
   // Row kinds: { label, sub, value() } info; + run() for an action; toggle()/set() for a switch; slider()/set() for 0..10.
   const CATS = () => [
+    { name: 'Users and Accounts', icon: 'users', desc: account.signedIn ? `Signed in as ${account.profile.username}` : 'Sign in or create a free Ludo account', sections: [
+      { name: 'Account', rows: account.signedIn ? [
+        { label: account.profile.display_name, sub: 'Email, password, security questions', value: () => 'Manage', run: () => ctx.account() },
+        { label: 'Recovery Email', sub: 'The easiest way back in if you forget your password.', value: () => account.profile.email || 'Not added', run: () => ctx.account() },
+        { label: 'Sign Out', value: () => '', run: () => dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this computer stay.', buttons: [{ label: 'Sign Out', run: () => { signOut(); toast('Signed out'); render(); } }, { label: 'Cancel' }] }) },
+      ] : [
+        { label: 'Sign In or Create Account', sub: 'Free. No email or phone number needed. Unlocks messaging and friends.', value: () => account.guest ? 'Playing as guest' : '', run: () => ctx.account() },
+      ] }] },
     { name: 'Accessibility', icon: 'access', desc: 'Reduce motion and the animated background', sections: [
       { name: 'Display and Motion', rows: [
         { label: 'Reduce Motion', sub: 'Cut down on animation across Ludo.', toggle: () => prefs.reduceMotion, set: (v) => { prefs.reduceMotion = v; } },

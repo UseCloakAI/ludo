@@ -3,13 +3,15 @@ import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
 import * as disk from './disk.js';
 import { createSettings, prefs } from './settings.js';
 import { createShop } from './shop.js';
+import { createAccount, account } from './account.js';
 import { createSetup, kindOf, padName } from './setup.js';
 
 const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
-const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Apps, then Settings (as on PS5)
+const gear = $('#gear'), avatar = $('#avatar'), top = [...tabs, gear, avatar];   // the top bar: Games, Apps, then Settings and your account (as on PS5)
+const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m) });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
 const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => localStorage.getItem(k));
@@ -246,7 +248,8 @@ function renderActions(it) {
 const cursor = $('#cursor');
 let curEl = null, moveDir = { x: 1, y: 0 }, moved = false;
 const focusedEl = () =>
-  dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
+  acct.open ? null
+  : dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
   : page() ? page().focused()
   : state.zone === 'tabs' ? top[state.tabFocus]
   : state.zone === 'row' ? row.children[state.sel]
@@ -524,6 +527,7 @@ function activate() {
   }
   if (state.zone === 'tabs') {
     if (top[state.tabFocus] === gear) { sfx.open(); return settings.open(); }
+    if (top[state.tabFocus] === avatar) { sfx.open(); return openAccount(); }
     sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
   }
   if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
@@ -554,6 +558,7 @@ async function powerOn() {
   initAudio(); goFullscreen();
   screens.power.classList.remove('on'); state.screen = 'setup';
   await setup.run();                                  // controller setup first (skipped when one is connected)
+  if (account.needed) { state.screen = 'account'; await acct.run('setup'); }   // then sign in, create an account, or play as a guest
   show('boot'); state.screen = 'booting';
   screens.boot.classList.add('play'); sfx.boot();
   setTimeout(enterHome, 3600);
@@ -563,9 +568,23 @@ function enterHome() {
   renderRow(); select(0, true);
   afterBoot();
   try { localStorage.setItem('ludo.seen', '1'); } catch (e) {}
+  account.refresh();
   if (onHome) { const f = onHome; onHome = null; f(); }
 }
 const setup = createSetup({ el: screens.setup, sfx, toast: (m) => toast(m) });
+async function openAccount() {
+  moved = true; await acct.run('manage');
+  moved = true; settings.render(); paintFocus();
+}
+function paintAvatar() {
+  const p = account.profile;
+  avatar.classList.toggle('guest', !p);
+  avatar.querySelector('b').textContent = account.initial();
+  avatar.title = p ? `${p.display_name} (${p.username})` : 'Guest: sign in or create an account';
+  avatar.setAttribute('aria-label', avatar.title);
+}
+account.onChange(paintAvatar); paintAvatar();
+avatar.addEventListener('click', () => { if (!page() && !dlg.open && !acct.open) { sfx.open(); openAccount(); } });
 screens.power.addEventListener('click', (e) => { if (!e.target.closest('#powerBtn')) powerOn(); });
 
 /* ---------- Pages (Settings, Store), dialogs, installs ---------- */
@@ -593,6 +612,7 @@ const ctxBase = {
   openStore: (g) => { settings.close(); shop.open('store', g); },
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
+  account: () => openAccount(),
   apply: () => applyPrefs(),
 };
 const settings = createSettings({ ...ctxBase, el: $('#settings') });
@@ -775,7 +795,13 @@ addEventListener('pointerdown', () => { if (state.screen === 'home') goFullscree
 
 /* ---------- Keyboard ---------- */
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
-addEventListener('keydown', (e) => { if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false); if (input(e.key)) e.preventDefault(); });
+const FIELD_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'Escape']);   // in a text field, everything else is typing
+addEventListener('keydown', (e) => {
+  if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false);
+  if (e.target && e.target.tagName === 'INPUT' && !FIELD_KEYS.has(e.key)) return;
+  if (e.isComposing) return;
+  if (input(e.key)) e.preventDefault();
+});
 
 // One input path for keyboard and controller. Returns true when the key was used.
 let navT = 0;
@@ -785,6 +811,7 @@ function input(key) {
   const e = { key };
   if (state.screen === 'power') { if (key === 'Enter' || key === ' ') { powerOn(); return true; } return false; }
   if (state.screen === 'setup') return setup.key(key);
+  if (acct.open) return acct.key(key);
   if (state.screen === 'game') return quick.open ? quickKey(key) : QUICK_KEYS.has(key) ? (openQuick(), true) : false;
   if (state.screen !== 'home') return false;
   if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
