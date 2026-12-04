@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.1.1-alpha",
+      "date": "2026-12-04",
+      "title": "Instant announcements",
+      "notes": [
+        "Announcements now arrive the moment they’re sent, instead of up to a minute and a half later.",
+        "Account menu: the highlighted row now lines up with the others instead of growing past them."
+      ]
+    },
+    {
       "version": "0.1.0-alpha",
       "date": "2026-12-04",
       "title": "First alpha",

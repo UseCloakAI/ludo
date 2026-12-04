@@ -9,7 +9,8 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
-const admin = createClient(URL_, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false, autoRefreshToken: false } });
+const SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const admin = createClient(URL_, SERVICE, { auth: { persistSession: false, autoRefreshToken: false } });
 const anon = () => createClient(URL_, ANON, { auth: { persistSession: false, autoRefreshToken: false } });
 
 const PLACEHOLDER = "@players.ludo.invalid";
@@ -74,6 +75,14 @@ async function caller(req: Request) {
   if (!tok) return null;
   const { data } = await admin.auth.getUser(tok);
   return data?.user || null;
+}
+// Realtime nudge: tells open Ludos "announcements changed, re-check now". It carries nothing they trust:
+// players re-read the table (RLS decides what they see), so a forged nudge can only cause a re-check.
+async function nudge(id: number) {
+  try {
+    await fetch(`${URL_}/realtime/v1/api/broadcast`, { method: "POST", headers: { apikey: SERVICE, Authorization: `Bearer ${SERVICE}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ messages: [{ topic: "ludo-announcements", event: "changed", payload: { id } }] }) });
+  } catch (e) { console.error("nudge", e); }   // players still get it from the slow poll
 }
 const lockMsg = (t: string) => `Too many tries. Try again after ${new Date(t).toUTCString().slice(17, 22)} UTC.`;
 
@@ -179,11 +188,13 @@ Deno.serve(async (req) => {
           const expires_at = hours > 0 ? new Date(Date.now() + Math.min(hours, 336) * 3600e3).toISOString() : null;
           const { data, error } = await admin.from("announcements").insert({ severity, title, body, author: user.id, expires_at }).select("id, severity, title, body, created_at, expires_at").single();
           if (error) throw error;
+          await nudge(data.id);
           return json({ announcement: data });
         }
         if (b.action === "withdraw") {
           const { error } = await admin.from("announcements").update({ withdrawn: true }).eq("id", Number(b.id));
           if (error) throw error;
+          await nudge(Number(b.id));
         }
         const { data: list } = await admin.from("announcements").select("id, severity, title, body, created_at, expires_at, withdrawn").order("created_at", { ascending: false }).limit(20);
         return json({ announcements: list || [] });
