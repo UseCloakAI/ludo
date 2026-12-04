@@ -11,6 +11,9 @@ const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('
 let actions = [];
 const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Apps, then Settings (as on PS5)
 
+// First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
+const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => localStorage.getItem(k));
+let onHome = null;   // run once the home screen is up (a migration's welcome)
 const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
 /* ---------- Ambient background ----------
@@ -559,6 +562,8 @@ function enterHome() {
   document.body.classList.add('lit'); show('home');
   renderRow(); select(0, true);
   afterBoot();
+  try { localStorage.setItem('ludo.seen', '1'); } catch (e) {}
+  if (onHome) { const f = onHome; onHome = null; f(); }
 }
 const setup = createSetup({ el: screens.setup, sfx, toast: (m) => toast(m) });
 screens.power.addEventListener('click', (e) => { if (!e.target.closest('#powerBtn')) powerOn(); });
@@ -997,14 +1002,16 @@ function takeSave() {
 if (Q.has('migrate')) {
   const g = GAMES.find((x) => x.id === Q.get('migrate'));
   const n = takeSave();
-  history.replaceState(null, '', location.pathname + '?home');
-  if (g) (async () => {
-    await new Promise((r) => setTimeout(r, 900));
+  // New to Ludo: the whole start-up (power on, controller setup, boot), then the welcome on the home screen.
+  // Been here before: straight to the home screen.
+  history.replaceState(null, '', location.pathname + (firstRun ? '' : '?home'));
+  if (g) onHome = async () => {
+    await new Promise((r) => setTimeout(r, firstRun ? 1400 : 900));
     notify({ title: n > 0 ? 'Your save moved to Ludo' : n < 0 ? 'Your save couldn’t be moved' : `Welcome to Ludo`,
       text: n < 0 ? 'Open the game’s page and try again.' : `${g.title} is installing now. It’ll be on your home screen, and it runs offline once it’s in.`, icon: 'input' });
     await diskReady;
     if (disk.supported && !disk.installed(g.id)) { await disk.check(g.id); download(g); }
-  })();
+  };
 }
 if (new URLSearchParams(location.search).has('home')) {
   history.replaceState(null, '', location.pathname);
