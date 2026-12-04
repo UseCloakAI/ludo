@@ -1,26 +1,16 @@
 // Catalogue. `hue` drives the ambient background; `url` launches the game (null = coming soon).
 export const GAMES = [
-  { id: 'rlr', title: 'Red Light Riviera', studio: 'Erebus Studios', genre: 'Open world · Crime',
-    blurb: 'A neon coastal city after midnight. Drive, hustle and stay out of the light.',
-    hue: [350, 18], glyph: 'rlr', url: null, badge: 'Featured' },
-  { id: 'ghostline', title: 'Ghostline', studio: 'Ludo Originals', genre: 'Stealth · Puzzle',
-    blurb: 'Slip through a city of signals. Every wire is a path, every camera a clock.',
-    hue: [190, 230], glyph: 'ghost', url: null },
-  { id: 'driftwire', title: 'Driftwire', studio: 'Ludo Originals', genre: 'Arcade racer',
-    blurb: 'Elevated mag-rails, no brakes. Hold the line or lose the run.',
-    hue: [28, 330], glyph: 'drift', url: null },
-  { id: 'static', title: 'Static Run', studio: 'Ludo Originals', genre: 'Endless runner',
-    blurb: 'Outrun the noise. The longer you last, the louder it gets.',
-    hue: [160, 200], glyph: 'static', url: null },
-  { id: 'ledger', title: 'Neon Ledger', studio: 'Ludo Originals', genre: 'Heist · Strategy',
-    blurb: 'Plan the job, pick the crew, balance the books before sunrise.',
-    hue: [270, 310], glyph: 'ledger', url: null },
-  { id: 'pale', title: 'Pale Signal', studio: 'Ludo Originals', genre: 'Horror',
-    blurb: 'A radio station at the edge of the map keeps broadcasting your name.',
-    hue: [210, 180], glyph: 'pale', url: null },
-  { id: 'hush', title: 'Hush', studio: 'Ludo Originals', genre: 'Co-op · Stealth',
-    blurb: 'Two players, one sound meter. Whisper or wake the house.',
-    hue: [45, 15], glyph: 'hush', url: null },
+  { id: 'vela-keys', title: 'The Vela Keys', studio: 'Cloak Studios', genre: 'Open-world crime',
+    blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
+    hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
+    // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
+    icon: 'games/vela-keys/tile.jpg', image: 'games/vela-keys/art.jpg', fade: '#07090C',
+    cards: [
+      { cap: 'Tideline Pier', img: 'games/vela-keys/pier.jpg' },
+      { cap: 'Marlowe Marina', img: 'games/vela-keys/marina.jpg' },
+      { cap: 'Downtown', img: 'games/vela-keys/downtown.jpg' },
+      { cap: 'Midtown', img: 'games/vela-keys/midtown.jpg' },
+    ] },
 ];
 
 export const MEDIA = [

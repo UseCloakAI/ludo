@@ -75,7 +75,8 @@ const list = items;
 
 const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
   `background:linear-gradient(145deg,hsl(${it.hue[0]} 70% 44%),hsl(${it.hue[1]} 75% 18%))`;
-const art = (it) => `<div class="art" style="${bg(it)}"><svg viewBox="0 0 100 100">${GLYPHS[it.glyph] || ''}</svg></div>`;
+const art = (it) => it.icon ? `<div class="art img"><img src="${it.icon}" alt=""></div>`
+  : `<div class="art" style="${bg(it)}"><svg viewBox="0 0 100 100">${GLYPHS[it.glyph] || ''}</svg></div>`;
 const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 // Big right-side "key art": layered rings, a glow and the game's glyph at poster scale.
@@ -90,7 +91,7 @@ function keyart(it) {
 }
 
 // Bottom row: per-game media cards.
-const cardsFor = (it) => [
+const cardsFor = (it) => it.cards || [
   { cap: `${it.title}: Launch trailer`, play: true },
   { cap: 'Gameplay walkthrough', play: true },
   { cap: 'Screenshots', play: false },
@@ -112,11 +113,13 @@ function renderCards(it) {
   const cards = $('#cards');
   cards.innerHTML = cardsFor(it).map((c, i) => {
     const h = it.hue[i % 2];
+    if (c.img) return `<div class="card" data-i="${i}"><div class="bg" style="background:#111 url('${c.img}') center/cover"></div>
+      ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
     return `<div class="card" data-i="${i}"><div class="bg" style="background:linear-gradient(135deg,hsl(${h} 55% 30%),hsl(${it.hue[1 - i % 2]} 60% 12%))">
       <svg viewBox="0 0 100 100" style="opacity:${.35 + (i % 3) * .2}">${GLYPHS[it.glyph] || ''}</svg></div>
       ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
   }).join('');
-  state.card = Math.min(state.card, 4);
+  state.card = Math.min(state.card, cards.children.length - 1);
   cards.style.transform = 'translateX(0)';
 }
 
@@ -137,14 +140,17 @@ function select(i, quiet) {
   placeRow();
   const it = its[state.sel];
   tA = it.hue[0]; tB = it.hue[1];
+  if (state.tab === 'games' && it.url) setTimeout(() => preload(it), 1200);
   hero.classList.add('swap'); $('#keyart').classList.add('swap');
   clearTimeout(heroTimer);
   heroTimer = setTimeout(() => {
     $('#heroMeta').textContent = [it.studio, it.genre].filter(Boolean).join('  |  ');
-    $('#heroTitle').textContent = it.title;
+    const ht = $('#heroTitle');
+    if (it.wordmark) { ht.innerHTML = `<img class="wordmark" src="${it.wordmark}" alt="${esc(it.title)}">`; ht.classList.add('logo'); }
+    else { ht.textContent = it.title; ht.classList.remove('logo'); }
     $('#heroBlurb').textContent = it.blurb;
     actions[0].textContent = it.id === 'library' ? 'Open' : state.tab === 'games' ? (it.url ? 'Play' : 'Coming soon') : 'Open';
-    $('#keyart').innerHTML = keyart(it);
+    setBackdrop(it);
     renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
     paintFocus();
@@ -262,15 +268,61 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
+/* Full-bleed backdrop: a game's own looping footage when it has some, otherwise generated key art. */
+const backdrop = $('#backdrop');
+let backdropFor = null;
+function setBackdrop(it) {
+  if (backdropFor === it.id) { $('#keyart').classList.remove('swap'); return; }
+  backdropFor = it.id;
+  if (it.video || it.image) {
+    $('#keyart').innerHTML = '';
+    backdrop.innerHTML = it.video ? `<video src="${it.video}" poster="${it.poster || ''}" autoplay muted loop playsinline></video>`
+      : `<img src="${it.image}" alt="">`;
+    backdrop.classList.add('on');
+  } else {
+    backdrop.classList.remove('on');
+    setTimeout(() => { if (!backdrop.classList.contains('on')) backdrop.innerHTML = ''; }, 600);
+    $('#keyart').innerHTML = keyart(it);
+  }
+}
+
+/* ---------- Launch ----------
+   The game runs inside Ludo in a full-screen frame, so Ludo stays full screen and the hand-off is one
+   continuous fade. The frame is preloaded while the game is focused; when it's same-origin, Play's key
+   press also counts as the game's own "press any key", so it starts straight into its opening. */
+let gframe = null, frameFor = null;
+function preload(it) {
+  if (!it || !it.url || frameFor === it.id) return;
+  if (gframe) gframe.remove();
+  gframe = Object.assign(document.createElement('iframe'), { src: it.url, title: it.title, className: 'gameframe' });
+  gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
+  document.body.append(gframe); frameFor = it.id;
+}
+
 let launchTimer;
 function launch(it) {
+  if (!it.url) { sfx.error(); return toast(`${it.title} is coming soon`); }
+  preload(it);
   state.launching = true;
-  $('#launchArt').innerHTML = art(it).replace('class="art"', 'class="art" style="width:100%;height:100%"');
+  const fade = $('#fade'); fade.style.background = it.fade || '#000';
+  $('#launchArt').innerHTML = art(it).replace('class="art', 'class="art launch-icon');
   $('#launch').classList.add('on'); sfx.launch();
+  // Same-origin frame: Play's key press also activates the game's frame (for a few seconds), so once the
+  // fade is black we press the game's own "any key" for the player and it opens straight into its intro.
+  let started = false;
   launchTimer = setTimeout(() => {
-    if (it.url) { location.href = it.url; return; }
-    closeLaunch(); sfx.error(); toast(`${it.title} is coming soon`);
-  }, 2000);
+    fade.classList.add('on');
+    setTimeout(() => {
+      state.screen = 'game';
+      document.body.classList.add('ingame');
+      try { const gate = gframe.contentDocument && gframe.contentDocument.getElementById('gate'); if (gate) { gate.click(); started = true; } } catch (e) {}
+      gframe.classList.add('on'); gframe.focus();
+      try { gframe.contentWindow.focus(); } catch (e) {}
+      $('#launch').classList.remove('on'); state.launching = false;
+      setTimeout(() => fade.classList.remove('on'), 120);
+      if (!started) toast('Press any key to start');
+    }, 700);
+  }, 900);
 }
 function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; }
 
@@ -298,7 +350,7 @@ function show(name) {
 
 function powerOn() {
   if (state.screen !== 'power') return;
-  initAudio(); show('boot'); state.screen = 'booting';
+  initAudio(); goFullscreen(); show('boot'); state.screen = 'booting';
   screens.boot.classList.add('play'); sfx.boot();
   setTimeout(() => {
     document.body.classList.add('lit'); show('home');
@@ -307,11 +359,22 @@ function powerOn() {
 }
 $('#powerBtn').addEventListener('click', powerOn);
 
+/* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
+   browser allows it, so it goes back instead of leaving full screen; F toggles full screen. */
+function goFullscreen() {
+  const d = document.documentElement;
+  if (document.fullscreenElement || !d.requestFullscreen) return;
+  const p = d.requestFullscreen({ navigationUI: 'hide' });
+  if (p && p.then) p.then(() => navigator.keyboard?.lock?.(['Escape']).catch(() => {})).catch(() => {});
+}
+addEventListener('pointerdown', () => { if (state.screen === 'home') goFullscreen(); });
+
 /* ---------- Keyboard ---------- */
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
 addEventListener('keydown', (e) => {
   if (state.screen === 'power') { e.preventDefault(); return powerOn(); }
   if (state.screen !== 'home') return;
+  if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
   if (e.key === 'm' || e.key === 'M') { setMuted(!isMuted()); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return; }
 
@@ -321,7 +384,7 @@ addEventListener('keydown', (e) => {
     if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return; select(j); }
     else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return; state.act = j; }
     else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return; state.tabFocus = j; }
-    else if (z === 'cards') { const j = state.card + d; if (j < 0 || j > 4) return; state.card = j; }
+    else if (z === 'cards') { const j = state.card + d; if (j < 0 || j >= document.querySelectorAll('.card').length) return; state.card = j; }
     sfx.move(); paintFocus();
   };
   const vert = (d) => {
