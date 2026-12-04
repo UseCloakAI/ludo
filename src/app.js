@@ -6,8 +6,7 @@ const screens = { power: $('#power'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 const actions = [...document.querySelectorAll('#actions .btn')];
 
-const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, tabFocus: 0, launching: false };
-const list = () => (state.tab === 'games' ? GAMES : MEDIA);
+const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
 /* ---------- Ambient background ---------- */
 const cv = $('#ambient'), g = cv.getContext('2d');
@@ -19,7 +18,7 @@ function resize() {
   DPR = Math.min(devicePixelRatio || 1, 2);
   W = cv.width = innerWidth * DPR; H = cv.height = innerHeight * DPR;
 }
-addEventListener('resize', () => { resize(); placeRow(); });
+addEventListener('resize', () => { resize(); if (state.screen === 'home') { placeRow(); paintFocus(); } });
 resize();
 
 const lerpHue = (a, b, k) => { let d = ((b - a + 540) % 360) - 180; return (a + d * k + 360) % 360; };
@@ -69,14 +68,39 @@ function frame(ms) {
 requestAnimationFrame(frame);
 
 /* ---------- Rendering ---------- */
-const art = (it) =>
-  `<div class="art" style="background:linear-gradient(145deg,hsl(${it.hue[0]} 70% 42%),hsl(${it.hue[1]} 75% 16%))">` +
-  `<svg viewBox="0 0 100 100">${GLYPHS[it.glyph] || ''}</svg></div>`;
+const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on this console, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
+GLYPHS.library = '<g fill="#fff">' + [0,1,2].flatMap(r => [0,1,2].map(c => `<rect x="${24 + c*19}" y="${24 + r*19}" width="14" height="14" rx="2"/>`)).join('') + '</g>';
+const items = () => (state.tab === 'games' ? [...GAMES, LIBRARY] : MEDIA);
+const list = items;
+
+const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
+  `background:linear-gradient(145deg,hsl(${it.hue[0]} 70% 44%),hsl(${it.hue[1]} 75% 18%))`;
+const art = (it) => `<div class="art" style="${bg(it)}"><svg viewBox="0 0 100 100">${GLYPHS[it.glyph] || ''}</svg></div>`;
+const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+// Big right-side "key art": layered rings, a glow and the game's glyph at poster scale.
+function keyart(it) {
+  const [h1, h2] = it.hue;
+  return `<svg viewBox="0 0 800 700" preserveAspectRatio="xMidYMid slice">
+    <defs><radialGradient id="kg" cx="55%" cy="50%" r="55%"><stop offset="0" stop-color="hsl(${h1} 85% 60%)" stop-opacity=".75"/>
+    <stop offset="1" stop-color="hsl(${h2} 80% 20%)" stop-opacity="0"/></radialGradient></defs>
+    <circle cx="460" cy="360" r="330" fill="url(#kg)"/>
+    ${[300, 240, 180].map((r, i) => `<circle cx="460" cy="360" r="${r}" fill="none" stroke="hsl(${h1} 90% 80%)" stroke-opacity="${.08 + i * .05}" stroke-width="${1 + i}"/>`).join('')}
+    <g transform="translate(290 190) scale(3.4)" opacity=".95">${GLYPHS[it.glyph] || ''}</g></svg>`;
+}
+
+// Bottom row: per-game media cards.
+const cardsFor = (it) => [
+  { cap: `${it.title}: Launch trailer`, play: true },
+  { cap: 'Gameplay walkthrough', play: true },
+  { cap: 'Screenshots', play: false },
+  { cap: `About ${it.title}`, play: false },
+  { cap: 'Soundtrack', play: true },
+];
 
 function renderRow() {
-  row.innerHTML = list().map((it, i) =>
-    `<div class="tile" data-i="${i}">${art(it)}${it.badge ? `<span class="badge">${it.badge}</span>` : ''}<span class="name">${it.title}</span></div>`
-  ).join('');
+  row.innerHTML = items().map((it, i) =>
+    `<div class="tile" data-i="${i}">${art(it)}<span class="name">${esc(it.title)}</span></div>`).join('');
   row.querySelectorAll('.tile').forEach((el) => el.addEventListener('click', () => {
     const i = +el.dataset.i;
     if (i === state.sel && state.zone === 'row') return activate();
@@ -84,31 +108,47 @@ function renderRow() {
   }));
 }
 
-// Unselected tile size comes from a probe, so mid-transition widths never skew the offset.
-const probe = Object.assign(document.createElement('div'), { style: 'position:absolute;visibility:hidden;width:var(--tile)' });
-document.body.append(probe);
+function renderCards(it) {
+  const cards = $('#cards');
+  cards.innerHTML = cardsFor(it).map((c, i) => {
+    const h = it.hue[i % 2];
+    return `<div class="card" data-i="${i}"><div class="bg" style="background:linear-gradient(135deg,hsl(${h} 55% 30%),hsl(${it.hue[1 - i % 2]} 60% 12%))">
+      <svg viewBox="0 0 100 100" style="opacity:${.35 + (i % 3) * .2}">${GLYPHS[it.glyph] || ''}</svg></div>
+      ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
+  }).join('');
+  state.card = Math.min(state.card, 4);
+  cards.style.transform = 'translateX(0)';
+}
+
+const vw = () => innerWidth / 100;
 function placeRow() {
-  const step = probe.getBoundingClientRect().width + parseFloat(getComputedStyle(row).columnGap || 14);
-  row.style.transform = `translateX(${-state.sel * step}px)`;
+  // Unselected tiles are --t (5.5vw) + gap (.62vw); selected tile sits at the row's left edge.
+  row.style.transform = `translateX(${-state.sel * 6.12 * vw()}px)`;
 }
 
 let heroTimer;
 function select(i, quiet) {
-  const items = list();
-  state.sel = Math.max(0, Math.min(items.length - 1, i));
-  [...row.children].forEach((el, j) => el.classList.toggle('sel', j === state.sel));
+  const its = items();
+  state.sel = Math.max(0, Math.min(its.length - 1, i));
+  [...row.children].forEach((el, j) => {
+    el.classList.toggle('sel', j === state.sel);
+    el.classList.toggle('dim', j < state.sel - 1);
+  });
   placeRow();
-  const it = items[state.sel];
+  const it = its[state.sel];
   tA = it.hue[0]; tB = it.hue[1];
-  hero.classList.add('swap');
+  hero.classList.add('swap'); $('#keyart').classList.add('swap');
   clearTimeout(heroTimer);
   heroTimer = setTimeout(() => {
-    $('#heroMeta').textContent = [it.studio, it.genre].filter(Boolean).join('  ·  ');
+    $('#heroMeta').textContent = [it.studio, it.genre].filter(Boolean).join('  |  ');
     $('#heroTitle').textContent = it.title;
     $('#heroBlurb').textContent = it.blurb;
-    actions[0].textContent = state.tab === 'games' ? (it.url ? 'Play' : 'Coming soon') : 'Open';
-    hero.classList.remove('swap');
-  }, quiet ? 0 : 160);
+    actions[0].textContent = it.id === 'library' ? 'Open' : state.tab === 'games' ? (it.url ? 'Play' : 'Coming soon') : 'Open';
+    $('#keyart').innerHTML = keyart(it);
+    renderCards(it);
+    hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
+    paintFocus();
+  }, quiet ? 0 : 140);
   paintFocus();
 }
 
@@ -119,6 +159,10 @@ function paintFocus() {
   });
   [...row.children].forEach((el, j) => el.classList.toggle('ring', state.zone === 'row' && j === state.sel));
   actions.forEach((b, i) => b.classList.toggle('focus', state.zone === 'actions' && i === state.act));
+  const cards = [...document.querySelectorAll('.card')];
+  cards.forEach((c, i) => c.classList.toggle('focus', state.zone === 'cards' && i === state.card));
+  const shift = state.zone === 'cards' ? Math.max(0, state.card - 2) * 20.8 * vw() : 0;
+  $('#cards').style.transform = `translateX(${-shift}px)`;
 }
 
 function switchTab(name) {
@@ -147,12 +191,16 @@ function launch(it) {
 function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; }
 
 function activate() {
-  const it = list()[state.sel];
+  const it = items()[state.sel];
   if (state.zone === 'row') { sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus(); }
   if (state.zone === 'tabs') { sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus(); }
+  if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
   const act = actions[state.act].dataset.act;
-  if (act === 'play') { if (state.tab === 'games') launch(it); else { sfx.select(); toast(`${it.title} opens in a later build`); } }
-  else { sfx.select(); toast('Game info coming soon'); }
+  if (act === 'play') {
+    if (it.id === 'library') { sfx.select(); toast('Library opens in a later build'); }
+    else if (state.tab === 'games') launch(it);
+    else { sfx.select(); toast(`${it.title} opens in a later build`); }
+  } else { sfx.select(); toast('Game info coming soon'); }
 }
 
 actions.forEach((b, i) => b.addEventListener('click', () => { state.zone = 'actions'; state.act = i; activate(); }));
@@ -176,40 +224,40 @@ function powerOn() {
 $('#powerBtn').addEventListener('click', powerOn);
 
 /* ---------- Keyboard ---------- */
+const ZONES = ['tabs', 'row', 'actions', 'cards'];
 addEventListener('keydown', (e) => {
   if (state.screen === 'power') { e.preventDefault(); return powerOn(); }
   if (state.screen !== 'home') return;
   if (e.key === 'm' || e.key === 'M') { setMuted(!isMuted()); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return; }
 
-  const n = list().length;
+  const n = items().length, z = state.zone;
+  const step = (d) => {
+    if (z === 'row') { const j = state.sel + d; if (j < 0 || j >= n) return; select(j); }
+    else if (z === 'actions') { const j = state.act + d; if (j < 0 || j >= actions.length) return; state.act = j; }
+    else if (z === 'tabs') { const j = state.tabFocus + d; if (j < 0 || j >= tabs.length) return; state.tabFocus = j; }
+    else if (z === 'cards') { const j = state.card + d; if (j < 0 || j > 4) return; state.card = j; }
+    sfx.move(); paintFocus();
+  };
+  const vert = (d) => {
+    const j = ZONES.indexOf(z) + d; if (j < 0 || j >= ZONES.length) return;
+    state.zone = ZONES[j];
+    if (state.zone === 'tabs') state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab);
+    if (state.zone === 'actions') state.act = 0;
+    sfx.move(); paintFocus();
+  };
   switch (e.key) {
-    case 'ArrowRight':
-      if (state.zone === 'row' && state.sel < n - 1) { select(state.sel + 1); sfx.move(); }
-      else if (state.zone === 'actions' && state.act < actions.length - 1) { state.act++; sfx.move(); paintFocus(); }
-      else if (state.zone === 'tabs' && state.tabFocus < tabs.length - 1) { state.tabFocus++; sfx.move(); paintFocus(); }
-      break;
-    case 'ArrowLeft':
-      if (state.zone === 'row' && state.sel > 0) { select(state.sel - 1); sfx.move(); }
-      else if (state.zone === 'actions' && state.act > 0) { state.act--; sfx.move(); paintFocus(); }
-      else if (state.zone === 'tabs' && state.tabFocus > 0) { state.tabFocus--; sfx.move(); paintFocus(); }
-      break;
-    case 'ArrowDown':
-      if (state.zone === 'tabs') { state.zone = 'row'; sfx.move(); }
-      else if (state.zone === 'row') { state.zone = 'actions'; state.act = 0; sfx.move(); }
-      paintFocus(); break;
-    case 'ArrowUp':
-      if (state.zone === 'actions') { state.zone = 'row'; sfx.move(); }
-      else if (state.zone === 'row') { state.zone = 'tabs'; state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab); sfx.move(); }
-      paintFocus(); break;
-    case 'Enter': case ' ':
-      activate(); break;
+    case 'ArrowRight': step(1); break;
+    case 'ArrowLeft': step(-1); break;
+    case 'ArrowDown': vert(1); break;
+    case 'ArrowUp': vert(-1); break;
+    case 'Enter': case ' ': activate(); break;
     case 'Escape': case 'Backspace':
-      if (state.zone === 'actions' || state.zone === 'tabs') { state.zone = 'row'; sfx.back(); paintFocus(); }
+      if (z !== 'row') { state.zone = 'row'; sfx.back(); paintFocus(); }
       else if (state.sel > 0) { select(0); sfx.back(); }
       break;
-    case 'Home': select(0); sfx.move(); break;
-    case 'End': select(n - 1); sfx.move(); break;
+    case 'Home': if (z === 'row') { select(0); sfx.move(); } break;
+    case 'End': if (z === 'row') { select(n - 1); sfx.move(); } break;
     default: return;
   }
   e.preventDefault();
