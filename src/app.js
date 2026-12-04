@@ -1065,8 +1065,8 @@ function pollPads(t) {
   else {
     down.forEach((k) => {
       const h = held.get(k);
-      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); haptics.fromPad(); input(k); }                       // first press
-      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); haptics.fromPad(); input(k); }   // hold: repeat, speeding up
+      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); haptics.fromPad(k); input(k); }                       // first press
+      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); haptics.fromPad(k); input(k); }   // hold: repeat, speeding up
     });
   }
   for (const k of [...held.keys()]) if (!down.has(k)) held.delete(k);
@@ -1169,7 +1169,7 @@ async function dsRelease() {
 if (navigator.hid) navigator.hid.addEventListener('disconnect', () => { if (dsCtl) { dsCtl = null; hidKeys = null; padSeed = true; } });
 haptics.via('dualsense', (pat) => {
   const P = gamePad();
-  if (P) { pat.forEach(([t, d, s, w]) => { const hi = w > s; P.tap({ f: hi ? 170 : 85, f1: hi ? 240 : 120, a: Math.min(1, Math.max(s, w) * 0.85), dur: Math.max(d, 25) / 1000, pan: hi ? 0.6 : -0.6, delay: t / 1000 }); }); return true; }
+  if (P) { pat.forEach(([t, d, s, w]) => { const pan = (w - s) / ((w + s) || 1); P.tap({ f: 110 + 60 * pan, f1: 160 + 80 * pan, a: Math.min(1, Math.max(s, w) * 0.85), dur: Math.max(d, 25) / 1000, pan: pan * 0.9, delay: t / 1000 }); }); return true; }
   const viaCtl = () => { const c = dsCtl; if (c) pat.forEach(([t, d, s, w]) => setTimeout(() => dsCtl === c && c.rumble(Math.round(s * 255), Math.round(w * 255), Math.max(d, 30)), t)); };
   if (dsCtl) { viaCtl(); return true; }
   if (haptics.dualsenseConnected() && !dsUnpaired && !gframe) { const q = dsOpen(); if (q) q.then(viaCtl); return true; }   // open it, then play

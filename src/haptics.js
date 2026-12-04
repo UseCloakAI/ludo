@@ -12,9 +12,14 @@
 import { prefs } from './settings.js';
 
 const P = {
-  nav:      [[0, 12, 0, 0.34]],
-  select:   [[0, 20, 0.22, 0.5]],
-  back:     [[0, 16, 0.3, 0.12]],
+  // menu: the big motor is the left grip, the small one the right, so a sideways move travels across the pad
+  right:    [[0, 16, 0.5, 0], [26, 18, 0, 0.55]],      // a snap from the left grip to the right
+  left:     [[0, 16, 0, 0.5], [26, 18, 0.55, 0]],      // and back
+  up:       [[0, 14, 0.18, 0.4]],                      // lighter, a touch higher
+  down:     [[0, 16, 0.4, 0.18]],                      // heavier, a touch lower
+  nav:      [[0, 14, 0.3, 0.3]],                       // anything else that moves (tabs, sections)
+  select:   [[0, 22, 0.55, 0.55]],                     // both grips at once, firm
+  back:     [[0, 18, 0.2, 0.45], [30, 16, 0.35, 0]],   // a short pull back toward the left
   general:  [[0, 45, 0.18, 0.5], [130, 55, 0.12, 0.6]],
   info:     [[0, 32, 0, 0.45], [105, 32, 0, 0.45], [210, 32, 0, 0.45]],
   status:   [[0, 150, 0.35, 0.3], [240, 60, 0.2, 0.4]],
@@ -27,7 +32,8 @@ const all = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).fi
 // pads the Gamepad API may rumble: never a DualSense
 const pads = () => all().filter((p) => p.vibrationActuator && !isDS(p.id));
 export const dualsenseConnected = () => all().some((p) => isDS(p.id));
-let padAt = -1e9, lastMenu = 0, timers = [];
+let padAt = -1e9, padKey = '', lastMenu = 0, timers = [];
+const DIR = { ArrowRight: 'right', ArrowLeft: 'left', ArrowUp: 'up', ArrowDown: 'down', TabNext: 'right', TabPrev: 'left' };
 const drivers = {};   // name -> fn(pattern) that returns true if it played it (the game's driver, setup's open pad)
 
 // Returns true if something played it.
@@ -44,10 +50,13 @@ function play(pat, menu) {
 export const haptics = {
   dualsenseConnected,
   // the controller just pressed something (called by the pad poll right before it acts on the press)
-  fromPad() { padAt = performance.now(); },
+  // the controller just pressed `key` (ArrowRight, Enter, ...): called by the pad poll right before it acts
+  fromPad(key) { padAt = performance.now(); padKey = key || ''; },
   menu(kind) {
     if (prefs.menuHaptics === false || performance.now() - padAt > 250) return;
     const t = performance.now(); if (t - lastMenu < 45) return; lastMenu = t;
+    // a move takes the direction of the press that caused it
+    if (kind === 'nav') kind = DIR[padKey] || 'nav';
     play(P[kind] || P.nav, true);
   },
   notice(kind) { if (prefs.noticeHaptics !== false) play(P[kind] || P.general); },
