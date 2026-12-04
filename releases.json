@@ -2,7 +2,8 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "Games only load when you press Play, so The Vela Keys takes no memory while you browse the home screen."
+      "Games only load when you press Play, so The Vela Keys takes no memory while you browse the home screen.",
+      "The selector now wipes away in the direction you move and draws back in as it reaches the next item, like a console menu. Off in lite mode and with Reduce Motion."
     ]
   },
   "releases": [
