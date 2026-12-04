@@ -18,6 +18,24 @@ const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => lo
 let onHome = null;   // run once the home screen is up (a migration's welcome)
 const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
+/* ---------- Frame loops ----------
+   Every per-frame job in the shell runs through loop(). While a game has the screen (no quick menu over it)
+   they all park: no rAF callbacks at all, so the game gets the whole CPU. wake() restarts them. A loop can
+   also take its own condition (the controller loop only runs while a pad is connected). */
+const parked = () => state.screen === 'game' && !quick.open;   // short-circuits until a game is up, so quick is defined by then
+const loops = new Set();
+function loop(fn, when = () => true) {
+  let on = false;
+  const run = (t) => {
+    if (parked() || !when()) { on = false; return; }
+    fn(t); requestAnimationFrame(run);
+  };
+  const start = () => { if (!on && !parked() && when()) { on = true; requestAnimationFrame(run); } };
+  loops.add(start); start();
+  return start;
+}
+const wake = () => loops.forEach((s) => s());
+
 /* ---------- Ambient background ----------
    Two layers so it stays light on low-power machines (Chromebooks) without looking any different:
    - soft: base gradient, glowing orbs and vignette. Pure gradients, so it's drawn at 1/4 resolution and
@@ -31,6 +49,11 @@ const cf = $('#ambientFx'), gf = cf.getContext('2d');
 const SOFT = 4;                                   // soft layer: 1 canvas pixel per 4 CSS pixels
 let W, H, DPR, FW, FH, hueA = 220, hueB = 260, tA = 220, tB = 260;
 const quality = { dpr: Math.min(devicePixelRatio || 1, 2), slow: 0 };
+// Lite: low-end machines (ChromeOS, <= 4 cores or <= 4 GB) get solid panels instead of backdrop-filter blur,
+// which re-blurs whatever's under it (a running game, under the quick menu) every frame. The governor below
+// also switches it on if frames still run long at 1x.
+function lite(on) { document.documentElement.classList.toggle('lite', on); }
+lite(/CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);
 const orbs = Array.from({ length: 5 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: .35 + Math.random() * .35, s: .02 + Math.random() * .03, p: i * 1.7 }));
 const dust = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: .004 + Math.random() * .01, a: Math.random() }));
 
@@ -46,7 +69,6 @@ const hidden = () => document.hidden || !document.body.classList.contains('lit')
 
 let still = 0, lastDraw = 0, prevT = 0;
 function frame(ms) {
-  requestAnimationFrame(frame);
   if (hidden() || ms - lastDraw < 31) return;    // 30 fps, and only when visible
   const dt = Math.min(.1, (ms - (prevT || ms)) / 1000); prevT = ms; lastDraw = ms;
   if (prefs.ambient) still = ms;                 // Settings > Accessibility: the background holds still
@@ -91,7 +113,7 @@ function frame(ms) {
   }
 }
 resize();
-requestAnimationFrame(frame);
+loop(frame);
 
 /* Frame-time governor: watches how long frames really take while the home screen is up. If they run long
    for a couple of seconds, the fine layer's resolution steps down (2x -> 1.5x -> 1x). Motion is never
@@ -99,15 +121,14 @@ requestAnimationFrame(frame);
 (() => {
   let last = 0, n = 0, long = 0;
   const tick = (ms) => {
-    requestAnimationFrame(tick);
     const d = ms - last; last = ms;
     if (hidden() || state.screen !== 'home' || d > 250) return;   // ignore pauses and background tabs
     n++; if (d > 24) long++;
     if (n < 120) return;
-    if (long > 40 && quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - .5); resize(); }
+    if (long > 40) { if (quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - .5); resize(); } else lite(true); }
     n = 0; long = 0;
   };
-  requestAnimationFrame(tick);
+  loop(tick);
 })();
 
 /* ---------- Rendering ---------- */
@@ -297,9 +318,8 @@ function follow(now) {
       ring.style.opacity = 1 - Math.min(.6, Math.max(ax, ay) * .9);
     } else settled = true;
   }
-  requestAnimationFrame(follow);
 }
-requestAnimationFrame(follow);
+loop(follow);
 
 // Sheen: transparent highlight sweeping across the ::after of an item. Each sweep is tracked so the next
 // move can fade any sweep still on screen out quickly (from wherever it is) before the new one starts.
@@ -433,7 +453,8 @@ function preload(it) {
   gframe.dataset.src = src;
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
-  gframe.addEventListener('load', () => { host(); muzzle(); });
+  muzzle();
+  gframe.addEventListener('load', () => { host(); muzzle(); });   // every load, so a frame that navigates stays muzzled
 }
 // A game asking for full screen gets Ludo's full screen instead. If the game's own page went full screen, its
 // frame would sit in the browser's top layer, above everything Ludo draws (the quick menu, toasts, fades), and
@@ -447,7 +468,7 @@ function host() {
 // The game reads the controller itself (standard gamepad API, or a DualSense over WebHID) and turns presses
 // into key presses, so a preloaded frame would hear Ludo's A / Cross as "any key", start its intro and
 // music, and go fullscreen over the home screen. Until Play the frame sees no controllers and every key
-// event in it is swallowed before the game's own listeners. Re-applied every frame in case it navigated.
+// event in it is swallowed before the game's own listeners. Re-applied on each load in case it navigated.
 const NOPADS = () => [];
 const HOLD = ['keydown', 'keyup', 'keypress'];
 // While the quick menu is up, keys pressed in the frame are Ludo's. The game's controller code also types keys
@@ -551,7 +572,7 @@ top.forEach((t, i) => t.addEventListener('click', () => { if (page() || dlg.open
 /* ---------- Power + boot ---------- */
 function show(name) {
   Object.entries(screens).forEach(([k, el]) => el.classList.toggle('on', k === name));
-  state.screen = name;
+  state.screen = name; wake();
 }
 
 async function powerOn() {
@@ -912,6 +933,7 @@ addEventListener('keydown', (e) => {
   if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false);
   if (e.target && e.target.tagName === 'INPUT' && !FIELD_KEYS.has(e.key)) return;
   if (e.isComposing) return;
+  if (e.repeat && (quick.open || state.screen === 'game') && QUICK_KEYS.has(e.key)) return e.preventDefault();   // holding ` must not toggle the quick menu
   if (input(e.key)) e.preventDefault();
 });
 
@@ -928,7 +950,10 @@ function input(key) {
   if (acct.open) return acct.key(key);
   if (state.screen === 'game') return quick.open ? quickKey(key) : QUICK_KEYS.has(key) ? (openQuick(), true) : false;
   if (state.screen !== 'home') return false;
+  if (quick.open) return quickKey(key);
   if ((key === 'Notice' || key === 'n' || key === 'N') && noteCur?.open) return openNote();
+  // on the home screen: ` or the controller's Create / Share (View). Home stays "jump to the start of the row" here.
+  if ((key === '`' || key === 'Quick') && !state.launching && !dlg.open) { if (page()) page().close(); openQuick(); return true; }
   if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
   if (e.key === 'm' || e.key === 'M') { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
@@ -982,7 +1007,8 @@ function input(key) {
 const PAD = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', 0: 'Enter', 1: 'Escape', 3: 'Notice', 4: 'TabPrev', 5: 'TabNext', 9: 'Enter', 8: 'Quick' };
 const REPEAT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const held = new Map();   // key -> { next, n }
-let padSeen = false;
+let padSeen = false, padSeed = false;
+const padsOn = () => !!navigator.getGamepads && [...navigator.getGamepads()].some(Boolean);
 function padKeys(gp) {
   const keys = new Set();
   gp.buttons.forEach((b, i) => { if ((b.pressed || b.value > 0.5) && PAD[i]) keys.add(PAD[i]); });
@@ -992,10 +1018,13 @@ function padKeys(gp) {
   return keys;
 }
 function pollPads(t) {
-  muzzle();
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   const down = new Set(); pads.forEach((gp) => padKeys(gp).forEach((k) => down.add(k)));
-  if ((state.screen === 'game' && !quick.open) || setup.hidOpen) { held.clear(); down.forEach((k) => held.set(k, { next: Infinity, n: 0 })); }
+  // first frame after (re)starting: whatever is already down was pressed for something else (the game, or
+  // the Create hold that opened the quick menu), so it counts as held, not as a new press
+  if (quick.latch && !down.has('Quick')) quick.latch = false;
+  if (quick.latch && down.has('Quick') && !held.has('Quick')) held.set('Quick', { next: Infinity, n: 0 });
+  if (padSeed || (state.screen === 'game' && !quick.open) || setup.hidOpen) { padSeed = false; held.clear(); down.forEach((k) => held.set(k, { next: Infinity, n: 0 })); }
   else {
     down.forEach((k) => {
       const h = held.get(k);
@@ -1004,10 +1033,14 @@ function pollPads(t) {
     });
   }
   for (const k of [...held.keys()]) if (!down.has(k)) held.delete(k);
-  requestAnimationFrame(pollPads);
 }
-requestAnimationFrame(pollPads);
+// Only polled while a controller is connected and Ludo is in front; idle otherwise.
+const padLoop = loop(pollPads, padsOn);
+// back from a parked game: anything already down was the game's, so seed it as held
+const padWake = () => { padSeed = true; held.clear(); padLoop(); };
+loops.delete(padLoop); loops.add(padWake);
 addEventListener('gamepadconnected', (e) => {
+  padLoop();   // no seed: browsers announce a pad on its first press, and that press should count
   if (state.screen === 'home') sfx.pad();
   if (!padSeen && state.screen === 'home') toast('Controller connected');
   padSeen = true; document.body.classList.add('pad');
@@ -1023,23 +1056,40 @@ tick(); setInterval(tick, 10000);
    push the mouse against the left edge and hold it there for 2 seconds, press ` (or Home), or hold Create /
    Share (View on Xbox). The game pauses under it; Return to Game picks up where you were, Close Game goes
    straight to the home screen. The controller pulses as it opens and closes. */
-const quick = { open: false, i: 0, el: $('#quick') };
+// latch: set while the button that opened the menu is still down (the game's 450 ms Create hold, or a press on the
+// home screen). Ludo often only starts seeing the pad once it takes focus back from the game, so without it that
+// same held button read as a fresh press and closed the menu again: the flash.
+const quick = { open: false, i: 0, el: $('#quick'), latch: false };
+const inGame = () => state.screen === 'game' && !!gframe;
 const QUICK_KEYS = new Set(['`', 'Home', 'Quick']);
 const QICO = {
   play: '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></svg>',
   home: '<svg viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5M6.5 9.5V19h11V9.5"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h16"/></svg>',
+  sound: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
+  mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4zM17 9.5l5 5M22 9.5l-5 5"/></svg>',
+  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
 };
-const quickItems = () => [
+const LUDO_MARK = '<svg viewBox="0 0 100 100" style="width:100%;height:100%;background:#fff;color:#111;padding:14px;box-sizing:border-box"><rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/><path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/></svg>';
+const QFULL = () => ({ label: document.fullscreenElement ? 'Exit Full Screen' : 'Full Screen', icon: 'full', run: () => { (document.fullscreenElement ? document.exitFullscreen() : (goFullscreen(), Promise.resolve())).finally(() => setTimeout(renderQuick, 150)); } });
+const quickItems = () => inGame() ? [
   { label: 'Return to Game', icon: 'play', run: () => closeQuick() },
   { label: 'Close Game', icon: 'home', run: () => closeGame() },
-  { label: document.fullscreenElement ? 'Exit Full Screen' : 'Full Screen', icon: 'full', run: () => { (document.fullscreenElement ? document.exitFullscreen() : (goFullscreen(), Promise.resolve())).finally(() => setTimeout(renderQuick, 150)); } },
+  QFULL(),
+] : [
+  { label: 'Back', icon: 'back', run: () => closeQuick() },
+  { label: isMuted() ? 'Sound On' : 'Sound Off', icon: isMuted() ? 'mute' : 'sound', run: () => { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); renderQuick(); } },
+  QFULL(),
+  { label: 'Settings', icon: 'gear', run: () => { closeQuick(); sfx.open(); settings.open(); paintFocus(); } },
 ];
 function renderQuick() {
-  const g = GAMES.find((x) => x.id === frameFor), L = quickItems();
-  quick.el.innerHTML = `<div class="qk-panel"><div class="qk-head"><div class="qk-art">${g ? art(g) : ''}</div><div><small>Now Playing</small><b>${esc(g ? g.title : 'Game')}</b></div><span class="qk-clock">${$('#clock').textContent}</span></div>
+  const live = inGame(), g = live && GAMES.find((x) => x.id === frameFor), L = quickItems();
+  const head = live ? `<div class="qk-art">${g ? art(g) : ''}</div><div><small>Now Playing</small><b>${esc(g ? g.title : 'Game')}</b></div>`
+    : `<div class="qk-art">${LUDO_MARK}</div><div><small>Quick Menu</small><b>Ludo</b></div>`;
+  quick.el.innerHTML = `<div class="qk-panel"><div class="qk-head">${head}<span class="qk-clock">${$('#clock').textContent}</span></div>
     <div class="qk-btns">${L.map((b, i) => `<button class="qk-btn${i === quick.i ? ' focus' : ''}" data-i="${i}">${QICO[b.icon]}<span>${b.label}</span></button>`).join('')}</div>
-    <p class="qk-keys"><kbd>Esc</kbd> or <kbd>B</kbd> / <kbd>○</kbd> to return to the game</p></div>`;
+    <p class="qk-keys"><kbd>Esc</kbd> or <kbd>B</kbd> / <kbd>○</kbd> to ${live ? 'return to the game' : 'close'}</p></div>`;
   quick.el.querySelectorAll('.qk-btn').forEach((n) => n.addEventListener('click', () => { quick.i = +n.dataset.i; sfx.select(); quickItems()[quick.i].run(); }));
 }
 function quickKey(k) {
@@ -1067,13 +1117,15 @@ function haptic(open) {
   else { buzz({ duration: 70, strongMagnitude: 0.45, weakMagnitude: 0.3 }); setTimeout(() => buzz({ duration: 80, strongMagnitude: 0.3, weakMagnitude: 0.1 }), 100); }
 }
 function openQuick() {
-  if (state.screen !== 'game' || quick.open || !gframe) return;
-  quick.open = true; quick.i = 0;
-  toGame('pause'); haptic(true); sfx.open();
-  muzzle();
-  try { gframe.contentDocument.exitPointerLock(); } catch (e) {}
-  gframe.blur(); window.focus();
-  if (document.fullscreenElement === gframe) goFullscreen();   // take full screen back from the game where allowed
+  if (quick.open || !(inGame() || state.screen === 'home')) return;
+  quick.open = true; quick.i = 0; quick.latch = true; wake();
+  haptic(true); sfx.open();
+  if (inGame()) {
+    toGame('pause'); muzzle();
+    try { gframe.contentDocument.exitPointerLock(); } catch (e) {}
+    gframe.blur(); window.focus();
+    if (document.fullscreenElement === gframe) goFullscreen();   // take full screen back from the game where allowed
+  }
   renderQuick();
   // in the top layer, so nothing can cover it (a frame that went full screen on its own, say)
   try { if (quick.el.showPopover && !quick.el.matches(':popover-open')) quick.el.showPopover(); } catch (e) {}
@@ -1096,6 +1148,7 @@ function released(fn) {
 function closeQuick() {
   if (!quick.open) return;
   hideQuick(); haptic(false); sfx.close();
+  if (!inGame()) { quick.open = false; return; }
   released(() => {
     quick.open = false; unmuzzle(); toGame('resume');
     if (gframe) { gframe.focus(); try { gframe.contentWindow.focus(); } catch (e) {} }
@@ -1113,7 +1166,7 @@ function closeGame() {
     if (gframe) { gframe.remove(); gframe = null; frameFor = null; }
     document.body.classList.remove('ingame');
     if (document.pointerLockElement) document.exitPointerLock();
-    state.screen = 'home'; screens.home.classList.add('on');
+    state.screen = 'home'; screens.home.classList.add('on'); wake();
     lastRow = ''; refresh(); select(state.sel, true); paintFocus();
     window.focus();
     setTimeout(() => f.classList.remove('on'), 150);
