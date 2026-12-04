@@ -148,7 +148,7 @@ function select(i, quiet) {
     renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
     paintFocus();
-  }, quiet ? 0 : 140);
+  }, quiet ? 0 : 220);
   paintFocus();
 }
 
@@ -171,12 +171,12 @@ function follow(now) {
     const r = curEl.getBoundingClientRect(), o = .4 * vw();
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; }
-    const k = 1 - Math.exp(-dt * 13);
+    const k = 1 - Math.exp(-dt * 7.5);
     const px = P.x, py = P.y;
     for (const key in P) P[key] += (T[key] - P[key]) * k;
     // px/s, lightly smoothed so the stretch eases in and out rather than snapping
-    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .35;
-    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .35;
+    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .2;
+    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .2;
     const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
     const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
     const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
@@ -190,11 +190,28 @@ function follow(now) {
 }
 requestAnimationFrame(follow);
 
-function sheen(el, cls, dir) {
-  if (!el) return;
-  el.style.setProperty('--dir', dir);
-  el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls);
-  setTimeout(() => el.classList.remove(cls), 650);
+// Sheen: transparent highlight sweeping across the ::after of an item. Each sweep is tracked so the next
+// move can fade any sweep still on screen out quickly (from wherever it is) before the new one starts.
+const active = new Map(); // el -> Animation
+const sheenTarget = (el) => el.classList.contains('tile') ? el.querySelector('.art') : el.classList.contains('card') ? el.querySelector('.bg') : el;
+function killSheens() {
+  for (const [t, anim] of active) {
+    const cs = getComputedStyle(t, '::after');
+    const from = { opacity: cs.opacity, transform: cs.transform };
+    anim.cancel();
+    t.animate([from, { opacity: 0, transform: from.transform }], { pseudoElement: '::after', duration: 140, easing: 'ease-out' });
+  }
+  active.clear();
+}
+function sheen(el, dir, dur, delay = 0) {
+  const t = el && sheenTarget(el); if (!t) return;
+  const anim = t.animate([
+    { opacity: 0, transform: `translateX(${-dir * 150}%) skewX(-14deg)` },
+    { opacity: 1, offset: .3 },
+    { opacity: 0, transform: `translateX(${dir * 150}%) skewX(-14deg)` },
+  ], { pseudoElement: '::after', duration: dur, delay, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'backwards' });
+  active.set(t, anim);
+  anim.onfinish = () => active.get(t) === anim && active.delete(t);
 }
 
 // In the game row the focused slot stays put while the row slides, so there's no travel to follow:
@@ -204,11 +221,14 @@ function moveCursor(from, to) {
   if (state.zone === 'row' && x) {
     cursor.animate([
       { translate: '0 0', scale: '1 1', opacity: 1 },
-      { translate: `${x * 10}px 0`, scale: '1.08 .96', opacity: .55, offset: .4 },
+      { translate: `${x * 6}px 0`, scale: '1.05 .975', opacity: .7, offset: .45 },
       { translate: '0 0', scale: '1 1', opacity: 1 },
-    ], { duration: 340, easing: 'cubic-bezier(.45,0,.25,1)', composite: 'add' });
+    ], { duration: 560, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
-  sheen(from, 'sheen-out', d); sheen(to, 'sheen-in', d);
+  const hadSheen = from && active.has(sheenTarget(from));
+  killSheens();
+  if (!hadSheen) sheen(from, d, 600);
+  sheen(to, d, 850, 60);
 }
 
 function paintFocus() {
