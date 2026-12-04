@@ -102,8 +102,26 @@ export const sfx = {
     const n = noise('pink', t, 0.06), lp = F('lowpass', 900, 0.8), g = G(0); perc(g, t, 0.002, 0.16, 0.05); chain(n, lp, g, pn, ui);
     const o = O('sine', 140, t), og = G(0); o.frequency.exponentialRampToValueAtTime(90, t + 0.08); perc(og, t, 0.002, 0.12, 0.07); chain(o, og, pn); o.start(t); o.stop(t + 0.12);
   },
-  // confirm: two rising electric-piano notes (A5, D6)
-  select() { if (!live()) return; const t = now(); keys(81, t, 0.42, 0.22, -0.1); keys(86, t + 0.055, 0.38, 0.32, 0.1); },
+  // confirm: a physical button. A felt-damped "thock" as it goes down (pitch-dropping body + low-mid
+  // noise), a lighter click as it comes back up ~40 ms later, and one short woody note (marimba-like
+  // modes, no sustain) so it still reads as "yes". Every press is a little different.
+  select() {
+    if (!live()) return; const t = now() + 0.002, j = rand(0.96, 1.04);
+    // down: body
+    const b = O('sine', 210 * j, t), bg = G(0); b.frequency.exponentialRampToValueAtTime(120 * j, t + 0.05);
+    perc(bg, t, 0.0015, 0.3, 0.07); chain(b, bg, ui); b.start(t); b.stop(t + 0.12);
+    // down: the plastic/felt contact
+    const n = noise('pink', t, 0.05), nb = F('bandpass', 1100 * j, 1.1), ng = G(0); perc(ng, t, 0.001, 0.32, 0.035); chain(n, nb, ng, ui);
+    const c = noise('white', t, 0.02), cb = F('bandpass', 3400 * j, 3), cg = G(0); perc(cg, t, 0.0006, 0.08, 0.008); chain(c, cb, cg, ui);
+    // up: a lighter, higher click
+    const u = t + rand(0.036, 0.046), un = noise('white', u, 0.02), ub = F('bandpass', 2600 * j, 2.5), ug = G(0);
+    perc(ug, u, 0.0006, 0.09, 0.012); chain(un, ub, ug, ui);
+    // the woody note: fundamental + the 3.93x and 9.2x modes of a struck bar, all dying fast
+    const f0 = mtof(74) * rand(0.995, 1.005);
+    [[1, 0.09, 0.22], [3.93, 0.03, 0.07], [9.2, 0.012, 0.03]].forEach(([r, a, d]) => {
+      const o = O('sine', f0 * r, t + 0.004), og = G(0); perc(og, t + 0.004, 0.002, a, d); chain(o, og, ui); o.start(t); o.stop(t + d + 0.1);
+    });
+  },
   // back: the same two, falling
   back() { if (!live()) return; const t = now(); keys(86, t, 0.36, 0.2, 0.1); keys(81, t + 0.055, 0.34, 0.3, -0.1); },
   // not available: a low muted double knock and a dull piano note, no buzzer
