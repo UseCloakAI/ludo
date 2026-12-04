@@ -120,7 +120,7 @@ function renderCards(it) {
   cards.style.transform = 'translateX(0)';
 }
 
-const vw = () => innerWidth / 100;
+const vw = () => Math.min((innerWidth <= innerHeight ? 2.3 : 1) * innerWidth / 100, innerHeight * 1.7778 / 100); // matches CSS --u
 function placeRow() {
   // Unselected tiles are --t (5.5vw) + gap (.62vw); selected tile sits at the row's left edge.
   row.style.transform = `translateX(${-state.sel * 6.12 * vw()}px)`;
