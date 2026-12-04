@@ -268,20 +268,35 @@ function toast(msg) {
   clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('on'), 2200);
 }
 
-/* Full-bleed backdrop: a game's own looping footage when it has some, otherwise generated key art. */
+/* Full-bleed backdrop: the game's art, with its logo floating over the right side. Both slide in from the
+   side the selector came from, the logo further and slower than the art, so they separate like layers. */
 const backdrop = $('#backdrop');
 let backdropFor = null;
+const EASE = 'cubic-bezier(.22,.61,.36,1)';
 function setBackdrop(it) {
   if (backdropFor === it.id) { $('#keyart').classList.remove('swap'); return; }
+  const dir = moveDir.x || 1, prev = [...backdrop.children];
   backdropFor = it.id;
+  // the outgoing layers drift away the other way and fade
+  prev.forEach((el) => {
+    const far = el.classList.contains('bd-logo') ? 10 : 3;
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dir * far}%)` }], { duration: 380, easing: 'ease-in', fill: 'forwards' })
+      .onfinish = () => el.remove();
+  });
   if (it.video || it.image) {
     $('#keyart').innerHTML = '';
-    backdrop.innerHTML = it.video ? `<video src="${it.video}" poster="${it.poster || ''}" autoplay muted loop playsinline></video>`
-      : `<img src="${it.image}" alt="">`;
+    const art = document.createElement('div'); art.className = 'bd-art';
+    art.innerHTML = it.video ? `<video src="${it.video}" poster="${it.poster || ''}" autoplay muted loop playsinline></video>` : `<img src="${it.image}" alt="">`;
+    backdrop.append(art);
+    art.animate([{ opacity: 0, transform: `translateX(${dir * 4}%) scale(1.03)` }, { opacity: 1, transform: 'none' }], { duration: 900, easing: EASE, fill: 'backwards' });
+    if (it.logo) {
+      const logo = Object.assign(document.createElement('img'), { className: 'bd-logo', src: it.logo, alt: '' });
+      backdrop.append(logo);
+      logo.animate([{ opacity: 0, transform: `translateX(${dir * 18}%)` }, { opacity: 1, transform: 'none' }], { duration: 1250, delay: 90, easing: EASE, fill: 'backwards' });
+    }
     backdrop.classList.add('on');
   } else {
     backdrop.classList.remove('on');
-    setTimeout(() => { if (!backdrop.classList.contains('on')) backdrop.innerHTML = ''; }, 600);
     $('#keyart').innerHTML = keyart(it);
   }
 }
