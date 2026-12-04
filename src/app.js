@@ -720,7 +720,8 @@ async function afterBoot() {
   GAMES.forEach((g) => announce(g.id));
   await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check));
   refresh();
-  if (disk.hasUpdate('ludo')) setTimeout(() => toast('A Ludo update is available in Settings › System'), fresh ? 2600 : 0);
+  // Updates waiting: a notice for each, a press away from installing (Ludo: Settings › System › Update Ludo)
+  setTimeout(() => { updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
 }
 GAMES.forEach((g) => disk.setBase(g.id, g.url));
 const diskReady = disk.init(GAMES.map((g) => g.id));
@@ -872,6 +873,19 @@ function announce(id, { silent } = {}) {
   notify({ title: `${nameOf(id)} updated to ${m.version}`, icon: 'update',
     text: [m.release.title, n ? `${n} change${n > 1 ? 's' : ''} in this update` : ''].filter(Boolean).join(' · '),
     action: 'for release notes', open: () => releaseNotes(id, m) });
+}
+function updateReady(id) {
+  if (!disk.hasUpdate(id) || disk.job(id)) return;
+  const r = disk.remote(id), g = GAMES.find((x) => x.id === id);
+  notify({ title: id === 'ludo' ? 'System update ready' : `Update ready: ${nameOf(id)}`, icon: 'update',
+    text: [`${nameOf(id)} ${r.version}`, r.release?.title].filter(Boolean).join(' · '),
+    action: id === 'ludo' ? 'to update now' : 'to see what’s new and update',
+    open: () => {
+      if (dlg.open) closeDialog();
+      if (id === 'ludo') { if (shop.isOpen) shop.close(); return settings.open(['System', 'System Software']); }
+      dialog({ title: `Update ${nameOf(id)} to ${r.version}?`, text: [r.release?.title, `${disk.fmtSize(r.size)} download at most`].filter(Boolean).join(' · '),
+        list: r.release?.notes, buttons: [{ label: 'Update', run: () => download(g) }, { label: 'Later' }] });
+    } });
 }
 const fmtDay = (d) => { const t = d && new Date(d + 'T12:00:00Z'); return t && !isNaN(t) ? t.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''; };
 function releaseNotes(id, m = disk.installed(id) || disk.remote(id)) {
