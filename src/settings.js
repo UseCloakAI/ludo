@@ -18,8 +18,8 @@ const ICON = {
 };
 
 const LS = 'ludo.settings';
-export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true }, JSON.parse(localStorage.getItem(LS) || '{}'));
-const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
+export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true, menuHaptics: true, noticeHaptics: true }, JSON.parse(localStorage.getItem(LS) || '{}'));
+export const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
 export function createSettings(ctx) {
   const { el, sfx, toast, paint, dialog, games, apply } = ctx;
@@ -108,6 +108,8 @@ export function createSettings(ctx) {
         ...pads().map((p) => ({ label: p.name, value: () => 'Connected' })),
         ...(pads().length ? [] : [{ label: 'No controller connected', sub: 'Connect one with a cable or Bluetooth, then press any button.' }]),
         { label: 'Test Vibration', value: () => '', run: rumble },
+        { label: 'Menu Haptics', sub: 'A light click as you move around Ludo with a controller.', toggle: () => prefs.menuHaptics !== false, set: (v) => { prefs.menuHaptics = v; } },
+        { label: 'Notification Vibration', sub: 'A buzz for notifications. Critical announcements buzz hard.', toggle: () => prefs.noticeHaptics !== false, set: (v) => { prefs.noticeHaptics = v; } },
       ] }] },
   ];
   const pads = () => (navigator.getGamepads ? [...navigator.getGamepads()] : []).filter(Boolean)

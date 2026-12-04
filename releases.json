@@ -1,7 +1,11 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Menu haptics: a light click in your controller as you move around Ludo, and a firmer one when you select. Turn them off in Settings › Controllers, or during controller setup.",
+      "Notifications vibrate too, with a different feel for each kind. Critical announcements buzz hard. Turn it off in Settings › Controllers.",
+      "New Status update announcements, and a more urgent sound for critical ones."
+    ]
   },
   "releases": [
     {

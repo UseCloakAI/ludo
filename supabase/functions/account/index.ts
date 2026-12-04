@@ -30,7 +30,7 @@ const CORS = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status);
 
-const SEVERITIES = ["info", "general", "critical"];
+const SEVERITIES = ["info", "general", "status", "critical"];
 const USER_RE = /^[a-z0-9_]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normUser = (u: unknown) => String(u ?? "").trim().toLowerCase();
@@ -181,7 +181,7 @@ Deno.serve(async (req) => {
         if (b.action === "announce") {
           const severity = String(b.severity ?? "");
           const title = String(b.title ?? "").trim(), body = String(b.body ?? "").trim();
-          if (!SEVERITIES.includes(severity)) return fail("Pick a type: info, general or critical.");
+          if (!SEVERITIES.includes(severity)) return fail("Pick a type: info, general, status or critical.");
           if (!title || title.length > 80) return fail("Give it a title (80 characters at most).");
           if (body.length > 500) return fail("Keep the message under 500 characters.");
           const hours = Number(b.hours) || 0;

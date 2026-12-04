@@ -4,6 +4,8 @@
    - No controller: pick the kind (PS5 / PS4, Xbox, Other), follow the directions, press a button on it.
    Skip is always there. Keys, controller and mouse all work. */
 import * as ds from './dualsense.js';
+import { haptics } from './haptics.js';
+import { prefs, save } from './settings.js';
 
 export function kindOf(id = '') {
   id = id.toLowerCase();
@@ -94,7 +96,17 @@ export function createSetup({ el, sfx, toast }) {
   }
   async function next(k) {
     if (k === 'dualsense' && !(await ds.paired())) return ds.supported ? dsIntro() : dsUnsupported();
-    finish();
+    hapticsStep();
+  }
+  // menu haptics: on by default, one press to turn off (Settings › Controllers has it too)
+  function hapticsStep() {
+    if (S.ctl) haptics.via('setup', (pat) => { const [, d, s, w] = pat[0]; S && S.ctl && S.ctl.rumble(Math.round(s * 255), Math.round(w * 255), d); return true; });
+    const set = (v) => { prefs.menuHaptics = v; try { save(); } catch (e) {} };
+    view('hx', head(I.wave, 'Menu haptics', 'A light click in your hands as you move around Ludo, and a firmer one when you select. Move between the buttons to feel it.'), [
+      { label: 'Keep Them On', run: () => { set(true); finish(); } },
+      { label: 'Turn Off', ghost: true, run: () => { set(false); finish(); } },
+    ]);
+    setTimeout(() => haptics.preview('select'), 250);
   }
 
   /* ---- DualSense ---- */
@@ -139,21 +151,21 @@ export function createSetup({ el, sfx, toast }) {
   }
   function dsDone() {
     S.ctl.triggers(false);
-    view('dsd', head(I.check, 'Your DualSense is ready', 'You can pair it again any time from the game’s settings.') + quickTip('dualsense'), [{ label: 'Continue', run: () => finish() }]);
+    view('dsd', head(I.check, 'Your DualSense is ready', 'You can pair it again any time from the game’s settings.') + quickTip('dualsense'), [{ label: 'Continue', run: () => hapticsStep() }]);
   }
   // the pad's own reports (open over WebHID): drive the screen with them and show the trigger pulls
   let prev = new Set();
   function padButtons(set, an) {
     if (!S) return;
     const k = { 0: 'Enter', 1: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
-    set.forEach((b) => { if (!prev.has(b) && k[b]) key(k[b]); });
+    set.forEach((b) => { if (!prev.has(b) && k[b]) { haptics.fromPad(); key(k[b]); } });
     prev = set;
     const t = el.querySelectorAll('.su-trigs i'); if (t.length) { t[0].style.width = an.l2 * 100 + '%'; t[1].style.width = an.r2 * 100 + '%'; }
   }
 
   async function finish() {
     if (!S || S.closing) return; S.closing = true;
-    const ctl = S.ctl; if (ctl) await ctl.close();
+    const ctl = S.ctl; if (ctl) { haptics.via('setup', null); await ctl.close(); }
     const done = S.done; S = null;
     el.classList.remove('on');
     done();
