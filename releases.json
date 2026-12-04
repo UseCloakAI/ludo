@@ -1,6 +1,8 @@
 {
   "name": "Ludo",
-  "unreleased": { "notes": [] },
+  "unreleased": {
+    "notes": []
+  },
   "releases": [
     {
       "version": "0.1.0-alpha",
@@ -14,7 +16,9 @@
         "Everything installs to this computer and runs offline. Updates only install when you choose.",
         "Controller setup for DualSense, DualShock 4, Xbox and other controllers, with DualSense haptics and light bar.",
         "Quick menu in games: hold Create / Share / View to get back to Ludo.",
-        "Move your Vela Keys save to Ludo from the game’s own page."
+        "Move your Vela Keys save to Ludo from the game’s own page.",
+        "Announcements: news from the Ludo team now pops up as a notice, marked as a heads-up, an announcement or critical, each with its own sound. Open one to read all of it.",
+        "Quick menu on the home screen too: press ` or Create / Share / View. Ludo also uses less power when it’s sitting idle."
       ]
     }
   ]

@@ -4,6 +4,7 @@ import * as disk from './disk.js';
 import { createSettings, prefs } from './settings.js';
 import { createShop } from './shop.js';
 import { createAccount, account } from './account.js';
+import { startAnnouncements } from './announce.js';
 import { createSetup, kindOf, padName } from './setup.js';
 
 const $ = (s) => document.querySelector(s);
@@ -11,7 +12,7 @@ const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
 const gear = $('#gear'), avatar = $('#avatar'), top = [...tabs, gear, avatar];   // the top bar: Games, Apps, then Settings and your account (as on PS5)
-const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m) });
+const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a) });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
 const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => localStorage.getItem(k));
@@ -589,6 +590,7 @@ function enterHome() {
   document.body.classList.add('lit'); show('home');
   renderRow(); select(0, true);
   afterBoot();
+  if (!news) setTimeout(() => { news = news || startAnnouncements(showAnnouncement); }, 1800);   // admin announcements
   try { localStorage.setItem('ludo.seen', '1'); } catch (e) {}
   account.refresh();
   if (onHome) { const f = onHome; onHome = null; f(); }
@@ -823,18 +825,20 @@ NOTE_ICONS.update = '<svg viewBox="0 0 48 48"><path d="M24 9v20M16 21l8 8 8-8"/>
 let noteTimer, noteCur = null;
 const noteQ = [];
 function notify(o) {
-  noteQ.push(o);
+  if (o.sev === 'critical') { const i = noteQ.findIndex((x) => x.sev !== 'critical'); noteQ.splice(i < 0 ? noteQ.length : i, 0, o); }   // critical goes to the front
+  else noteQ.push(o);
   if (!noteCur) nextNote();
 }
 function nextNote() {
   const o = noteCur = noteQ.shift(), n = $('#notice');
   if (!o) return;
-  const ms = o.open ? 12000 : 8000;
+  const ms = o.ms || (o.open ? 12000 : 8000);
   n.innerHTML = `<span class="nt-ico">${NOTE_ICONS[o.icon] || ''}</span><span class="nt-copy"><b>${esc(o.title)}</b><small>${esc(o.text)}</small>${o.open ? `<span class="nt-act">${esc(o.action || 'Open')}</span>` : ''}</span><i class="nt-time" style="animation-duration:${ms}ms"></i>`;
   n.classList.toggle('act', !!o.open);
+  n.className = n.className.replace(/\bsev-\S+/g, '').trim(); if (o.sev) n.classList.add('sev-' + o.sev);
   paintNoteHint(true);
   n.classList.remove('on'); void n.offsetWidth; n.classList.add('on'); document.body.classList.add('noted');
-  sfx.notify();
+  o.sev ? sfx.announce(o.sev) : sfx.notify();
   clearTimeout(noteTimer); noteTimer = setTimeout(dismissNote, ms);
 }
 function dismissNote() {
@@ -877,6 +881,21 @@ function paintNoteHint(force) {
   const k = inputKind(); if (!force && k === hintKind) return;
   hintKind = k;
   a.innerHTML = `${noteHint(k)}<span>${esc(noteCur.action || 'to open')}</span>`;
+}
+
+/* ---------- Announcements from Ludo's admins: a notice in the type's colour and sound; open it for the
+   whole message. Critical ones jump the queue, stay 20 s and show over a running game too. ---------- */
+NOTE_ICONS.info = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17"/><path d="M24 22v11"/><circle cx="24" cy="15.5" r="1.8" class="f"/></svg>';
+NOTE_ICONS.general = '<svg viewBox="0 0 48 48"><path d="M8 20v8a2 2 0 0 0 2 2h5l14 8V10l-14 8h-5a2 2 0 0 0-2 2z"/><path d="M35 18c2 1.6 3 3.6 3 6s-1 4.4-3 6"/></svg>';
+NOTE_ICONS.critical = '<svg viewBox="0 0 48 48"><path d="M24 7L43 40H5z"/><path d="M24 19v10"/><circle cx="24" cy="34.5" r="1.6" class="f"/></svg>';
+const SEV_NAME = { info: 'Heads up', general: 'Announcement', critical: 'Critical' };
+let news = null;
+function showAnnouncement(a) {
+  const sev = SEV_NAME[a.severity] ? a.severity : 'general';
+  const short = a.body && a.body.length > 110 ? a.body.slice(0, 107).trimEnd() + '…' : a.body;
+  notify({ title: a.title, text: [SEV_NAME[sev] + ' from Ludo', short].filter(Boolean).join(' · '), icon: sev, sev,
+    ms: sev === 'critical' ? 20000 : 12000, action: 'to read',
+    open: () => { if (state.screen !== 'home') return; if (dlg.open) closeDialog(); dialog({ title: a.title, text: `${SEV_NAME[sev]} from Ludo · ${new Date(a.created_at).toLocaleString(undefined, { month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`, list: a.body ? [a.body] : [], buttons: [{ label: 'OK' }] }); } });
 }
 
 /* ---------- Versions and release notes ----------

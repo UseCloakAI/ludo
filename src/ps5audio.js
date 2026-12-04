@@ -776,6 +776,81 @@ export class MetaPS5AudioEngine {
         this.playModalTone(NOTES.D4, t + 0.34, 0.95, { gain: 0.105, pan: -0.06, pitchDropCents: 18, woodiness: 0.85, dest: lp });
         this.playModalTone(NOTES.C4, t + 0.36, 1.05, { gain: 0.11, pan: 0.06, pitchDropCents: 18, woodiness: 0.85, dest: lp });
       }
+
+      /* ---- Announcements (from Ludo's admins). Same marimba / glass / air kit as the rest; hand-placed
+         timings and velocities so they don't sound sequenced. ---- */
+
+      // 26. Announcement: Info / Heads-up ~1.0s. Two woody knocks a sixth apart (F4 then D5, the second a touch
+      // late and softer, like a knuckle on a desk), then a muted Bb4 under a lowpass: "worth a look", not alarm.
+      announce_info(t) {
+        this.playMalletTap(335, t, { gain: 0.12, noiseFreq: 1900, pan: -0.16, duration: 0.0045 });
+        this.playModalTone(NOTES.F4, t, 0.42, { gain: 0.125, pan: -0.16, pitchDropCents: 36, woodiness: 0.9 });
+        this.playMalletTap(352, t + 0.118, { gain: 0.095, noiseFreq: 2150, pan: 0.14, duration: 0.004 });
+        this.playModalTone(NOTES.D5, t + 0.118, 0.5, { gain: 0.105, pan: 0.14, pitchDropCents: 30, woodiness: 0.8 });
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1600, t + 0.25);
+        lp.frequency.exponentialRampToValueAtTime(700, t + 1.0);
+        lp.connect(this.inputBus);
+        this.playModalTone(NOTES.Bb4, t + 0.262, 0.68, { gain: 0.1, pan: 0.02, pitchDropCents: 20, woodiness: 0.85, dest: lp });
+        this.playAirSwell(t + 0.04, 0.5, { attackRatio: 0.3, gain: 0.032, freqStart: 600, freqPeak: 1500, freqEnd: 700, panOffset: 0.22 });
+      }
+
+      // 27. Announcement: General ~1.9s. A warm "gather round" figure: low Bb3 knock, then Eb4-G4-C5 rolled
+      // like a hand on a marimba (uneven gaps), landing on an open Eb6/9 bloom with a single glass ping on top.
+      announce_general(t) {
+        this.playMalletTap(270, t, { gain: 0.11, noiseFreq: 1500, pan: -0.3, duration: 0.005 });
+        this.playModalTone(NOTES.Bb3, t, 0.62, { gain: 0.13, pan: -0.3, pitchDropCents: 40, woodiness: 0.85 });
+        const roll = [
+          { f: NOTES.Eb4, d: 0.142, pan: -0.12, g: 0.12 },
+          { f: NOTES.G4,  d: 0.205, pan:  0.08, g: 0.115 },
+          { f: NOTES.C5,  d: 0.281, pan:  0.26, g: 0.135 }
+        ];
+        roll.forEach((n, i) => {
+          this.playMalletTap(345 + i * 22, t + n.d, { gain: 0.085, noiseFreq: 2300 + i * 200, pan: n.pan, duration: 0.004 });
+          this.playModalTone(n.f, t + n.d, 0.7 + i * 0.22, { gain: n.g, pan: n.pan, pitchDropCents: 44, woodiness: 0.7, crystal: i === 2 });
+        });
+        this.playSpatialBloom([NOTES.Eb3, NOTES.Bb3, NOTES.G4, NOTES.C5, NOTES.F5], t + 0.3, 1.55, {
+          attack: 0.3, gain: 0.046, filterPeak: 2600, haloNote: NOTES.Bb5
+        });
+        this.playCrystallineSparkle(NOTES.G5, t + 0.44, 0.7, 0.34, 0.045);
+      }
+
+      // 28. Announcement: Critical ~2.1s. Weight first: a felt sub thump and a damped low knock. Then the
+      // Lydian A against Eb (the tritone) struck twice, the second harder and later, with a dark mallet under
+      // it. It doesn't resolve home: it settles on a muted D4 / Bb3 so it reads "stop and read this".
+      announce_critical(t) {
+        const sub = this.ctx.createOscillator();
+        const sg = this.ctx.createGain();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(NOTES.Bb2 * 1.12, t);
+        sub.frequency.exponentialRampToValueAtTime(NOTES.Bb2 * 0.94, t + 0.2);
+        sg.gain.setValueAtTime(0.0001, t);
+        sg.gain.linearRampToValueAtTime(0.26, t + 0.012);
+        sg.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+        sub.connect(sg); sg.connect(this.inputBus);
+        sub.start(t); sub.stop(t + 0.55);
+        this.playMalletTap(210, t, { gain: 0.15, noiseFreq: 700, pan: 0, duration: 0.007 });
+
+        const hits = [
+          { d: 0.105, g: 0.115, pan: -0.2, tap: 0.1 },
+          { d: 0.318, g: 0.145, pan: 0.18, tap: 0.13 }
+        ];
+        hits.forEach((h) => {
+          this.playMalletTap(300, t + h.d, { gain: h.tap, noiseFreq: 1500, pan: h.pan * 0.5, duration: 0.005 });
+          this.playModalTone(NOTES.Eb4, t + h.d, 0.5, { gain: h.g, pan: h.pan, pitchDropCents: 32, woodiness: 0.9 });
+          this.playModalTone(NOTES.A4, t + h.d + 0.012, 0.56, { gain: h.g * 0.9, pan: -h.pan, pitchDropCents: 30, woodiness: 0.75 });
+        });
+
+        this.playAirSwell(t + 0.3, 1.1, { attackRatio: 0.18, gain: 0.06, freqStart: 1400, freqPeak: 1900, freqEnd: 380, Q: 1.3, panOffset: 0.4 });
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(1300, t + 0.6);
+        lp.frequency.exponentialRampToValueAtTime(420, t + 2.0);
+        lp.connect(this.inputBus);
+        this.playModalTone(NOTES.D4, t + 0.6, 1.25, { gain: 0.12, pan: -0.08, pitchDropCents: 16, woodiness: 0.85, dest: lp });
+        this.playModalTone(NOTES.Bb3, t + 0.615, 1.35, { gain: 0.11, pan: 0.08, pitchDropCents: 16, woodiness: 0.9, dest: lp });
+      }
     }
 
 // Quick-start helper with your tuned studio macros baked in:

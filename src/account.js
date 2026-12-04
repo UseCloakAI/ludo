@@ -7,6 +7,7 @@
 const SB = 'https://ueveeulategzpqgluvam.supabase.co';
 const KEY = 'sb_publishable_xnjptYKJu0rBW3cgoACOUw_c78IGA27';
 const FN = SB + '/functions/v1/account';
+export const SUPABASE = { url: SB, key: KEY };
 const LS = { session: 'ludo.session', profile: 'ludo.profile', guest: 'ludo.guest' };
 const QUESTIONS = [
   'What was the name of your first pet?',
@@ -86,10 +87,20 @@ const ICO = {
   mail: I('<rect x="6" y="11" width="36" height="26" rx="3"/><path d="M7 13l17 13 17-13"/>'),
   shield: I('<path d="M24 6l15 6v10c0 10-6.4 17-15 20-8.6-3-15-10-15-20V12z"/><path d="M17.5 24l4.5 4.5 8.5-9"/>'),
   check: I('<circle cx="24" cy="24" r="17"/><path d="M16 24.5l5.5 5.5L32.5 19"/>'),
+  horn: I('<path d="M8 20v8a2 2 0 0 0 2 2h5l14 8V10l-14 8h-5a2 2 0 0 0-2 2z"/><path d="M35 18c2 1.6 3 3.6 3 6s-1 4.4-3 6"/><path d="M16 30l2 8h5l-1.6-6.5"/>'),
 };
+// announcement types, in the order the picker shows them
+export const SEVERITY = [
+  { id: 'general', label: 'General announcement' },
+  { id: 'info', label: 'Informational warning' },
+  { id: 'critical', label: 'Critical' },
+];
+const SEV_LABELS = SEVERITY.map((x) => x.label);
+const EXPIRY = [{ label: 'Stays up for 14 days', h: 0 }, { label: 'Expires in 1 hour', h: 1 }, { label: 'Expires in 1 day', h: 24 }, { label: 'Expires in 3 days', h: 72 }];
+const EXP_LABELS = EXPIRY.map((x) => x.label);
 const PERKS = '<ul class="ac-perks"><li><b>Free</b><span>Always</span></li><li><b>No email or phone</b><span>Just a username and password</span></li><li><b>Messaging and friends</b><span>Unlocked with an account</span></li></ul>';
 
-export function createAccount({ el, sfx, toast }) {
+export function createAccount({ el, sfx, toast, announced }) {
   let S = null;   // { mode, done, view, items: [el], i, back, busy, data }
   const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const $ = (s) => el.querySelector(s);
@@ -137,7 +148,7 @@ export function createAccount({ el, sfx, toast }) {
   function pickVal(id) { const f = S.picks[id]; return f ? f.pick[f.value || 0] : ''; }
   function cycle(d) {
     const n = S.items[S.i]; if (!n || !n.classList.contains('ac-pick')) return;
-    const f = S.picks[n.dataset.id], others = Object.values(S.picks).filter((x) => x !== f).map((x) => x.value || 0);
+    const f = S.picks[n.dataset.id], others = Object.values(S.picks).filter((x) => x !== f && x.pick === f.pick).map((x) => x.value || 0);
     let v = f.value || 0;
     do { v = (v + d + f.pick.length) % f.pick.length; } while (others.includes(v));
     f.value = v; n.querySelector('span').textContent = f.pick[v];
@@ -333,6 +344,7 @@ export function createAccount({ el, sfx, toast }) {
       btns: [
         { html: `<span>Email</span><em>${p.email ? esc(p.email) : 'Not added'}</em>`, run: emailView },
         { html: '<span>Password</span><em>Change</em>', run: passView },
+        ...(p.admin ? [{ html: '<span>Announcements</span><em>Admin</em>', run: () => announceView() }] : []),
         { html: `<span>Security Questions</span><em>${p.questions.length ? p.questions.length + ' set' : 'Not set'}</em>`, run: questionsView },
         { html: '<span>Sign Out</span>', ghost: true, run: () => { signOut(); toast('Signed out'); S.mode === 'setup' ? intro() : close(); } },
         { html: '<span>Delete Account</span>', ghost: true, danger: true, run: deleteView },
@@ -371,6 +383,36 @@ export function createAccount({ el, sfx, toast }) {
         await call('set-questions', { questions: q, current: val('cur') }, true); toast('Security questions saved'); manage();
       } }, { label: 'Cancel', ghost: true, run: manage }] });
   }
+  /* ---- admins: send an announcement to every Ludo player (the server checks the caller is an admin) ---- */
+  function announceView(d = {}) {
+    view('announce', { icon: ICO.horn, title: 'Send an announcement', text: 'Every Ludo player sees it as a notice, guests too. Pick a type, then write it.', back: manage,
+      fields: [{ id: 'sev', pick: SEV_LABELS, value: d.sev ?? 0 }, { id: 'title', label: 'Title', value: d.title, max: 80 },
+        { id: 'body', label: 'Message <em>optional</em>', value: d.body, max: 500, hint: 'Shown under the title. Players can open it to read all of it.' },
+        { id: 'exp', pick: EXP_LABELS, value: d.exp ?? 0 }],
+      focus: 0,
+      btns: [{ label: 'Send to Everyone', busy: 'Sending…', run: async () => {
+        const sev = S.picks.sev.value || 0, title = val('title').trim(), body = val('body').trim(), exp = S.picks.exp.value || 0;
+        if (!title) throw new Error('Give it a title.');
+        const r = await call('announce', { severity: SEVERITY[sev].id, title, body, hours: EXPIRY[exp].h }, true);
+        toast('Announcement sent'); announced && announced(r.announcement); manage();
+      } }, { label: 'Sent Announcements', ghost: true, run: () => sentView() }, { label: 'Cancel', ghost: true, run: manage }] });
+  }
+  async function sentView() {
+    const r = await call('announcements', {}, true).catch((e) => { err(e.message); return null; });
+    if (!r || !S) return;
+    const live = r.announcements.filter((a) => !a.withdrawn && (!a.expires_at || new Date(a.expires_at) > new Date()));
+    const sevLabel = (id) => (SEVERITY.find((x) => x.id === id) || SEVERITY[0]).label;
+    const when = (t) => new Date(t).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+    view('sent-ann', { icon: ICO.horn, title: 'Sent announcements', text: live.length ? 'Pick one to take it down. Players who already saw it keep it in their history.' : 'Nothing live right now.', back: () => announceView(), list: true, focus: 0,
+      btns: [...live.map((a) => ({ html: `<span>${esc(a.title)}</span><em>${esc(sevLabel(a.severity))} · ${esc(when(a.created_at))}</em>`, run: () => withdrawView(a) })),
+        { label: 'Back', ghost: true, run: () => announceView() }] });
+  }
+  function withdrawView(a) {
+    view('withdraw', { icon: ICO.warn, title: 'Take this announcement down?', text: `<b>${esc(a.title)}</b>${a.body ? '<br>' + esc(a.body) : ''}`, back: sentView, focus: 0,
+      btns: [{ label: 'Take Down', danger: true, busy: 'Removing…', run: async () => { await call('withdraw', { id: a.id }, true); toast('Announcement taken down'); sentView(); } },
+        { label: 'Cancel', ghost: true, run: sentView }] });
+  }
+
   function deleteView() {
     view('delete', { icon: ICO.warn, title: 'Delete your Ludo account?', text: 'Your account, friends and messages go for good. Games and saves on this computer stay.', back: manage,
       fields: [current],
