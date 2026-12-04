@@ -148,7 +148,7 @@ function select(i, quiet) {
     renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
     paintFocus();
-  }, quiet ? 0 : 220);
+  }, quiet ? 0 : 150);
   paintFocus();
 }
 
@@ -171,12 +171,12 @@ function follow(now) {
     const r = curEl.getBoundingClientRect(), o = .4 * vw();
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; }
-    const k = 1 - Math.exp(-dt * 7.5);
+    const k = 1 - Math.exp(-dt * 12);
     const px = P.x, py = P.y;
     for (const key in P) P[key] += (T[key] - P[key]) * k;
     // px/s, lightly smoothed so the stretch eases in and out rather than snapping
-    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .2;
-    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .2;
+    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
+    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
     const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
     const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
     const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
@@ -223,12 +223,12 @@ function moveCursor(from, to) {
       { translate: '0 0', scale: '1 1', opacity: 1 },
       { translate: `${x * 6}px 0`, scale: '1.05 .975', opacity: .7, offset: .45 },
       { translate: '0 0', scale: '1 1', opacity: 1 },
-    ], { duration: 560, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
+    ], { duration: 380, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
   const hadSheen = from && active.has(sheenTarget(from));
   killSheens();
-  if (!hadSheen) sheen(from, d, 600);
-  sheen(to, d, 850, 60);
+  if (!hadSheen) sheen(from, d, 420);
+  sheen(to, d, 600, 40);
 }
 
 function paintFocus() {

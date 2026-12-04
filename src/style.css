@@ -38,14 +38,14 @@ body.lit #ambient { opacity: 1; }
   --rt: calc(var(--t) * .11); --rs: calc(var(--ts) * .11); --ro: calc(.4 * var(--u)); font-weight: 300; }
 .keyart { position: absolute; right: 0; top: 0; width: calc(62 * var(--u)); height: 100%; pointer-events: none;
   -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 38%); mask-image: linear-gradient(90deg, transparent 0, #000 38%);
-  transition: opacity .7s ease; }
+  transition: opacity .45s ease; }
 .keyart.swap { opacity: 0; }
 .keyart svg { position: absolute; right: calc(-4 * var(--u)); top: 6vh; width: calc(64 * var(--u)); height: 88vh; }
 
 #home { display: flex; flex-direction: column; padding-bottom: calc(2.5 * var(--u)); overflow: hidden; }
 .top { position: relative; z-index: 1; margin: calc(2.4 * var(--u)) calc(4.4 * var(--u)) 0 calc(4.8 * var(--u)); display: flex; justify-content: space-between; align-items: center; }
 .tabs { display: flex; gap: calc(2.4 * var(--u)); }
-.tab { font-size: max(16px, calc(1.72 * var(--u))); font-weight: 300; color: rgba(255,255,255,.55); padding: 2px 0; transition: color .4s ease, text-shadow .4s ease; }
+.tab { font-size: max(16px, calc(1.72 * var(--u))); font-weight: 300; color: rgba(255,255,255,.55); padding: 2px 0; transition: color .25s ease, text-shadow .25s ease; }
 .tab.active { color: #fff; font-weight: 500; }
 .tab.focus { color: #fff; text-shadow: 0 0 16px rgba(255,255,255,.6); }
 .status { display: flex; align-items: center; gap: calc(2.4 * var(--u)); }
@@ -58,19 +58,19 @@ body.lit #ambient { opacity: 1; }
 
 .rowwrap { position: relative; flex: none; margin-top: calc(1.5 * var(--u)); height: calc(14 * var(--u)); }
 .row { position: absolute; left: var(--pad); top: 0; display: flex; align-items: flex-start; gap: var(--gap);
-  transition: transform .55s var(--ease); will-change: transform; }
+  transition: transform .36s var(--ease); will-change: transform; }
 .tile { position: relative; flex: none; width: var(--t); height: var(--t); border-radius: var(--rt); margin-top: 0;
-  transition: width .5s var(--ease), height .5s var(--ease), margin .5s var(--ease); }
+  transition: width .32s var(--ease), height .32s var(--ease), margin .32s var(--ease); }
 .tile .art { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; display: grid; place-items: center; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
 .tile .art svg { width: 60%; height: 60%; }
 .tile .name { position: absolute; left: calc(100% + calc(.7 * var(--u))); top: calc(var(--t) + calc(.9 * var(--u))); white-space: nowrap; font-size: max(13px, calc(1.5 * var(--u)));
-  font-weight: 400; opacity: 0; transition: opacity .4s ease; pointer-events: none; }
+  font-weight: 400; opacity: 0; transition: opacity .25s ease; pointer-events: none; }
 .tile.sel { width: var(--ts); height: var(--ts); border-radius: var(--rs); margin-top: calc(-.3 * var(--u)); }
 .tile.sel .name { opacity: 1; top: calc(var(--t) + calc(1.2 * var(--u))); }
 /* Selector: one floating cursor that follows focus. Ring of slowly rotating light; on a move it
    stretches toward the next item, dips in opacity, overshoots and settles (see moveCursor in app.js). */
 @property --spin { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
-#cursor { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .4s ease; will-change: transform, width, height; }
+#cursor { position: fixed; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .25s ease; will-change: transform, width, height; }
 #cursor.on { opacity: 1; }
 #cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2.5px;
   background: conic-gradient(from var(--spin), #fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
@@ -88,21 +88,21 @@ body.lit #ambient { opacity: 1; }
 .tile .bar { position: absolute; left: 12%; right: 12%; bottom: calc(-.55 * var(--u)); height: 2px; border-radius: 2px; background: rgba(255,255,255,.75); }
 
 .hero { position: relative; flex: none; margin: auto 0 0 var(--pad); width: max(260px, calc(42 * var(--u))); max-width: calc(100% - 2 * var(--pad)); }
-.hero > * { transition: opacity .45s ease, transform .55s var(--ease); }
+.hero > * { transition: opacity .3s ease, transform .36s var(--ease); }
 .hero.swap > * { opacity: 0; transform: translateY(4px); }
 .hero-meta { font-size: max(12px, calc(1.25 * var(--u))); color: rgba(255,255,255,.85); }
 .hero-title { font: 300 max(26px, calc(2.85 * var(--u)))/1.15 Inter, sans-serif; margin: calc(1.5 * var(--u)) 0 calc(1 * var(--u)); letter-spacing: -.005em; }
 .hero-blurb { font-size: max(13px, calc(1.45 * var(--u))); line-height: 1.5; color: rgba(255,255,255,.75); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .actions { display: flex; gap: calc(.9 * var(--u)); margin-top: calc(1.5 * var(--u)); }
 .btn { position: relative; overflow: hidden; height: max(36px, calc(3.6 * var(--u))); border-radius: calc(.55 * var(--u)); background: rgba(255,255,255,.16); font-size: max(13px, calc(1.35 * var(--u))); font-weight: 400;
-  transition: background .35s ease, color .35s ease, transform .45s var(--ease), box-shadow .45s ease; }
+  transition: background .22s ease, color .22s ease, transform .28s var(--ease), box-shadow .28s ease; }
 .btn.primary { min-width: calc(13 * var(--u)); padding: 0 calc(2 * var(--u)); }
 .btn.round { width: max(36px, calc(3.6 * var(--u))); font-size: max(10px, calc(.9 * var(--u))); letter-spacing: 1px; }
 .btn.focus { background: #fff; color: #111; transform: scale(1.025); box-shadow: 0 0 0 calc(.25 * var(--u)) rgba(255,255,255,.2); }
 
 .cardwrap { position: relative; flex: none; margin-top: calc(3.2 * var(--u)); height: calc(11 * var(--u)); }
-.cards { position: absolute; left: var(--pad); top: 0; display: flex; gap: calc(1.6 * var(--u)); transition: transform .55s var(--ease); }
-.card { position: relative; flex: none; width: calc(19.2 * var(--u)); height: calc(11 * var(--u)); border-radius: calc(.3 * var(--u)); overflow: hidden; transition: transform .45s var(--ease), box-shadow .45s ease; }
+.cards { position: absolute; left: var(--pad); top: 0; display: flex; gap: calc(1.6 * var(--u)); transition: transform .36s var(--ease); }
+.card { position: relative; flex: none; width: calc(19.2 * var(--u)); height: calc(11 * var(--u)); border-radius: calc(.3 * var(--u)); overflow: hidden; transition: transform .28s var(--ease), box-shadow .28s ease; }
 .card .bg { position: absolute; inset: 0; }
 .card .bg svg { position: absolute; right: -8%; top: -10%; width: 70%; height: 120%; opacity: .9; }
 .card::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 45%, rgba(0,0,0,.65)); }
