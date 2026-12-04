@@ -27,8 +27,11 @@
   <button id="powerBtn" class="power" aria-label="Power on">
     <svg viewBox="0 0 100 100"><use href="#mark"/></svg>
   </button>
-  <p class="hint">Press any key</p>
+  <p class="hint">Press Enter or click</p>
 </section>
+
+<!-- Controller setup: before the boot animation -->
+<section id="setup" class="screen" aria-label="Controller setup"></section>
 
 <!-- Boot -->
 <section id="boot" class="screen">
@@ -80,6 +83,9 @@
     <div class="spinner"></div>
   </div>
 </section>
+
+<!-- Quick menu: over a running game -->
+<section id="quick" aria-label="Quick menu"></section>
 
 <div class="toast" id="toast"></div>
 <div id="notice" role="status" aria-live="polite"></div>

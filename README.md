@@ -2,7 +2,7 @@
 
 Browser game console. Static site, no build step.
 
-- `index.html`, `src/` — console UI (power screen, boot, home, ambient background, synthesised SFX)
+- `index.html`, `src/` — console UI (power screen, controller setup, boot, home, quick menu, ambient background, synthesised SFX)
 - `brand/` — brand sheet and mark
 
 ## Run locally
@@ -23,6 +23,8 @@ Ludo installs itself on the first visit and every game is downloaded from the St
 Keyboard: arrows move, Enter selects, Esc goes back, F fullscreen, M toggles sound.
 Mouse: moving it swaps the selector for a pointer UI (hover, back button, wheel, right click = back); any key or pad press brings the selector back.
 Controller (any standard pad): D-pad or left stick moves (hold to repeat), A / Cross selects, B / Circle goes back, LB / RB switches tabs, Start powers on.
+Power on: Enter, click, or A / Cross. With no controller connected, a setup screen walks you through connecting one (Skip with Esc); an unpaired DualSense gets a walk-through for its light bar, haptics and adaptive triggers (WebHID, Chrome/Edge).
+In a game: the quick menu opens from the game (mouse held on the left edge for 2 s, the ` key or Home, or hold Create / Share / View). Close Game goes straight back to the home screen; so does the game's own Quit.
 
 ## Deploy
 Pushes to `main` deploy to GitHub Pages via `.github/workflows/pages.yml`. Moving to Cloudflare later.

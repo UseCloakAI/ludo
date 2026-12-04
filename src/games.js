@@ -1,6 +1,6 @@
 // Catalogue. `hue` drives the ambient background; `url` launches the game (null = coming soon).
 export const GAMES = [
-  { id: 'vela-keys', title: 'The Vela Keys', studio: 'Cloak Studios', genre: 'Open-world crime',
+  { id: 'vela-keys', title: 'The Vela Keys (Beta)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
