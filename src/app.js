@@ -1,4 +1,4 @@
-import { GAMES, MEDIA, GLYPHS } from './games.js';
+import { GAMES, APPS, GLYPHS } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
 import * as disk from './disk.js';
 import { createSettings, prefs } from './settings.js';
@@ -9,7 +9,7 @@ const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
-const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Media, then Settings (as on PS5)
+const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Apps, then Settings (as on PS5)
 
 const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
@@ -114,7 +114,7 @@ GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V3
 STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image }));
 LIBRARY.cards = [];
 const onLudo = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
-const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onLudo), LIBRARY] : MEDIA);
+const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onLudo), LIBRARY] : APPS);
 const list = items;
 
 const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
@@ -216,6 +216,7 @@ function select(i, quiet) {
 
 // Hero buttons for the focused item: Play / Update / Downloading n% / Open, then •••
 function actionsFor(it) {
+  if (it.empty) return [];
   if (it.id === 'store' || it.id === 'library') return [{ act: 'open', label: 'Open' }];
   if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
   const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
@@ -244,7 +245,7 @@ let curEl = null, moveDir = { x: 1, y: 0 }, moved = false;
 const focusedEl = () =>
   dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
   : page() ? page().focused()
-  : state.zone === 'tabs' ? (top[state.tabFocus] === gear ? gear : null)
+  : state.zone === 'tabs' ? top[state.tabFocus]
   : state.zone === 'row' ? row.children[state.sel]
   : state.zone === 'actions' ? actions[state.act]
   : state.zone === 'cards' ? document.querySelectorAll('.card')[state.card]
@@ -307,13 +308,15 @@ function killSheens() {
   }
   active.clear();
 }
+// PS5-style: one soft, wide diagonal glint that glides across the item once
 function sheen(el, dir, dur, delay = 0) {
-  const t = el && sheenTarget(el); if (!t) return;
+  const t = el && sheenTarget(el); if (!t || prefs.reduceMotion) return;
   const anim = t.animate([
-    { opacity: 0, transform: `translateX(${-dir * 150}%) skewX(-14deg)` },
-    { opacity: 1, offset: .3 },
-    { opacity: 0, transform: `translateX(${dir * 150}%) skewX(-14deg)` },
-  ], { pseudoElement: '::after', duration: dur, delay, easing: 'cubic-bezier(.22,.61,.36,1)', fill: 'backwards' });
+    { opacity: 0, transform: `translateX(${-dir * 110}%)` },
+    { opacity: 1, offset: .25 },
+    { opacity: 1, offset: .7 },
+    { opacity: 0, transform: `translateX(${dir * 110}%)` },
+  ], { pseudoElement: '::after', duration: dur, delay, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'backwards' });
   active.set(t, anim);
   anim.onfinish = () => active.get(t) === anim && active.delete(t);
 }
@@ -329,10 +332,11 @@ function moveCursor(from, to) {
       { translate: '0 0', scale: '1 1', opacity: 1 },
     ], { duration: 380, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
-  const hadSheen = from && active.has(sheenTarget(from));
+  // the glint only follows a real move from one item to another (a key or the pad), never focus that just
+  // lands somewhere (opening a page, closing a dialog, a list re-rendering)
+  if (!(from && to && performance.now() - navT < 250)) return;
   killSheens();
-  if (!hadSheen) sheen(from, d, 420);
-  sheen(to, d, 600, 40);
+  sheen(to, 1, 820, 90);
 }
 
 function paintFocus() {
@@ -497,7 +501,7 @@ function pressFx() {
   el.animate([{ scale: '1' }, { scale: '.94', offset: .3 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)' });
   cursor.firstElementChild.animate([{ scale: '1', filter: 'brightness(1)' }, { scale: '.955', filter: 'brightness(1.6)', offset: .3 }, { scale: '1', filter: 'brightness(1)' }],
     { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', composite: 'add' });
-  killSheens(); sheen(el, 1, 560);
+  killSheens();
 }
 // At the end of a row or section: a short lean against the edge, then back.
 function nudge(x, y) {
@@ -512,6 +516,7 @@ function activate() {
   if (state.zone === 'row') {
     if (it.id === 'store') { sfx.select(); return shop.open('store'); }
     if (it.id === 'library') { sfx.select(); return shop.open('library'); }
+    if (it.empty) { sfx.bump(0); return nudge(0, 0); }
     sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus();
   }
   if (state.zone === 'tabs') {
@@ -768,7 +773,10 @@ const ZONES = ['tabs', 'row', 'actions', 'cards'];
 addEventListener('keydown', (e) => { if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false); if (input(e.key)) e.preventDefault(); });
 
 // One input path for keyboard and controller. Returns true when the key was used.
+let navT = 0;
+const NAV = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'TabPrev', 'TabNext', 'Home', 'End']);
 function input(key) {
+  if (NAV.has(key)) navT = performance.now();
   const e = { key };
   if (state.screen === 'power') { if (key === 'Enter' || key === ' ') { powerOn(); return true; } return false; }
   if (state.screen === 'setup') return setup.key(key);
@@ -792,7 +800,7 @@ function input(key) {
   };
   const vert = (d) => {
     const j = ZONES.indexOf(z) + d; if (j < 0 || j >= ZONES.length) { sfx.bump(0); return nudge(0, d); }
-    if (ZONES[j] === 'cards' && !document.querySelector('.card')) { sfx.bump(0); return nudge(0, d); }
+    if ((ZONES[j] === 'cards' && !document.querySelector('.card')) || (ZONES[j] === 'actions' && !actions.length)) { sfx.bump(0); return nudge(0, d); }
     state.zone = ZONES[j];
     if (state.zone === 'tabs') state.tabFocus = tabs.findIndex((t) => t.dataset.tab === state.tab);
     if (state.zone === 'actions') state.act = 0;

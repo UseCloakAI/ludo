@@ -50,8 +50,8 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 body.instore #home { opacity: 0; pointer-events: none; }
 #store .pg-note { margin: 0; }
 .top { position: relative; z-index: 1; margin: calc(2.4 * var(--u)) calc(4.4 * var(--u)) 0 calc(4.8 * var(--u)); display: flex; justify-content: space-between; align-items: center; }
-.tabs { display: flex; gap: calc(2.4 * var(--u)); }
-.tab { font-size: max(16px, calc(1.72 * var(--u))); font-weight: 300; color: rgba(255,255,255,.55); padding: 2px 0; transition: color .25s ease, text-shadow .25s ease; }
+.tabs { display: flex; gap: calc(.4 * var(--u)); margin-left: calc(-1.1 * var(--u)); }
+.tab { font-size: max(16px, calc(1.72 * var(--u))); font-weight: 300; color: rgba(255,255,255,.55); padding: calc(.35 * var(--u)) calc(1.1 * var(--u)); border-radius: calc(.7 * var(--u)); transition: color .25s ease, text-shadow .25s ease; }
 .tab.active { color: #fff; font-weight: 500; }
 .tab.focus { color: #fff; text-shadow: 0 0 16px rgba(255,255,255,.6); }
 .status { display: flex; align-items: center; gap: calc(2.4 * var(--u)); }
@@ -90,8 +90,8 @@ body.instore #home { opacity: 0; pointer-events: none; }
 @keyframes spin-ring { to { rotate: 360deg; } }
 
 /* Sheen: a soft transparent highlight that sweeps across the item you leave and the one you land on */
-.tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after { content: ""; position: absolute; top: -10%; bottom: -10%; left: 20%; width: 60%; pointer-events: none; opacity: 0;
-  background: linear-gradient(90deg, transparent, rgba(255,255,255,.3) 50%, transparent); transform: skewX(-14deg); }
+.tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after { content: ""; position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: linear-gradient(110deg, transparent 32%, rgba(255,255,255,.07) 42%, rgba(255,255,255,.22) 49%, rgba(255,255,255,.3) 50%, rgba(255,255,255,.22) 51%, rgba(255,255,255,.07) 58%, transparent 68%); mix-blend-mode: screen; }
 /* Sheen motion is driven from app.js (Web Animations on ::after) so a new sweep can fade the previous one out fast. */
 .tile.dim { opacity: .55; }
 .tile .badge { display: none; }
@@ -391,3 +391,4 @@ body.mouse .qk-btn:hover:not(.focus) { background: rgba(255,255,255,.16); }
 .su-key-dualshock svg { width: 34px; }
 body.launching #cursor { opacity: 0 !important; transition: opacity .2s ease; }
 body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
+.tile[data-id="noapps"] .art { background: rgba(255,255,255,.06) !important; box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
