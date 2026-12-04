@@ -1,7 +1,7 @@
 /* Ludo's service worker: serves Ludo and every installed game from the player's disk.
 
-   Ludo itself and each game are installed as a pinned version: one Cache Storage cache per version
-   ("ludo-<id>-<version>"), filled and checked file by file by src/disk.js, then switched in by writing a
+   Ludo itself and each game are installed as a pinned version: one Cache Storage cache per build
+   ("ludo-<id>-<version>+<build>", named in the install record), filled and checked file by file by src/disk.js, then switched in by writing a
    small record to "ludo-meta". Nothing here ever downloads an update: a new version only arrives when the
    player installs it from Ludo (Settings > System, or a game's Update button). So once installed, Ludo and
    its games open with no network at all.
@@ -48,7 +48,7 @@ async function serve(req, url, rel) {
   if (key.endsWith('/')) key += 'index.html';
   const m = await meta(id).catch(() => null);
   if (m) {
-    const hit = await caches.open(`ludo-${id}-${m.version}`).then((c) => c.match(key));
+    const hit = await caches.open(m.cache || `ludo-${id}-${m.version}`).then((c) => c.match(key));
     if (hit) return ranged(req, hit);
   }
   if (game) return new Response(`${id} isn't installed. Download it from the Ludo Store.`, { status: 404, headers: { 'Content-Type': 'text/plain' } });

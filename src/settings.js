@@ -42,8 +42,8 @@ export function createSettings(ctx) {
       if (!disk.hasUpdate('ludo') && disk.installed('ludo')) return toast('Ludo is up to date');
     }
     const r = disk.remote('ludo'); if (!r) { sfx.error(); return toast('Couldn’t reach the update server'); }
-    dialog({ title: 'Update Ludo', text: `Version ${r.version} is ready to download${r.built ? ` (built ${r.built.slice(0, 10)})` : ''}. Ludo will restart when it’s installed.`,
-      buttons: [{ label: 'Update', run: () => ctx.updateLudo() }, { label: 'Later' }] });
+    dialog({ title: 'Update Ludo', text: `Version ${r.version}${r.release?.title ? ` (${r.release.title})` : ''} is ready to download. Ludo will restart when it’s installed.${r.release?.notes?.length ? ' What’s new:' : ''}`,
+      list: r.release?.notes, buttons: [{ label: 'Update', run: () => ctx.updateLudo() }, { label: 'Later' }] });
   }
 
   // Each category: name, icon, description, then sections of rows.
@@ -73,6 +73,7 @@ export function createSettings(ctx) {
         { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
         { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
         { label: 'Installed Version', value: () => disk.installed('ludo')?.version || 'Web' },
+        { label: 'What’s New', sub: 'Release notes for the version of Ludo on this computer.', value: () => disk.installed('ludo')?.release ? disk.installed('ludo').version : '', run: () => ctx.releaseNotes('ludo') },
       ] },
       { name: 'Date and Time', rows: [
         { label: '24-Hour Clock', toggle: () => prefs.clock24, set: (v) => { prefs.clock24 = v; } },
@@ -81,6 +82,7 @@ export function createSettings(ctx) {
       { name: 'Ludo Information', rows: [
         { label: 'System Name', value: () => 'Ludo' },
         { label: 'System Software', value: () => disk.installed('ludo')?.version || 'Web' },
+        { label: 'Build', value: () => disk.installed('ludo')?.build || '-' },
         { label: 'Installed On', value: () => disk.installed('ludo')?.built?.slice(0, 10) || '-' },
         { label: 'Browser Storage', value: () => S.info || '…' },
       ] }] },

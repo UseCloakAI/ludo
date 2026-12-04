@@ -21,13 +21,18 @@ const emit = (id) => subs.forEach((f) => f(id));
 export const onChange = (f) => (subs.add(f), () => subs.delete(f));
 
 const prefix = (id) => id === 'ludo' ? SCOPE.href : new URL(`installed/${id}/`, SCOPE).href;
-const cacheName = (id, v) => `ludo-${id}-${v}`;
+// One cache per installed build. The name is kept in the install record (`cache`); records written before
+// that field existed used the version alone.
+const cacheName = (id, m) => m.cache || `ludo-${id}-${m.version}`;
+const newCache = (id, m) => `ludo-${id}-${m.version}${m.build ? '+' + m.build : ''}`;
 const metaKey = (id) => new URL('__meta/' + id, SCOPE).href;
 export const localUrl = (id) => new URL(`installed/${id}/`, SCOPE).href;
 
 export const installed = (id) => metas[id] || null;
 export const remote = (id) => remotes[id] || null;
 export const job = (id) => jobs[id] || null;
+// Updates are offered by release version (0.1.0-alpha -> 0.2.0-alpha), never by build: work merged between
+// releases doesn't show up as an update until it ships in one.
 export const hasUpdate = (id) => !!(metas[id] && remotes[id] && remotes[id].version !== metas[id].version);
 export const online = () => navigator.onLine;
 
@@ -43,7 +48,7 @@ export function init(ids) {
       metas[id] = r ? await r.json() : null;
     }
     // clear half-finished downloads and versions nothing points at any more
-    const keep = new Set(Object.entries(metas).filter(([, m]) => m).map(([id, m]) => cacheName(id, m.version)));
+    const keep = new Set(Object.entries(metas).filter(([, m]) => m).map(([id, m]) => cacheName(id, m)));
     for (const k of await caches.keys()) if (k.startsWith('ludo-') && k !== META && k !== FONTS && !keep.has(k) && !Object.keys(jobs).some((id) => k.startsWith(`ludo-${id}-`))) await caches.delete(k);
     if (reg) await navigator.serviceWorker.ready;
     return !!reg;
@@ -83,8 +88,8 @@ export async function install(id, { quiet } = {}) {
   if (!m) throw new Error('unavailable');
   if (metas[id] && metas[id].version === m.version) return;
   if (!online()) throw new Error('offline');
-  const old = metas[id], oldCache = old && await caches.open(cacheName(id, old.version));
-  const name = cacheName(id, m.version), c = await caches.open(name);
+  const old = metas[id], oldCache = old && await caches.open(cacheName(id, old));
+  const name = newCache(id, m), c = await caches.open(name);
   const entries = Object.entries(m.files);
   const ab = new AbortController();
   const jb = jobs[id] = { done: 0, total: 0, phase: 'download', abort: () => ab.abort(), quiet };
@@ -124,11 +129,11 @@ export async function install(id, { quiet } = {}) {
     if (id === 'ludo') await cacheFonts();
     // switch: write the install record, tell the service worker, drop the old version
     jb.phase = 'finish'; emit(id);
-    await (await caches.open(META)).put(metaKey(id), new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/json' } }));
-    metas[id] = m;
+    await (await caches.open(META)).put(metaKey(id), new Response(JSON.stringify({ ...m, cache: name }), { headers: { 'Content-Type': 'application/json' } }));
+    metas[id] = { ...m, cache: name };
     navigator.serviceWorker.controller?.postMessage({ type: 'meta-changed' });
     (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'meta-changed' });
-    if (old && old.version !== m.version) await caches.delete(cacheName(id, old.version));
+    if (old && cacheName(id, old) !== name) await caches.delete(cacheName(id, old));
   } catch (e) {
     const cancelled = ab.signal.aborted;
     ab.abort();                                    // stop the other downloads
