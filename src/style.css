@@ -9,8 +9,8 @@ body { background: var(--bg); color: var(--ink); font: 16px/1.5 Inter, system-ui
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 kbd { font: 500 12px Inter, sans-serif; padding: 2px 7px; border: 1px solid var(--line); border-radius: 6px; margin-right: 4px; }
 
-#ambient { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease; }
-body.lit #ambient { opacity: 1; }
+#ambient, #ambientFx { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease; }
+body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 
 .screen { position: fixed; inset: 0; opacity: 0; pointer-events: none; transition: opacity .8s ease; }
 .screen.on { opacity: 1; pointer-events: auto; }
@@ -70,15 +70,19 @@ body.lit #ambient { opacity: 1; }
 .tile.sel .name { opacity: 1; top: calc(var(--t) + calc(1.2 * var(--u))); }
 /* Selector: one floating cursor that follows focus. Ring of slowly rotating light; on a move it
    stretches toward the next item, dips in opacity, overshoots and settles (see moveCursor in app.js). */
-@property --spin { syntax: "<angle>"; initial-value: 0deg; inherits: false; }
 #cursor { position: fixed; left: 0; top: 0; z-index: 26; pointer-events: none; opacity: 0; transition: opacity .25s ease; will-change: transform, width, height; }
 #cursor.on { opacity: 1; }
-#cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2px; /* set in app.js */
-  background: conic-gradient(from var(--spin), #fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
+/* The ring is a mask (just the stroke); behind it a square of conic gradient turns. Rotating a layer is
+   done by the compositor, so the spin costs no repaint at all (cheap on Chromebooks and other low-power
+   GPUs). The square is sized (in app.js) from the ring's longer side so its corners never show while it
+   turns, snapped to power-of-two steps so it isn't re-rasterised as the ring stretches between items. */
+#cursor i { position: absolute; inset: 0; border-radius: inherit; padding: 2px; /* set in app.js */ overflow: hidden;
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
-  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
-  box-shadow: 0 0 calc(1.2 * var(--u)) rgba(255,255,255,.25); animation: spin-ring 4s linear infinite; }
-@keyframes spin-ring { to { --spin: 360deg; } }
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+#cursor i::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--sq, 512px); aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(#fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
+  animation: spin-ring 4s linear infinite; will-change: transform; }
+@keyframes spin-ring { to { rotate: 360deg; } }
 
 /* Sheen: a soft transparent highlight that sweeps across the item you leave and the one you land on */
 .tile .art::after, .card .bg::after, .btn::after, .set-item::after, .set-row::after, .set-sec::after, .shop-card::after { content: ""; position: absolute; top: -10%; bottom: -10%; left: 20%; width: 60%; pointer-events: none; opacity: 0;
@@ -168,7 +172,7 @@ body.lit #ambient { opacity: 1; }
 .gameframe.on { opacity: 1; pointer-events: auto; }
 #fade { position: fixed; inset: 0; z-index: 30; opacity: 0; pointer-events: none; transition: opacity .7s cubic-bezier(.45,0,.55,1); }
 #fade.on { opacity: 1; }
-body.ingame #home, body.ingame #ambient, body.ingame #backdrop, body.ingame #cursor { visibility: hidden; }
+body.ingame #home, body.ingame #ambient, body.ingame #ambientFx, body.ingame #backdrop, body.ingame #cursor { visibility: hidden; }
 
 /* ---------- Top bar: Settings gear (focusable, as on PS5) ---------- */
 .gear { position: relative; display: grid; place-items: center; width: max(32px, calc(3.2 * var(--u))); height: max(32px, calc(3.2 * var(--u)));

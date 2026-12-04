@@ -12,30 +12,46 @@ const gear = $('#gear'), top = [...tabs, gear];   // the top bar: Games, Media, 
 
 const state = { screen: 'power', tab: 'games', zone: 'row', sel: 0, act: 0, card: 0, tabFocus: 0, launching: false };
 
-/* ---------- Ambient background ---------- */
-const cv = $('#ambient'), g = cv.getContext('2d');
-let W, H, DPR, hueA = 220, hueB = 260, tA = 220, tB = 260;
+/* ---------- Ambient background ----------
+   Two layers so it stays light on low-power machines (Chromebooks) without looking any different:
+   - soft: base gradient, glowing orbs and vignette. Pure gradients, so it's drawn at 1/4 resolution and
+     scaled up by the compositor: identical to the eye, 1/16 of the pixels to fill.
+   - fine: the light ribbons and dust, which need sharp edges, at screen resolution (lowered a step at a
+     time only if frames start running long).
+   The drift is slow, so it's redrawn at 30 fps; the interface itself animates at the full frame rate.
+   Nothing is drawn while it can't be seen (a game, Settings or the Store in front, or the tab hidden). */
+const cv = $('#ambient'), g = cv.getContext('2d', { alpha: false });
+const cf = $('#ambientFx'), gf = cf.getContext('2d');
+const SOFT = 4;                                   // soft layer: 1 canvas pixel per 4 CSS pixels
+let W, H, DPR, FW, FH, hueA = 220, hueB = 260, tA = 220, tB = 260;
+const quality = { dpr: Math.min(devicePixelRatio || 1, 2), slow: 0 };
 const orbs = Array.from({ length: 5 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: .35 + Math.random() * .35, s: .02 + Math.random() * .03, p: i * 1.7 }));
 const dust = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: .004 + Math.random() * .01, a: Math.random() }));
 
 function resize() {
-  DPR = Math.min(devicePixelRatio || 1, 2);
-  W = cv.width = innerWidth * DPR; H = cv.height = innerHeight * DPR;
+  W = cv.width = Math.ceil(innerWidth / SOFT); H = cv.height = Math.ceil(innerHeight / SOFT);
+  DPR = quality.dpr; FW = cf.width = Math.round(innerWidth * DPR); FH = cf.height = Math.round(innerHeight * DPR);
+  lastDraw = 0;
 }
 addEventListener('resize', () => { resize(); if (state.screen === 'home') { placeRow(); paintFocus(); } });
-resize();
 
 const lerpHue = (a, b, k) => { let d = ((b - a + 540) % 360) - 180; return (a + d * k + 360) % 360; };
+const hidden = () => document.hidden || !document.body.classList.contains('lit') || state.screen === 'game' || (state.screen === 'home' && typeof page === 'function' && page());
 
-let still = 0;
+let still = 0, lastDraw = 0, prevT = 0;
 function frame(ms) {
-  if (!prefs.ambient) still += 0; else still = ms;   // Settings > Accessibility: the background holds still
-  const t = (prefs.ambient ? ms : still) / 1000;
-  hueA = lerpHue(hueA, tA, .03); hueB = lerpHue(hueB, tB, .03);
+  requestAnimationFrame(frame);
+  if (hidden() || ms - lastDraw < 31) return;    // 30 fps, and only when visible
+  const dt = Math.min(.1, (ms - (prevT || ms)) / 1000); prevT = ms; lastDraw = ms;
+  if (prefs.ambient) still = ms;                 // Settings > Accessibility: the background holds still
+  const t = still / 1000;
+  const k = 1 - Math.pow(.97, dt * 60);          // same hue glide as before, frame-rate independent
+  hueA = lerpHue(hueA, tA, k); hueB = lerpHue(hueB, tB, k);
+
+  // soft layer
   const base = g.createLinearGradient(0, 0, 0, H);
   base.addColorStop(0, `hsl(${hueA} 45% 13%)`); base.addColorStop(1, `hsl(${hueB} 40% 4%)`);
   g.globalCompositeOperation = 'source-over'; g.fillStyle = base; g.fillRect(0, 0, W, H);
-
   g.globalCompositeOperation = 'lighter';
   orbs.forEach((o, i) => {
     const x = (o.x + Math.sin(t * o.s + o.p) * .18) * W, y = (o.y + Math.cos(t * o.s * .8 + o.p) * .14) * H;
@@ -44,34 +60,49 @@ function frame(ms) {
     rg.addColorStop(0, `hsla(${h} 80% 55% / .16)`); rg.addColorStop(1, `hsla(${h} 80% 40% / 0)`);
     g.fillStyle = rg; g.fillRect(0, 0, W, H);
   });
-
-  // Flowing light ribbons across the lower half
-  g.lineWidth = 1.2 * DPR;
-  for (let k = 0; k < 4; k++) {
-    g.beginPath();
-    for (let x = 0; x <= W; x += 12 * DPR) {
-      const u = x / W;
-      const y = H * (.62 + k * .05) + Math.sin(u * 5 + t * .35 + k) * H * .05 + Math.sin(u * 11 - t * .2 + k * 2) * H * .015;
-      x ? g.lineTo(x, y) : g.moveTo(x, y);
-    }
-    g.strokeStyle = `hsla(${k % 2 ? hueA : hueB} 90% 75% / ${.1 - k * .018})`; g.stroke();
-  }
-
-  dust.forEach((d) => {
-    if (prefs.ambient) d.y -= d.v / 60; if (d.y < -.02) { d.y = 1.02; d.x = Math.random(); }
-    const tw = .25 + .25 * Math.sin(t * 1.5 + d.a * 9);
-    g.fillStyle = `rgba(255,255,255,${tw * .5})`;
-    g.beginPath(); g.arc(d.x * W, d.y * H, (1 + d.a) * DPR, 0, 7); g.fill();
-  });
-
-  // Vignette
   g.globalCompositeOperation = 'source-over';
   const vg = g.createRadialGradient(W / 2, H * .4, Math.min(W, H) * .2, W / 2, H / 2, Math.max(W, H) * .75);
   vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,.55)');
   g.fillStyle = vg; g.fillRect(0, 0, W, H);
-  requestAnimationFrame(frame);
+
+  // fine layer: ribbons across the lower half, rising dust
+  gf.clearRect(0, 0, FW, FH);
+  gf.lineWidth = 1.2 * DPR;
+  for (let r = 0; r < 4; r++) {
+    gf.beginPath();
+    for (let x = 0; x <= FW; x += 12 * DPR) {
+      const u = x / FW;
+      const y = FH * (.62 + r * .05) + Math.sin(u * 5 + t * .35 + r) * FH * .05 + Math.sin(u * 11 - t * .2 + r * 2) * FH * .015;
+      x ? gf.lineTo(x, y) : gf.moveTo(x, y);
+    }
+    gf.strokeStyle = `hsla(${r % 2 ? hueA : hueB} 90% 75% / ${.1 - r * .018})`; gf.stroke();
+  }
+  for (const d of dust) {
+    if (prefs.ambient) { d.y -= d.v * dt; if (d.y < -.02) { d.y = 1.02; d.x = Math.random(); } }
+    const tw = .25 + .25 * Math.sin(t * 1.5 + d.a * 9);
+    gf.fillStyle = `rgba(255,255,255,${tw * .5})`;
+    gf.beginPath(); gf.arc(d.x * FW, d.y * FH, (1 + d.a) * DPR, 0, 7); gf.fill();
+  }
 }
+resize();
 requestAnimationFrame(frame);
+
+/* Frame-time governor: watches how long frames really take while the home screen is up. If they run long
+   for a couple of seconds, the fine layer's resolution steps down (2x -> 1.5x -> 1x). Motion is never
+   dropped or slowed: only pixels you can't tell apart go. */
+(() => {
+  let last = 0, n = 0, long = 0;
+  const tick = (ms) => {
+    requestAnimationFrame(tick);
+    const d = ms - last; last = ms;
+    if (hidden() || state.screen !== 'home' || d > 250) return;   // ignore pauses and background tabs
+    n++; if (d > 24) long++;
+    if (n < 120) return;
+    if (long > 40 && quality.dpr > 1) { quality.dpr = Math.max(1, quality.dpr - .5); resize(); }
+    n = 0; long = 0;
+  };
+  requestAnimationFrame(tick);
+})();
 
 /* ---------- Rendering ---------- */
 const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on this console, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
@@ -220,31 +251,42 @@ const focusedEl = () =>
 // Smooth-follow the focused element: exponential ease toward the target, frame-rate independent,
 // no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
 const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
-let placed = false, last = performance.now();
+let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, last = performance.now();
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
-  if (curEl && state.screen === 'home' && curEl.isConnected) {
+  // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
+  if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || ++idleN % 8 === 0)) {
     const r = curEl.getBoundingClientRect(), u = vw();
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
     const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
-    cursor.firstElementChild.style.padding = stroke + 'px';
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; }
-    const k = 1 - Math.exp(-dt * 12);
-    const px = P.x, py = P.y;
-    for (const key in P) P[key] += (T[key] - P[key]) * k;
-    // px/s, lightly smoothed so the stretch eases in and out rather than snapping
-    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
-    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
-    const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
-    const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
-    const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
-    Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
-      transform: `translate(${P.x}px, ${P.y}px)` });
-    const ring = cursor.firstElementChild;
-    ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
-    ring.style.opacity = 1 - Math.min(.6, Math.max(ax, ay) * .9);
+    // Settled (on target, not moving, target still): nothing to write, so the ring costs nothing at rest.
+    // The spin itself runs on the compositor.
+    const off = Math.max(Math.abs(T.x - P.x), Math.abs(T.y - P.y), Math.abs(T.w - P.w), Math.abs(T.h - P.h));
+    if (off > .05 || Math.abs(V.x) + Math.abs(V.y) > 2 || ringDirty) {
+      ringDirty = false;
+      const k = 1 - Math.exp(-dt * 12);
+      const px = P.x, py = P.y;
+      for (const key in P) P[key] += (T[key] - P[key]) * k;
+      // px/s, lightly smoothed so the stretch eases in and out rather than snapping
+      V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
+      V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
+      if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; }
+      settled = false;
+      const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
+      const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
+      const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
+      const ring = cursor.firstElementChild;
+      if (ring.style.padding !== stroke + 'px') ring.style.padding = stroke + 'px';
+      const sq = Math.max(256, 2 ** Math.ceil(Math.log2(Math.hypot(P.w, P.h) * 1.15)));   // covers the ring, plus its stretch
+      if (sq !== ringSq) { ringSq = sq; ring.style.setProperty('--sq', sq + 'px'); }
+      Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
+        transform: `translate(${P.x}px, ${P.y}px)` });
+      ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
+      ring.style.opacity = 1 - Math.min(.6, Math.max(ax, ay) * .9);
+    } else settled = true;
   }
   requestAnimationFrame(follow);
 }
@@ -311,6 +353,7 @@ function paintFocus() {
   // pages re-render their DOM (progress, toggles): a new element in the same spot isn't a move
   if (el && el !== curEl && curEl && (curEl.isConnected || moved)) moveCursor(curEl, el);
   moved = false;
+  if (el !== curEl) ringDirty = true;
   curEl = el || curEl;
   if (!el) { curEl = null; placed = false; }
 }
