@@ -4,7 +4,7 @@ export const GAMES = [
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
-    icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', logo: 'games/vela-keys/wordmark.svg', fade: '#07090C',
+    icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', logo: 'games/vela-keys/wordmark.svg', logoThe: 'The', fade: '#07090C',
     cards: [
       { cap: 'Tideline Pier', img: 'games/vela-keys/pier.jpg' },
       { cap: 'Marlowe Marina', img: 'games/vela-keys/marina.jpg' },

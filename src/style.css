@@ -149,9 +149,12 @@ body.lit #ambient { opacity: 1; }
   background: linear-gradient(90deg, rgba(5,6,10,.78) 0%, rgba(5,6,10,.45) 38%, rgba(5,6,10,0) 65%),
               linear-gradient(0deg, rgba(5,6,10,.7) 0%, rgba(5,6,10,0) 35%), linear-gradient(180deg, rgba(5,6,10,.55) 0%, rgba(5,6,10,0) 25%); }
 /* the game's logo, floating over the right of the art */
-#backdrop img.bd-logo { position: absolute; z-index: 2; right: calc(7 * var(--bu)); top: calc(9.5 * var(--bu)); width: calc(38 * var(--bu)); height: auto;
-  object-fit: contain; filter: drop-shadow(0 calc(.4 * var(--bu)) calc(1.6 * var(--bu)) rgba(0,0,0,.45)); }
-@media (max-aspect-ratio: 1/1) { #backdrop img.bd-logo { right: 50%; translate: 50% 0; top: 26vh; width: 70vw; } }
+#backdrop .bd-logo { position: absolute; z-index: 2; right: calc(7 * var(--bu)); top: calc(11 * var(--bu)); width: calc(38 * var(--bu)); }
+#backdrop .bd-logo img { width: 100%; height: auto; object-fit: contain; filter: drop-shadow(0 calc(.4 * var(--bu)) calc(1.6 * var(--bu)) rgba(0,0,0,.45)); }
+/* "The": same treatment as the game's title lockup (Chivo bold, wide tracking, warm white, above-left) */
+#backdrop .bd-the { position: absolute; left: .4%; bottom: 100%; margin-bottom: calc(.9 * var(--bu)); font: 700 max(10px, calc(.95 * var(--bu)))/1 Chivo, Inter, sans-serif;
+  letter-spacing: .5em; text-transform: uppercase; color: #FFE9D6; opacity: .9; text-shadow: 0 1px 8px rgba(0,0,0,.4); }
+@media (max-aspect-ratio: 1/1) { #backdrop .bd-logo { right: 50%; translate: 50% 0; top: 26vh; width: 70vw; } }
 
 .tile .art.img { background: #0B1E2D; }
 .art.img img { width: 100%; height: 100%; object-fit: cover; display: block; }

@@ -290,7 +290,9 @@ function setBackdrop(it) {
     backdrop.append(art);
     art.animate([{ opacity: 0, transform: `translateX(${dir * 4}%) scale(1.03)` }, { opacity: 1, transform: 'none' }], { duration: 900, easing: EASE, fill: 'backwards' });
     if (it.logo) {
-      const logo = Object.assign(document.createElement('img'), { className: 'bd-logo', src: it.logo, alt: '' });
+      // the game's title lockup: a small tracked "The" set above the wordmark, as on its own title screen
+      const logo = document.createElement('div'); logo.className = 'bd-logo';
+      logo.innerHTML = `${it.logoThe ? `<span class="bd-the">${esc(it.logoThe)}</span>` : ''}<img src="${it.logo}" alt="">`;
       backdrop.append(logo);
       logo.animate([{ opacity: 0, transform: `translateX(${dir * 18}%)` }, { opacity: 1, transform: 'none' }], { duration: 1250, delay: 90, easing: EASE, fill: 'backwards' });
     }
