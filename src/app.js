@@ -409,12 +409,16 @@ addEventListener('pointerdown', () => { if (state.screen === 'home') goFullscree
 
 /* ---------- Keyboard ---------- */
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
-addEventListener('keydown', (e) => {
-  if (state.screen === 'power') { e.preventDefault(); return powerOn(); }
-  if (state.screen !== 'home') return;
+addEventListener('keydown', (e) => { if (input(e.key)) e.preventDefault(); });
+
+// One input path for keyboard and controller. Returns true when the key was used.
+function input(key) {
+  const e = { key };
+  if (state.screen === 'power') { powerOn(); return true; }
+  if (state.screen !== 'home') return false;
   if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
   if (e.key === 'm' || e.key === 'M') { setMuted(!isMuted()); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
-  if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return; }
+  if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
 
   const n = items().length, z = state.zone;
   const step = (d) => {
@@ -445,10 +449,52 @@ addEventListener('keydown', (e) => {
       break;
     case 'Home': if (z === 'row') { select(0); sfx.move(-1); } break;
     case 'End': if (z === 'row') { select(n - 1); sfx.move(1); } break;
-    default: return;
+    case 'TabPrev': case 'TabNext': {
+      const i = tabs.findIndex((t) => t.dataset.tab === state.tab) + (key === 'TabNext' ? 1 : -1);
+      if (i < 0 || i >= tabs.length) { sfx.bump(key === 'TabNext' ? 1 : -1); break; }
+      sfx.tab(); switchTab(tabs[i].dataset.tab); state.zone = 'row'; paintFocus(); break;
+    }
+    default: return false;
   }
-  e.preventDefault();
+  return true;
+}
+
+/* ---------- Controller ----------
+   Standard-mapping gamepads (Xbox, PlayStation, Switch Pro, most others): D-pad or left stick to move
+   (hold to repeat, speeding up), A / Cross to select, B / Circle to go back, LB / RB (L1 / R1) to switch
+   tabs, Start / Options to power on. Polled every frame; paused while a game is running in front. */
+const PAD = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight', 0: 'Enter', 1: 'Escape', 4: 'TabPrev', 5: 'TabNext', 9: 'Enter' };
+const REPEAT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+const held = new Map();   // key -> { next, n }
+let padSeen = false;
+function padKeys(gp) {
+  const keys = new Set();
+  gp.buttons.forEach((b, i) => { if ((b.pressed || b.value > 0.5) && PAD[i]) keys.add(PAD[i]); });
+  const [x = 0, y = 0] = gp.axes, dz = 0.5;
+  if (Math.abs(x) > dz && Math.abs(x) >= Math.abs(y)) keys.add(x > 0 ? 'ArrowRight' : 'ArrowLeft');
+  else if (Math.abs(y) > dz) keys.add(y > 0 ? 'ArrowDown' : 'ArrowUp');
+  return keys;
+}
+function pollPads(t) {
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const down = new Set(); pads.forEach((gp) => padKeys(gp).forEach((k) => down.add(k)));
+  if (state.screen === 'game') { held.clear(); down.forEach((k) => held.set(k, { next: Infinity, n: 0 })); }
+  else {
+    down.forEach((k) => {
+      const h = held.get(k);
+      if (!h) { held.set(k, { next: t + 380, n: 0 }); input(k); }                       // first press
+      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); input(k); }   // hold: repeat, speeding up
+    });
+  }
+  for (const k of [...held.keys()]) if (!down.has(k)) held.delete(k);
+  requestAnimationFrame(pollPads);
+}
+requestAnimationFrame(pollPads);
+addEventListener('gamepadconnected', (e) => {
+  if (!padSeen && state.screen === 'home') toast('Controller connected');
+  padSeen = true; document.body.classList.add('pad');
 });
+addEventListener('gamepaddisconnected', () => { if (state.screen === 'home') toast('Controller disconnected'); });
 
 /* ---------- Clock ---------- */
 function tick() { $('#clock').textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }
