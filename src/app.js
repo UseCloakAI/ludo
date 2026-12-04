@@ -2,7 +2,7 @@ import { GAMES, APPS, GLYPHS } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
 import * as disk from './disk.js';
 import { createSettings, prefs } from './settings.js';
-import { createShop } from './shop.js';
+import { createShop, GEAR } from './shop.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
@@ -12,7 +12,7 @@ const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
-const gear = $('#gear'), avatar = $('#avatar'), top = [...tabs, gear, avatar];   // the top bar: Games, Apps, then Settings and your account (as on PS5)
+const gear = $('#gear'), search = $('#search'), avatar = $('#avatar'), top = [...tabs, search, gear, avatar];   // the top bar: Games, Apps, then Search, Settings and your account (as on PS5)
 const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a) });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
@@ -323,32 +323,6 @@ function follow(now) {
 }
 loop(follow);
 
-// Sheen: transparent highlight sweeping across the ::after of an item. Each sweep is tracked so the next
-// move can fade any sweep still on screen out quickly (from wherever it is) before the new one starts.
-const active = new Map(); // el -> Animation
-const sheenTarget = (el) => el.classList.contains('tile') ? el.querySelector('.art') : el.classList.contains('card') ? el.querySelector('.bg') : el;
-function killSheens() {
-  for (const [t, anim] of active) {
-    const cs = getComputedStyle(t, '::after');
-    const from = { opacity: cs.opacity, transform: cs.transform };
-    anim.cancel();
-    t.animate([from, { opacity: 0, transform: from.transform }], { pseudoElement: '::after', duration: 140, easing: 'ease-out' });
-  }
-  active.clear();
-}
-// PS5-style: one soft, wide diagonal glint that glides across the item once
-function sheen(el, dir, dur, delay = 0) {
-  const t = el && sheenTarget(el); if (!t || prefs.reduceMotion) return;
-  const anim = t.animate([
-    { opacity: 0, transform: `translateX(${-dir * 110}%)` },
-    { opacity: 1, offset: .25 },
-    { opacity: 1, offset: .7 },
-    { opacity: 0, transform: `translateX(${dir * 110}%)` },
-  ], { pseudoElement: '::after', duration: dur, delay, easing: 'cubic-bezier(.4,0,.2,1)', fill: 'backwards' });
-  active.set(t, anim);
-  anim.onfinish = () => active.get(t) === anim && active.delete(t);
-}
-
 // In the game row the focused slot stays put while the row slides, so there's no travel to follow:
 // give the ring one smooth lean toward the move and ease it back (no bounce).
 function moveCursor(from, to) {
@@ -360,11 +334,6 @@ function moveCursor(from, to) {
       { translate: '0 0', scale: '1 1', opacity: 1 },
     ], { duration: 380, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
-  // the glint only follows a real move from one item to another (a key or the pad), never focus that just
-  // lands somewhere (opening a page, closing a dialog, a list re-rendering)
-  if (!(from && to && performance.now() - navT < 250)) return;
-  killSheens();
-  sheen(to, 1, 820, 90);
 }
 
 function paintFocus() {
@@ -524,13 +493,12 @@ function launch(it) {
 function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching'); }
 
 // Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
-// and a sheen passes over it. Smooth ease, no bounce.
+// Smooth ease, no bounce.
 function pressFx() {
   const el = focusedEl(); if (!el) return;
   el.animate([{ scale: '1' }, { scale: '.94', offset: .3 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)' });
   cursor.firstElementChild.animate([{ scale: '1', filter: 'brightness(1)' }, { scale: '.955', filter: 'brightness(1.6)', offset: .3 }, { scale: '1', filter: 'brightness(1)' }],
     { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', composite: 'add' });
-  killSheens();
 }
 // At the end of a row or section: a short lean against the edge, then back.
 function nudge(x, y) {
@@ -550,6 +518,7 @@ function activate() {
   }
   if (state.zone === 'tabs') {
     if (top[state.tabFocus] === gear) { sfx.open(); return settings.open(); }
+    if (top[state.tabFocus] === search) { sfx.open(); return shop.open('search'); }
     if (top[state.tabFocus] === avatar) { sfx.open(); return openAccount(); }
     sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
   }
@@ -635,6 +604,8 @@ const ctxBase = {
   remove: (g) => remove(g), download: (g) => download(g),
   play: (g) => { shop.isOpen && shop.close(); launch(g); },
   openStore: (g) => { settings.close(); shop.open('store', g); },
+  openSettings: (path) => { shop.close(); settings.open(path); paintFocus(); },
+  settingsCatalog: () => settings.catalog(),
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
   releaseNotes: (id, m) => releaseNotes(id, m),
@@ -753,8 +724,7 @@ addEventListener('online', refresh); addEventListener('offline', refresh);
 
 /* ---------- Mouse ----------
    Ludo is built around the selector, but if someone picks up a mouse (or touches the screen) the selector
-   fades away and the interface becomes a pointer UI: items lift and light up under the pointer with the
-   same sheen, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
+   fades away and the interface becomes a pointer UI: items lift and light up under the pointer, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
    right click goes back. The first key or controller press brings the selector straight back. Once a day,
    switching to the mouse shows a notice recommending a keyboard or controller. */
 let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0, wheelT = 0;
@@ -762,7 +732,7 @@ function setMouse(on) {
   if (on === mouseMode) return;
   mouseMode = on;
   document.body.classList.toggle('mouse', on);
-  if (on) { killSheens(); recommendInput(); }
+  if (on) recommendInput();
   if (noteCur) paintNoteHint();
   else { hoverEl = null; ringDirty = true; paintFocus(); }
 }
@@ -776,7 +746,7 @@ addEventListener('pointermove', (e) => {
 }, { passive: true });
 addEventListener('pointerdown', () => { if (live()) setMouse(true); }, true);
 
-// hover: a light tick and the sheen, once per item
+// hover: a light tick, once per item
 const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back';
 document.addEventListener('pointerover', (e) => {
   if (!mouseMode || !live()) return;
@@ -784,7 +754,6 @@ document.addEventListener('pointerover', (e) => {
   if (!el || el === hoverEl) return;
   hoverEl = el;
   const t = performance.now(); if (t - hoverT > 45) sfx.hover(); hoverT = t;
-  if (!el.matches('.tab, .gear, .pg-back')) { killSheens(); sheen(el, 1, 620); }
 });
 document.addEventListener('pointerout', (e) => { if (hoverEl && !hoverEl.contains(e.relatedTarget)) hoverEl = null; });
 
@@ -803,7 +772,8 @@ addEventListener('wheel', (e) => {
   const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
   const t = performance.now(); if (Math.abs(d) < 4 || t - wheelT < 150) return; wheelT = t;
   if (settings.isOpen) { if (settings.level === 0) input(d > 0 ? 'ArrowDown' : 'ArrowUp'); }
-  else if (!shop.isOpen) { state.zone = 'row'; input(d > 0 ? 'ArrowRight' : 'ArrowLeft'); }
+  else if (shop.isOpen) input(d > 0 ? 'ArrowDown' : 'ArrowUp');
+  else { state.zone = 'row'; input(d > 0 ? 'ArrowRight' : 'ArrowLeft'); }
 }, { passive: true });
 
 // The notice: once a day, the first time the mouse takes over
@@ -973,11 +943,12 @@ function input(key) {
   if (state.screen === 'game') return quick.open ? quickKey(key) : QUICK_KEYS.has(key) ? (openQuick(), true) : false;
   if (state.screen !== 'home') return false;
   if (quick.open) return quickKey(key);
-  if ((key === 'Notice' || key === 'n' || key === 'N') && noteCur?.open) return openNote();
+  const typing = key.length === 1 && page() && page().typing;   // Search: letters are letters, not shortcuts
+  if ((key === 'Notice' || (!typing && (key === 'n' || key === 'N'))) && noteCur?.open) return openNote();
   // on the home screen: ` or the controller's Create / Share (View). Home stays "jump to the start of the row" here.
-  if ((key === '`' || key === 'Quick') && !state.launching && !dlg.open) { if (page()) page().close(); openQuick(); return true; }
-  if (e.key === 'f' || e.key === 'F') { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
-  if (e.key === 'm' || e.key === 'M') { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
+  if ((key === '`' || key === 'Quick') && !state.launching && !dlg.open) { if (page()) { page().close(); placed = false; ringDirty = true; paintFocus(); } openQuick(); return true; }
+  if (!typing && (e.key === 'f' || e.key === 'F')) { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
+  if (!typing && (e.key === 'm' || e.key === 'M')) { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
   if (dlg.open) return dialogKey(key);
   if (page()) { const r = page().key(key, mv); if (r !== false) paintFocus(); return r !== false; }
@@ -1091,7 +1062,7 @@ const QICO = {
   back: '<svg viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h16"/></svg>',
   sound: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4zM16.5 9a4 4 0 0 1 0 6M19 6.5a7.5 7.5 0 0 1 0 11"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9.5h4l5-4v13l-5-4H4zM17 9.5l5 5M22 9.5l-5 5"/></svg>',
-  gear: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>',
+  gear: `<svg viewBox="0 0 24 24"><path class="gearfill" fill-rule="evenodd" d="${GEAR}"/></svg>`,
 };
 const LUDO_MARK = '<svg viewBox="0 0 100 100" style="width:100%;height:100%;background:#fff;color:#111;padding:14px;box-sizing:border-box"><rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/><path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/></svg>';
 const QFULL = () => ({ label: document.fullscreenElement ? 'Exit Full Screen' : 'Full Screen', icon: 'full', run: () => { (document.fullscreenElement ? document.exitFullscreen() : (goFullscreen(), Promise.resolve())).finally(() => setTimeout(renderQuick, 150)); } });

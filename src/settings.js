@@ -160,7 +160,7 @@ export function createSettings(ctx) {
       built = key; rowsKey = '';
       if (S.level === 0) {
         el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Settings</h2></header>
-          <div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div>`;
+          <div class="set-scroll"><div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div></div>`;
         el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
       } else {
         const c = cur();
@@ -267,5 +267,8 @@ export function createSettings(ctx) {
   addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
   // Mouse: the back button / right click goes up one screen at a time
   function back() { if (S.level) { sfx.back(); S.level = 0; render(); } else { sfx.close(); close(); } }
-  return { open, close, key, focused, targetRect, render, back, get level() { return S.level; }, get isOpen() { return S.open; } };
+  // For Search: each category with its icon, and every option label in it as search words
+  const catalog = () => CATS().map((c) => ({ name: c.name, desc: c.desc, icon: ICON[c.icon],
+    words: c.sections.flatMap((x) => [x.name, ...x.rows.map((r) => `${r.label} ${r.sub || ''}`)]).join(' ') }));
+  return { open, close, key, focused, targetRect, render, back, catalog, get level() { return S.level; }, get isOpen() { return S.open; } };
 }

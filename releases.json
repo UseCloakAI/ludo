@@ -4,7 +4,11 @@
     "notes": [
       "Menu haptics: a light click in your controller as you move around Ludo, and a firmer one when you select. Turn them off in Settings › Controllers, or during controller setup.",
       "Notifications vibrate too, with a different feel for each kind. Critical announcements buzz hard. Turn it off in Settings › Controllers.",
-      "New Status update announcements, and a more urgent sound for critical ones."
+      "New Status update announcements, and a more urgent sound for critical ones.",
+      "New Store: a featured game up top and rows of games below, laid out like a console store.",
+      "Search works: find games, the Store, your Library and any setting from the home screen or the Store. Type, or use the on-screen keyboard with a controller.",
+      "Game Library is now a grid of app icons.",
+      "Settings has a plain gear icon, and its list no longer slides up over the “Settings” title."
     ]
   },
   "releases": [
@@ -14,7 +18,8 @@
       "title": "Instant announcements",
       "notes": [
         "Announcements now arrive the moment they’re sent, instead of up to a minute and a half later.",
-        "Account menu: the highlighted row now lines up with the others instead of growing past them."
+        "Account menu: the highlighted row now lines up with the others instead of growing past them.",
+        "Selected items no longer flash a shine as you move between them."
       ]
     },
     {

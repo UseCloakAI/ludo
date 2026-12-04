@@ -10,7 +10,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/app.js` | Shell controller. Sections marked `/* ---------- Name ---------- */`: Ambient background, Rendering, Selector cursor, Actions, Launch, Power + boot, Pages/dialogs/installs, Mouse, Keyboard, Controller. Grep the banner, then read that range |
 | `src/style.css` | All styles (one file, ~40 KB): grep the selector, don't read whole |
 | `src/games.js` | Catalogue (`GAMES`, `APPS`, `GLYPHS`). Add a game here |
-| `src/shop.js` | Store + Game Library screen |
+| `src/shop.js` | Store (hero + rows), game page, Game Library grid, Search (on-screen keyboard); one page with stacked views |
 | `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |
 | `src/setup.js`, `src/dualsense.js` | Controller setup flow; DualSense WebHID extras |
 | `src/account.js` | Accounts client → Supabase edge fn `supabase/functions/account/index.ts`; schema in `supabase/migrations/` |
