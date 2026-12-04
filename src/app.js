@@ -225,7 +225,6 @@ function select(i, quiet) {
   const it = its[state.sel];
   const front = typeof shop === 'object' && shop.isOpen;   // the Store owns the art and colours while it's up
   if (!front) { tA = it.hue[0]; tB = it.hue[1]; }
-  if (state.tab === 'games' && it.url) setTimeout(() => preload(it), 1200);
   hero.classList.add('swap'); $('#keyart').classList.add('swap');
   clearTimeout(heroTimer);
   heroTimer = setTimeout(() => {
@@ -441,8 +440,8 @@ function setBackdrop(it) {
 
 /* ---------- Launch ----------
    The game runs inside Ludo in a full-screen frame, so Ludo stays full screen and the hand-off is one
-   continuous fade. The frame is preloaded while the game is focused; when it's same-origin, Play's key
-   press also counts as the game's own "press any key", so it starts straight into its opening. */
+   continuous fade. The frame is only created when Play is pressed (a game takes no memory until it's
+   launched) and is shown once it has loaded; when it's same-origin, Play's key press also counts as the game's own "press any key", so it starts straight into its opening. */
 let gframe = null, frameFor = null;
 // Where a game runs from: its install on this computer (served by sw.js), or the web where installs aren't supported.
 const playUrl = (it) => !disk.supported ? it.url : disk.installed(it.id) ? disk.localUrl(it.id) : null;
@@ -456,7 +455,7 @@ function preload(it) {
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
   muzzle();
-  gframe.addEventListener('load', () => { host(); muzzle(); });   // every load, so a frame that navigates stays muzzled
+  gframe.addEventListener('load', () => { gframe.dataset.loaded = '1'; host(); muzzle(); });   // every load, so a frame that navigates stays muzzled
 }
 // A game asking for full screen gets Ludo's full screen instead. If the game's own page went full screen, its
 // frame would sit in the browser's top layer, above everything Ludo draws (the quick menu, toasts, fades), and
@@ -507,21 +506,30 @@ function launch(it) {
   // Same-origin frame: Play's key press also activates the game's frame (for a few seconds), so once the
   // fade is black we press the game's own "any key" for the player and it opens straight into its intro.
   let started = false;
-  launchTimer = setTimeout(() => {
+  const t0 = performance.now();
+  // the launch screen stays up until the frame has loaded (at least 900 ms, at most 20 s)
+  const ready = () => {
+    if (!state.launching) return;
+    if (gframe && !gframe.dataset.loaded && performance.now() - t0 < 20000) { launchTimer = setTimeout(ready, 100); return; }
     fade.classList.add('on');
-    setTimeout(() => {
+    launchTimer = setTimeout(() => {
       state.screen = 'game';
       document.body.classList.add('ingame'); unmuzzle();
       try { const gate = gframe.contentDocument && gframe.contentDocument.getElementById('gate'); if (gate) { gate.click(); started = true; } } catch (e) {}
-      gframe.classList.add('on'); gframe.focus();
+      gframe.classList.add('on'); gframe.dataset.started = '1'; gframe.focus();
       try { gframe.contentWindow.focus(); } catch (e) {}
       $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching');
       setTimeout(() => fade.classList.remove('on'), 120);
       if (!started) toast('Press any key to start');
     }, 700);
-  }, 900);
+  };
+  launchTimer = setTimeout(ready, 900);
 }
-function closeLaunch() { clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching'); }
+// backed out of the launch: drop the half-loaded game so it isn't sitting in memory
+function closeLaunch() {
+  clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching');
+  if (gframe && !gframe.dataset.started) { gframe.remove(); gframe = null; frameFor = null; setTimeout(dsOpen, 800); }
+}
 
 // Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
 // Smooth ease, no bounce.
@@ -1057,8 +1065,8 @@ function pollPads(t) {
   else {
     down.forEach((k) => {
       const h = held.get(k);
-      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); haptics.fromPad(); input(k); }                       // first press
-      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); haptics.fromPad(); input(k); }   // hold: repeat, speeding up
+      if (!h) { held.set(k, { next: t + 380, n: 0 }); setMouse(false); haptics.fromPad(k); input(k); }                       // first press
+      else if (REPEAT.has(k) && t >= h.next) { h.n++; h.next = t + Math.max(70, 150 - h.n * 12); haptics.fromPad(k); input(k); }   // hold: repeat, speeding up
     });
   }
   for (const k of [...held.keys()]) if (!down.has(k)) held.delete(k);
@@ -1161,7 +1169,7 @@ async function dsRelease() {
 if (navigator.hid) navigator.hid.addEventListener('disconnect', () => { if (dsCtl) { dsCtl = null; hidKeys = null; padSeed = true; } });
 haptics.via('dualsense', (pat) => {
   const P = gamePad();
-  if (P) { pat.forEach(([t, d, s, w]) => { const hi = w > s; P.tap({ f: hi ? 170 : 85, f1: hi ? 240 : 120, a: Math.min(1, Math.max(s, w) * 0.85), dur: Math.max(d, 25) / 1000, pan: hi ? 0.6 : -0.6, delay: t / 1000 }); }); return true; }
+  if (P) { pat.forEach(([t, d, s, w]) => { const pan = (w - s) / ((w + s) || 1); P.tap({ f: 110 + 60 * pan, f1: 160 + 80 * pan, a: Math.min(1, Math.max(s, w) * 0.85), dur: Math.max(d, 25) / 1000, pan: pan * 0.9, delay: t / 1000 }); }); return true; }
   const viaCtl = () => { const c = dsCtl; if (c) pat.forEach(([t, d, s, w]) => setTimeout(() => dsCtl === c && c.rumble(Math.round(s * 255), Math.round(w * 255), Math.max(d, 30)), t)); };
   if (dsCtl) { viaCtl(); return true; }
   if (haptics.dualsenseConnected() && !dsUnpaired && !gframe) { const q = dsOpen(); if (q) q.then(viaCtl); return true; }   // open it, then play

@@ -158,7 +158,7 @@ export function createSetup({ el, sfx, toast }) {
   function padButtons(set, an) {
     if (!S) return;
     const k = { 0: 'Enter', 1: 'Escape', 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight' };
-    set.forEach((b) => { if (!prev.has(b) && k[b]) { haptics.fromPad(); key(k[b]); } });
+    set.forEach((b) => { if (!prev.has(b) && k[b]) { haptics.fromPad(k[b]); key(k[b]); } });
     prev = set;
     const t = el.querySelectorAll('.su-trigs i'); if (t.length) { t[0].style.width = an.l2 * 100 + '%'; t[1].style.width = an.r2 * 100 + '%'; }
   }
