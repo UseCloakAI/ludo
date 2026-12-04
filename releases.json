@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.1.3-alpha",
+      "date": "2026-12-04",
+      "title": "DualSense haptics fix",
+      "notes": [
+        "Fixed: menu haptics no longer knock a DualSense back to a basic controller with a red light bar. Haptics now talk to the DualSense directly.",
+        "Menu haptics are now DualSense-only. Other controllers still vibrate for notifications.",
+        "Fixed: Settings › Controllers › Test Vibration works again."
+      ]
+    },
+    {
       "version": "0.1.2-alpha",
       "date": "2026-12-04",
       "title": "Haptics, a new Store and search",

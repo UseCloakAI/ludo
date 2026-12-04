@@ -6,6 +6,7 @@ import { createShop, GEAR } from './shop.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
+import * as ds from './dualsense.js';
 import { createSetup, kindOf, padName } from './setup.js';
 
 const $ = (s) => document.querySelector(s);
@@ -420,6 +421,7 @@ function preload(it) {
   const src = it && playUrl(it);
   if (!src || (frameFor === it.id && gframe && gframe.dataset.src === src)) return;
   if (gframe) gframe.remove();
+  if (dsCtl || dsBusy) dsRelease();   // the game opens the DualSense itself
   gframe = Object.assign(document.createElement('iframe'), { src, title: it.title, className: 'gameframe' });
   gframe.dataset.src = src;
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
@@ -561,6 +563,7 @@ function enterHome() {
   renderRow(); select(0, true);
   afterBoot();
   if (!news) setTimeout(() => { news = news || startAnnouncements(showAnnouncement); }, 1800);   // admin announcements
+  setTimeout(dsOpen, 1200);   // DualSense haptics over WebHID, if it's paired
   try { localStorage.setItem('ludo.seen', '1'); } catch (e) {}
   account.refresh();
   if (onHome) { const f = onHome; onHome = null; f(); }
@@ -664,7 +667,7 @@ async function download(g) {
   refresh();
 }
 async function remove(g) {
-  if (gframe && frameFor === g.id) { gframe.remove(); gframe = null; frameFor = null; }
+  if (gframe && frameFor === g.id) { gframe.remove(); gframe = null; frameFor = null; setTimeout(dsOpen, 800); }
   await disk.remove(g.id); toast(`${g.title} deleted`); refresh();
 }
 async function updateLudo() {
@@ -1001,7 +1004,8 @@ const PAD = { 12: 'ArrowUp', 13: 'ArrowDown', 14: 'ArrowLeft', 15: 'ArrowRight',
 const REPEAT = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const held = new Map();   // key -> { next, n }
 let padSeen = false, padSeed = false;
-const padsOn = () => !!navigator.getGamepads && [...navigator.getGamepads()].some(Boolean);
+let dsCtl = null, dsBusy = null, hidKeys = null, dsUnpaired = false;   // Ludo's own WebHID hold on the DualSense (see dsOpen)
+const padsOn = () => !!hidKeys || (!!navigator.getGamepads && [...navigator.getGamepads()].some(Boolean));
 function padKeys(gp) {
   const keys = new Set();
   gp.buttons.forEach((b, i) => { if ((b.pressed || b.value > 0.5) && PAD[i]) keys.add(PAD[i]); });
@@ -1012,7 +1016,10 @@ function padKeys(gp) {
 }
 function pollPads(t) {
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
-  const down = new Set(); pads.forEach((gp) => padKeys(gp).forEach((k) => down.add(k)));
+  const down = new Set();
+  // while Ludo has the DualSense over WebHID its buttons come from its own reports, not the Gamepad API
+  pads.forEach((gp) => { if (!(hidKeys && kindOf(gp.id) === 'dualsense')) padKeys(gp).forEach((k) => down.add(k)); });
+  if (hidKeys) hidKeys.forEach((i) => PAD[i] && down.add(PAD[i]));
   // first frame after (re)starting: whatever is already down was pressed for something else (the game, or
   // the Create hold that opened the quick menu), so it counts as held, not as a new press
   if (quick.latch && !down.has('Quick')) quick.latch = false;
@@ -1037,6 +1044,8 @@ addEventListener('gamepadconnected', (e) => {
   if (state.screen === 'home') sfx.pad();
   if (!padSeen && state.screen === 'home') toast('Controller connected');
   padSeen = true; document.body.classList.add('pad');
+  dsUnpaired = false;
+  if (state.screen === 'home') dsOpen();
 });
 addEventListener('gamepaddisconnected', () => { if (state.screen === 'home') toast('Controller disconnected'); });
 
@@ -1097,11 +1106,38 @@ function quickKey(k) {
 const toGame = (m) => { try { gframe.contentWindow.postMessage({ ludo: m }, '*'); } catch (e) {} };
 // Notice haptics while a game has the DualSense over WebHID (the Gamepad API goes quiet then): play the
 // pattern through the game's driver, low motor left, high motor right.
-haptics.via('game', (pat) => {
-  const P = state.screen === 'game' && gframe && gframe.contentWindow && gframe.contentWindow.LT_PAD;
-  if (!P || !P.paired) return false;
-  pat.forEach(([t, d, s, w]) => { const hi = w > s; P.tap({ f: hi ? 170 : 85, f1: hi ? 240 : 120, a: Math.min(1, Math.max(s, w) * 0.85), dur: d / 1000, pan: hi ? 0.6 : -0.6, delay: t / 1000 }); });
-  return true;
+/* DualSense haptics, always over WebHID (see haptics.js for why never the Gamepad API's rumble):
+   - a game frame is up (playing, parked, or preloaded behind its tile) and its driver has the pad: through it;
+   - otherwise Ludo opens the paired pad itself (only while no game frame is up, and hands it back before one
+     loads). While Ludo has it, its buttons come from the pad's own reports (some systems, ChromeOS among
+     them, stop feeding the Gamepad API to a pad that's open over WebHID).
+   A DualSense that was never paired over WebHID gets no haptics (setup pairs it). */
+const gamePad = () => { try { const P = gframe && gframe.contentWindow && gframe.contentWindow.LT_PAD; return P && P.paired ? P : null; } catch (e) { return null; } };
+function dsOpen() {
+  if (dsBusy) return dsBusy;
+  if (dsCtl || !ds.supported || gframe || setup.open || state.screen === 'game' || !haptics.dualsenseConnected()) return;
+  if (prefs.menuHaptics === false && prefs.noticeHaptics === false) return;
+  dsBusy = (async () => {
+    const dev = await ds.paired(); dsUnpaired = !dev; if (!dev || gframe) return;
+    const c = await ds.open(dev, (set) => { if (dsCtl === c) { hidKeys = set; padLoop(); } });
+    if (gframe) { await c.close(); return; }   // a game turned up while we were opening it
+    dsCtl = c; hidKeys = new Set(); padSeed = true; padLoop();
+  })().catch((e) => console.warn('Ludo: DualSense', e)).finally(() => { dsBusy = null; });
+  return dsBusy;
+}
+async function dsRelease() {
+  const c = dsCtl; dsCtl = null; hidKeys = null; padSeed = true;
+  if (c) try { await c.close(); } catch (e) {}
+}
+if (navigator.hid) navigator.hid.addEventListener('disconnect', () => { if (dsCtl) { dsCtl = null; hidKeys = null; padSeed = true; } });
+haptics.via('dualsense', (pat) => {
+  const P = gamePad();
+  if (P) { pat.forEach(([t, d, s, w]) => { const hi = w > s; P.tap({ f: hi ? 170 : 85, f1: hi ? 240 : 120, a: Math.min(1, Math.max(s, w) * 0.85), dur: Math.max(d, 25) / 1000, pan: hi ? 0.6 : -0.6, delay: t / 1000 }); }); return true; }
+  const viaCtl = () => { const c = dsCtl; if (c) pat.forEach(([t, d, s, w]) => setTimeout(() => dsCtl === c && c.rumble(Math.round(s * 255), Math.round(w * 255), Math.max(d, 30)), t)); };
+  if (dsCtl) { viaCtl(); return true; }
+  if (haptics.dualsenseConnected() && !dsUnpaired && !gframe) { const q = dsOpen(); if (q) q.then(viaCtl); return true; }   // open it, then play
+  return false;   // never the Gamepad API for a DualSense: haptics.js leaves it out
+  return false;
 });
 // Haptics: through the game's own DualSense driver when it has the pad over WebHID, otherwise the Gamepad API.
 function haptic(open) {
@@ -1166,6 +1202,7 @@ function closeGame() {
     quick.open = false;
     if (gframe) { gframe.remove(); gframe = null; frameFor = null; }
     document.body.classList.remove('ingame');
+    setTimeout(dsOpen, 800);   // the game let go of the DualSense: Ludo's haptics take it back
     if (document.pointerLockElement) document.exitPointerLock();
     state.screen = 'home'; screens.home.classList.add('on'); wake();
     lastRow = ''; refresh(); select(state.sel, true); paintFocus();
