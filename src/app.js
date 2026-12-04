@@ -161,26 +161,30 @@ const focusedEl = () =>
   : state.zone === 'cards' ? document.querySelectorAll('.card')[state.card]
   : null;
 
-// Spring-follow the focused element. Velocity drives the contortion: the ring stretches and leans along
-// its motion and fades while travelling, then settles. Tile growth and row/card scrolling are tracked exactly.
-const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0, w: 0, h: 0 };
-let placed = false;
-function follow() {
+// Smooth-follow the focused element: exponential ease toward the target, frame-rate independent,
+// no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
+const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
+let placed = false, last = performance.now();
+function follow(now) {
+  const dt = Math.min(.05, (now - last) / 1000); last = now;
   if (curEl && state.screen === 'home') {
     const r = curEl.getBoundingClientRect(), o = .4 * vw();
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; }
-    for (const k in P) { V[k] = (V[k] + (T[k] - P[k]) * .2) * .64; P[k] += V[k]; }
-    const sp = Math.hypot(V.x, V.y);
-    const sx = 1 + Math.min(.32, Math.abs(V.x) / 90) - Math.min(.1, Math.abs(V.y) / 260);
-    const sy = 1 + Math.min(.28, Math.abs(V.y) / 70) - Math.min(.12, Math.abs(V.x) / 220);
-    const sk = Math.max(-6, Math.min(6, -V.x * .25));
+    const k = 1 - Math.exp(-dt * 13);
+    const px = P.x, py = P.y;
+    for (const key in P) P[key] += (T[key] - P[key]) * k;
+    // px/s, lightly smoothed so the stretch eases in and out rather than snapping
+    V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .35;
+    V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .35;
+    const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
+    const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
     const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
     Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
       transform: `translate(${P.x}px, ${P.y}px)` });
     const ring = cursor.firstElementChild;
-    ring.style.transform = `translate(${V.x * .6}px, ${V.y * .6}px) scale(${sx}, ${sy}) skewX(${sk}deg)`;
-    ring.style.opacity = 1 - Math.min(.7, sp / 28);
+    ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
+    ring.style.opacity = 1 - Math.min(.6, Math.max(ax, ay) * .9);
   }
   requestAnimationFrame(follow);
 }
@@ -193,12 +197,17 @@ function sheen(el, cls, dir) {
   setTimeout(() => el.classList.remove(cls), 650);
 }
 
-// On a move, the ring is flung toward the next item. In the game row the focused slot stays put while
-// the row slides, so the kick alone gives it anticipation: it leans ahead, overshoots and springs back.
+// In the game row the focused slot stays put while the row slides, so there's no travel to follow:
+// give the ring one smooth lean toward the move and ease it back (no bounce).
 function moveCursor(from, to) {
-  const { x, y } = moveDir;
-  V.x += x * 26; V.y += y * 18;
-  const d = x || y || 1;
+  const { x, y } = moveDir, d = x || y || 1;
+  if (state.zone === 'row' && x) {
+    cursor.animate([
+      { translate: '0 0', scale: '1 1', opacity: 1 },
+      { translate: `${x * 10}px 0`, scale: '1.08 .96', opacity: .55, offset: .4 },
+      { translate: '0 0', scale: '1 1', opacity: 1 },
+    ], { duration: 340, easing: 'cubic-bezier(.45,0,.25,1)', composite: 'add' });
+  }
   sheen(from, 'sheen-out', d); sheen(to, 'sheen-in', d);
 }
 
