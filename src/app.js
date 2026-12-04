@@ -423,7 +423,16 @@ function preload(it) {
   gframe.dataset.src = src;
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
-  gframe.addEventListener('load', muzzle);
+  gframe.addEventListener('load', () => { host(); muzzle(); });
+}
+// A game asking for full screen gets Ludo's full screen instead. If the game's own page went full screen, its
+// frame would sit in the browser's top layer, above everything Ludo draws (the quick menu, toasts, fades), and
+// closing the game would drop Ludo out of full screen.
+function host() {
+  try {
+    const w = gframe.contentWindow;
+    w.Element.prototype.requestFullscreen = function () { goFullscreen(); return Promise.resolve(); };
+  } catch (e) {}
 }
 // The game reads the controller itself (standard gamepad API, or a DualSense over WebHID) and turns presses
 // into key presses, so a preloaded frame would hear Ludo's A / Cross as "any key", start its intro and
@@ -909,7 +918,15 @@ function openQuick() {
   muzzle();
   try { gframe.contentDocument.exitPointerLock(); } catch (e) {}
   gframe.blur(); window.focus();
-  renderQuick(); quick.el.classList.add('on');
+  if (document.fullscreenElement === gframe) goFullscreen();   // take full screen back from the game where allowed
+  renderQuick();
+  // in the top layer, so nothing can cover it (a frame that went full screen on its own, say)
+  try { if (quick.el.showPopover && !quick.el.matches(':popover-open')) quick.el.showPopover(); } catch (e) {}
+  requestAnimationFrame(() => quick.el.classList.add('on'));
+}
+function hideQuick() {
+  quick.el.classList.remove('on');
+  setTimeout(() => { if (!quick.open) try { quick.el.hidePopover && quick.el.hidePopover(); } catch (e) {} }, 450);
 }
 // Hand back to the game only once the buttons are let go, so the press that closed the menu isn't the game's too.
 function released(fn) {
@@ -923,7 +940,7 @@ function released(fn) {
 }
 function closeQuick() {
   if (!quick.open) return;
-  quick.el.classList.remove('on'); haptic(false); sfx.close();
+  hideQuick(); haptic(false); sfx.close();
   released(() => {
     quick.open = false; unmuzzle(); toGame('resume');
     if (gframe) { gframe.focus(); try { gframe.contentWindow.focus(); } catch (e) {} }
@@ -932,7 +949,8 @@ function closeQuick() {
 // Close the game and go straight to the home screen (no boot): from the quick menu, or the game's own Quit.
 function closeGame() {
   if (state.screen !== 'game') return;
-  if (quick.open) { quick.el.classList.remove('on'); haptic(false); }
+  if (quick.open) { hideQuick(); haptic(false); }
+  if (document.fullscreenElement === gframe) goFullscreen();
   sfx.close();
   const f = $('#fade'); f.style.background = '#000'; f.classList.add('on');
   setTimeout(() => {

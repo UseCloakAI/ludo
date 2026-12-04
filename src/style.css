@@ -362,7 +362,7 @@ body.mouse .pg-back:hover svg { stroke: #111; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* Quick menu over a running game (PS5 control center style) */
-#quick { position: fixed; inset: 0; z-index: 25; pointer-events: none; background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.2) 55%, rgba(0,0,0,0)); opacity: 0; transition: opacity .3s ease; }
+#quick { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; overflow: hidden; color: inherit; z-index: 25; pointer-events: none; background: linear-gradient(to top, rgba(0,0,0,.72), rgba(0,0,0,.2) 55%, rgba(0,0,0,0)); opacity: 0; transition: opacity .3s ease; }
 #quick.on { opacity: 1; pointer-events: auto; }
 .qk-panel { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px clamp(24px, 5vw, 80px) 30px; background: rgba(22,23,30,.9); backdrop-filter: blur(18px);
   border-top: 1px solid rgba(255,255,255,.08); transform: translateY(100%); transition: transform .42s var(--ease); }
