@@ -434,6 +434,7 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
 .ac-list .btn { display: flex; align-items: center; justify-content: space-between; gap: 16px; text-align: left; }
 .ac-list .btn em { font-style: normal; opacity: .6; font-size: 14px; }
 .ac-list .btn.primary:not(.focus) { background: rgba(255,255,255,.08); }
+.ac-list .btn.focus { transform: none; box-shadow: none; }
 .ac-perks { list-style: none; padding: 0; margin-top: 20px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; width: 100%; }
 .ac-perks li { display: flex; flex-direction: column; gap: 3px; padding: 14px 10px; border-radius: 12px; background: rgba(255,255,255,.05); }
 .ac-perks b { font-weight: 500; font-size: 14px; } .ac-perks span { color: var(--mute); font-size: 12.5px; line-height: 1.35; }
