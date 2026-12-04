@@ -1,13 +1,19 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": [
-      "Games only load when you press Play, so The Vela Keys takes no memory while you browse the home screen.",
-      "The selector now wipes away in the direction you move and draws back in as it reaches the next item, like a console menu. Off in lite mode and with Reduce Motion.",
-      "Menu haptics follow your moves: moving right snaps across the controller from left to right, left goes the other way, and up, down, select and back each feel different."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.1.4-alpha",
+      "date": "2026-12-04",
+      "title": "Lighter memory, directional haptics",
+      "notes": [
+        "Games only load when you press Play, so The Vela Keys takes no memory while you browse the home screen.",
+        "The selector now wipes away in the direction you move and draws back in as it reaches the next item, like a console menu. Off in lite mode and with Reduce Motion.",
+        "Menu haptics follow your moves: moving right snaps across the controller from left to right, left goes the other way, and up, down, select and back each feel different."
+      ]
+    },
     {
       "version": "0.1.3-alpha",
       "date": "2026-12-04",
