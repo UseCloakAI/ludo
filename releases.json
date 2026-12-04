@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "The selector now wipes away in the direction you move and draws back in as it reaches the next item, like a console menu. Off in lite mode and with Reduce Motion."
+    ]
   },
   "releases": [
     {

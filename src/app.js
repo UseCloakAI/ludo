@@ -285,6 +285,34 @@ const focusedEl = () =>
 // no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
 const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
 let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, last = performance.now();
+/* Wipe (PS5-style): on a real move the ring clears away along the direction of travel, trailing edge first,
+   then draws back in from its leading edge as it closes on the new item. Driven by how far it still has to
+   go, so it fits any distance. A mask on the cursor, written only while the ring moves; off in lite mode
+   and with Reduce Motion (the ring just glides there). */
+let wipeNew = false, WP = null;
+const WIPE_OUT = 90, WIPE_IN = .68, FEATHER = 22;   // out: a quick 90 ms; in: over the last third of the trip
+function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
+function wipe(P, T) {
+  if (wipeNew) {
+    wipeNew = false;
+    const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
+    const d0 = Math.abs(x ? dx : dy), now = performance.now(), was = WP && now - WP.t0 >= WIPE_OUT;
+    WP = d0 > 24 && !prefs.reduceMotion && !document.documentElement.classList.contains('lite')
+      ? { x, dir: Math.sign(x ? dx : dy), d0, t0: was ? now - WIPE_OUT : now } : null;   // a new move mid-flight stays hidden, no pop
+    if (!WP) setWipe('');
+  }
+  if (!WP) return false;
+  const d = Math.abs(WP.x ? T.x + T.w / 2 - (P.x + P.w / 2) : T.y + T.h / 2 - (P.y + P.h / 2));
+  const p = Math.min(1, Math.max(0, 1 - d / WP.d0)), age = performance.now() - WP.t0;
+  if (p > .985) { WP = null; setWipe(''); return false; }
+  let l;                                     // visible part of the ring runs from l% to 100%, along the move
+  if (age < WIPE_OUT) l = age / WIPE_OUT * 100;
+  else if (p < WIPE_IN) return setWipe('linear-gradient(transparent, transparent)'), true;
+  else { const t = (p - WIPE_IN) / (1 - WIPE_IN); l = 100 * (1 - t * (2 - t)); }
+  const ang = (WP.x ? 90 : 180) + (WP.dir < 0 ? 180 : 0);
+  setWipe(`linear-gradient(${ang}deg, transparent ${l - FEATHER}%, #000 ${l}%)`);
+  return true;
+}
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
@@ -306,8 +334,9 @@ function follow(now) {
       // px/s, lightly smoothed so the stretch eases in and out rather than snapping
       V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
       V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
-      if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; }
+      if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; if (WP) { WP = null; setWipe(''); } }
       settled = false;
+      const wiping = wipe(P, T);
       const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
       const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
       const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
@@ -318,7 +347,7 @@ function follow(now) {
       Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
         transform: `translate(${P.x}px, ${P.y}px)` });
       ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
-      ring.style.opacity = 1 - Math.min(.6, Math.max(ax, ay) * .9);
+      ring.style.opacity = wiping ? 1 : 1 - Math.min(.6, Math.max(ax, ay) * .9);
     } else settled = true;
   }
 }
@@ -357,7 +386,7 @@ function paintFocus() {
   // pages re-render their DOM (progress, toggles): a new element in the same spot isn't a move
   if (el && el !== curEl && curEl && (curEl.isConnected || moved)) moveCursor(curEl, el);
   moved = false;
-  if (el !== curEl) ringDirty = true;
+  if (el !== curEl) { ringDirty = true; if (el && curEl && placed) wipeNew = true; }
   curEl = el || curEl;
   if (!el) { curEl = null; placed = false; }
 }
