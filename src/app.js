@@ -284,64 +284,61 @@ const focusedEl = () =>
 // no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
 const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
 let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, last = performance.now();
-/* Directional fade (PS5-style): on a real move the whole ring fades out as a gradient along the direction of
-   travel (trailing side first), then fades back in leading side first as it closes on the new item. The
-   gradient spans the full ring, so it reads as a soft fade, not a hard wipe. Out is timed; in follows how far
-   the ring still has to go, so it fits any distance. A mask on the cursor, written only while the ring moves;
-   off in lite mode and with Reduce Motion (the ring just glides there). */
-let wipeNew = false, WP = null;
-const WIPE_OUT = 180, WIPE_IN = .55;   // out: 180 ms, eased out so it starts straight away; in: from at least 55% of the trip to arrival
-const ease = (t) => t * t * (3 - 2 * t);
+/* Jump (PS5-style): on a real move the ring doesn't travel. It nudges a little toward the next item while it
+   fades out as a gradient along the move (trailing side first), then appears on the new item, easing in the
+   last little way from the side it came from while it fades back in (leading side first). Fast but smooth.
+   The gradient is a mask, written only during the jump; lite mode fades the whole ring instead (no mask), and
+   Reduce Motion drops the nudge. Small hops (and the first placement) just glide. */
+let wipeNew = false, JP = null;
+const J_OUT = 110, J_IN = 170;   // ms
+const easeOut = (t) => 1 - (1 - t) ** 3;
 function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
-function wipe(P, T) {
-  if (wipeNew) {
-    wipeNew = false;
-    const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
-    const d0 = Math.abs(x ? dx : dy), now = performance.now(), was = WP && WP.s >= 150;
-    WP = d0 > 24 && !prefs.reduceMotion && !document.documentElement.classList.contains('lite')
-      ? { x, dir: Math.sign(x ? dx : dy), d0, t0: was ? now - WIPE_OUT : now, pin: 0 } : null;   // a new move mid-flight stays faded, no pop
-    if (!WP) setWipe('');
-  }
-  if (!WP) return false;
-  const d = Math.abs(WP.x ? T.x + T.w / 2 - (P.x + P.w / 2) : T.y + T.h / 2 - (P.y + P.h / 2));
-  const p = Math.min(1, Math.max(0, 1 - d / WP.d0)), age = performance.now() - WP.t0;
-  if (p > .99) { WP = null; setWipe(''); return false; }
-  // s: 0 = all shown, 100 = a full-length ramp (leading side on, trailing side off), 200 = all faded
-  let s;
-  if (age < WIPE_OUT) { const t = age / WIPE_OUT; s = 200 * t * (2 - t); }
-  else {
-    if (!WP.pin) WP.pin = Math.max(WIPE_IN, p);
-    s = p < WP.pin ? 200 : 200 * (1 - ease((p - WP.pin) / (.99 - WP.pin)));
-  }
-  const ang = (WP.x ? 90 : 180) + (WP.dir < 0 ? 180 : 0);
-  WP.s = s;
-  setWipe(`linear-gradient(${ang}deg, transparent ${s - 100}%, #000 ${s}%)`);
-  return true;
+function jumpStart(T, u) {
+  const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
+  if (Math.abs(x ? dx : dy) < 24) return null;
+  const now = performance.now(), s = JP ? JP.s : 0;   // a new move mid-jump carries on fading from where it is: no pop
+  return { from: { ...P }, x, dir: Math.sign(x ? dx : dy), s, nudge: prefs.reduceMotion ? 0 : Math.max(5, .6 * u),
+    lite: document.documentElement.classList.contains('lite'), t0: now - J_OUT * (1 - Math.sqrt(1 - Math.min(1, s / 200))) };
+}
+// One frame of the jump: sets P to where the ring sits, returns its nudge offset and how faded it is (0..200)
+function jumpFrame(T) {
+  const t = performance.now() - JP.t0;
+  let off, s;
+  if (t < J_OUT) { const e = t / J_OUT; Object.assign(P, JP.from); off = JP.nudge * e * (2 - e); s = 200 * e * (2 - e); }
+  else { const e = Math.min(1, (t - J_OUT) / J_IN), q = easeOut(e); Object.assign(P, T); off = -JP.nudge * (1 - q); s = 200 * (1 - q); }
+  JP.s = s;
+  if (t >= J_OUT + J_IN) { JP = null; setWipe(''); return { ox: 0, oy: 0, op: 1 }; }
+  if (!JP.lite) setWipe(`linear-gradient(${(JP.x ? 90 : 180) + (JP.dir < 0 ? 180 : 0)}deg, transparent ${s - 100}%, #000 ${s}%)`);
+  return { ox: JP.x ? off * JP.dir : 0, oy: JP.x ? 0 : off * JP.dir, op: JP.lite ? 1 - s / 200 : 1 };
 }
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
-  if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || ++idleN % 8 === 0)) {
+  if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || JP || wipeNew || ++idleN % 8 === 0)) {
     const pg = !dlg.open && page(), r = (pg && pg.targetRect && pg.targetRect()) || curEl.getBoundingClientRect(), u = vw();   // a dialog's buttons don't scroll with the page
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
     const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
-    if (!placed) { Object.assign(P, T); placed = true; }
+    if (!placed) { Object.assign(P, T); placed = true; wipeNew = false; }
+    if (wipeNew) { wipeNew = false; JP = jumpStart(T, u) || (JP && null); if (!JP) setWipe(''); }
     // Settled (on target, not moving, target still): nothing to write, so the ring costs nothing at rest.
     // The spin itself runs on the compositor.
     const off = Math.max(Math.abs(T.x - P.x), Math.abs(T.y - P.y), Math.abs(T.w - P.w), Math.abs(T.h - P.h));
-    if (off > .05 || Math.abs(V.x) + Math.abs(V.y) > 2 || ringDirty) {
+    if (JP || off > .05 || Math.abs(V.x) + Math.abs(V.y) > 2 || ringDirty) {
       ringDirty = false;
-      const k = 1 - Math.exp(-dt * 6);   // glide speed (lower = slower)
-      const px = P.x, py = P.y;
-      for (const key in P) P[key] += (T[key] - P[key]) * k;
-      // px/s, lightly smoothed so the stretch eases in and out rather than snapping
-      V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
-      V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
-      if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; if (WP) { WP = null; setWipe(''); } }
+      let J = null;
+      if (JP) { J = jumpFrame(T); V.x = V.y = 0; }
+      else {
+        const k = 1 - Math.exp(-dt * 10);   // glide (small hops, lists sliding under the ring)
+        const px = P.x, py = P.y;
+        for (const key in P) P[key] += (T[key] - P[key]) * k;
+        // px/s, lightly smoothed so the stretch eases in and out rather than snapping
+        V.x += ((P.x - px) / Math.max(dt, 1e-3) - V.x) * .3;
+        V.y += ((P.y - py) / Math.max(dt, 1e-3) - V.y) * .3;
+        if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; }
+      }
       settled = false;
-      const wiping = wipe(P, T);
       const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
       const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
       const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
@@ -350,9 +347,9 @@ function follow(now) {
       const sq = Math.max(256, 2 ** Math.ceil(Math.log2(Math.hypot(P.w, P.h) * 1.15)));   // covers the ring, plus its stretch
       if (sq !== ringSq) { ringSq = sq; ring.style.setProperty('--sq', sq + 'px'); }
       Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
-        transform: `translate(${P.x}px, ${P.y}px)` });
+        transform: `translate(${P.x + (J ? J.ox : 0)}px, ${P.y + (J ? J.oy : 0)}px)` });
       ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
-      ring.style.opacity = wiping ? 1 : 1 - Math.min(.6, Math.max(ax, ay) * .9);
+      ring.style.opacity = J ? J.op : 1 - Math.min(.6, Math.max(ax, ay) * .9);
     } else settled = true;
   }
 }
