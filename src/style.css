@@ -280,6 +280,19 @@ body.mouse .pk.focus:not(:hover) { background: none; }
 /* Dialog */
 #dialog { position: fixed; inset: 0; z-index: 24; display: grid; place-items: center; background: rgba(0,0,0,0); pointer-events: none; transition: background .3s ease; }
 #dialog.on { background: rgba(0,0,0,.6); pointer-events: auto; }
+/* ••• options: a stack dropped from the button, page only lightly dimmed (shares the Settings dropdown look) */
+#dialog.menu { display: block; }
+#dialog.menu.on { background: rgba(0,0,0,.25); }
+.dlg-menu { position: absolute; min-width: calc(26 * var(--u)); padding: calc(.4 * var(--u)) 0; border-radius: calc(.35 * var(--u));
+  background: linear-gradient(180deg, #5b6474 0%, #48505e 100%); box-shadow: 0 calc(1.2 * var(--u)) calc(3 * var(--u)) rgba(0,0,0,.55);
+  opacity: 0; transform: translateY(calc(-.5 * var(--u))); transition: opacity .16s ease, transform .2s var(--ease); font-weight: 300; }
+.dlg-menu.in { opacity: 1; transform: none; }
+.dlg-menu small { display: block; padding: calc(.9 * var(--u)) calc(2 * var(--u)) calc(.6 * var(--u)); color: rgba(255,255,255,.7); font-size: max(12px, calc(1.25 * var(--u))); white-space: nowrap; }
+#dialog .dlg-menu .btn.pk { display: flex; width: calc(100% - .8 * var(--u)); height: auto; min-width: 0; padding: calc(1.05 * var(--u)) calc(2 * var(--u)) calc(1.05 * var(--u)) calc(1.6 * var(--u));
+  background: none; color: #fff; text-align: left; font-weight: 300; box-shadow: none; transform: none; }
+#dialog .dlg-menu .btn.pk.focus { background: rgba(255,255,255,.2); color: #fff; }
+body.mouse #dialog .dlg-menu .btn.pk:hover { background: rgba(255,255,255,.2); color: #fff; transform: none; box-shadow: none; }
+body.mouse #dialog .dlg-menu .btn.pk.focus:not(:hover) { background: none; }
 .dlg-card { width: min(92vw, calc(52 * var(--u))); min-width: min(92vw, 340px); padding: calc(3 * var(--u)) calc(3.2 * var(--u)) calc(2.6 * var(--u)); border-radius: calc(1.4 * var(--u)); background: rgba(28,30,38,.96);
   border: 1px solid rgba(255,255,255,.08); box-shadow: 0 30px 80px rgba(0,0,0,.6); opacity: 0; transform: scale(.96); transition: .3s var(--ease); font-weight: 300; }
 #dialog.on .dlg-card { opacity: 1; transform: none; }

@@ -578,7 +578,7 @@ function activate() {
   if (act === 'progress') { sfx.select(); return dialog({ title: 'Cancel the download?', text: disk.installed(it.id) ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(it.id) }, { label: 'Keep Going' }] }); }
   sfx.select();
   if (state.tab !== 'games') return toast('Options coming soon');
-  dialog({ title: it.title, text: disk.installed(it.id) ? `Version ${disk.installed(it.id).version} · ${disk.fmtSize(disk.installed(it.id).size)} on this computer` : '', buttons: [
+  dialog({ anchor: actions[state.act], title: it.title, text: disk.installed(it.id) ? `Version ${disk.installed(it.id).version} · ${disk.fmtSize(disk.installed(it.id).size)} on this computer` : '', buttons: [
     ...((disk.installed(it.id) || disk.remote(it.id))?.release ? [{ label: 'Release Notes', run: () => releaseNotes(it.id) }] : []),
     { label: 'Check for Update', run: async () => { const r = await disk.check(it.id); toast(!r ? 'Couldn’t reach the update server' : disk.hasUpdate(it.id) ? `Version ${r.version} is available` : `${it.title} is up to date`); } },
     { label: 'View in Store', run: () => shop.open('store', it) },
@@ -667,18 +667,46 @@ gear.addEventListener('click', () => { if (!page()) { sfx.open(); settings.open(
 
 // Dialog: a small card over everything with a title, a line of text and a row of buttons.
 const dlg = { open: false, i: 0, el: $('#dialog'), buttons: [] };
-function dialog({ title, text, list, buttons }) {
-  dlg.buttons = buttons; dlg.i = 0; dlg.open = true;
+/* With an anchor (the ••• button), the same choices open as a PS5 options stack instead: one under another,
+   dropped from the button. Up / down move, A picks, B or a click anywhere off the stack closes it. */
+function dialog({ title, text, list, buttons, anchor }) {
+  dlg.i = 0; dlg.open = true; dlg.menu = !!anchor;
+  dlg.el.classList.toggle('menu', dlg.menu);
+  if (anchor) {
+    buttons = buttons.filter((b) => b.label !== 'Close' && b.label !== 'Cancel');
+    dlg.buttons = buttons;
+    dlg.el.innerHTML = `<div class="dlg-menu" role="menu">${text ? `<small>${esc(text)}</small>` : ''}${buttons.map((b, i) => `<button class="btn pk" role="menuitem" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
+    dlg.el.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); dlg.i = +b.dataset.i; pickDialog(); }));
+    const m = dlg.el.firstElementChild, r = anchor.getBoundingClientRect(), g = .8 * vw();
+    const left = Math.min(r.left, innerWidth - m.offsetWidth - 16), below = r.bottom + g + m.offsetHeight < innerHeight - 16;
+    m.style.left = Math.max(16, left) + 'px';
+    m.style.top = (below ? r.bottom + g : Math.max(16, r.top - g - m.offsetHeight)) + 'px';
+    dlg.el.classList.add('on'); requestAnimationFrame(() => m.classList.add('in')); moved = true; paintFocus();
+    return;
+  }
+  dlg.buttons = buttons;
   dlg.el.innerHTML = `<div class="dlg-card"><h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}
     ${list && list.length ? `<ul class="dlg-notes">${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>` : ''}
     <div class="dlg-btns">${buttons.map((b, i) => `<button class="btn ${i ? '' : 'primary'}" data-i="${i}">${esc(b.label)}</button>`).join('')}</div></div>`;
   dlg.el.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', () => { dlg.i = +b.dataset.i; pickDialog(); }));
   dlg.el.classList.add('on'); moved = true; paintFocus();
 }
+// mouse: a click anywhere off an options stack closes it
+dlg.el.addEventListener('click', (e) => { if (dlg.open && dlg.menu && !e.target.closest('.dlg-menu')) { sfx.back(); closeDialog(); } });
 function closeDialog() { dlg.open = false; dlg.el.classList.remove('on'); moved = true; paintFocus(); }
 function pickDialog() { const b = dlg.buttons[dlg.i]; pressFx(); closeDialog(); b && b.run && b.run(); }
 function dialogKey(k) {
   const n = dlg.buttons.length;
+  if (dlg.menu) {
+    if (k === 'ArrowDown' || k === 'ArrowUp') {
+      const d = k === 'ArrowDown' ? 1 : -1, j = dlg.i + d;
+      if (j < 0 || j >= n) { sfx.bump(0); nudge(0, d); return true; }
+      dlg.i = j; mv.dir(0, d); sfx.move(d); paintFocus();
+    } else if (k === 'ArrowLeft' || k === 'ArrowRight') { sfx.bump(k === 'ArrowRight' ? 1 : -1); nudge(k === 'ArrowRight' ? 1 : -1, 0); }
+    else if (k === 'Enter' || k === ' ') { sfx.select(); pickDialog(); }
+    else if (k === 'Escape' || k === 'Backspace') { sfx.back(); closeDialog(); }
+    return true;
+  }
   // release notes: up / down scroll the list, left / right still move between buttons
   const notes = dlg.el.querySelector('.dlg-notes');
   if (notes && (k === 'ArrowUp' || k === 'ArrowDown') && notes.scrollHeight > notes.clientHeight + 2) {
