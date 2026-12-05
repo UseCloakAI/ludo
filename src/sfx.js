@@ -2,8 +2,9 @@
 // Ludo's calls map onto the engine's sounds; hover uses the navigation tick, same as the keys.
 import { MetaPS5AudioEngine } from './ps5audio.js';
 import { haptics } from './haptics.js';
+import { bootSound } from './bootsound.js';
 
-let ctx, eng, muted = false, VOL = 1, netTimer = null, netBus = null;
+let ctx, eng, muted = false, VOL = 1, netTimer = null, netBus = null, bootH = null;
 const MACROS = { glassShimmer: 0.65, organicWood: 0.60, spatialDepth: 1.0 };
 const level = () => (muted ? 0 : VOL);
 
@@ -31,7 +32,9 @@ export const sfx = {
   back() { play('cancel'); haptics.menu('back'); },
   error() { play('error'); },
   launch() { play('game_launch'); },
-  boot() { play('system_boot'); },
+  // the start-up sound (src/bootsound.js), scored to the boot intro; bootStop() fades it when the intro is skipped
+  boot(opts) { if (!eng || muted) return; if (ctx.state === 'suspended') ctx.resume(); bootH = bootSound(ctx, eng.inputBus, opts); },
+  bootStop() { if (bootH) { bootH.stop(); bootH = null; } },
   powerOff() { play('power_off'); },
   open() { play('control_open'); },
   close() { play('control_close'); },

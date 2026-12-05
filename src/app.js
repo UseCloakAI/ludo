@@ -8,6 +8,7 @@ import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
 import * as ds from './dualsense.js';
 import { createSetup, kindOf, padName } from './setup.js';
+import { playBoot, BOOT_MS } from './boot.js';
 
 const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
@@ -614,9 +615,22 @@ async function powerOn() {
   await setup.run();                                  // controller setup first (skipped when one is connected)
   if (account.needed) { state.screen = 'account'; await acct.run('setup'); }   // then sign in, create an account, or play as a guest
   show('boot'); state.screen = 'booting';
-  screens.boot.classList.add('play'); sfx.boot();
-  setTimeout(enterHome, 3600);
+  const isLite = document.documentElement.classList.contains('lite');
+  boot = playBoot(screens.boot, { lite: isLite, calm: prefs.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches });
+  bootAt = performance.now(); sfx.boot({ lite: isLite });
+  bootTimer = setTimeout(endBoot, BOOT_MS);
 }
+// The intro is skippable (any select / back key, a click) once it's been up long enough not to eat the press
+// that powered on.
+let boot = null, bootAt = 0, bootTimer = 0;
+function endBoot(skipped) {
+  if (state.screen !== 'booting') return;
+  clearTimeout(bootTimer);
+  if (skipped) { boot.skip(); sfx.bootStop(); }
+  boot.done(); enterHome();
+}
+const skipBoot = () => { if (performance.now() - bootAt > 450) endBoot(true); };
+screens.boot.addEventListener('click', skipBoot);
 function enterHome() {
   document.body.classList.add('lit'); show('home');
   renderRow(); select(0, true);
@@ -1030,6 +1044,7 @@ function input(key) {
   const e = { key };
   if (state.screen === 'power') { if (key === 'Enter' || key === ' ') { powerOn(); return true; } return false; }
   if (state.screen === 'setup') return setup.key(key);
+  if (state.screen === 'booting') { if (key === 'Enter' || key === 'Escape' || key === ' ') skipBoot(); return true; }
   if (acct.open) return acct.key(key);
   if (state.screen === 'game') return quick.open ? quickKey(key) : QUICK_KEYS.has(key) ? (openQuick(), true) : false;
   if (state.screen !== 'home') return false;
