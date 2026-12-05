@@ -706,7 +706,7 @@ function dialog({ title, text, list, buttons, anchor }) {
 }
 // mouse: a click anywhere off an options stack closes it
 dlg.el.addEventListener('click', (e) => { if (dlg.open && dlg.menu && !e.target.closest('.dlg-menu')) { sfx.back(); closeDialog(); } });
-function closeDialog() { dlg.open = false; dlg.el.classList.remove('on'); moved = true; paintFocus(); }
+function closeDialog() { dlg.el.querySelector('.dlg-menu')?.classList.remove('in'); dlg.open = false; dlg.el.classList.remove('on'); moved = true; paintFocus(); }
 function pickDialog() { const b = dlg.buttons[dlg.i]; pressFx(); closeDialog(); b && b.run && b.run(); }
 function dialogKey(k) {
   const n = dlg.buttons.length;
