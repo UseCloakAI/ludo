@@ -1,7 +1,10 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Fixed: the network test sound now stops the moment the test finishes, and when you leave Settings mid-test.",
+      "Controller setup: pressing down jumps straight to Skip."
+    ]
   },
   "releases": [
     {

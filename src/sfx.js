@@ -3,7 +3,7 @@
 import { MetaPS5AudioEngine } from './ps5audio.js';
 import { haptics } from './haptics.js';
 
-let ctx, eng, muted = false, VOL = 1, netTimer = null;
+let ctx, eng, muted = false, VOL = 1, netTimer = null, netBus = null;
 const MACROS = { glassShimmer: 0.65, organicWood: 0.60, spatialDepth: 1.0 };
 const level = () => (muted ? 0 : VOL);
 
@@ -40,7 +40,21 @@ export const sfx = {
   announce(sev) { play('announce_' + (['critical', 'info', 'status'].includes(sev) ? sev : 'general')); },
   pad() { play('controller_connect'); },
   // Settings > Network > Test Internet Connection
-  netStart() { this.netStop(); play('net_test_pulse'); netTimer = setInterval(() => play('net_test_pulse'), 2400); },
-  netStop() { clearInterval(netTimer); netTimer = null; },
+  // The loop plays through its own gain node, so stopping cuts what's already scheduled (each pulse is a
+  // 2.4 s pattern booked ahead) instead of letting it ring on under the finished sound.
+  netStart() {
+    this.netStop();
+    if (!eng || muted) return;
+    netBus = ctx.createGain(); netBus.connect(eng.inputBus);
+    const pulse = () => { const bus = eng.inputBus; eng.inputBus = netBus; try { play('net_test_pulse'); } finally { eng.inputBus = bus; } };
+    pulse(); netTimer = setInterval(pulse, 2400);
+  },
+  netStop() {
+    clearInterval(netTimer); netTimer = null;
+    if (!netBus) return;
+    const b = netBus, t = ctx.currentTime; netBus = null;
+    b.gain.cancelScheduledValues(t); b.gain.setValueAtTime(b.gain.value, t); b.gain.linearRampToValueAtTime(0, t + 0.06);
+    setTimeout(() => b.disconnect(), 150);
+  },
   netDone(ok) { this.netStop(); play(ok ? 'net_test_complete' : 'net_test_fail'); },
 };
