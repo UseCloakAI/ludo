@@ -127,12 +127,15 @@ export function createSettings(ctx) {
   }
   async function testNet() {
     if (!disk.online()) { S.net = 'Not Connected'; sfx.netDone(false); return render(); }
+    const run = S.netRun = (S.netRun || 0) + 1;
     S.net = 'Testing…'; render(); sfx.netStart();
     const t = performance.now(), wait = new Promise((r) => setTimeout(r, 2400));
     let ok = false;
     try { const r = await fetch('ludo.json?t=' + Date.now(), { cache: 'no-store' }); ok = r.ok; S.net = ok ? `Connected · ${Math.round(performance.now() - t)} ms` : 'Failed'; }
     catch (e) { S.net = 'Failed'; }
-    await wait; sfx.netDone(ok);
+    await wait;
+    if (run !== S.netRun) return;   // Settings closed mid-test: the loop is already cut, no finished sound
+    sfx.netDone(ok);
     render();
   }
   async function info() {
@@ -316,7 +319,7 @@ export function createSettings(ctx) {
     if (path) { cats = CATS(); const i = cats.findIndex((c) => c.name === path[0]); if (i >= 0) { S.cat = i; S.level = 1; S.side = Math.max(0, cats[i].sections.findIndex((s) => s.name === path[1])); S.zone = 'main'; S.row = 0; info(); } }
     built = ''; el.classList.add('on'); render();
   }
-  function close() { closePick(true); S.open = false; el.classList.remove('on'); ctx.closed(); }
+  function close() { closePick(true); if (S.net === 'Testing…') { S.netRun++; S.net = null; sfx.netStop(); } S.open = false; el.classList.remove('on'); ctx.closed(); }
   el.addEventListener('click', (e) => S.pick && !e.target.closest('[data-back]') && closePick());
   addEventListener('resize', () => S.pick && placePick());
   disk.onChange(() => S.open && render());

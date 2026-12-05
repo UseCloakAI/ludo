@@ -179,6 +179,16 @@ export function createSetup({ el, sfx, toast }) {
   function key(k) {
     if (!S || S.closing) return false;
     const n = S.btns.length;
+    // Option cards sit in a row with Skip under them: left / right move along the row, down jumps straight to
+    // Skip, up goes back to the card you were on.
+    const opts = S.btns.filter((b) => b.opt).length;
+    if (opts && (k === 'ArrowDown' || k === 'ArrowUp' || ((k === 'ArrowRight' || k === 'ArrowLeft') && S.i >= opts))) {
+      if (k === 'ArrowDown' && S.i < opts) { S.lastOpt = S.i; S.i = opts; sfx.move(1); paint(); }
+      else if (k === 'ArrowUp' && S.i >= opts) { S.i = Math.min(S.lastOpt ?? 0, opts - 1); sfx.move(-1); paint(); }
+      else sfx.bump(k === 'ArrowRight' || k === 'ArrowDown' ? 1 : -1);
+      return true;
+    }
+    if ((k === 'ArrowRight' && opts && S.i === opts - 1) || (k === 'ArrowLeft' && opts && S.i === 0)) { sfx.bump(k === 'ArrowRight' ? 1 : -1); return true; }
     if (k === 'ArrowRight' || k === 'ArrowDown') { if (S.i < n - 1) { S.i++; sfx.move(1); paint(); } else sfx.bump(1); }
     else if (k === 'ArrowLeft' || k === 'ArrowUp') { if (S.i > 0) { S.i--; sfx.move(-1); paint(); } else sfx.bump(-1); }
     else if (k === 'Enter' || k === ' ') act();
