@@ -28,7 +28,7 @@ export function createShop(ctx) {
   function buttons(g) {
     if (!g) return [{ label: 'Go to Store', run: () => go('store') }];
     const j = disk.job(g.id), inst = disk.installed(g.id), r = disk.remote(g.id);
-    const del = { label: '•••', round: true, run: () => dialog({ title: g.title, text: inst ? `Version ${inst.version} · ${disk.fmtSize(inst.size)} on Ludo` : '', buttons: [
+    const del = { label: '•••', round: true, run: () => dialog({ anchor: el.querySelector('.hero .actions .round'), title: g.title, text: inst ? `Version ${inst.version} · ${disk.fmtSize(inst.size)} on Ludo` : '', buttons: [
       ...((inst || r)?.release ? [{ label: 'Release Notes', run: () => ctx.releaseNotes(g.id) }] : []),
       { label: 'Check for Update', run: async () => { const x = await disk.check(g.id); toast(!x ? 'Couldn’t reach the update server' : disk.hasUpdate(g.id) ? `Version ${x.version} is available` : `${g.title} is up to date`); } },
       ...(inst ? [{ label: 'Delete', run: () => dialog({ title: `Delete ${g.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => ctx.remove(g) }, { label: 'Cancel' }] }) }] : []),

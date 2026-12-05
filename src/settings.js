@@ -1,5 +1,6 @@
 /* Settings, laid out like the PS5's: a full-screen list of categories (icon, name, one-line description);
-   opening one shows its sections down the left and that section's options on the right. Everything here
+   opening one shows its sections down the left and that section's description and options on the right.
+   Multi-value options open a dropdown beside the row: one option under another, a check on the current one. Everything here
    is live: Update Ludo installs the new version, Storage deletes games, Sound changes the mix, and so on. */
 import * as disk from './disk.js';
 import { account, signOut } from './account.js';
@@ -19,12 +20,12 @@ const ICON = {
 };
 
 const LS = 'ludo.settings';
-export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true, menuHaptics: true, noticeHaptics: true }, JSON.parse(localStorage.getItem(LS) || '{}'));
+export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true, menuHaptics: true, noticeHaptics: true, perf: 'auto' }, JSON.parse(localStorage.getItem(LS) || '{}'));
 export const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
 
 export function createSettings(ctx) {
   const { el, sfx, toast, paint, dialog, games, apply } = ctx;
-  const S = { open: false, level: 0, cat: 0, side: 0, zone: 'side', row: 0, net: null, info: '' };
+  const S = { open: false, level: 0, cat: 0, side: 0, zone: 'side', row: 0, net: null, info: '', pick: null };
 
   const pct = (j) => j && j.total ? Math.floor(j.done / j.total * 100) : 0;
   function ludoStatus() {
@@ -47,11 +48,12 @@ export function createSettings(ctx) {
       list: r.release?.notes, buttons: [{ label: 'Update', run: () => ctx.updateLudo() }, { label: 'Later' }] });
   }
 
-  // Each category: name, icon, description, then sections of rows.
-  // Row kinds: { label, sub, value() } info; + run() for an action; toggle()/set() for a switch; slider()/set() for 0..10.
+  // Each category: name, icon, description, then sections (name, desc, rows).
+  // Row kinds: { label, sub, value() } info; + run() for an action; toggle()/set() for a switch; slider()/set() for 0..10;
+  // choice()/options [[value, label], ...]/set() for a dropdown.
   const CATS = () => [
     { name: 'Users and Accounts', icon: 'users', desc: account.signedIn ? `Signed in as ${account.profile.username}` : 'Sign in or create a free Ludo account', sections: [
-      { name: 'Account', rows: account.signedIn ? [
+      { name: 'Account', desc: 'Your Ludo account: sign in, manage your details and how you get back in.', rows: account.signedIn ? [
         { label: account.profile.display_name, sub: 'Email, password, security questions', value: () => 'Manage', run: () => ctx.account() },
         { label: 'Recovery Email', sub: 'The easiest way back in if you forget your password.', value: () => account.profile.email || 'Not added', run: () => ctx.account() },
         { label: 'Sign Out', value: () => '', run: () => dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this computer stay.', buttons: [{ label: 'Sign Out', run: () => { signOut(); toast('Signed out'); render(); } }, { label: 'Cancel' }] }) },
@@ -59,28 +61,30 @@ export function createSettings(ctx) {
         { label: 'Sign In or Create Account', sub: 'Free. No email or phone number needed. Unlocks messaging and friends.', value: () => account.guest ? 'Playing as guest' : '', run: () => ctx.account() },
       ] }] },
     { name: 'Accessibility', icon: 'access', desc: 'Reduce motion and the animated background', sections: [
-      { name: 'Display and Motion', rows: [
+      { name: 'Display and Motion', desc: 'Make Ludo calmer and lighter to run. These apply everywhere in the system.', rows: [
         { label: 'Reduce Motion', sub: 'Cut down on animation across Ludo.', toggle: () => prefs.reduceMotion, set: (v) => { prefs.reduceMotion = v; } },
         { label: 'Animated Background', sub: 'The moving light behind the home screen.', toggle: () => prefs.ambient, set: (v) => { prefs.ambient = v; } },
+        { label: 'Performance Mode', sub: 'Lite cuts blur and effects so Ludo stays smooth on Chromebooks and older computers. Automatic picks for you.',
+          options: [['auto', 'Automatic'], ['lite', 'Lite'], ['full', 'Full Effects']], choice: () => prefs.perf || 'auto', set: (v) => { prefs.perf = v; } },
       ] }] },
     { name: 'Network', icon: 'network', desc: 'Check your connection and how Ludo works offline', sections: [
-      { name: 'Connection Status', rows: [
+      { name: 'Connection Status', desc: 'See whether Ludo can reach the internet. Installed games play without one.', rows: [
         { label: 'Internet', value: () => disk.online() ? 'Connected' : 'Not Connected' },
         { label: 'Test Internet Connection', value: () => S.net || '', run: testNet },
         { label: 'Offline Play', sub: 'Ludo and every installed game run with no connection. You need one to download games and updates.', value: () => disk.installed('ludo') ? 'Ready' : 'Not Ready' },
       ] }] },
     { name: 'System', icon: 'system', desc: 'System software, date and time, Ludo information', sections: [
-      { name: 'System Software', rows: [
+      { name: 'System Software', desc: 'Ludo never updates on its own. Check for and install new versions here when you’re ready.', rows: [
         { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
         { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
         { label: 'Installed Version', value: () => disk.installed('ludo')?.version || 'Web' },
         { label: 'What’s New', sub: 'Release notes for the version of Ludo on this computer.', value: () => disk.installed('ludo')?.release ? disk.installed('ludo').version : '', run: () => ctx.releaseNotes('ludo') },
       ] },
-      { name: 'Date and Time', rows: [
-        { label: '24-Hour Clock', toggle: () => prefs.clock24, set: (v) => { prefs.clock24 = v; } },
+      { name: 'Date and Time', desc: 'How the clock on the home screen shows the time.', rows: [
+        { label: 'Time Format', options: [['12', '12-Hour (3:45 PM)'], ['24', '24-Hour (15:45)']], choice: () => prefs.clock24 ? '24' : '12', set: (v) => { prefs.clock24 = v === '24'; } },
         { label: 'Time Zone', value: () => Intl.DateTimeFormat().resolvedOptions().timeZone.replace(/_/g, ' ') },
       ] },
-      { name: 'Ludo Information', rows: [
+      { name: 'Ludo Information', desc: 'Details about the version of Ludo on this computer.', rows: [
         { label: 'System Name', value: () => 'Ludo' },
         { label: 'System Software', value: () => disk.installed('ludo')?.version || 'Web' },
         { label: 'Build', value: () => disk.installed('ludo')?.build || '-' },
@@ -88,7 +92,7 @@ export function createSettings(ctx) {
         { label: 'Browser Storage', value: () => S.info || '…' },
       ] }] },
     { name: 'Storage', icon: 'storage', desc: 'See what’s installed and free up space', sections: [
-      { name: 'Ludo Storage', rows: [
+      { name: 'Ludo Storage', desc: 'Games are stored in your browser. Delete one to free up space; you can download it again any time.', rows: [
         { label: 'Used', value: () => S.info || '…', bar: true },
         { label: 'Ludo', sub: 'System software', value: () => disk.installed('ludo') ? disk.fmtSize(disk.installed('ludo').size) : 'Not installed' },
         ...games.map((g) => ({ label: g.title, sub: disk.installed(g.id) ? `Version ${disk.installed(g.id).version}` : disk.job(g.id) ? `Downloading ${pct(disk.job(g.id))}%` : 'Not installed',
@@ -96,16 +100,16 @@ export function createSettings(ctx) {
           run: () => disk.installed(g.id) ? dialog({ title: `Delete ${g.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => ctx.remove(g) }, { label: 'Cancel' }] }) : ctx.openStore(g) })),
       ] }] },
     { name: 'Sound', icon: 'sound', desc: 'Volume and interface sounds', sections: [
-      { name: 'Volume', rows: [
+      { name: 'Volume', desc: 'Interface sounds and how loud they are. Games have their own sound settings.', rows: [
         { label: 'Sound', sub: 'Interface sounds in Ludo.', toggle: () => !prefs.muted, set: (v) => { prefs.muted = !v; } },
         { label: 'Volume', slider: () => prefs.volume, set: (v) => { prefs.volume = v; } },
       ] }] },
     { name: 'Screen and Video', icon: 'screen', desc: 'Full screen', sections: [
-      { name: 'Display', rows: [
+      { name: 'Display', desc: 'How Ludo fills your screen.', rows: [
         { label: 'Full Screen', sub: 'Press F any time to switch.', toggle: () => !!document.fullscreenElement, set: (v) => ctx.fullscreen(v) },
       ] }] },
     { name: 'Controllers', icon: 'pad', desc: 'Connected controllers and vibration', sections: [
-      { name: 'General', rows: [
+      { name: 'General', desc: 'Controllers connected to this computer, and how they vibrate as you use Ludo.', rows: [
         ...pads().map((p) => ({ label: p.name, value: () => 'Connected' })),
         ...(pads().length ? [] : [{ label: 'No controller connected', sub: 'Connect one with a cable or Bluetooth, then press any button.' }]),
         { label: 'Test Vibration', value: () => '', run: rumble },
@@ -143,12 +147,14 @@ export function createSettings(ctx) {
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   // A row's markup holds no toggle/slider state: that is applied to the live nodes in sync(), so switches
   // slide and sliders glide instead of being replaced.
+  const optLabel = (r) => (r.options.find((o) => o[0] === r.choice()) || r.options[0])[1];
   function rowHtml(r, i) {
     const v = r.toggle ? `<span class="sw"><i></i></span>`
       : r.slider ? `<span class="sl"><span class="sl-track"><i></i></span><b></b></span>`
+      : r.options ? `<span class="val">${esc(optLabel(r))}</span>`
       : r.value ? `<span class="val ${r.hot && r.hot() ? 'hot' : ''}">${esc(r.value())}</span>` : '';
     const bar = r.bar ? `<span class="usebar"><i></i></span>` : '';
-    return `<div class="set-row ${r.run ? 'go' : ''}" data-i="${i}"><span class="lab"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${bar}</span>${v}${r.run && !r.value ? '<span class="chev"></span>' : ''}</div>`;
+    return `<div class="set-row ${r.run || r.options ? 'go' : ''}" data-i="${i}"><span class="lab"><b>${esc(r.label)}</b>${r.sub ? `<small>${esc(r.sub)}</small>` : ''}${bar}</span>${v}${r.run && !r.value ? '<span class="chev"></span>' : ''}</div>`;
   }
 
   /* The page is built once per screen (the category list, or one category), then only patched: focus
@@ -159,14 +165,14 @@ export function createSettings(ctx) {
     cats = CATS();
     const key = S.level === 0 ? 'top' : 'cat' + S.cat;
     if (key !== built) {
-      built = key; rowsKey = '';
+      built = key; rowsKey = ''; S.pick = null;
       if (S.level === 0) {
         el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Settings</h2></header>
           <div class="set-scroll"><div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div></div>`;
         el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
       } else {
         const c = cur();
-        el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><span class="si">${ICON[c.icon]}</span><h2>${c.name}</h2></header>
+        el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${c.name}</h2></header>
           <div class="set-split"><nav class="set-side">${c.sections.map((x, i) => `<div class="set-sec" data-i="${i}">${esc(x.name)}</div>`).join('')}</nav><div class="set-main"></div></div>`;
         el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
       }
@@ -176,11 +182,11 @@ export function createSettings(ctx) {
     else {
       S.row = Math.max(0, Math.min(S.row, rows().length - 1));
       el.querySelectorAll('.set-sec').forEach((n, i) => n.classList.toggle('cur', i === S.side));
-      const html = `<h3>${esc(sec().name)}</h3>${rows().map(rowHtml).join('')}`;
+      const html = `${sec().desc ? `<p class="set-desc">${esc(sec().desc)}</p>` : ''}<div class="set-rows">${rows().map(rowHtml).join('')}</div>`;
       if (html !== rowsKey) {
         rowsKey = html;
         const main = el.querySelector('.set-main'); main.innerHTML = html;
-        main.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', () => { S.zone = 'main'; S.row = +n.dataset.i; press(); }));
+        main.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', (e) => { e.stopPropagation(); if (S.pick) return closePick(); S.zone = 'main'; S.row = +n.dataset.i; press(); }));
       }
       sync();
     }
@@ -192,6 +198,7 @@ export function createSettings(ctx) {
       if (r.toggle) n.querySelector('.sw').classList.toggle('on', !!r.toggle());
       if (r.slider) { n.querySelector('.sl-track i').style.width = r.slider() * 10 + '%'; n.querySelector('.sl b').textContent = r.slider(); }
       if (r.bar) n.querySelector('.usebar i').style.width = Math.max(1, (S.ratio || 0) * 100) + '%';
+      n.classList.toggle('picking', !!S.pick && S.pick.row === i);
     });
   }
   // Category list: keep the focused row in view, sliding the list (snapped in place when first built)
@@ -216,6 +223,7 @@ export function createSettings(ctx) {
   function focused() {
     if (!S.open) return null;
     if (S.level === 0) return el.querySelectorAll('.set-item')[S.cat];
+    if (S.pick) return el.querySelectorAll('.set-pick .pk')[S.pick.i];
     return S.zone === 'side' ? el.querySelectorAll('.set-sec')[S.side] : el.querySelectorAll('.set-row')[S.row];
   }
   function enter() { S.level = 1; S.side = 0; S.zone = 'side'; S.row = 0; sfx.select(); render(); if (cur().icon === 'storage' || cur().icon === 'system') info(); }
@@ -223,11 +231,55 @@ export function createSettings(ctx) {
   function press() {
     const r = rows()[S.row]; if (!r) return;
     if (r.toggle) { sfx.tab(); return change(r, !r.toggle()); }
+    if (r.options) { sfx.select(); return openPick(); }
     if (r.run) { sfx.select(); return r.run(); }
     sfx.bump(0);
   }
 
+  /* Dropdown: anchored to the right edge of its row, top-aligned with it (pushed up if it would run off the
+     bottom), focus starting on the current value. It sits on the page, not in the scrolling pane. */
+  function openPick() {
+    const r = rows()[S.row], cur = r.choice();
+    S.pick = { row: S.row, i: Math.max(0, r.options.findIndex((o) => o[0] === cur)) };
+    const box = document.createElement('div');
+    box.className = 'set-pick'; box.setAttribute('role', 'listbox');
+    box.innerHTML = r.options.map((o, i) => `<div class="pk ${o[0] === cur ? 'on' : ''}" role="option" data-i="${i}"><span class="ck"></span>${esc(o[1])}</div>`).join('');
+    box.addEventListener('click', (e) => { e.stopPropagation(); const n = e.target.closest('.pk'); if (n) { S.pick.i = +n.dataset.i; pick(); } });
+    el.appendChild(box);
+    sync(); placePick();
+    requestAnimationFrame(() => box.classList.add('in'));
+    render();
+  }
+  function placePick() {
+    const box = el.querySelector('.set-pick'), row = el.querySelectorAll('.set-row')[S.pick?.row];
+    if (!box || !row) return;
+    const rr = row.getBoundingClientRect(), pr = el.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth;
+    const top = Math.min(rr.top - pr.top, pr.height - h - 24), left = rr.right - pr.left - w;
+    box.style.top = Math.max(16, top) + 'px'; box.style.left = Math.max(16, left) + 'px';
+  }
+  function closePick(silent) {
+    if (!S.pick) return;
+    S.pick = null; el.querySelector('.set-pick')?.remove();
+    if (!silent) sfx.back();
+    sync(); render();
+  }
+  function pick() {
+    const r = rows()[S.pick.row], o = r.options[S.pick.i];
+    S.pick = null; el.querySelector('.set-pick')?.remove();
+    sfx.select();
+    if (o[0] !== r.choice()) change(r, o[0]); else { sync(); render(); }
+  }
+  function pickKey(k, mv) {
+    const n = rows()[S.pick.row].options.length;
+    if (k === 'ArrowDown' || k === 'ArrowUp') { const d = k === 'ArrowDown' ? 1 : -1, j = S.pick.i + d; if (j < 0 || j >= n) return mv.bump(0, d); S.pick.i = j; mv.dir(0, d); sfx.move(d); render(); }
+    else if (k === 'Enter' || k === ' ') pick();
+    else if (k === 'Escape' || k === 'Backspace' || k === 'ArrowLeft') closePick();
+    else if (k === 'ArrowRight') mv.bump(1, 0);
+    return true;
+  }
+
   function key(k, mv) {
+    if (S.pick) return pickKey(k, mv);
     const back = k === 'Escape' || k === 'Backspace';
     if (S.level === 0) {
       const n = cats.length;
@@ -259,16 +311,19 @@ export function createSettings(ctx) {
   }
 
   function open(path) {
+    closePick(true);
     S.open = true; S.level = 0; S.cat = 0;
     if (path) { cats = CATS(); const i = cats.findIndex((c) => c.name === path[0]); if (i >= 0) { S.cat = i; S.level = 1; S.side = Math.max(0, cats[i].sections.findIndex((s) => s.name === path[1])); S.zone = 'main'; S.row = 0; info(); } }
     built = ''; el.classList.add('on'); render();
   }
-  function close() { S.open = false; el.classList.remove('on'); ctx.closed(); }
+  function close() { closePick(true); S.open = false; el.classList.remove('on'); ctx.closed(); }
+  el.addEventListener('click', (e) => S.pick && !e.target.closest('[data-back]') && closePick());
+  addEventListener('resize', () => S.pick && placePick());
   disk.onChange(() => S.open && render());
   addEventListener('online', () => S.open && render()); addEventListener('offline', () => S.open && render());
   addEventListener('gamepadconnected', () => S.open && render()); addEventListener('gamepaddisconnected', () => S.open && render());
   // Mouse: the back button / right click goes up one screen at a time
-  function back() { if (S.level) { sfx.back(); S.level = 0; render(); } else { sfx.close(); close(); } }
+  function back() { if (S.pick) return closePick(); if (S.level) { sfx.back(); S.level = 0; render(); } else { sfx.close(); close(); } }
   // For Search: each category with its icon, and every option label in it as search words
   const catalog = () => CATS().map((c) => ({ name: c.name, desc: c.desc, icon: ICON[c.icon],
     words: c.sections.flatMap((x) => [x.name, ...x.rows.map((r) => `${r.label} ${r.sub || ''}`)]).join(' ') }));
