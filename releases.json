@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "The selector moves a little slower and now fades out and back in as a soft gradient in the direction you move."
+    ]
   },
   "releases": [
     {
