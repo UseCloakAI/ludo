@@ -284,32 +284,38 @@ const focusedEl = () =>
 // no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
 const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
 let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, last = performance.now();
-/* Wipe (PS5-style): on a real move the ring clears away along the direction of travel, trailing edge first,
-   then draws back in from its leading edge as it closes on the new item. Driven by how far it still has to
-   go, so it fits any distance. A mask on the cursor, written only while the ring moves; off in lite mode
-   and with Reduce Motion (the ring just glides there). */
+/* Directional fade (PS5-style): on a real move the whole ring fades out as a gradient along the direction of
+   travel (trailing side first), then fades back in leading side first as it closes on the new item. The
+   gradient spans the full ring, so it reads as a soft fade, not a hard wipe. Out is timed; in follows how far
+   the ring still has to go, so it fits any distance. A mask on the cursor, written only while the ring moves;
+   off in lite mode and with Reduce Motion (the ring just glides there). */
 let wipeNew = false, WP = null;
-const WIPE_OUT = 90, WIPE_IN = .68, FEATHER = 22;   // out: a quick 90 ms; in: over the last third of the trip
+const WIPE_OUT = 240, WIPE_IN = .55;   // out: 240 ms; in: from at least 55% of the trip to arrival
+const ease = (t) => t * t * (3 - 2 * t);
 function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
 function wipe(P, T) {
   if (wipeNew) {
     wipeNew = false;
     const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
-    const d0 = Math.abs(x ? dx : dy), now = performance.now(), was = WP && now - WP.t0 >= WIPE_OUT;
+    const d0 = Math.abs(x ? dx : dy), now = performance.now(), was = WP && WP.s >= 150;
     WP = d0 > 24 && !prefs.reduceMotion && !document.documentElement.classList.contains('lite')
-      ? { x, dir: Math.sign(x ? dx : dy), d0, t0: was ? now - WIPE_OUT : now } : null;   // a new move mid-flight stays hidden, no pop
+      ? { x, dir: Math.sign(x ? dx : dy), d0, t0: was ? now - WIPE_OUT : now, pin: 0 } : null;   // a new move mid-flight stays faded, no pop
     if (!WP) setWipe('');
   }
   if (!WP) return false;
   const d = Math.abs(WP.x ? T.x + T.w / 2 - (P.x + P.w / 2) : T.y + T.h / 2 - (P.y + P.h / 2));
   const p = Math.min(1, Math.max(0, 1 - d / WP.d0)), age = performance.now() - WP.t0;
-  if (p > .985) { WP = null; setWipe(''); return false; }
-  let l;                                     // visible part of the ring runs from l% to 100%, along the move
-  if (age < WIPE_OUT) l = age / WIPE_OUT * 100;
-  else if (p < WIPE_IN) return setWipe('linear-gradient(transparent, transparent)'), true;
-  else { const t = (p - WIPE_IN) / (1 - WIPE_IN); l = 100 * (1 - t * (2 - t)); }
+  if (p > .99) { WP = null; setWipe(''); return false; }
+  // s: 0 = all shown, 100 = a full-length ramp (leading side on, trailing side off), 200 = all faded
+  let s;
+  if (age < WIPE_OUT) s = 200 * ease(age / WIPE_OUT);
+  else {
+    if (!WP.pin) WP.pin = Math.max(WIPE_IN, p);
+    s = p < WP.pin ? 200 : 200 * (1 - ease((p - WP.pin) / (.99 - WP.pin)));
+  }
   const ang = (WP.x ? 90 : 180) + (WP.dir < 0 ? 180 : 0);
-  setWipe(`linear-gradient(${ang}deg, transparent ${l - FEATHER}%, #000 ${l}%)`);
+  WP.s = s;
+  setWipe(`linear-gradient(${ang}deg, transparent ${s - 100}%, #000 ${s}%)`);
   return true;
 }
 function follow(now) {
@@ -327,7 +333,7 @@ function follow(now) {
     const off = Math.max(Math.abs(T.x - P.x), Math.abs(T.y - P.y), Math.abs(T.w - P.w), Math.abs(T.h - P.h));
     if (off > .05 || Math.abs(V.x) + Math.abs(V.y) > 2 || ringDirty) {
       ringDirty = false;
-      const k = 1 - Math.exp(-dt * 12);
+      const k = 1 - Math.exp(-dt * 8);   // glide speed (lower = slower)
       const px = P.x, py = P.y;
       for (const key in P) P[key] += (T[key] - P[key]) * k;
       // px/s, lightly smoothed so the stretch eases in and out rather than snapping
