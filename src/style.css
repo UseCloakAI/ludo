@@ -28,13 +28,13 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 #boot { display: grid; place-items: center; background: var(--bg); overflow: hidden; --hit: .9s; }
 #boot > * { grid-area: 1 / 1; }
 .boot-fx { width: 100%; height: 100%; }
-.boot-core { width: 46vmin; height: 46vmin; border-radius: 50%; opacity: 0;
-  background: radial-gradient(closest-side, #fff 0 6%, rgba(152,232,193,.85) 14%, rgba(38,206,170,.35) 38%, rgba(80,73,204,.12) 62%, transparent); }
+.boot-core { width: 8px; height: 8px; border-radius: 50%; opacity: 0; background: #fff;   /* a hard point of light, not a glow */
+  box-shadow: 0 0 4px 1px rgba(196,244,230,.95), 0 0 16px 3px rgba(38,206,170,.4); }
 .boot-line { width: 100%; height: 2px; opacity: 0; transform: scaleX(0);
   background: linear-gradient(90deg, transparent, rgba(80,73,204,.6) 18%, #26ceaa 38%, #fff 50%, #26ceaa 62%, rgba(80,73,204,.6) 82%, transparent);
   box-shadow: 0 0 18px 2px rgba(38,206,170,.55); }
-#boot::after { content: ''; position: absolute; inset: 0; opacity: 0; pointer-events: none;   /* ignition flash */
-  background: radial-gradient(ellipse at center, rgba(255,255,255,.9), rgba(152,232,193,.45) 30%, rgba(80,73,204,.15) 60%, transparent 80%); }
+#boot::after { content: ''; position: absolute; inset: 0; opacity: 0; pointer-events: none;   /* ignition */
+  background: #dcfff4; }   /* a flat exposure lift, like a camera catching the hit */
 .boot-logo { display: grid; justify-items: center; gap: 22px; }
 .boot-mark { width: 124px; overflow: visible; }
 .boot-mark .bm-pill, .boot-mark .bm-arc { opacity: 0; transform-box: fill-box; }
@@ -44,9 +44,9 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 .boot-word { font: 600 38px Sora, sans-serif; letter-spacing: .6em; margin-right: -.6em; display: flex; color: var(--ink); }
 .boot-word span { opacity: 0; display: inline-block; }
 
-#boot.play .boot-core { animation: bootCore calc(var(--hit) + .7s) linear forwards; }
+#boot.play .boot-core { animation: bootCore var(--hit) linear forwards; }
 #boot.play .boot-line { animation: bootLine 1.1s cubic-bezier(.16,1,.3,1) var(--hit) forwards; }
-#boot.play::after { animation: bootFlash .9s ease-out var(--hit) forwards; }
+#boot.play::after { animation: bootFlash .45s cubic-bezier(.2,.8,.3,1) var(--hit) forwards; }
 #boot.play .bm-pill { animation: bootPill .7s cubic-bezier(.16,1,.3,1) calc(var(--hit) + .06s) forwards; }
 #boot.play .bm-arc { animation: bootArc .75s cubic-bezier(.16,1,.3,1) calc(var(--hit) + .22s) forwards; }
 #boot.play .boot-mark { animation: bootGlow 2.4s ease-out calc(var(--hit) + .06s) both; }
@@ -58,12 +58,13 @@ body.lit #ambient, body.lit #ambientFx { opacity: 1; }
 #boot.play .boot-word span:nth-child(3) { animation-delay: calc(var(--hit) + .99s); }
 #boot.play .boot-word span:nth-child(4) { animation-delay: calc(var(--hit) + 1.06s); }
 #boot.play .boot-logo { animation: bootPush 1.2s cubic-bezier(.5,0,.75,0) calc(var(--hit) + 2.15s) forwards; }
-@keyframes bootCore { 0% { opacity: 0; transform: scale(.04); } 15% { opacity: .5; } 50% { transform: scale(.16); } 56% { opacity: 1; transform: scale(.42); } 60% { opacity: 1; transform: scale(1.4); } 100% { opacity: 0; transform: scale(2.4); } }
+@keyframes bootCore { 0% { opacity: 0; transform: scale(.3); } 30% { opacity: .55; } 34% { opacity: .3; } 40% { opacity: .75; } 46% { opacity: .5; }   /* flickers like a filament catching */
+  60% { opacity: .9; transform: scale(.7); } 86% { opacity: 1; transform: scale(1.35); } 87.5% { opacity: 0; transform: scale(.1); } 100% { opacity: 0; transform: scale(.1); } }   /* 86%: the drop */
 @keyframes bootLine { 0% { opacity: 1; transform: scaleX(0) scaleY(2); } 30% { opacity: 1; transform: scaleX(1) scaleY(1); } 100% { opacity: 0; transform: scaleX(1) scaleY(.5); } }
-@keyframes bootFlash { 0% { opacity: 0; } 8% { opacity: .55; } 100% { opacity: 0; } }
+@keyframes bootFlash { 0% { opacity: 0; } 6% { opacity: .13; } 100% { opacity: 0; } }
 @keyframes bootPill { 0% { opacity: 0; transform: scaleY(.02); } 20% { opacity: 1; } 100% { opacity: 1; transform: scaleY(1); } }
 @keyframes bootArc { 0% { opacity: 0; transform: scaleX(0); } 25% { opacity: 1; } 100% { opacity: 1; transform: scaleX(1); } }
-@keyframes bootGlow { 0% { filter: drop-shadow(0 0 26px rgba(152,232,193,.95)); } 100% { filter: drop-shadow(0 0 10px rgba(38,206,170,.28)); } }
+@keyframes bootGlow { 0% { filter: drop-shadow(0 0 12px rgba(152,232,193,.8)); } 100% { filter: drop-shadow(0 0 10px rgba(38,206,170,.28)); } }
 @keyframes bootSheen { to { transform: translateX(140px); } }
 @keyframes bootTrack { to { letter-spacing: -.02em; margin-right: .02em; } }
 @keyframes bootLetter { 0% { opacity: 0; transform: translateY(6px); filter: blur(6px); } 100% { opacity: 1; transform: none; filter: none; } }
