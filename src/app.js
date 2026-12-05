@@ -296,23 +296,39 @@ let wipeNew = false, JP = null;
 const J_OUT = 110, J_IN = 170;   // ms
 const easeOut = (t) => 1 - (1 - t) ** 3;
 function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
+// The glow: a big soft radial light inside the ring's shape (clipped to it) that sweeps toward the new item
+// as the ring fades out, and is gone before the ring lands. Transform and opacity only, and only during a jump.
+const glowBox = document.createElement('b'); glowBox.className = 'cglow'; glowBox.innerHTML = '<b></b>'; cursor.append(glowBox);
+const glow = glowBox.firstChild;
+let lastRad = 0;
 function jumpStart(T, u) {
   const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
   if (Math.abs(x ? dx : dy) < 24) return null;
   const now = performance.now(), s = JP ? JP.s : 0;   // a new move mid-jump carries on fading from where it is: no pop
-  return { from: { ...P }, x, dir: Math.sign(x ? dx : dy), s, nudge: prefs.reduceMotion ? 0 : Math.max(5, .6 * u),
+  const j = { from: { ...P }, x, dir: Math.sign(x ? dx : dy), s, rad0: JP ? JP.rad0 : lastRad, nudge: prefs.reduceMotion ? 0 : Math.max(5, .6 * u),
     lite: document.documentElement.classList.contains('lite'), t0: now - J_OUT * (1 - Math.sqrt(1 - Math.min(1, s / 200))) };
+  j.glow = !j.lite && !prefs.reduceMotion;
+  return j;
+}
+function glowFrame(t) {
+  if (!JP.glow) return;
+  const k = Math.min(1, t / (J_OUT + J_IN * .35));   // the out phase plus the very start of the in phase
+  const e = k * (2 - k), d = -25 + 75 * e;           // centre slides from behind the middle to past the leading edge (% of the ring)
+  glow.style.transform = `translate(${JP.x ? d * JP.dir : 0}%, ${JP.x ? 0 : d * JP.dir}%)`;
+  glow.style.opacity = (k < 1 ? Math.sin(Math.PI * k) : 0).toFixed(3);
 }
 // One frame of the jump: sets P to where the ring sits, returns its nudge offset and how faded it is (0..200)
 function jumpFrame(T) {
   const t = performance.now() - JP.t0;
+  glowFrame(t);
   let off, s;
   if (t < J_OUT) { const e = t / J_OUT; Object.assign(P, JP.from); off = JP.nudge * e * (2 - e); s = 200 * e * (2 - e); }
   else { const e = Math.min(1, (t - J_OUT) / J_IN), q = easeOut(e); Object.assign(P, T); off = -JP.nudge * (1 - q); s = 200 * (1 - q); }
   JP.s = s;
-  if (t >= J_OUT + J_IN) { JP = null; setWipe(''); return { ox: 0, oy: 0, op: 1 }; }
+  if (t >= J_OUT + J_IN) { JP = null; setWipe(''); glow.style.opacity = 0; return { ox: 0, oy: 0, op: 1 }; }
   if (!JP.lite) setWipe(`linear-gradient(${(JP.x ? 90 : 180) + (JP.dir < 0 ? 180 : 0)}deg, transparent ${s - 100}%, #000 ${s}%)`);
-  return { ox: JP.x ? off * JP.dir : 0, oy: JP.x ? 0 : off * JP.dir, op: JP.lite ? 1 - s / 200 : 1 };
+  // the ring keeps the old item's shape (size and corner radius) until it reappears on the new one
+  return { ox: JP.x ? off * JP.dir : 0, oy: JP.x ? 0 : off * JP.dir, op: JP.lite ? 1 - s / 200 : 1, rad: t < J_OUT ? JP.rad0 : null };
 }
 function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -344,12 +360,12 @@ function follow(now) {
       settled = false;
       const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
       const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
-      const rad = parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0;
+      const rad = J && J.rad != null ? J.rad : (lastRad = (parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0) + o);
       const ring = cursor.firstElementChild;
       if (ring.style.padding !== stroke + 'px') ring.style.padding = stroke + 'px';
       const sq = Math.max(256, 2 ** Math.ceil(Math.log2(Math.hypot(P.w, P.h) * 1.15)));   // covers the ring, plus its stretch
       if (sq !== ringSq) { ringSq = sq; ring.style.setProperty('--sq', sq + 'px'); }
-      Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + o + 'px',
+      Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + 'px',
         transform: `translate(${P.x + (J ? J.ox : 0)}px, ${P.y + (J ? J.oy : 0)}px)` });
       ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
       ring.style.opacity = J ? J.op : 1 - Math.min(.6, Math.max(ax, ay) * .9);

@@ -2,7 +2,8 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "Fixed: the ••• options list now closes when you pick an option, press back, or click off it."
+      "Fixed: the ••• options list now closes when you pick an option, press back, or click off it.",
+      "The selector keeps its shape until it lands on the next item, sweeps a soft glow toward it as it moves, and now shines in the MLM pride flag colors."
     ]
   },
   "releases": [

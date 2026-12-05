@@ -90,7 +90,7 @@ body.mouse .avatar { cursor: pointer; } body.mouse .avatar:hover { box-shadow: 0
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 #cursor i::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--sq, 512px); aspect-ratio: 1; translate: -50% -50%;
-  background: conic-gradient(#fff 0deg, #ffd9c9 70deg, #ff8a5c 120deg, #fff 180deg, #c9d8ff 250deg, #8fb0ff 300deg, #fff 360deg);
+  background: conic-gradient(#078D70 0deg, #26CEAA 51deg, #98E8C1 103deg, #FFFFFF 154deg, #7BADE2 206deg, #5049CC 257deg, #3D1A78 309deg, #078D70 360deg);   /* MLM pride flag */
   animation: spin-ring 4s linear infinite; will-change: transform; }
 @keyframes spin-ring { to { rotate: 360deg; } }
 
@@ -573,3 +573,10 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
   #store .sr-left { --u: min(2vw, 1.7778vh); }
   #store .sr-right { max-height: 40vh; }
 }
+
+/* Selector glow: a big radial light clipped to the ring's shape, swept toward the next item during a jump
+   and gone before the ring lands (driven in app.js). Off in lite mode. */
+#cursor .cglow { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
+#cursor .cglow b { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, rgba(255,255,255,.32), rgba(152,232,193,.16) 40%, rgba(123,173,226,.07) 70%, transparent); }
+.lite #cursor .cglow { display: none; }
