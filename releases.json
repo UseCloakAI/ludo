@@ -2,7 +2,7 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "New start-up: Ludo now powers on with a cinematic intro (energy charges into the centre, ignites, and the logo forms out of the light) and a new start-up sound to match. Press any button or click to skip. Lighter version in lite mode; a simple fade with Reduce Motion."
+      "New start-up: Ludo now powers on with a cinematic intro (light charges into a single point, drops to black, then ignites and the logo forms out of the light) and a new start-up sound with a deep bass drop to match. Press any button or click to skip. Lighter version in lite mode; a simple fade with Reduce Motion."
     ]
   },
   "releases": [
