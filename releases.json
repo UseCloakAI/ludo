@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Fixed: the ••• options list now closes when you pick an option, press back, or click off it."
+    ]
   },
   "releases": [
     {
