@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "The selector keeps its shape until it lands on the next item, sweeps a soft glow toward it as it moves, and now shines in the MLM pride flag colors."
+    ]
   },
   "releases": [
     {
