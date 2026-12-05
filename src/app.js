@@ -55,8 +55,11 @@ const quality = { dpr: Math.min(devicePixelRatio || 1, 2), slow: 0 };
 // Lite: low-end machines (ChromeOS, <= 4 cores or <= 4 GB) get solid panels instead of backdrop-filter blur,
 // which re-blurs whatever's under it (a running game, under the quick menu) every frame. The governor below
 // also switches it on if frames still run long at 1x.
-function lite(on) { document.documentElement.classList.toggle('lite', on); }
-lite(/CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);
+// Lite mode: picked automatically (Chromebooks, low-end machines, the frame governor) unless
+// Settings > Accessibility > Performance Mode pins it to Lite or Full Effects.
+const autoLite = { on: /CrOS/.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4 };
+function lite(on) { if (on) autoLite.on = true; const p = prefs.perf; document.documentElement.classList.toggle('lite', p === 'lite' || (p !== 'full' && autoLite.on)); }
+lite();
 const orbs = Array.from({ length: 5 }, (_, i) => ({ x: Math.random(), y: Math.random(), r: .35 + Math.random() * .35, s: .02 + Math.random() * .03, p: i * 1.7 }));
 const dust = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: .004 + Math.random() * .01, a: Math.random() }));
 
@@ -741,6 +744,7 @@ function applyPrefs() {
   setMuted(prefs.muted); setVolume(prefs.volume);
   document.body.classList.toggle('calm', prefs.reduceMotion);
   document.body.classList.toggle('still', !prefs.ambient);
+  lite();
   tick();
 }
 applyPrefs();

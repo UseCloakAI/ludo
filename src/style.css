@@ -224,19 +224,42 @@ body.ingame #home, body.ingame #ambient, body.ingame #ambientFx, body.ingame #ba
 .set-item:hover, .set-row:hover, .set-sec:hover { background: rgba(255,255,255,.05); }
 .set-item.focus, .set-row.focus, .set-sec.focus { background: rgba(255,255,255,.09); }
 
-/* Settings, inside a category: sections on the left, options on the right */
-.set-split { display: grid; grid-template-columns: minmax(180px, calc(28 * var(--u))) 1fr; gap: calc(4 * var(--u)); padding: calc(1 * var(--u)) calc(6 * var(--u)) 0; height: calc(100% - 9 * var(--u)); }
-.set-side { display: flex; flex-direction: column; gap: calc(.4 * var(--u)); border-right: 1px solid rgba(255,255,255,.08); padding-right: calc(2 * var(--u)); }
-.set-sec { position: relative; overflow: hidden; padding: calc(1.1 * var(--u)) calc(1.6 * var(--u)); border-radius: calc(.8 * var(--u)); font-size: max(14px, calc(1.5 * var(--u))); color: rgba(255,255,255,.62); cursor: pointer; transition: color .2s, background .2s; }
-.set-sec.cur { color: #fff; background: rgba(255,255,255,.07); }
-.set-main { min-width: 0; overflow: hidden; }
-.set-main h3 { font-weight: 400; font-size: max(13px, calc(1.3 * var(--u))); color: rgba(255,255,255,.55); margin: calc(.6 * var(--u)) 0 calc(1.2 * var(--u)) calc(1.6 * var(--u)); }
-.set-row { position: relative; overflow: hidden; display: flex; align-items: center; gap: calc(2 * var(--u)); min-height: calc(6.2 * var(--u)); padding: calc(1 * var(--u)) calc(1.6 * var(--u)); border-radius: calc(.8 * var(--u)); cursor: pointer; transition: background .2s; }
-.set-row + .set-row { box-shadow: 0 -1px 0 rgba(255,255,255,.06); }
+/* Settings, inside a category (PS5 style): big title, plain section names down the left (dim, the open one
+   bright), then the section's description and its options as divider-separated rows, values right-aligned. */
+#settings .pg-head h2 { font-size: max(24px, calc(2.8 * var(--u))); font-weight: 300; letter-spacing: 0; }
+.set-split { display: grid; grid-template-columns: minmax(190px, calc(26 * var(--u))) 1fr; gap: calc(5 * var(--u)); padding: calc(2.4 * var(--u)) calc(8 * var(--u)) 0 calc(6 * var(--u)); height: calc(100% - 9 * var(--u)); }
+.set-side { display: flex; flex-direction: column; gap: calc(.6 * var(--u)); }
+.set-sec { position: relative; overflow: hidden; padding: calc(1.2 * var(--u)) calc(1.8 * var(--u)); border-radius: calc(.5 * var(--u)); font-size: max(15px, calc(1.75 * var(--u))); color: rgba(255,255,255,.45); cursor: pointer; transition: color .2s, background .2s; }
+.set-sec.cur { color: #fff; }
+.set-main { position: relative; min-width: 0; overflow: hidden; max-width: calc(96 * var(--u)); }
+.set-desc { font-size: max(14px, calc(1.6 * var(--u))); line-height: 1.45; color: rgba(255,255,255,.88); margin: calc(.9 * var(--u)) 0 calc(3.2 * var(--u)) calc(.2 * var(--u)); max-width: calc(80 * var(--u)); }
+.set-row { position: relative; display: flex; align-items: center; gap: calc(2 * var(--u)); min-height: calc(5.8 * var(--u)); padding: calc(1 * var(--u)) calc(1.4 * var(--u)); border-radius: calc(.4 * var(--u)); cursor: pointer; transition: background .2s; }
+.set-row::after { content: ''; position: absolute; left: calc(1.4 * var(--u)); right: calc(1.4 * var(--u)); bottom: calc(-.25 * var(--u)); height: 1px; background: rgba(255,255,255,.08); pointer-events: none; }
+.set-row:last-child::after { display: none; }
+.set-rows { display: grid; gap: calc(.5 * var(--u)); }
 .set-row .lab { flex: 1; min-width: 0; }
-.set-row .val { flex: none; max-width: 45%; text-align: right; color: rgba(255,255,255,.7); font-size: max(13px, calc(1.4 * var(--u))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.set-row b { font-size: max(15px, calc(1.7 * var(--u))); }
+/* the extra line under an option shows on the focused row only, as on PS5 (always, with the mouse) */
+.set-row small { display: none; color: rgba(255,255,255,.8); font-size: max(12px, calc(1.3 * var(--u))); line-height: 1.4; margin-top: calc(.4 * var(--u)); }
+.set-row.focus small, .set-row.picking small, body.mouse .set-row small { display: block; }
+.set-row .val { flex: none; max-width: 45%; text-align: right; color: rgba(255,255,255,.6); font-size: max(13px, calc(1.4 * var(--u))); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .set-row .val.hot { color: #6aa8ff; }
+.set-row.picking .val { opacity: 0; }
 .set-row .chev { flex: none; width: calc(.8 * var(--u)); height: calc(.8 * var(--u)); border-right: 2px solid rgba(255,255,255,.6); border-top: 2px solid rgba(255,255,255,.6); transform: rotate(45deg); }
+
+/* Dropdown for multi-value options: one option under another, a check on the current value */
+.set-pick { position: absolute; z-index: 3; min-width: calc(24 * var(--u)); padding: calc(.4 * var(--u)) 0; border-radius: calc(.35 * var(--u));
+  background: linear-gradient(180deg, #5b6474 0%, #48505e 100%); box-shadow: 0 calc(1.2 * var(--u)) calc(3 * var(--u)) rgba(0,0,0,.55);
+  opacity: 0; transform: translateY(calc(-.5 * var(--u))); transition: opacity .16s ease, transform .2s var(--ease); }
+.set-pick.in { opacity: 1; transform: none; }
+.pk { position: relative; display: flex; align-items: center; gap: calc(1.2 * var(--u)); margin: 0 calc(.4 * var(--u)); padding: calc(1.05 * var(--u)) calc(2.6 * var(--u)) calc(1.05 * var(--u)) calc(1.6 * var(--u));
+  border-radius: calc(.3 * var(--u)); font-size: max(15px, calc(1.7 * var(--u))); white-space: nowrap; cursor: pointer; transition: background .15s; }
+.pk .ck { flex: none; width: calc(1.5 * var(--u)); height: calc(1.5 * var(--u)); position: relative; }
+.pk.on .ck::after { content: ''; position: absolute; left: 22%; top: 8%; width: 32%; height: 62%; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.pk.focus { background: rgba(255,255,255,.2); }
+body.mouse .pk:hover { background: rgba(255,255,255,.2); }
+body.mouse .pk.focus:not(:hover) { background: none; }
+
 .usebar { display: block; height: max(4px, calc(.45 * var(--u))); margin-top: calc(.9 * var(--u)); border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; max-width: calc(40 * var(--u)); }
 .usebar i { display: block; height: 100%; background: linear-gradient(90deg, #6aa8ff, #b38cff); border-radius: inherit; }
 /* switch */
