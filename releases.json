@@ -1,14 +1,20 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": [
-      "The selector no longer slides between items: it nudges toward the next one as it fades out, then fades in on it with a small settle, in the direction you move.",
-      "Settings rebuilt in the PS5 style: section descriptions, cleaner option rows, and dropdown lists for options with several choices.",
-      "New: Performance Mode (Automatic, Lite, Full Effects) in Accessibility, and Time Format in System > Date and Time.",
-      "The ••• options on games now open as a stacked list under the button. Click anywhere off it to close."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.1.5-alpha",
+      "date": "2026-12-05",
+      "title": "PS5-style Settings",
+      "notes": [
+        "The selector no longer slides between items: it nudges toward the next one as it fades out, then fades in on it with a small settle, in the direction you move.",
+        "Settings rebuilt in the PS5 style: section descriptions, cleaner option rows, and dropdown lists for options with several choices.",
+        "New: Performance Mode (Automatic, Lite, Full Effects) in Accessibility, and Time Format in System > Date and Time.",
+        "The ••• options on games now open as a stacked list under the button. Click anywhere off it to close."
+      ]
+    },
     {
       "version": "0.1.4-alpha",
       "date": "2026-12-04",
