@@ -90,7 +90,7 @@ body.mouse .avatar { cursor: pointer; } body.mouse .avatar:hover { box-shadow: 0
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
 #cursor i::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--sq, 512px); aspect-ratio: 1; translate: -50% -50%;
-  background: conic-gradient(#078D70 0deg, #26CEAA 51deg, #98E8C1 103deg, #FFFFFF 154deg, #7BADE2 206deg, #5049CC 257deg, #3D1A78 309deg, #078D70 360deg);   /* MLM pride flag */
+  background: conic-gradient(#1FB8CD 0deg, #8FE3EE 55deg, #FFFFFF 110deg, #A9CFF5 165deg, #5B9DF0 220deg, #2F6FE0 275deg, #FFFFFF 320deg, #1FB8CD 360deg);   /* blues, teals and white */
   animation: spin-ring 4s linear infinite; will-change: transform; }
 @keyframes spin-ring { to { rotate: 360deg; } }
 
@@ -578,5 +578,5 @@ body.noted .toast { top: auto; bottom: clamp(24px, 5vh, 56px); }
    and gone before the ring lands (driven in app.js). Off in lite mode. */
 #cursor .cglow { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; pointer-events: none; }
 #cursor .cglow b { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0; will-change: transform, opacity;
-  background: radial-gradient(closest-side, rgba(255,255,255,.32), rgba(152,232,193,.16) 40%, rgba(123,173,226,.07) 70%, transparent); }
+  background: radial-gradient(closest-side, rgba(255,255,255,.32), rgba(143,227,238,.16) 40%, rgba(91,157,240,.07) 70%, transparent); }
 .lite #cursor .cglow { display: none; }

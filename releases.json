@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "The selector is now blues, teals and white."
+    ]
   },
   "releases": [
     {
