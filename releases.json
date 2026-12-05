@@ -2,7 +2,7 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "The selector moves a little slower and now fades out and back in as a soft gradient in the direction you move."
+      "The selector no longer slides between items: it nudges toward the next one as it fades out, then fades in on it with a small settle, in the direction you move."
     ]
   },
   "releases": [
