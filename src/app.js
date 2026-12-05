@@ -290,7 +290,7 @@ let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, la
    the ring still has to go, so it fits any distance. A mask on the cursor, written only while the ring moves;
    off in lite mode and with Reduce Motion (the ring just glides there). */
 let wipeNew = false, WP = null;
-const WIPE_OUT = 240, WIPE_IN = .55;   // out: 240 ms; in: from at least 55% of the trip to arrival
+const WIPE_OUT = 180, WIPE_IN = .55;   // out: 180 ms, eased out so it starts straight away; in: from at least 55% of the trip to arrival
 const ease = (t) => t * t * (3 - 2 * t);
 function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
 function wipe(P, T) {
@@ -308,7 +308,7 @@ function wipe(P, T) {
   if (p > .99) { WP = null; setWipe(''); return false; }
   // s: 0 = all shown, 100 = a full-length ramp (leading side on, trailing side off), 200 = all faded
   let s;
-  if (age < WIPE_OUT) s = 200 * ease(age / WIPE_OUT);
+  if (age < WIPE_OUT) { const t = age / WIPE_OUT; s = 200 * t * (2 - t); }
   else {
     if (!WP.pin) WP.pin = Math.max(WIPE_IN, p);
     s = p < WP.pin ? 200 : 200 * (1 - ease((p - WP.pin) / (.99 - WP.pin)));
@@ -333,7 +333,7 @@ function follow(now) {
     const off = Math.max(Math.abs(T.x - P.x), Math.abs(T.y - P.y), Math.abs(T.w - P.w), Math.abs(T.h - P.h));
     if (off > .05 || Math.abs(V.x) + Math.abs(V.y) > 2 || ringDirty) {
       ringDirty = false;
-      const k = 1 - Math.exp(-dt * 8);   // glide speed (lower = slower)
+      const k = 1 - Math.exp(-dt * 6);   // glide speed (lower = slower)
       const px = P.x, py = P.y;
       for (const key in P) P[key] += (T[key] - P[key]) * k;
       // px/s, lightly smoothed so the stretch eases in and out rather than snapping
