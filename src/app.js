@@ -197,13 +197,13 @@ function tileState() {
   });
 }
 
-function renderCards(it, animate = false) {
+function renderCards(it) {
   const cards = $('#cards');
   cards.innerHTML = cardsFor(it).map((c, i) => {
-    const h = it.hue[i % 2], cls = animate ? 'card c-in' : 'card', st = animate ? ` style="--cd:${Math.min(i, 5) * 34}ms"` : '';
-    if (c.img) return `<div class="${cls}" data-i="${i}"${st}><div class="bg" style="background:#111 url('${c.img}') center/cover"></div>
+    const h = it.hue[i % 2];
+    if (c.img) return `<div class="card" data-i="${i}"><div class="bg" style="background:#111 url('${c.img}') center/cover"></div>
       ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
-    return `<div class="${cls}" data-i="${i}"${st}><div class="bg" style="background:linear-gradient(135deg,hsl(${h} 55% 30%),hsl(${it.hue[1 - i % 2]} 60% 12%))">
+    return `<div class="card" data-i="${i}"><div class="bg" style="background:linear-gradient(135deg,hsl(${h} 55% 30%),hsl(${it.hue[1 - i % 2]} 60% 12%))">
       <svg viewBox="0 0 100 100" style="opacity:${.35 + (i % 3) * .2}">${GLYPHS[it.glyph] || ''}</svg></div>
       ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
   }).join('');
@@ -220,9 +220,7 @@ function placeRow() {
 let heroTimer;
 function select(i, quiet) {
   const its = items();
-  const prevSel = state.sel;
   state.sel = Math.max(0, Math.min(its.length - 1, i));
-  const dir = moveDir.x || (state.sel >= prevSel ? 1 : -1);
   [...row.children].forEach((el, j) => {
     el.classList.toggle('sel', j === state.sel);
     el.classList.toggle('dim', j < state.sel - 1);
@@ -231,8 +229,6 @@ function select(i, quiet) {
   const it = its[state.sel];
   const front = typeof shop === 'object' && shop.isOpen;   // the Store owns the art and colours while it's up
   if (!front) { tA = it.hue[0]; tB = it.hue[1]; }
-  hero.style.setProperty('--dir', dir);
-  $('#keyart').style.setProperty('--dir', dir);
   hero.classList.add('swap'); $('#keyart').classList.add('swap');
   clearTimeout(heroTimer);
   heroTimer = setTimeout(() => {
@@ -243,10 +239,10 @@ function select(i, quiet) {
     $('#heroBlurb').textContent = it.blurb;
     renderActions(it);
     if (!(typeof shop === 'object' && shop.isOpen)) setBackdrop(it);
-    renderCards(it, !quiet);
+    renderCards(it);
     hero.classList.remove('swap'); $('#keyart').classList.remove('swap');
     paintFocus();
-  }, quiet ? 0 : 110);
+  }, quiet ? 0 : 150);
   paintFocus();
 }
 
@@ -277,7 +273,7 @@ function renderActions(it) {
 
 /* ---------- Selector cursor ---------- */
 const cursor = $('#cursor');
-let curEl = null, moveDir = { x: 1, y: 0 }, moved = false, cardsShift = 0;
+let curEl = null, moveDir = { x: 1, y: 0 }, moved = false;
 const focusedEl = () =>
   acct.open ? null
   : dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
@@ -288,66 +284,37 @@ const focusedEl = () =>
   : state.zone === 'cards' ? document.querySelectorAll('.card')[state.card]
   : null;
 
-// Predict where a home-screen element will land once CSS zone/row transitions settle, so the PS5 selector
-// heads straight to its final spot instead of chasing an element mid-slide.
-function curTY(node) {
-  const t = node && getComputedStyle(node).transform;
-  return t && t !== 'none' ? new DOMMatrixReadOnly(t).m42 : 0;
-}
-function curTX(node) {
-  const t = node && getComputedStyle(node).transform;
-  return t && t !== 'none' ? new DOMMatrixReadOnly(t).m41 : 0;
-}
-function homeTargetRect(el, u) {
-  const r = el.getBoundingClientRect();
-  if (state.zone === 'row' && el.classList.contains('tile')) {
-    const rw = row.parentElement;
-    const rwTop = rw.getBoundingClientRect().top + (0 - curTY(rw));
-    const hr = screens.home.getBoundingClientRect();
-    return { left: hr.left + 8.9 * u, top: rwTop - .3 * u, width: 9.2 * u, height: 9.2 * u };
-  }
-  if (state.zone === 'actions') {
-    const dy = 0 - curTY(hero);
-    return { left: r.left, top: r.top + dy, width: r.width, height: r.height };
-  }
-  if (state.zone === 'cards') {
-    const cw = $('#cards').parentElement;
-    const dy = (-8.8 * u) - curTY(cw);
-    const dx = (-cardsShift) - curTX($('#cards'));
-    return { left: r.left + dx, top: r.top + dy, width: r.width, height: r.height };
-  }
-  return r;
-}
-
 // Smooth-follow the focused element: exponential ease toward the target, frame-rate independent,
 // no overshoot. Its velocity drives a gentle stretch/lean along the motion and a fade while travelling.
 const P = { x: 0, y: 0, w: 0, h: 0 }, V = { x: 0, y: 0 };
 let placed = false, ringDirty = true, settled = false, idleN = 0, ringSq = 0, last = performance.now();
-/* Jump (PS5-style): on a real move the ring doesn't travel. It nudges crisply toward the next item while
-   wiping out as a directional gradient (trailing side first), then lands on the new item, easing in from
-   the side it came from with a luminous specular sweep. Fast, authoritative, zero lag on rapid D-pad input. */
+/* Jump (PS5-style): on a real move the ring doesn't travel. It nudges a little toward the next item while it
+   fades out as a gradient along the move (trailing side first), then appears on the new item, easing in the
+   last little way from the side it came from while it fades back in (leading side first). Fast but smooth.
+   The gradient is a mask, written only during the jump; lite mode fades the whole ring instead (no mask), and
+   Reduce Motion drops the nudge. Small hops (and the first placement) just glide. */
 let wipeNew = false, JP = null;
-const J_OUT = 72, J_IN = 138;   // ms — snappy Sony PS5 cadence
-const easeOut = (t) => 1 - (1 - t) ** 4;
+const J_OUT = 110, J_IN = 170;   // ms
+const easeOut = (t) => 1 - (1 - t) ** 3;
 function setWipe(m) { cursor.style.maskImage = cursor.style.webkitMaskImage = m; }
-// The glow: a crisp ice-white/blue radial specular light inside the ring's shape (clipped to it) that sweeps
-// toward the new item during a jump or across the ring on a game-row scroll. Transform and opacity only.
+// The glow: a big soft radial light inside the ring's shape (clipped to it) that sweeps toward the new item
+// as the ring fades out, and is gone before the ring lands. Transform and opacity only, and only during a jump.
 const glowBox = document.createElement('b'); glowBox.className = 'cglow'; glowBox.innerHTML = '<b></b>'; cursor.append(glowBox);
 const glow = glowBox.firstChild;
 let lastRad = 0;
 function jumpStart(T, u) {
   const dx = T.x + T.w / 2 - (P.x + P.w / 2), dy = T.y + T.h / 2 - (P.y + P.h / 2), x = Math.abs(dx) >= Math.abs(dy);
-  if (Math.abs(x ? dx : dy) < 20) return null;
+  if (Math.abs(x ? dx : dy) < 24) return null;
   const now = performance.now(), s = JP ? JP.s : 0;   // a new move mid-jump carries on fading from where it is: no pop
-  const j = { from: { ...P }, x, dir: Math.sign(x ? dx : dy), s, rad0: JP ? JP.rad0 : lastRad, nudge: prefs.reduceMotion ? 0 : Math.max(5, .65 * u),
+  const j = { from: { ...P }, x, dir: Math.sign(x ? dx : dy), s, rad0: JP ? JP.rad0 : lastRad, nudge: prefs.reduceMotion ? 0 : Math.max(5, .6 * u),
     lite: document.documentElement.classList.contains('lite'), t0: now - J_OUT * (1 - Math.sqrt(1 - Math.min(1, s / 200))) };
   j.glow = !j.lite && !prefs.reduceMotion;
   return j;
 }
 function glowFrame(t) {
   if (!JP.glow) return;
-  const k = Math.min(1, t / (J_OUT + J_IN * .45));   // the out phase plus the leading landing phase
-  const e = k * (2 - k), d = -28 + 80 * e;           // centre slides from behind the middle to past the leading edge (% of the ring)
+  const k = Math.min(1, t / (J_OUT + J_IN * .35));   // the out phase plus the very start of the in phase
+  const e = k * (2 - k), d = -25 + 75 * e;           // centre slides from behind the middle to past the leading edge (% of the ring)
   glow.style.transform = `translate(${JP.x ? d * JP.dir : 0}%, ${JP.x ? 0 : d * JP.dir}%)`;
   glow.style.opacity = (k < 1 ? Math.sin(Math.PI * k) : 0).toFixed(3);
 }
@@ -368,11 +335,10 @@ function follow(now) {
   const dt = Math.min(.05, (now - last) / 1000); last = now;
   // at rest, only glance at the target every 8th frame (focus changes wake it straight away)
   if (curEl && state.screen === 'home' && curEl.isConnected && (!settled || ringDirty || JP || wipeNew || ++idleN % 8 === 0)) {
-    const pg = !dlg.open && page(), u = vw();
-    const r = (pg && pg.targetRect && pg.targetRect()) || (!pg && !dlg.open ? homeTargetRect(curEl, u) : curEl.getBoundingClientRect());
+    const pg = !dlg.open && page(), r = (pg && pg.targetRect && pg.targetRect()) || curEl.getBoundingClientRect(), u = vw();   // a dialog's buttons don't scroll with the page
     // ring proportions scale with the layout: an even gap, then the stroke; the ring's radius is the
     // item's radius plus that offset, so its corners stay concentric with the item's at any size
-    const stroke = Math.max(2.2, .22 * u), gap = Math.max(2.5, .32 * u), o = gap + stroke;
+    const stroke = Math.max(2, .22 * u), gap = Math.max(2, .34 * u), o = gap + stroke;
     const T = { x: r.left - o, y: r.top - o, w: r.width + 2 * o, h: r.height + 2 * o };
     if (!placed) { Object.assign(P, T); placed = true; wipeNew = false; }
     if (wipeNew) { wipeNew = false; JP = jumpStart(T, u) || (JP && null); if (!JP) setWipe(''); }
@@ -384,7 +350,7 @@ function follow(now) {
       let J = null;
       if (JP) { J = jumpFrame(T); V.x = V.y = 0; }
       else {
-        const k = 1 - Math.exp(-dt * 14);   // crisp glide (small hops, lists sliding under the ring)
+        const k = 1 - Math.exp(-dt * 10);   // glide (small hops, lists sliding under the ring)
         const px = P.x, py = P.y;
         for (const key in P) P[key] += (T[key] - P[key]) * k;
         // px/s, lightly smoothed so the stretch eases in and out rather than snapping
@@ -393,58 +359,46 @@ function follow(now) {
         if (off <= .05 && Math.abs(V.x) + Math.abs(V.y) <= 2) { Object.assign(P, T); V.x = V.y = 0; }
       }
       settled = false;
-      const ax = Math.min(1, Math.abs(V.x) / 2600), ay = Math.min(1, Math.abs(V.y) / 2000);
-      const sx = 1 + ax * .12 - ay * .04, sy = 1 + ay * .1 - ax * .05;
-      const rawRad = state.zone === 'row' && !pg && !dlg.open && curEl.classList.contains('tile')
-        ? 9.2 * u * .11
-        : (parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0);
-      const rad = J && J.rad != null ? J.rad : (lastRad = Math.min(rawRad, Math.min(T.w, T.h) / 2) + o);
+      const ax = Math.min(1, Math.abs(V.x) / 2400), ay = Math.min(1, Math.abs(V.y) / 1800);
+      const sx = 1 + ax * .16 - ay * .05, sy = 1 + ay * .14 - ax * .07;
+      const rad = J && J.rad != null ? J.rad : (lastRad = (parseFloat(getComputedStyle(curEl).borderTopLeftRadius) || 0) + o);
       const ring = cursor.firstElementChild;
       if (ring.style.padding !== stroke + 'px') ring.style.padding = stroke + 'px';
       const sq = Math.max(256, 2 ** Math.ceil(Math.log2(Math.hypot(P.w, P.h) * 1.15)));   // covers the ring, plus its stretch
       if (sq !== ringSq) { ringSq = sq; ring.style.setProperty('--sq', sq + 'px'); }
       Object.assign(cursor.style, { width: P.w + 'px', height: P.h + 'px', borderRadius: rad + 'px',
         transform: `translate(${P.x + (J ? J.ox : 0)}px, ${P.y + (J ? J.oy : 0)}px)` });
-      ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 2}deg)`;
-      ring.style.opacity = J ? J.op : 1 - Math.min(.45, Math.max(ax, ay) * .75);
+      ring.style.transform = `scale(${sx}, ${sy}) skewX(${-Math.sign(V.x) * ax * 3}deg)`;
+      ring.style.opacity = J ? J.op : 1 - Math.min(.6, Math.max(ax, ay) * .9);
     } else settled = true;
   }
 }
 loop(follow);
 
-// In the game row the focused slot stays put while the row slides under it: give the PS5 ring
-// a crisp micro-scale lock and a directional ice-white specular sweep from the incoming side.
+// In the game row the focused slot stays put while the row slides, so there's no travel to follow:
+// give the ring one smooth lean toward the move and ease it back (no bounce).
 function moveCursor(from, to) {
-  const { x } = moveDir;
-  if (state.zone === 'row' && x && !page() && !dlg.open && !prefs.reduceMotion) {
-    cursor.firstElementChild.animate([
-      { scale: '1', filter: 'brightness(1)' },
-      { scale: '1.032', filter: 'brightness(1.45)', offset: .28 },
-      { scale: '1', filter: 'brightness(1)' },
-    ], { duration: 290, easing: 'cubic-bezier(.16,1,.3,1)', composite: 'add' });
-    if (!document.documentElement.classList.contains('lite')) {
-      glow.animate([
-        { opacity: 0, transform: `translate(${x * 55}%, 0)` },
-        { opacity: .9, offset: .35 },
-        { opacity: 0, transform: `translate(${-x * 55}%, 0)` },
-      ], { duration: 300, easing: 'cubic-bezier(.16,1,.3,1)' });
-    }
+  const { x, y } = moveDir, d = x || y || 1;
+  if (state.zone === 'row' && x && !page() && !dlg.open) {
+    cursor.animate([
+      { translate: '0 0', scale: '1 1', opacity: 1 },
+      { translate: `${x * 6}px 0`, scale: '1.05 .975', opacity: .7, offset: .45 },
+      { translate: '0 0', scale: '1 1', opacity: 1 },
+    ], { duration: 380, easing: 'cubic-bezier(.45,.05,.3,1)', composite: 'add' });
   }
 }
 
 function paintFocus() {
   const home = !page() && !dlg.open;
-  screens.home.dataset.zone = state.zone;
-  document.body.classList.toggle('deep-cards', home && state.zone === 'cards');
   top.forEach((t, i) => {
     t.classList.toggle('active', t.dataset.tab === state.tab);
     t.classList.toggle('focus', home && state.zone === 'tabs' && i === state.tabFocus);
   });
-  actions.forEach((b, i) => b.classList.toggle('focus', home && state.zone === 'actions' && i === state.act));
+  actions.forEach((b, i) => b.classList.toggle('focus', state.zone === 'actions' && i === state.act));
   const cards = [...document.querySelectorAll('.card')];
-  cards.forEach((c, i) => c.classList.toggle('focus', home && state.zone === 'cards' && i === state.card));
-  cardsShift = state.zone === 'cards' ? Math.max(0, state.card - 2) * 20.8 * vw() : 0;
-  $('#cards').style.transform = `translateX(${-cardsShift}px)`;
+  cards.forEach((c, i) => c.classList.toggle('focus', state.zone === 'cards' && i === state.card));
+  const shift = state.zone === 'cards' ? Math.max(0, state.card - 2) * 20.8 * vw() : 0;
+  $('#cards').style.transform = `translateX(${-shift}px)`;
 
   const el = focusedEl();
   // pages and dialogs: the focused control gets the white PS5 fill too
@@ -476,15 +430,15 @@ function toast(msg) {
    side the selector came from, the logo further and slower than the art, so they separate like layers. */
 const backdrop = $('#backdrop');
 let backdropFor = null;
-const EASE = 'cubic-bezier(.16,1,.3,1)';
+const EASE = 'cubic-bezier(.22,.61,.36,1)';
 function setBackdrop(it) {
   if (backdropFor === it.id) { $('#keyart').classList.remove('swap'); return; }
   const dir = moveDir.x || 1, prev = [...backdrop.children];
   backdropFor = it.id;
-  // the outgoing layers drift away the other way and fade cleanly
+  // the outgoing layers drift away the other way and fade
   prev.forEach((el) => {
-    const far = el.classList.contains('bd-logo') ? 9 : 2.5;
-    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dir * far}%)` }], { duration: 340, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' })
+    const far = el.classList.contains('bd-logo') ? 10 : 3;
+    el.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-dir * far}%)` }], { duration: 380, easing: 'ease-in', fill: 'forwards' })
       .onfinish = () => el.remove();
   });
   if (it.video || it.image) {
@@ -492,13 +446,13 @@ function setBackdrop(it) {
     const art = document.createElement('div'); art.className = 'bd-art';
     art.innerHTML = it.video ? `<video src="${it.video}" poster="${it.poster || ''}" autoplay muted loop playsinline></video>` : `<img src="${it.image}" alt="">`;
     backdrop.append(art);
-    art.animate([{ opacity: 0, transform: `translateX(${dir * 3.5}%) scale(1.05)` }, { opacity: 1, transform: 'none' }], { duration: 1050, easing: EASE, fill: 'backwards' });
+    art.animate([{ opacity: 0, transform: `translateX(${dir * 4}%) scale(1.03)` }, { opacity: 1, transform: 'none' }], { duration: 900, easing: EASE, fill: 'backwards' });
     if (it.logo) {
       // the game's title lockup: a small tracked "The" set above the wordmark, as on its own title screen
       const logo = document.createElement('div'); logo.className = 'bd-logo';
       logo.innerHTML = `${it.logoThe ? `<span class="bd-the">${esc(it.logoThe)}</span>` : ''}<img src="${it.logo}" alt="">`;
       backdrop.append(logo);
-      logo.animate([{ opacity: 0, transform: `translateX(${dir * 14}%)` }, { opacity: 1, transform: 'none' }], { duration: 1250, delay: 60, easing: EASE, fill: 'backwards' });
+      logo.animate([{ opacity: 0, transform: `translateX(${dir * 18}%)` }, { opacity: 1, transform: 'none' }], { duration: 1250, delay: 90, easing: EASE, fill: 'backwards' });
     }
     backdrop.classList.add('on');
   } else {
@@ -600,24 +554,18 @@ function closeLaunch() {
   if (gframe && !gframe.dataset.started) { gframe.remove(); gframe = null; frameFor = null; setTimeout(dsOpen, 800); }
 }
 
-// Select: crisp PS5 tactile detent, button sheen ripple, and luminous ring flash. Zero overshoot.
+// Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
+// Smooth ease, no bounce.
 function pressFx() {
-  const el = focusedEl(); if (!el || prefs.reduceMotion) return;
-  el.animate([{ scale: '1' }, { scale: '.945', offset: .28 }, { scale: '1' }], { duration: 300, easing: 'cubic-bezier(.16,1,.3,1)' });
-  if (el.classList.contains('btn')) {
-    el.classList.remove('rippling'); void el.offsetWidth; el.classList.add('rippling');
-    setTimeout(() => el.classList.remove('rippling'), 440);
-  }
-  cursor.firstElementChild.animate([
-    { scale: '1', filter: 'brightness(1)' },
-    { scale: '.965', filter: 'brightness(1.75)', offset: .26 },
-    { scale: '1', filter: 'brightness(1)' },
-  ], { duration: 340, easing: 'cubic-bezier(.16,1,.3,1)', composite: 'add' });
+  const el = focusedEl(); if (!el) return;
+  el.animate([{ scale: '1' }, { scale: '.94', offset: .3 }, { scale: '1' }], { duration: 380, easing: 'cubic-bezier(.3,.7,.2,1)' });
+  cursor.firstElementChild.animate([{ scale: '1', filter: 'brightness(1)' }, { scale: '.955', filter: 'brightness(1.6)', offset: .3 }, { scale: '1', filter: 'brightness(1)' }],
+    { duration: 420, easing: 'cubic-bezier(.3,.7,.2,1)', composite: 'add' });
 }
-// At the end of a row or section: a crisp damped lean against the edge, then settle back.
+// At the end of a row or section: a short lean against the edge, then back.
 function nudge(x, y) {
-  const el = focusedEl(); if (!el || prefs.reduceMotion) return;
-  const k = [{ translate: '0 0' }, { translate: `${x * 6}px ${y * 4}px`, offset: .3 }, { translate: '0 0' }], o = { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' };
+  const el = focusedEl(); if (!el) return;
+  const k = [{ translate: '0 0' }, { translate: `${x * 5}px ${y * 4}px`, offset: .35 }, { translate: '0 0' }], o = { duration: 300, easing: 'cubic-bezier(.3,.7,.2,1)' };
   el.animate(k, o); cursor.animate(k, { ...o, composite: 'add' });
 }
 
@@ -685,8 +633,6 @@ const skipBoot = () => { if (performance.now() - bootAt > 450) endBoot(true); };
 screens.boot.addEventListener('click', skipBoot);
 function enterHome() {
   document.body.classList.add('lit'); show('home');
-  screens.home.classList.add('arrive');
-  setTimeout(() => screens.home.classList.remove('arrive'), 980);
   renderRow(); select(0, true);
   afterBoot();
   if (!news) setTimeout(() => { news = news || startAnnouncements(showAnnouncement); }, 1800);   // admin announcements
@@ -1247,26 +1193,15 @@ function renderQuick() {
   const head = live ? `<div class="qk-art">${g ? art(g) : ''}</div><div><small>Now Playing</small><b>${esc(g ? g.title : 'Game')}</b></div>`
     : `<div class="qk-art">${LUDO_MARK}</div><div><small>Quick Menu</small><b>Ludo</b></div>`;
   quick.el.innerHTML = `<div class="qk-panel"><div class="qk-head">${head}<span class="qk-clock">${$('#clock').textContent}</span></div>
-    <div class="qk-btns">${L.map((b, i) => `<button class="qk-btn${i === quick.i ? ' focus' : ''}" data-i="${i}" style="--qd:${i * 38}ms">${QICO[b.icon]}<span>${b.label}</span></button>`).join('')}</div>
+    <div class="qk-btns">${L.map((b, i) => `<button class="qk-btn${i === quick.i ? ' focus' : ''}" data-i="${i}">${QICO[b.icon]}<span>${b.label}</span></button>`).join('')}</div>
     <p class="qk-keys"><kbd>Esc</kbd> or <kbd>B</kbd> / <kbd>○</kbd> to ${live ? 'return to the game' : 'close'}</p></div>`;
-  quick.el.querySelectorAll('.qk-btn').forEach((n) => n.addEventListener('click', () => { quick.i = +n.dataset.i; paintQuickFocus(); sfx.select(); quickItems()[quick.i].run(); }));
-}
-function paintQuickFocus() {
-  quick.el.querySelectorAll('.qk-btn').forEach((n, i) => n.classList.toggle('focus', i === quick.i));
-}
-function quickNudge(d) {
-  const btn = quick.el.querySelectorAll('.qk-btn')[quick.i];
-  if (btn && !prefs.reduceMotion) btn.animate([{ translate: '0 0' }, { translate: `${d * 6}px 0`, offset: .3 }, { translate: '0 0' }], { duration: 240, easing: 'cubic-bezier(.16,1,.3,1)' });
+  quick.el.querySelectorAll('.qk-btn').forEach((n) => n.addEventListener('click', () => { quick.i = +n.dataset.i; sfx.select(); quickItems()[quick.i].run(); }));
 }
 function quickKey(k) {
   const n = quickItems().length;
-  if (k === 'ArrowRight' || k === 'ArrowDown') { if (quick.i < n - 1) { quick.i++; sfx.move(1); paintQuickFocus(); } else { sfx.bump(1); quickNudge(1); } }
-  else if (k === 'ArrowLeft' || k === 'ArrowUp') { if (quick.i > 0) { quick.i--; sfx.move(-1); paintQuickFocus(); } else { sfx.bump(-1); quickNudge(-1); } }
-  else if (k === 'Enter' || k === ' ') {
-    const btn = quick.el.querySelectorAll('.qk-btn')[quick.i];
-    if (btn && !prefs.reduceMotion) btn.animate([{ scale: '1' }, { scale: '.93', offset: .3 }, { scale: '1' }], { duration: 260, easing: 'cubic-bezier(.16,1,.3,1)' });
-    sfx.select(); quickItems()[quick.i].run();
-  }
+  if (k === 'ArrowRight' || k === 'ArrowDown') { if (quick.i < n - 1) { quick.i++; sfx.move(1); renderQuick(); } else sfx.bump(1); }
+  else if (k === 'ArrowLeft' || k === 'ArrowUp') { if (quick.i > 0) { quick.i--; sfx.move(-1); renderQuick(); } else sfx.bump(-1); }
+  else if (k === 'Enter' || k === ' ') { sfx.select(); quickItems()[quick.i].run(); }
   else if (k === 'Escape' || k === 'Backspace' || QUICK_KEYS.has(k)) closeQuick();
   else return false;
   return true;
@@ -1331,15 +1266,13 @@ function openQuick() {
     gframe.blur(); window.focus();
     if (document.fullscreenElement === gframe) goFullscreen();   // take full screen back from the game where allowed
   }
-  quick.el.classList.remove('settled');
   renderQuick();
   // in the top layer, so nothing can cover it (a frame that went full screen on its own, say)
   try { if (quick.el.showPopover && !quick.el.matches(':popover-open')) quick.el.showPopover(); } catch (e) {}
   requestAnimationFrame(() => quick.el.classList.add('on'));
-  setTimeout(() => { if (quick.open) quick.el.classList.add('settled'); }, 340);
 }
 function hideQuick() {
-  quick.el.classList.remove('on', 'settled');
+  quick.el.classList.remove('on');
   setTimeout(() => { if (!quick.open) try { quick.el.hidePopover && quick.el.hidePopover(); } catch (e) {} }, 450);
 }
 // Hand back to the game only once the buttons are let go, so the press that closed the menu isn't the game's too.

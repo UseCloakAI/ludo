@@ -162,23 +162,21 @@ export function createSettings(ctx) {
 
   /* The page is built once per screen (the category list, or one category), then only patched: focus
      moves never rebuild anything, so the list's scroll and the selector glide from where they are. */
-  let built = '', rowsKey = '', prevLevel = -1;
+  let built = '', rowsKey = '';
   function render() {
     if (!S.open) return;
     cats = CATS();
     const key = S.level === 0 ? 'top' : 'cat' + S.cat;
-    const entering = prevLevel >= 0 && prevLevel !== S.level;
-    const dirCls = entering ? (S.level > prevLevel ? ' ps-in-right' : ' ps-in-left') : '';
     if (key !== built) {
-      built = key; rowsKey = ''; S.pick = null; prevLevel = S.level;
+      built = key; rowsKey = ''; S.pick = null;
       if (S.level === 0) {
         el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>Settings</h2></header>
-          <div class="set-scroll${dirCls}"><div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div></div>`;
+          <div class="set-scroll"><div class="set-list">${cats.map((c, i) => `<div class="set-item" data-i="${i}"><span class="si">${ICON[c.icon]}</span><span class="lab"><b>${c.name}</b><small>${c.desc}</small></span></div>`).join('')}</div></div>`;
         el.querySelectorAll('.set-item').forEach((n) => n.addEventListener('click', () => { S.cat = +n.dataset.i; enter(); }));
       } else {
         const c = cur();
         el.innerHTML = `<header class="pg-head"><button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h2>${c.name}</h2></header>
-          <div class="set-split${dirCls}"><nav class="set-side">${c.sections.map((x, i) => `<div class="set-sec" data-i="${i}">${esc(x.name)}</div>`).join('')}</nav><div class="set-main"></div></div>`;
+          <div class="set-split"><nav class="set-side">${c.sections.map((x, i) => `<div class="set-sec" data-i="${i}">${esc(x.name)}</div>`).join('')}</nav><div class="set-main"></div></div>`;
         el.querySelectorAll('.set-sec').forEach((n) => n.addEventListener('click', () => { S.side = +n.dataset.i; S.zone = 'side'; S.row = 0; render(); }));
       }
       scroll(true);
@@ -189,10 +187,8 @@ export function createSettings(ctx) {
       el.querySelectorAll('.set-sec').forEach((n, i) => n.classList.toggle('cur', i === S.side));
       const html = `${sec().desc ? `<p class="set-desc">${esc(sec().desc)}</p>` : ''}<div class="set-rows">${rows().map(rowHtml).join('')}</div>`;
       if (html !== rowsKey) {
-        const hadRows = !!rowsKey;
         rowsKey = html;
         const main = el.querySelector('.set-main'); main.innerHTML = html;
-        if (hadRows) { main.classList.remove('ps-in-fade'); void main.offsetWidth; main.classList.add('ps-in-fade'); }
         main.querySelectorAll('.set-row').forEach((n) => n.addEventListener('click', (e) => { e.stopPropagation(); if (S.pick) return closePick(); S.zone = 'main'; S.row = +n.dataset.i; press(); }));
       }
       sync();
@@ -319,11 +315,11 @@ export function createSettings(ctx) {
 
   function open(path) {
     closePick(true);
-    S.open = true; S.level = 0; S.cat = 0; prevLevel = -1;
+    S.open = true; S.level = 0; S.cat = 0;
     if (path) { cats = CATS(); const i = cats.findIndex((c) => c.name === path[0]); if (i >= 0) { S.cat = i; S.level = 1; S.side = Math.max(0, cats[i].sections.findIndex((s) => s.name === path[1])); S.zone = 'main'; S.row = 0; info(); } }
-    built = ''; document.body.classList.add('insettings'); el.classList.add('on'); render();
+    built = ''; el.classList.add('on'); render();
   }
-  function close() { closePick(true); if (S.net === 'Testing…') { S.netRun++; S.net = null; sfx.netStop(); } S.open = false; prevLevel = -1; el.classList.remove('on'); document.body.classList.remove('insettings'); ctx.closed(); }
+  function close() { closePick(true); if (S.net === 'Testing…') { S.netRun++; S.net = null; sfx.netStop(); } S.open = false; el.classList.remove('on'); ctx.closed(); }
   el.addEventListener('click', (e) => S.pick && !e.target.closest('[data-back]') && closePick());
   addEventListener('resize', () => S.pick && placePick());
   disk.onChange(() => S.open && render());
