@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.2.0-alpha",
+      "date": "2026-12-06",
+      "title": "Iconic start-up and redesigned Store",
+      "notes": [
+        "Upgraded start-up: new horizontal Ludo mark and wordmark lockup that forms at center and glides open, curved spiral light charge, optical shockwave ring, floating stardust motes, and an upgraded start-up sound featuring a glassy 3-note console signature over a deep bass drop and Dmaj9 bloom.",
+        "Redesigned Store for many games: new Latest, Browse, and Library tabs (switch with L1/R1 or the top bar), a filterable multi-column Browse grid by genre and install status, curated shelves with live backdrop previews, and status pills on every game card.",
+        "No more “coming soon” placeholders: screenshots on the Home screen and game pages now open in a full-screen Media Lightbox with left/right browsing, Store and Library cards open their games directly, and Apps now have working info and options menus.",
+        "PS5-inspired visual and highlight polish: cool-white and ice-blue selector ring glow, frosted-glass capsule buttons, elevated tiles, frosted Control Center, Settings dropdowns, dialogs, and notifications, plus fixed controller setup card sizing on wide screens."
+      ]
+    },
+    {
       "version": "0.1.8-alpha",
       "date": "2026-12-06",
       "title": "Cinematic start-up",
