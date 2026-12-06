@@ -144,7 +144,7 @@ GLYPHS.library = '<g fill="#fff">' + [0,1,2].flatMap(r => [0,1,2].map(c => `<rec
 const STORE = { id: 'store', title: 'Store', genre: 'Games for Ludo', blurb: 'Browse and download games. Everything you download runs from this computer, even offline.', hue: [205, 250], glyph: 'store' };
 GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V32 a11 11 0 0 1 22 0 V40" stroke="#fff" stroke-width="5" fill="none"/><path d="M42 56 L50 64 L58 56" stroke="#2a4d8f" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
 // Games row, as on PS5: the Store first, then the games installed on Ludo, then the Library.
-STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image }));
+STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image, game: g }));
 LIBRARY.cards = [];
 const onLudo = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
 const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onLudo), LIBRARY] : APPS);
@@ -167,14 +167,10 @@ function keyart(it) {
     <g transform="translate(290 190) scale(3.4)" opacity=".95">${GLYPHS[it.glyph] || ''}</g></svg>`;
 }
 
-// Bottom row: per-game media cards.
-const cardsFor = (it) => (it.id === 'library' ? GAMES.filter((g) => disk.installed(g.id)).map((g) => ({ cap: g.title, img: g.image })) : it.cards) || [
-  { cap: `${it.title}: Launch trailer`, play: true },
-  { cap: 'Gameplay walkthrough', play: true },
-  { cap: 'Screenshots', play: false },
-  { cap: `About ${it.title}`, play: false },
-  { cap: 'Soundtrack', play: true },
-];
+// Bottom row: per-game media cards (Store shows games, Library shows installed games, games show their screenshots).
+const cardsFor = (it) => (it.id === 'library'
+  ? GAMES.filter((g) => !disk.supported || disk.installed(g.id)).map((g) => ({ cap: g.title, img: g.image, game: g }))
+  : it.cards) || [];
 
 function renderRow() {
   row.innerHTML = items().map((it, i) =>
@@ -207,6 +203,9 @@ function renderCards(it) {
       <svg viewBox="0 0 100 100" style="opacity:${.35 + (i % 3) * .2}">${GLYPHS[it.glyph] || ''}</svg></div>
       ${c.play ? '<span class="pl"></span>' : ''}<span class="cap">${esc(c.cap)}</span></div>`;
   }).join('');
+  cards.querySelectorAll('.card').forEach((el) => el.addEventListener('click', () => {
+    state.zone = 'cards'; state.card = +el.dataset.i; activate();
+  }));
   state.card = Math.max(0, Math.min(state.card, cards.children.length - 1));
   cards.style.transform = 'translateX(0)';
 }
@@ -275,7 +274,7 @@ function renderActions(it) {
 const cursor = $('#cursor');
 let curEl = null, moveDir = { x: 1, y: 0 }, moved = false;
 const focusedEl = () =>
-  acct.open ? null
+  acct.open || lb.open ? null
   : dlg.open ? dlg.el.querySelectorAll('.btn')[dlg.i]
   : page() ? page().focused()
   : state.zone === 'tabs' ? top[state.tabFocus]
@@ -584,14 +583,32 @@ function activate() {
     if (top[state.tabFocus] === avatar) { sfx.open(); return openAccount(); }
     sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
   }
-  if (state.zone === 'cards') { sfx.select(); return toast(`${cardsFor(it)[state.card].cap}: coming soon`); }
+  if (state.zone === 'cards') {
+    const list = cardsFor(it), c = list[state.card];
+    if (!c) return;
+    sfx.select();
+    if (c.game) return shop.open('store', c.game);
+    if (c.img) return openLightbox(list, state.card, it.title);
+    return dialog({ title: c.cap, text: it.blurb || '', buttons: [{ label: 'OK' }] });
+  }
   const act = actions[state.act].dataset.act;
-  if (act === 'open') { sfx.select(); return it.id === 'store' ? shop.open('store') : it.id === 'library' ? shop.open('library') : toast(`${it.title} opens in a later build`); }
+  if (act === 'open') {
+    sfx.select();
+    if (it.id === 'store') return shop.open('store');
+    if (it.id === 'library') return shop.open('library');
+    if (it.url) return launch(it);
+    return dialog({ title: it.title, text: it.blurb || '', buttons: [{ label: 'OK' }] });
+  }
   if (act === 'play') return launch(it);
   if (act === 'update') { sfx.select(); return download(it); }
   if (act === 'progress') { sfx.select(); return dialog({ title: 'Cancel the download?', text: disk.installed(it.id) ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(it.id) }, { label: 'Keep Going' }] }); }
   sfx.select();
-  if (state.tab !== 'games') return toast('Options coming soon');
+  if (state.tab !== 'games') {
+    return dialog({ anchor: actions[state.act], title: it.title, text: it.genre || '', buttons: [
+      { label: `About ${it.title}`, run: () => dialog({ title: it.title, text: it.blurb || '', buttons: [{ label: 'OK' }] }) },
+      { label: 'View Store', run: () => shop.open('store') },
+    ] });
+  }
   dialog({ anchor: actions[state.act], title: it.title, text: disk.installed(it.id) ? `Version ${disk.installed(it.id).version} · ${disk.fmtSize(disk.installed(it.id).size)} on this computer` : '', buttons: [
     ...((disk.installed(it.id) || disk.remote(it.id))?.release ? [{ label: 'Release Notes', run: () => releaseNotes(it.id) }] : []),
     { label: 'Check for Update', run: async () => { const r = await disk.check(it.id); toast(!r ? 'Couldn’t reach the update server' : disk.hasUpdate(it.id) ? `Version ${r.version} is available` : `${it.title} is up to date`); } },
@@ -664,7 +681,7 @@ const mv = {
   bump: (x, y) => { sfx.bump(x || 0); nudge(x, y); return true; },
 };
 const ctxBase = {
-  sfx, toast, dialog: (o) => dialog(o), games: GAMES,
+  sfx, toast, dialog: (o) => dialog(o), lightbox: (items, i, title) => openLightbox(items, i, title), games: GAMES,
   paint: () => paintFocus(),
   closed: () => {
     moved = true; refresh();
@@ -748,6 +765,45 @@ function dialogKey(k) {
     dlg.i = j; mv.dir(d, 0); sfx.move(d); paintFocus();
   } else if (k === 'Enter' || k === ' ') { sfx.select(); pickDialog(); }
   else if (k === 'Escape' || k === 'Backspace') { sfx.back(); closeDialog(); }
+  return true;
+}
+
+// Media lightbox: full-screen screenshot viewer for Home and Store game cards.
+const lb = { open: false, items: [], i: 0, title: '', el: $('#lightbox') };
+function paintLightbox() {
+  const c = lb.items[lb.i]; if (!c) return;
+  const multi = lb.items.length > 1;
+  lb.el.innerHTML = `<div class="lb-stage">
+    ${multi ? `<button class="lb-nav lb-prev" data-d="-1" aria-label="Previous" ${lb.i === 0 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>` : ''}
+    <figure class="lb-frame"><img src="${c.img}" alt="${esc(c.cap || '')}"><figcaption><span><b>${esc(c.cap || '')}</b>${lb.title ? `<small>${esc(lb.title)}</small>` : ''}</span>${multi ? `<em>${lb.i + 1} / ${lb.items.length}</em>` : ''}</figcaption></figure>
+    ${multi ? `<button class="lb-nav lb-next" data-d="1" aria-label="Next" ${lb.i === lb.items.length - 1 ? 'disabled' : ''}><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>` : ''}
+    <button class="lb-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>`;
+  lb.el.querySelectorAll('.lb-nav').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); stepLightbox(+b.dataset.d); }));
+  lb.el.querySelector('.lb-close').addEventListener('click', (e) => { e.stopPropagation(); sfx.back(); closeLightbox(); });
+}
+function openLightbox(items, i = 0, title = '') {
+  const media = (items || []).filter((c) => c && c.img);
+  if (!media.length) return;
+  lb.items = media; lb.i = Math.max(0, Math.min(i, media.length - 1)); lb.title = title; lb.open = true;
+  paintLightbox();
+  lb.el.classList.add('on');
+  paintFocus();
+}
+function stepLightbox(d) {
+  const j = lb.i + d;
+  if (j < 0 || j >= lb.items.length) { sfx.bump(d); return; }
+  lb.i = j; sfx.move(d); paintLightbox();
+}
+function closeLightbox() {
+  if (!lb.open) return;
+  lb.open = false; lb.el.classList.remove('on'); moved = true; paintFocus();
+}
+lb.el.addEventListener('click', (e) => { if (lb.open && !e.target.closest('.lb-frame') && !e.target.closest('.lb-nav')) { sfx.back(); closeLightbox(); } });
+function lightboxKey(k) {
+  if (k === 'ArrowRight' || k === 'ArrowDown') stepLightbox(1);
+  else if (k === 'ArrowLeft' || k === 'ArrowUp') stepLightbox(-1);
+  else if (k === 'Escape' || k === 'Backspace' || k === 'Enter' || k === ' ') { sfx.back(); closeLightbox(); }
   return true;
 }
 
@@ -864,6 +920,7 @@ document.addEventListener('pointerout', (e) => { if (hoverEl && !hoverEl.contain
 
 // back: the page's back button, or right click anywhere
 const goBack = () => {
+  if (lb.open) { sfx.back(); return closeLightbox(); }
   if (dlg.open) { sfx.back(); return closeDialog(); }
   const pg = page(); if (pg) { pg.back(); return paintFocus(); }
   if (state.zone !== 'row') { sfx.back(); state.zone = 'row'; paintFocus(); }
@@ -1056,6 +1113,7 @@ function input(key) {
   if (!typing && (e.key === 'f' || e.key === 'F')) { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
   if (!typing && (e.key === 'm' || e.key === 'M')) { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
+  if (lb.open) return lightboxKey(key);
   if (dlg.open) return dialogKey(key);
   if (page()) { const r = page().key(key, mv); if (r !== false) paintFocus(); return r !== false; }
 

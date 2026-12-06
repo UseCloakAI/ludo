@@ -1,22 +1,34 @@
-/* The Store, the Game Library and Search: one full-screen page with four views, built from the home
-   screen's own parts (ambient background, full-bleed art, hero copy and buttons, media cards, tiles).
-   - store:   a featured game up top (art full-bleed, copy and buttons), then rows of cards by category.
-   - game:    one game's page: hero copy, Download / Play / Update, and its screenshots.
-   - library: every game on Ludo as a grid of app icons.
-   - search:  a field with an on-screen keyboard (for controllers) and live results: games, Store,
-              Library and Settings pages. A physical keyboard just types.
-   Each view is built once when shown, then only patched, so the selector glides and buttons fill.
-   Views stack: Back returns to the view you came from, and closes the page from the first one. */
+/* The Store, Browse Catalog, Game Library and Search: one full-screen page with five views, built from the
+   home screen's own parts (ambient background, full-bleed art, hero copy and buttons, media cards, tiles).
+   - store:   PS5 Store home — featured spotlight hero + curated horizontal shelves (Featured, Installed,
+              dynamic genre shelves, and screenshots) with live backdrop preview.
+   - browse:  Full catalog built to scale to many games — dynamic genre/status filter pills + responsive
+              multi-column 16:9 game grid with smooth scrolling.
+   - game:    One game's detail page: hero copy, Download / Play / Update, and navigable screenshots that
+              open in the full-screen Media Lightbox.
+   - library: Every game installed on Ludo as a grid of app icons.
+   - search:  Field + on-screen keyboard (for controllers) and live results across games, Store and Settings.
+   Views stack: Back returns to the previous view, and closes the page from the first one. */
 import * as disk from './disk.js';
 import { GLYPHS } from './games.js';
 
 const KEYROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
 const ICO_SEARCH = '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg>';
 const BACK = '<button class="pg-back" data-back aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>';
+const STORE_TABS = [
+  { id: 'store', label: 'Latest' },
+  { id: 'browse', label: 'Browse' },
+  { id: 'library', label: 'Library' },
+];
 
 export function createShop(ctx) {
-  const { el, sfx, toast, paint, dialog, games } = ctx;
-  const S = { open: false, view: 'store', g: null, zone: 'btns', btn: 0, top: 0, row: 0, col: [], pick: 0, q: '', kr: 1, kc: 0, res: 0, stack: [] };
+  const { el, sfx, toast, paint, dialog, lightbox, games } = ctx;
+  const S = {
+    open: false, view: 'store', g: null, zone: 'btns',
+    btn: 0, top: 0, row: 0, col: [], pick: 0,
+    filter: 'all', fIdx: 0, media: 0,
+    q: '', kr: 1, kc: 0, res: 0, stack: [],
+  };
   const lib = () => games.filter((g) => !disk.supported || disk.installed(g.id) || disk.job(g.id));
   const esc = (x) => String(x).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const pct = (j) => j && j.total ? Math.floor(j.done / j.total * 100) : 0;
@@ -26,7 +38,7 @@ export function createShop(ctx) {
 
   /* ---------- Buttons and status for a game (hero of the Store and of a game's page) ---------- */
   function buttons(g) {
-    if (!g) return [{ label: 'Go to Store', run: () => go('store') }];
+    if (!g) return [{ label: 'Browse Store', run: () => go('browse') }];
     const j = disk.job(g.id), inst = disk.installed(g.id), r = disk.remote(g.id);
     const del = { label: '•••', round: true, run: () => dialog({ anchor: el.querySelector('.hero .actions .round'), title: g.title, text: inst ? `Version ${inst.version} · ${disk.fmtSize(inst.size)} on Ludo` : '', buttons: [
       ...((inst || r)?.release ? [{ label: 'Release Notes', run: () => ctx.releaseNotes(g.id) }] : []),
@@ -50,19 +62,73 @@ export function createShop(ctx) {
     if (inst || !disk.supported) return 'Installed';
     return 'Free';
   }
+  function badgeKind(g) {
+    const j = disk.job(g.id), inst = disk.installed(g.id);
+    if (j) return 'dl';
+    if (inst && disk.hasUpdate(g.id)) return 'upd';
+    if (inst || !disk.supported) return 'inst';
+    return 'free';
+  }
   const heroG = () => S.view === 'store' ? featured() : S.view === 'game' ? S.g : null;
 
-  /* ---------- Store rows ---------- */
+  /* ---------- Store shelves (scales from 1 game to dozens) ---------- */
   function rowsDef() {
-    const f = featured(), R = [{ name: 'All Games', items: games.map((g) => ({ g })) }];
-    [...new Set(games.map((g) => g.genre))].forEach((x) => { const gs = games.filter((g) => g.genre === x); if (gs.length > 1) R.push({ name: x, items: gs.map((g) => ({ g })) }); });
-    if (f && f.cards && f.cards.length) R.push({ name: `From ${short(f.title)}`, items: f.cards.map((c) => ({ g: f, media: c })) });
+    const f = featured(), R = [];
+    const genres = [...new Set(games.map((g) => g.genre).filter(Boolean))];
+    const primary = games.slice(0, 12).map((g) => ({ g }));
+    if (games.length > 6) primary.push({ more: true, label: 'Browse All Games', sub: `${games.length} games in Store` });
+    R.push({ name: games.length > 1 ? 'Featured & New' : 'All Games', items: primary });
+    if (disk.supported && games.length > 1) {
+      const installed = games.filter((g) => disk.installed(g.id));
+      if (installed.length && installed.length < games.length) {
+        R.push({ name: 'Installed on Ludo', items: installed.map((g) => ({ g })) });
+      }
+    }
+    if (genres.length > 1) {
+      genres.forEach((x) => {
+        const gs = games.filter((g) => g.genre === x);
+        if (gs.length) R.push({ name: x, items: gs.map((g) => ({ g })) });
+      });
+    }
+    if (f && f.cards && f.cards.length) {
+      R.push({ name: `Screenshots · ${short(f.title)}`, items: f.cards.map((c, idx) => ({ g: f, media: c, mediaIdx: idx })) });
+    }
     return R;
   }
-  const cardHtml = (it) => it.media
-    ? `<div class="card"><div class="bg" style="background:#111 url('${it.media.img}') center/cover"></div><span class="cap">${esc(it.media.cap)}</span></div>`
-    : `<div class="card st-game" data-id="${it.g.id}"><div class="bg" style="background:#111 url('${it.g.image}') center/cover"></div>
-        <span class="st-meta"><img src="${it.g.icon}" alt=""><span><b>${esc(it.g.title)}</b><small></small></span></span></div>`;
+
+  /* ---------- Browse filters & filtered game list ---------- */
+  function filtersDef() {
+    const F = [{ id: 'all', label: `All (${games.length})` }];
+    const genres = [...new Set(games.map((g) => g.genre).filter(Boolean))];
+    genres.forEach((g) => F.push({ id: `genre:${g}`, label: g }));
+    if (disk.supported) {
+      const instN = games.filter((g) => disk.installed(g.id)).length;
+      if (instN > 0) F.push({ id: 'installed', label: `Installed (${instN})` });
+      if (instN < games.length) F.push({ id: 'available', label: `Available (${games.length - instN})` });
+    }
+    return F;
+  }
+  function browseGames() {
+    if (S.filter === 'installed') return games.filter((g) => !disk.supported || disk.installed(g.id));
+    if (S.filter === 'available') return games.filter((g) => disk.supported && !disk.installed(g.id));
+    if (S.filter.startsWith('genre:')) { const gn = S.filter.slice(6); return games.filter((g) => g.genre === gn); }
+    return games;
+  }
+
+  const gameCardHtml = (g, extraCls = '', dataAttr = '') => {
+    const bg = g.image ? `background:#111 url('${g.image}') center/cover` : `background:linear-gradient(145deg,hsl(${g.hue[0]} 70% 34%),hsl(${g.hue[1]} 75% 14%))`;
+    const ico = g.icon ? `<img src="${g.icon}" alt="">` : `<span class="st-ico-glyph"><svg viewBox="0 0 100 100">${GLYPHS[g.glyph] || ''}</svg></span>`;
+    return `<div class="card st-game ${extraCls}" data-id="${g.id}" ${dataAttr}>
+      <div class="bg" style="${bg}"></div>
+      <span class="st-pill ${badgeKind(g)}">${esc(status(g))}</span>
+      <span class="st-meta">${ico}<span><b>${esc(g.title)}</b><small>${esc([g.studio, g.genre].filter(Boolean).join(' · '))}</small></span></span>
+    </div>`;
+  };
+  const cardHtml = (it) => {
+    if (it.more) return `<div class="card st-game st-more"><div class="st-more-in"><b>${esc(it.label)}</b><small>${esc(it.sub)}</small></div></div>`;
+    if (it.media) return `<div class="card"><div class="bg" style="background:#111 url('${it.media.img}') center/cover"></div><span class="cap">${esc(it.media.cap)}</span></div>`;
+    return gameCardHtml(it.g);
+  };
 
   /* ---------- Search ---------- */
   function searchItems() {
@@ -71,15 +137,16 @@ export function createShop(ctx) {
     return [
       ...games.map((g) => ({ title: g.title, sub: [g.genre, status(g)].join(' · '), words: [g.studio, g.genre, 'game'].join(' '),
         ico: `<span class="sr-ico"><img src="${g.icon}" alt=""></span>`, run: () => go('game', g) })),
-      { title: 'Store', sub: 'Browse and download games', words: 'shop buy download', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('store') },
-      { title: 'Game Library', sub: 'Every game on Ludo', words: 'library installed games', ico: glyph('library', 'rgba(40,44,56,.9)'), run: () => go('library') },
+      { title: 'Store · Latest', sub: 'Featured games and collections', words: 'shop buy download latest featured', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('store') },
+      { title: 'Store · Browse All', sub: `Filter and browse all ${games.length} ${games.length === 1 ? 'game' : 'games'}`, words: 'catalog browse all genres filter', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('browse') },
+      { title: 'Game Library', sub: 'Every game installed on Ludo', words: 'library installed games', ico: glyph('library', 'rgba(40,44,56,.9)'), run: () => go('library') },
       { title: 'Settings', sub: 'Everything you can change on Ludo', words: 'options preferences', ico: `<span class="sr-ico set">${gearSvg}</span>`, run: () => ctx.openSettings() },
       ...ctx.settingsCatalog().map((c) => ({ title: c.name, sub: `Settings · ${c.desc}`, words: c.words, ico: `<span class="sr-ico set">${c.icon}</span>`, run: () => ctx.openSettings([c.name]) })),
     ];
   }
   function results() {
     const q = S.q.trim().toLowerCase(), all = searchItems();
-    if (!q) return all.slice(0, games.length + 2);
+    if (!q) return all.slice(0, Math.min(all.length, games.length + 3));
     const words = q.split(/\s+/);
     return all.map((x) => ({ x, hay: `${x.title} ${x.sub} ${x.words || ''}`.toLowerCase(), t: x.title.toLowerCase() }))
       .filter((o) => words.every((w) => o.hay.includes(w)))
@@ -110,27 +177,67 @@ export function createShop(ctx) {
 
   /* ---------- Build (once per view) ---------- */
   let built = '', btnSig = '';
-  const head = (title, extra = '') => `<header class="top">${BACK}<nav class="tabs"><span class="tab active">${title}</span></nav>
-    <div class="status"><span class="pg-note" hidden>Offline</span>${extra}</div></header>`;
+  const hasTabs = () => S.view === 'store' || S.view === 'browse' || S.view === 'library';
+  const head = (title, extra = '') => {
+    if (hasTabs()) {
+      const tabsHtml = STORE_TABS.map((t, i) => `<button class="tab${t.id === S.view ? ' active' : ''}" data-top="${i}" data-tab="${t.id}">${t.label}</button>`).join('');
+      return `<header class="top">${BACK}<nav class="tabs">${tabsHtml}</nav>
+        <div class="status"><span class="pg-note" hidden>Offline</span>${extra}<button class="ico gear" data-top="${STORE_TABS.length}" data-tab="search" aria-label="Search" title="Search">${ICO_SEARCH}</button></div></header>`;
+    }
+    return `<header class="top">${BACK}<nav class="tabs"><span class="tab active">${title}</span></nav>
+      <div class="status"><span class="pg-note" hidden>Offline</span>${extra}</div></header>`;
+  };
   const heroHtml = (g) => `<div class="hero"><div class="hero-meta"></div><h1 class="hero-title">${esc(g ? g.title : 'No games yet')}</h1>
     <p class="hero-blurb">${esc(g ? g.blurb : 'Download games from the Store and they’ll show up here.')}</p><div class="actions"></div></div>`;
-  function sigOf() { return S.view + ':' + (S.g ? S.g.id : '') + ':' + (S.view === 'library' ? lib().map((g) => g.id).join() : ''); }
+  function sigOf() {
+    if (S.view === 'browse') return `browse:${S.filter}:${browseGames().map((g) => g.id).join()}`;
+    if (S.view === 'library') return `library:${lib().map((g) => g.id).join()}`;
+    return S.view + ':' + (S.g ? S.g.id : '');
+  }
+  function wireTopNav() {
+    $$('[data-top]').forEach((btn) => btn.addEventListener('click', () => {
+      const target = btn.dataset.tab;
+      if (!target || target === S.view) return;
+      sfx.tab();
+      if (target === 'search') go('search');
+      else switchStoreTab(target);
+    }));
+  }
   function build() {
     built = sigOf(); btnSig = ''; resKey = '';
     el.dataset.view = S.view;
     const g = heroG();
     if (S.view === 'store') {
-      el.innerHTML = head('Store', `<button class="ico gear" data-top="0" aria-label="Search" title="Search">${ICO_SEARCH}</button>`) +
+      const R = rowsDef();
+      el.innerHTML = head('Store') +
         `<div class="st-scroll"><div class="st-body">
           <section class="st-hero">${heroHtml(g)}</section>
-          ${rowsDef().map((r, i) => `<section class="st-row" data-r="${i}"><h3>${esc(r.name)}</h3><div class="st-track">${r.items.map(cardHtml).join('')}</div></section>`).join('')}
+          ${R.map((r, i) => `<section class="st-row" data-r="${i}"><h3>${esc(r.name)}</h3><div class="st-track">${r.items.map(cardHtml).join('')}</div></section>`).join('')}
         </div></div>`;
-      S.col = rowsDef().map((_, i) => S.col[i] || 0);
+      S.col = R.map((_, i) => Math.min(S.col[i] || 0, Math.max(0, R[i].items.length - 1)));
       $$('.st-row').forEach((r, ri) => r.querySelectorAll('.card').forEach((c, ci) => c.addEventListener('click', () => { S.zone = 'rows'; S.row = ri; S.col[ri] = ci; pressCard(); })));
-      el.querySelector('[data-top]').addEventListener('click', () => { S.zone = 'top'; go('search'); });
+      wireTopNav();
+    } else if (S.view === 'browse') {
+      const F = filtersDef(), L = browseGames();
+      if (!F.some((f) => f.id === S.filter)) S.filter = 'all';
+      S.fIdx = Math.max(0, F.findIndex((f) => f.id === S.filter));
+      el.innerHTML = head('Browse', `<span class="lib-count">${L.length} ${L.length === 1 ? 'game' : 'games'}</span>`) +
+        `<div class="st-filters">${F.map((f, i) => `<button class="btn st-chip${f.id === S.filter ? ' active' : ''}" data-fi="${i}" data-f="${esc(f.id)}">${esc(f.label)}</button>`).join('')}</div>` +
+        (L.length
+          ? `<div class="st-grid-scroll"><div class="st-grid">${L.map((x, i) => gameCardHtml(x, 'st-grid-card', `data-i="${i}"`)).join('')}</div></div>`
+          : `<div class="st-empty"><p>No games match this filter.</p><button class="btn primary" data-reset>Show All Games</button></div>`);
+      $$('.st-chip').forEach((b) => b.addEventListener('click', () => { S.filter = b.dataset.f; S.fIdx = +b.dataset.fi; S.pick = 0; sfx.tab(); build(); }));
+      $$('.st-grid-card').forEach((c) => c.addEventListener('click', () => { S.zone = 'grid'; S.pick = +c.dataset.i; pressBrowseTile(); }));
+      el.querySelector('[data-reset]')?.addEventListener('click', () => { S.filter = 'all'; S.pick = 0; S.zone = 'grid'; sfx.select(); build(); });
+      if (!L.length && S.zone === 'grid') S.zone = 'filters';
+      S.pick = Math.min(S.pick, Math.max(0, L.length - 1));
+      wireTopNav();
     } else if (S.view === 'game') {
-      el.innerHTML = head('Store') + `<div class="st-spacer"></div>${heroHtml(g)}
-        <div class="cardwrap"><div class="cards">${(g.cards || []).map((c) => `<div class="card"><div class="bg" style="background:#111 url('${c.img}') center/cover"></div><span class="cap">${esc(c.cap)}</span></div>`).join('')}</div></div>`;
+      const cards = g.cards || [];
+      el.innerHTML = head('Store') + `<div class="st-spacer"></div>${heroHtml(g)}` +
+        (cards.length ? `<div class="cardwrap"><div class="cards">${cards.map((c, i) => `<div class="card" data-i="${i}"><div class="bg" style="background:#111 url('${c.img}') center/cover"></div><span class="cap">${esc(c.cap)}</span></div>`).join('')}</div></div>` : '<div class="st-spacer short"></div>');
+      S.media = Math.min(S.media, Math.max(0, cards.length - 1));
+      $$('.cards .card').forEach((c) => c.addEventListener('click', () => { S.zone = 'media'; S.media = +c.dataset.i; pressMedia(); }));
     } else if (S.view === 'library') {
       const L = lib();
       el.innerHTML = head('Game Library', `<span class="lib-count">${L.length} ${L.length === 1 ? 'game' : 'games'}</span>`) +
@@ -139,6 +246,7 @@ export function createShop(ctx) {
           : `<div class="st-spacer"></div>${heroHtml(null)}<div class="st-spacer short"></div>`);
       $$('.lib-grid .tile').forEach((t) => t.addEventListener('click', () => { S.zone = 'grid'; S.pick = +t.dataset.i; pressTile(); }));
       if (!L.length) S.zone = 'btns';
+      wireTopNav();
     } else if (S.view === 'search') {
       el.innerHTML = head('Search') + `<div class="sr-wrap">
         <div class="sr-left"><label class="sr-field">${ICO_SEARCH}<input type="text" spellcheck="false" autocomplete="off" placeholder="Search games, apps and settings" aria-label="Search"></label>
@@ -151,9 +259,9 @@ export function createShop(ctx) {
       inp.addEventListener('focus', () => { S.zone = 'field'; paint(); });
       $$('.sr-krow').forEach((r, ri) => r.querySelectorAll('.key').forEach((k, ci) => k.addEventListener('click', () => { S.zone = 'keys'; S.kr = ri; S.kc = ci; sfx.select(); type(k.dataset.k); })));
     }
-    // Hero buttons are wired once; labels are patched in update()
+    // Backdrop: full-bleed game art on Store & Game views; subtle ambient on Browse/Library/Search
     ctx.backdrop(S.view === 'store' || S.view === 'game' ? g : null);
-    const body = el.querySelector('.st-body, .lib-grid'); if (body) { body.style.transition = 'none'; }
+    const body = el.querySelector('.st-body, .lib-grid, .st-grid'); if (body) { body.style.transition = 'none'; }
     update();
     if (body) { body.offsetHeight; body.style.transition = ''; }
   }
@@ -162,7 +270,7 @@ export function createShop(ctx) {
   function update() {
     if (!S.open) return;
     if (sigOf() !== built) return build();
-    el.querySelector('.pg-note').hidden = disk.online();
+    const note = el.querySelector('.pg-note'); if (note) note.hidden = disk.online();
     const g = heroG();
     const hero = el.querySelector('.hero');
     if (hero) {
@@ -178,12 +286,22 @@ export function createShop(ctx) {
       S.btn = Math.min(S.btn, B.length - 1);
       box.querySelectorAll('.btn').forEach((n, i) => { n.textContent = B[i].label; n.classList.toggle('prog', B[i].prog != null); n.style.setProperty('--p', (B[i].prog || 0) + '%'); });
     }
-    $$('.st-game').forEach((c) => { const x = games.find((y) => y.id === c.dataset.id); c.querySelector('small').textContent = [x.genre, status(x)].join(' · '); });
+    $$('.st-game[data-id]').forEach((c) => {
+      const x = games.find((y) => y.id === c.dataset.id); if (!x) return;
+      const pill = c.querySelector('.st-pill');
+      if (pill) { pill.textContent = status(x); pill.className = `st-pill ${badgeKind(x)}`; }
+    });
     $$('.lib-grid .tile').forEach((t) => {
       const id = t.dataset.id, j = disk.job(id);
       t.classList.toggle('dl', !!j); if (j) t.querySelector('.tprog i').style.width = pct(j) + '%';
       t.classList.toggle('upd', disk.hasUpdate(id));
     });
+    if (S.view === 'store' && S.zone === 'rows') {
+      const it = rowsDef()[S.row]?.items[S.col[S.row] || 0];
+      if (it && it.g) ctx.backdrop(it.g);
+    } else if (S.view === 'store' && g) {
+      ctx.backdrop(g);
+    }
     if (S.view === 'search') paintResults();
     place();
     paint();
@@ -204,9 +322,26 @@ export function createShop(ctx) {
         slide(row.querySelector('.st-track'), c && cs[1] ? -Math.max(0, c.offsetLeft - cs[1].offsetLeft) : 0, 0);
       });
     } else el.classList.remove('deep');
+    if (S.view === 'browse') {
+      const t = $$('.st-grid-card')[S.pick], box = el.querySelector('.st-grid-scroll'), grid = el.querySelector('.st-grid');
+      if (t && box && grid) {
+        const maxY = Math.max(0, grid.scrollHeight - box.clientHeight + 4 * u());
+        slide(grid, 0, -Math.max(0, Math.min(t.offsetTop - box.clientHeight * .28, maxY)));
+      }
+    }
     if (S.view === 'library') {
-      const t = $$('.lib-grid .tile')[S.pick], box = el.querySelector('.lib-scroll');
-      if (t && box) slide(el.querySelector('.lib-grid'), 0, -Math.max(0, Math.min(t.offsetTop - box.clientHeight * .35, el.querySelector('.lib-grid').scrollHeight - box.clientHeight + 4 * u())));
+      const t = $$('.lib-grid .tile')[S.pick], box = el.querySelector('.lib-scroll'), grid = el.querySelector('.lib-grid');
+      if (t && box && grid) {
+        const maxY = Math.max(0, grid.scrollHeight - box.clientHeight + 4 * u());
+        slide(grid, 0, -Math.max(0, Math.min(t.offsetTop - box.clientHeight * .35, maxY)));
+      }
+    }
+    if (S.view === 'game') {
+      const cards = el.querySelector('.cards');
+      if (cards) {
+        const shift = S.zone === 'media' ? Math.max(0, S.media - 2) * 20.8 * u() : 0;
+        slide(cards, -shift, 0);
+      }
     }
   }
   function targetRect() {
@@ -223,9 +358,11 @@ export function createShop(ctx) {
     if (!S.open) return null;
     switch (S.zone) {
       case 'top': return $$('[data-top]')[S.top];
+      case 'filters': return $$('.st-chip')[S.fIdx];
       case 'btns': return $$('.actions .btn')[S.btn];
       case 'rows': { const r = $$('.st-row')[S.row]; return r && r.querySelectorAll('.card')[S.col[S.row] || 0]; }
-      case 'grid': return $$('.lib-grid .tile')[S.pick];
+      case 'media': return $$('.cards .card')[S.media];
+      case 'grid': return S.view === 'browse' ? $$('.st-grid-card')[S.pick] : $$('.lib-grid .tile')[S.pick];
       case 'keys': { const r = $$('.sr-krow')[S.kr]; return r && r.children[S.kc]; }
       case 'results': return $$('.sr-item')[S.res];
       case 'field': return el.querySelector('.sr-field');
@@ -235,16 +372,35 @@ export function createShop(ctx) {
 
   /* ---------- Actions ---------- */
   function act() { const b = buttons(heroG())[S.btn]; if (b) { sfx.select(); b.run(); } }
-  function pressCard() { const it = rowsDef()[S.row]?.items[S.col[S.row] || 0]; if (it) { sfx.select(); go('game', it.g); } }
+  function pressCard() {
+    const it = rowsDef()[S.row]?.items[S.col[S.row] || 0];
+    if (!it) return;
+    sfx.select();
+    if (it.more) return switchStoreTab('browse');
+    if (it.media && lightbox) return lightbox(it.g.cards, it.mediaIdx || 0, it.g.title);
+    go('game', it.g);
+  }
+  function pressMedia() {
+    const g = heroG();
+    if (g && g.cards && g.cards.length && lightbox) { sfx.select(); lightbox(g.cards, S.media, g.title); }
+  }
+  function pressBrowseTile() { const g = browseGames()[S.pick]; if (g) { sfx.select(); go('game', g); } }
   function pressTile() { const g = lib()[S.pick]; if (g) { sfx.select(); go('game', g); } }
-  const snap = () => ({ view: S.view, g: S.g, zone: S.zone, btn: S.btn, top: S.top, row: S.row, col: [...S.col], pick: S.pick, kr: S.kr, kc: S.kc, res: S.res });
+  const snap = () => ({ view: S.view, g: S.g, zone: S.zone, btn: S.btn, top: S.top, row: S.row, col: [...S.col], pick: S.pick, filter: S.filter, fIdx: S.fIdx, media: S.media, kr: S.kr, kc: S.kc, res: S.res });
+  function switchStoreTab(view) {
+    if (view === S.view) return;
+    S.stack = [];
+    show(view, null);
+  }
   function show(view, g) {
-    S.view = view; S.g = g || null; S.btn = 0; S.top = 0;
-    S.zone = view === 'library' ? 'grid' : view === 'search' ? 'keys' : 'btns';
+    S.view = view; S.g = g || null; S.btn = 0; S.media = 0;
+    const ti = STORE_TABS.findIndex((t) => t.id === view);
+    S.top = ti >= 0 ? ti : 0;
+    S.zone = view === 'library' ? 'grid' : view === 'browse' ? (browseGames().length ? 'grid' : 'filters') : view === 'search' ? 'keys' : 'btns';
     if (view === 'search') { S.kr = 1; S.kc = 0; S.res = 0; }
-    if (view === 'library') S.pick = 0;
+    if (view === 'library' || view === 'browse') S.pick = 0;
     if (view === 'store') { S.row = 0; S.col = []; }
-    if (view === 'store' || view === 'game') games.forEach((x) => disk.check(x.id));
+    if (view === 'store' || view === 'browse' || view === 'game') games.forEach((x) => disk.check(x.id));
     build();
   }
   function go(view, g) {
@@ -267,7 +423,7 @@ export function createShop(ctx) {
     [...row.children].forEach((k, i) => { const d = Math.abs(k.offsetLeft + k.offsetWidth / 2 - cx); if (d < bd) { bd = d; best = i; } });
     return best;
   }
-  const libCols = () => { const t = $$('.lib-grid .tile'); if (!t.length) return 1; const y = t[0].offsetTop; return t.filter((x) => x.offsetTop === y).length; };
+  const gridCols = (sel) => { const t = $$(sel); if (!t.length) return 1; const y = t[0].offsetTop; return t.filter((x) => x.offsetTop === y).length; };
 
   /* ---------- Keys (keyboard and controller share this) ---------- */
   function key(k, mv) {
@@ -275,6 +431,12 @@ export function createShop(ctx) {
     if (isBack) {
       if (S.view === 'search' && document.activeElement && document.activeElement.tagName === 'INPUT') document.activeElement.blur();
       sfx.back(); back(); return true;
+    }
+    // L1 / R1 switches between Latest, Browse, Library tabs
+    if ((k === 'TabPrev' || k === 'TabNext') && hasTabs()) {
+      const i = STORE_TABS.findIndex((t) => t.id === S.view) + (k === 'TabNext' ? 1 : -1);
+      if (i < 0 || i >= STORE_TABS.length) return mv.bump(k === 'TabNext' ? 1 : -1, 0);
+      sfx.tab(); switchStoreTab(STORE_TABS[i].id); return true;
     }
     const dx = k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, dy = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
     const enter = k === 'Enter' || (k === ' ' && S.view !== 'search');
@@ -310,20 +472,81 @@ export function createShop(ctx) {
       return false;
     }
 
-    if (S.view === 'library' && S.zone === 'grid') {
-      const n = lib().length, c = libCols();
-      if (enter) { pressTile(); return true; }
-      if (dx) { const j = S.pick + dx; if (j < 0 || j >= n || (dx > 0 && j % c === 0) || (dx < 0 && S.pick % c === 0)) return mv.bump(dx, 0); S.pick = j; return moved(dx, 0); }
-      if (dy) { const j = S.pick + dy * c; if (j < 0) return mv.bump(0, dy); if (j >= n) { if (Math.floor(S.pick / c) === Math.floor((n - 1) / c)) return mv.bump(0, dy); S.pick = n - 1; } else S.pick = j; return moved(0, dy); }
+    // Top bar navigation (Latest, Browse, Library, Search)
+    if (S.zone === 'top') {
+      const tops = $$('[data-top]');
+      if (enter) {
+        const target = tops[S.top]?.dataset.tab;
+        if (target === 'search') { sfx.select(); go('search'); }
+        else if (target && target !== S.view) { sfx.tab(); switchStoreTab(target); }
+        else sfx.select();
+        return true;
+      }
+      if (dx) { const j = S.top + dx; if (j < 0 || j >= tops.length) return mv.bump(dx, 0); S.top = j; return moved(dx, 0); }
+      if (dy > 0) {
+        if (S.view === 'browse') { S.zone = 'filters'; return moved(0, 1, true); }
+        if (S.view === 'library') { S.zone = lib().length ? 'grid' : 'btns'; return moved(0, 1, true); }
+        S.zone = 'btns'; S.btn = 0; return moved(0, 1, true);
+      }
+      if (dy < 0) return mv.bump(0, dy);
       return false;
     }
 
-    // Store, a game's page, and the empty Library: header (Store only) > hero buttons > rows (Store only)
+    // Browse view: filter chips + multi-column game grid
+    if (S.view === 'browse') {
+      const F = filtersDef(), L = browseGames();
+      if (S.zone === 'filters') {
+        if (enter) { S.filter = F[S.fIdx].id; S.pick = 0; sfx.tab(); build(); return true; }
+        if (dx) { const j = S.fIdx + dx; if (j < 0 || j >= F.length) return mv.bump(dx, 0); S.fIdx = j; return moved(dx, 0); }
+        if (dy < 0) { S.zone = 'top'; return moved(0, -1, true); }
+        if (dy > 0) { if (!L.length) return mv.bump(0, 1); S.zone = 'grid'; return moved(0, 1, true); }
+        return false;
+      }
+      if (S.zone === 'grid') {
+        const n = L.length, c = gridCols('.st-grid-card');
+        if (enter) { pressBrowseTile(); return true; }
+        if (dx) { const j = S.pick + dx; if (j < 0 || j >= n || (dx > 0 && j % c === 0) || (dx < 0 && S.pick % c === 0)) return mv.bump(dx, 0); S.pick = j; return moved(dx, 0); }
+        if (dy) {
+          const j = S.pick + dy * c;
+          if (j < 0) { S.zone = 'filters'; return moved(0, -1, true); }
+          if (j >= n) { if (Math.floor(S.pick / c) === Math.floor((n - 1) / c)) return mv.bump(0, dy); S.pick = n - 1; }
+          else S.pick = j;
+          return moved(0, dy);
+        }
+        return false;
+      }
+    }
+
+    if (S.view === 'library' && S.zone === 'grid') {
+      const n = lib().length, c = gridCols('.lib-grid .tile');
+      if (enter) { pressTile(); return true; }
+      if (dx) { const j = S.pick + dx; if (j < 0 || j >= n || (dx > 0 && j % c === 0) || (dx < 0 && S.pick % c === 0)) return mv.bump(dx, 0); S.pick = j; return moved(dx, 0); }
+      if (dy) {
+        const j = S.pick + dy * c;
+        if (j < 0) { S.zone = 'top'; return moved(0, -1, true); }
+        if (j >= n) { if (Math.floor(S.pick / c) === Math.floor((n - 1) / c)) return mv.bump(0, dy); S.pick = n - 1; }
+        else S.pick = j;
+        return moved(0, dy);
+      }
+      return false;
+    }
+
+    // Game page screenshot strip
+    if (S.view === 'game' && S.zone === 'media') {
+      const n = (heroG()?.cards || []).length;
+      if (enter) { pressMedia(); return true; }
+      if (dx) { const j = S.media + dx; if (j < 0 || j >= n) return mv.bump(dx, 0); S.media = j; return moved(dx, 0); }
+      if (dy < 0) { S.zone = 'btns'; return moved(0, -1, true); }
+      if (dy > 0) return mv.bump(0, 1);
+      return false;
+    }
+
+    // Store, a game's page, and the empty Library: header > hero buttons > rows / media
     const B = buttons(heroG()), R = S.view === 'store' ? rowsDef() : [];
+    const mediaN = S.view === 'game' ? (heroG()?.cards || []).length : 0;
     if (enter) {
       if (S.zone === 'btns') act();
       else if (S.zone === 'rows') pressCard();
-      else if (S.zone === 'top') { sfx.select(); go('search'); }
       return true;
     }
     if (dx) {
@@ -333,9 +556,9 @@ export function createShop(ctx) {
       return moved(dx, 0);
     }
     if (dy) {
-      if (S.zone === 'top') { if (dy < 0) return mv.bump(0, dy); S.zone = 'btns'; S.btn = 0; return moved(0, dy, true); }
       if (S.zone === 'btns') {
-        if (dy < 0) { if (S.view !== 'store') return mv.bump(0, dy); S.zone = 'top'; S.top = 0; return moved(0, dy, true); }
+        if (dy < 0) { if (!hasTabs()) return mv.bump(0, dy); S.zone = 'top'; return moved(0, dy, true); }
+        if (S.view === 'game' && mediaN) { S.zone = 'media'; return moved(0, dy, true); }
         if (!R.length) return mv.bump(0, dy);
         S.zone = 'rows'; S.row = 0; return moved(0, dy, true);
       }
@@ -350,7 +573,7 @@ export function createShop(ctx) {
   }
 
   function open(view = 'store', g) {
-    S.open = true; S.stack = [];
+    S.open = true; S.stack = []; S.filter = 'all';
     document.body.classList.add('instore');
     el.classList.add('on');
     if (view === 'store' && g) { S.view = ''; show('game', g); }   // "View in Store": straight to the game's page
