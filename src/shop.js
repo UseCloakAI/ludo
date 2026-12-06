@@ -154,6 +154,8 @@ export function createShop(ctx) {
     // Hero buttons are wired once; labels are patched in update()
     ctx.backdrop(S.view === 'store' || S.view === 'game' ? g : null);
     const body = el.querySelector('.st-body, .lib-grid'); if (body) { body.style.transition = 'none'; }
+    const pane = el.querySelector('.st-scroll, .lib-scroll, .sr-wrap, .hero');
+    if (pane) pane.classList.add('ps-in-fade');
     update();
     if (body) { body.offsetHeight; body.style.transition = ''; }
   }
