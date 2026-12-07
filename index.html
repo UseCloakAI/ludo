@@ -36,31 +36,21 @@
 
 <!-- Boot -->
 <section id="boot" class="screen" aria-label="Ludo">
-  <canvas class="boot-fx" aria-hidden="true"></canvas>
-  <div class="boot-aura" aria-hidden="true"></div>
-  <div class="boot-core" aria-hidden="true"></div>
-  <div class="boot-line" aria-hidden="true"></div>
-  <div class="boot-logo">
-    <svg class="boot-mark" viewBox="0 0 100 100" aria-hidden="true">
+  <video class="boot-video" playsinline disablepictureinpicture disableremoteplayback preload="auto" aria-hidden="true">
+    <source src="brand/boot.mp4" type='video/mp4; codecs="avc1.4d4028, mp4a.40.2"'>
+    <source src="brand/boot.webm" type='video/webm; codecs="vp9, opus"'>
+  </video>
+  <div class="boot-logo" aria-hidden="true">
+    <svg class="boot-mark" viewBox="0 0 100 100">
       <defs>
         <linearGradient id="bootFill" gradientUnits="userSpaceOnUse" x1="14" y1="8" x2="86" y2="94">
           <stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#dff8ff"/><stop offset="1" stop-color="#9cc4f4"/>
         </linearGradient>
-        <linearGradient id="bootSheen" x1="0" x2="1">
-          <stop offset="0" stop-color="#fff" stop-opacity="0"/><stop offset=".5" stop-color="#fff" stop-opacity=".95"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
-        </linearGradient>
-        <clipPath id="bootClip">
-          <rect x="16" y="10" width="24" height="80" rx="12"/>
-          <path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z"/>
-        </clipPath>
       </defs>
-      <rect class="bm-pill" x="16" y="10" width="24" height="80" rx="12" fill="url(#bootFill)"/>
-      <path class="bm-arc" d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="url(#bootFill)"/>
-      <g clip-path="url(#bootClip)"><g transform="skewX(-22)"><rect class="bm-sheen" x="-34" y="-10" width="28" height="120" fill="url(#bootSheen)"/></g></g>
+      <rect x="16" y="10" width="24" height="80" rx="12" fill="url(#bootFill)"/>
+      <path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="url(#bootFill)"/>
     </svg>
-    <div class="boot-word-wrap">
-      <div class="boot-word"><span>l</span><span>u</span><span>d</span><span>o</span></div>
-    </div>
+    <div class="boot-word">ludo</div>
   </div>
 </section>
 
