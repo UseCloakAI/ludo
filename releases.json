@@ -1,13 +1,20 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": [
-      "Cloud saves: sign in and your game saves and settings follow you to any computer. If two computers disagree, Ludo asks which save to keep.",
-      "Moving from Ludo’s old address brings your saves along, and asks before replacing a save that’s already here.",
-      "New: Social. Find friends by username, chat, and send snaps from your camera that disappear once they’re opened. Block, report and privacy controls are built in."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-07",
+      "title": "Social and cloud saves",
+      "notes": [
+        "Ludo has a new home: ludo.usecloak.org. The old address now sends you here.",
+        "Cloud saves: sign in and your game saves and settings follow you to any computer. If two computers disagree, Ludo asks which save to keep.",
+        "Moving from Ludo’s old address brings your saves along, and asks before replacing a save that’s already here.",
+        "New: Social. Find friends by username, chat, and send snaps from your camera that disappear once they’re opened. Block, report and privacy controls are built in."
+      ]
+    },
     {
       "version": "0.2.0-alpha",
       "date": "2026-12-06",
