@@ -19,6 +19,18 @@ const first = !seen;
 seen = seen || [];
 const save = () => { try { localStorage.setItem(SEEN, JSON.stringify(seen.slice(-200))); } catch (e) {} };
 
+// Other private topics riding the same socket (Social's per-player nudge). Same rule: a nudge carries nothing
+// trusted, it only causes a re-read through the edge function.
+const extra = new Map();   // 'realtime:<topic>' -> callback
+let sendNow = null, refN = 1e6;
+const joinMsg = (topic) => { const r = String(++refN); return { topic, event: 'phx_join', ref: r, join_ref: r, payload: { config: { broadcast: { ack: false, self: false }, presence: { enabled: false }, private: false } } }; };
+export function listen(topic, cb) {
+  const t = 'realtime:' + topic;
+  extra.set(t, cb);
+  if (sendNow) sendNow(joinMsg(t));
+  return () => { if (extra.get(t) !== cb) return; extra.delete(t); if (sendNow) sendNow({ topic: t, event: 'phx_leave', payload: {}, ref: String(++refN) }); };
+}
+
 export function startAnnouncements(show) {
   let busy = false, again = false, firstRun = first, lastCheck = 0, nudgeT = 0;
 
@@ -63,11 +75,13 @@ export function startAnnouncements(show) {
     sock.onopen = () => {
       const r = String(++ref);
       send({ topic: TOPIC, event: 'phx_join', ref: r, join_ref: r, payload: { config: { broadcast: { ack: false, self: false }, presence: { enabled: false }, private: false } } });
+      sendNow = send; extra.forEach((_, t) => send(joinMsg(t)));
       clearInterval(beatT);
       beatT = setInterval(() => send({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(++ref) }), HEARTBEAT);
     };
     sock.onmessage = (e) => {
       let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (extra.has(m.topic)) { if (m.event === 'broadcast') extra.get(m.topic)(m.payload && m.payload.event); return; }
       if (m.topic !== TOPIC) return;
       if (m.event === 'phx_reply' && m.payload && m.payload.status === 'ok' && !joined) {
         joined = true; retries = 0; poll();
@@ -79,6 +93,7 @@ export function startAnnouncements(show) {
     sock.onclose = () => {
       clearInterval(beatT);
       if (ws !== sock) return;
+      sendNow = null;
       ws = null; const was = joined; joined = false;
       if (was) poll();   // back to the faster poll while down
       if (!document.hidden && navigator.onLine) retryT = setTimeout(open, Math.min(60e3, 2e3 * 2 ** retries++) + Math.random() * 1e3);
@@ -87,7 +102,7 @@ export function startAnnouncements(show) {
   }
   function shut() {
     clearTimeout(retryT); clearInterval(beatT);
-    const s = ws; ws = null; joined = false;
+    const s = ws; ws = null; joined = false; sendNow = null;
     if (s) try { s.close(); } catch (e) {}
   }
 
