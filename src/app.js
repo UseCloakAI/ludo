@@ -1380,7 +1380,7 @@ addEventListener('message', (e) => {
 /* ---------- Straight to the home screen ----------
    ?home (a game's Quit when it was opened outside Ludo): no power screen, setup or boot. Sound starts with
    the first key or click, as browsers require. */
-/* ?migrate=<game>#save=<data>: a game's own web page moving its player to Ludo. The save travels in the
+/* ?migrate=<game>#save=<data>: a game's own web page (or Ludo's retired github.io copy) moving its player to Ludo. The save travels in the
    fragment (never sent to a server), is written into Ludo's storage, and the game installs straight away. */
 const Q = new URLSearchParams(location.search);
 function takeSave() {
@@ -1389,7 +1389,11 @@ function takeSave() {
     const b = atob(decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/'));
     const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))));
     let n = 0;
-    for (const [k, v] of Object.entries(data)) if (/^lowtide_/.test(k) && typeof v === 'string') { localStorage.setItem(k, v); n++; }
+    for (const [k, v] of Object.entries(data)) {
+      if (typeof v !== 'string') continue;
+      if (/^lowtide_/.test(k)) { localStorage.setItem(k, v); n++; }
+      else if (k === 'ludo.settings' && !localStorage.getItem(k)) localStorage.setItem(k, v); // from the retired github.io copy
+    }
     return n;
   } catch (e) { console.warn('Ludo: save transfer', e); return -1; }
 }

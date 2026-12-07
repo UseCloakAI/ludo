@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ludo has moved</title>
+<meta name="robots" content="noindex">
+<link rel="canonical" href="https://ludo.usecloak.org/">
+<style>
+  :root { --bg: #050506; --ink: #f4f4f5; --mute: rgba(244,244,245,.62); --line: rgba(255,255,255,.14); --ember: #ff5b2e; }
+  * { box-sizing: border-box; margin: 0; }
+  html, body { height: 100%; }
+  body { background: radial-gradient(120% 90% at 50% 0%, #1a0f0b 0%, var(--bg) 60%); color: var(--ink);
+    font: 16px/1.5 Inter, system-ui, sans-serif; display: grid; place-items: center; -webkit-font-smoothing: antialiased; }
+  main { max-width: 520px; padding: 32px; text-align: center; }
+  svg { width: 72px; height: 72px; color: var(--ink); margin-bottom: 28px; }
+  h1 { font-size: clamp(26px, 4vw, 34px); font-weight: 700; letter-spacing: -.02em; margin-bottom: 12px; }
+  p { color: var(--mute); margin-bottom: 8px; }
+  b { color: var(--ink); font-weight: 600; }
+  a.go { display: inline-block; margin-top: 26px; padding: 14px 28px; border-radius: 999px; background: var(--ink); color: #111;
+    font-weight: 700; text-decoration: none; transition: transform .15s ease, filter .15s ease; }
+  a.go:hover, a.go:focus-visible { transform: scale(1.04); outline: none; box-shadow: 0 0 0 3px var(--ember); }
+  small { display: block; margin-top: 18px; color: var(--mute); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <svg viewBox="0 0 100 100" aria-hidden="true"><rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/><path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/></svg>
+  <h1>Ludo has moved</h1>
+  <p>Ludo now lives at <b>ludo.usecloak.org</b>. This address no longer works.</p>
+  <p id="note">Update your bookmark.</p>
+  <a class="go" id="go" href="https://ludo.usecloak.org/">Go to ludo.usecloak.org</a>
+  <small id="sub"></small>
+</main>
+<script>
+/* GitHub Pages copy of Ludo is retired. Saves on this address (Ludo's and The Vela Keys' share it) ride along in the
+   link's fragment, which never reaches a server; Ludo's ?migrate handler writes them into the new address's storage. */
+(function () {
+  var NEW = 'https://ludo.usecloak.org/';
+  var data = {}, n = 0;
+  try {
+    for (var i = 0; i < localStorage.length; i++) {
+      var k = localStorage.key(i);
+      if ((/^lowtide_/.test(k) && k !== 'lowtide_ludo') || k === 'ludo.settings') { data[k] = localStorage.getItem(k); if (/^lowtide_/.test(k)) n++; }
+    }
+  } catch (e) {}
+  var go = document.getElementById('go');
+  if (n) {
+    var bytes = new TextEncoder().encode(JSON.stringify(data)), s = '';
+    for (var j = 0; j < bytes.length; j++) s += String.fromCharCode(bytes[j]);
+    go.href = NEW + '?migrate=vela-keys#save=' + btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    go.textContent = 'Move my saves to ludo.usecloak.org';
+    document.getElementById('note').textContent = 'Your saves on this computer come with you.';
+    document.getElementById('sub').textContent = 'Games re-download once on the new address.';
+  }
+  go.focus();
+  addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go.click(); } });
+  // a controller's A / Cross also follows the link
+  (function poll() {
+    var pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (var p = 0; p < pads.length; p++) if (pads[p] && pads[p].buttons[0] && pads[p].buttons[0].pressed) return go.click();
+    requestAnimationFrame(poll);
+  })();
+  // retire Ludo's old offline install (only Ludo's: the game's own page shares this origin) so this page shows instead of the cached Ludo
+  if (navigator.serviceWorker) navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { if (/\/ludo\/$/.test(r.scope)) r.unregister(); }); });
+})();
+</script>
+</body>
+</html>

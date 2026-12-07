@@ -1,4 +1,4 @@
-name: Deploy to GitHub Pages
+name: GitHub Pages (Ludo has moved notice)
 
 on:
   push:
@@ -23,9 +23,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Build site
-        # Same script Cloudflare Pages runs (tools/build.sh). Ludo installs itself from _site/ludo.json (every file,
-        # size and sha256); the version players see comes from releases.json, the CI run rides along as `build`.
-        run: sh tools/build.sh
+        # Ludo moved to ludo.usecloak.org (Cloudflare). GitHub Pages only serves the "Ludo has moved" page
+        # (every path, via 404.html) and a service worker that retires the old offline install.
+        run: |
+          mkdir _site
+          cp tools/moved/index.html tools/moved/sw.js _site/
+          cp tools/moved/index.html _site/404.html
+          touch _site/.nojekyll
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
