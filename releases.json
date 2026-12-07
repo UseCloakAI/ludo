@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "New start-up intro: the Ludo logo now pieces itself together in a brand-new animation. It’s a tiny video, so it looks and sounds the same on every computer and starts instantly, even on Chromebooks."
+    ]
   },
   "releases": [
     {

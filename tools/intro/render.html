@@ -1,0 +1,253 @@
+<!doctype html>
+<style>@font-face { font-family: Sora; font-weight: 600; src: url(https://fonts.gstatic.com/s/sora/v17/xMQOuFFYT72X5wkB_18qmnndmSeMmU-NKQI.woff2) format('woff2'); } body { margin: 0; background: #000; }</style>
+<canvas id="c"></canvas>
+<script>
+// Ludo boot intro, rendered offline frame by frame. Timing is locked to src/bootsound.js:
+// charge 0 -> 0.85, drop (silence) 0.85 -> 0.98, ignite at T = 0.98, motif notes at T+.04 / T+.19 / T+.36.
+const W = 1920, H = 1080, CX = W / 2, CY = H / 2;
+const T = 0.98, D = 0.85, N1 = T + 0.04, N2 = T + 0.19, N3 = T + 0.36;
+const S = 196;                    // mark size in px (viewBox 100)
+const FS = Math.round(S * 0.7);   // wordmark font size
+const GAP = S * 0.24;
+const BG = [5, 5, 6];
+
+const cv = document.getElementById('c'); cv.width = W; cv.height = H;
+const x = cv.getContext('2d', { willReadFrequently: true });
+const mk = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return [c, c.getContext('2d')]; };
+const [L, lx] = mk(W, H);              // lockup layer
+const [G, gx] = mk(W / 4, H / 4);      // low-res glow layer
+const [B, bx] = mk(W / 4, H / 4);      // low-res background light
+
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const lin = (t, a, b) => clamp((t - a) / (b - a));
+const expoOut = (p) => (p >= 1 ? 1 : 1 - Math.pow(2, -10 * p));
+const cubicOut = (p) => 1 - Math.pow(1 - p, 3);
+const quartInOut = (p) => (p < 0.5 ? 8 * p ** 4 : 1 - Math.pow(-2 * p + 2, 4) / 2);
+const smooth = (p) => p * p * (3 - 2 * p);
+const mix = (a, b, p) => a + (b - a) * p;
+
+const PILL = new Path2D(); PILL.roundRect(16, 10, 24, 80, 12);
+const ARC = new Path2D('M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z');
+
+// deterministic random
+let seed = 7; const rnd = () => { seed |= 0; seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const COLS = [[255, 255, 255], [210, 242, 255], [128, 196, 255], [84, 224, 196], [120, 118, 238]];
+const dust = Array.from({ length: 70 }, () => ({ a: rnd() * 6.283, r: 0.35 + rnd() * 0.75, z: 0.4 + rnd() * 1.2, c: COLS[(rnd() * 4) | 0], s: 0.6 + rnd() * 1.4, ph: rnd() * 6.283, v: 0.5 + rnd() }));
+
+let word = null;
+function measure() {
+  x.font = `600 ${FS}px Sora`; x.letterSpacing = `${-0.035 * FS}px`;
+  const s = 'ludo', xs = [...s].map((_, i) => x.measureText(s.slice(0, i)).width);
+  const w = x.measureText(s).width + 0.035 * FS;
+  const m = x.measureText('ludo');
+  word = { xs, w, asc: m.actualBoundingBoxAscent, desc: m.actualBoundingBoxDescent };
+}
+
+// Lockup layout: mark visual extent is units 16..84 (0.68 S)
+function layout(t) {
+  const total = 0.68 * S + GAP + word.w;
+  const left = CX - total / 2;
+  const finalMarkCX = left + 0.34 * S;            // mark center (unit 50) final x
+  const slide = expoOut(lin(t, N2, N2 + 1.05));    // mark moves left on the 2nd note
+  return { mcx: mix(CX, finalMarkCX, slide), wordX: left + 0.68 * S + GAP, slide };
+}
+
+function markFill(ctx) {
+  const g = ctx.createLinearGradient(14, 8, 86, 94);
+  g.addColorStop(0, '#ffffff'); g.addColorStop(0.45, '#dff8ff'); g.addColorStop(1, '#9cc4f4');
+  return g;
+}
+
+// ---- pieces ----
+function drawPiece(ctx, path, { tx = 0, ty = 0, rot = 0, sc = 1, pivot = [50, 50], fill = 1, stroke = 0, hot = 0 }) {
+  ctx.save();
+  ctx.translate(pivot[0] + tx, pivot[1] + ty); ctx.rotate(rot); ctx.scale(sc, sc); ctx.translate(-pivot[0], -pivot[1]);
+  if (fill > 0) {
+    ctx.globalAlpha = fill; ctx.fillStyle = markFill(ctx); ctx.fill(path);
+    if (hot > 0) { ctx.globalAlpha = fill * hot; ctx.fillStyle = '#ffffff'; ctx.fill(path); }
+  }
+  if (stroke > 0) { ctx.globalAlpha = stroke; ctx.strokeStyle = '#e6f8ff'; ctx.lineWidth = 0.9; ctx.stroke(path); }
+  ctx.restore();
+}
+
+function frame(t) {
+  // ---------- timing ----------
+  const charge = lin(t, 0, D);                       // 0..1 during the charge
+  const k = t - T;                                   // seconds since ignition
+  const lit = k >= 0;
+  const out = smooth(lin(t, 3.3, 4.05));             // outro
+  // exposure: builds with the riser, cuts to near-black on the drop, full after the hit
+  let expo = lit ? 1 : t < D ? 0.12 + 0.88 * Math.pow(charge, 1.6) : mix(1, 0.07, smooth(lin(t, D, D + 0.035)));
+
+  // converge: pieces travel in from far apart and lock exactly at T
+  const p = clamp(t / T), e = p * p * (1.6 - 0.6 * p);  // accelerates into the lock, still moving at T
+  const rest = 1 - e;
+
+  // camera: slow push, kick on the hit, push through on the outro
+  const kick = lit ? Math.exp(-k * 7) * 0.045 : 0;
+  const cam = 1 + mix(0.07, 0, smooth(clamp(t / T))) * 0 + kick + 0.028 * smooth(lin(t, T, 3.3)) + 0.05 * out * out;
+
+  // ---------- background ----------
+  x.setTransform(1, 0, 0, 1, 0, 0);
+  x.globalCompositeOperation = 'source-over'; x.globalAlpha = 1; x.filter = 'none';
+  x.fillStyle = `rgb(${BG})`; x.fillRect(0, 0, W, H);
+
+  // soft orbiting color light (low res, blurred)
+  bx.setTransform(1, 0, 0, 1, 0, 0); bx.globalCompositeOperation = 'source-over'; bx.clearRect(0, 0, W / 4, H / 4);
+  bx.globalCompositeOperation = 'lighter';
+  const auraI = lit ? (0.55 + 0.6 * Math.exp(-k * 2.2)) * (1 - out) : 0.55 * Math.pow(charge, 1.4) * expo;
+  const orb = [[84, 224, 196], [120, 118, 238], [128, 196, 255]];
+  orb.forEach((c, i) => {
+    const ang = i * 2.094 + t * 0.55 + (lit ? 0 : -rest * 2.2);
+    const rad = (lit ? 70 + 50 * cubicOut(clamp(k / 2)) : 30 + 260 * rest) / 4;
+    const ox = CX / 4 + Math.cos(ang) * rad * 1.6, oy = CY / 4 + Math.sin(ang) * rad * 0.7;
+    const R = (lit ? 150 + 120 * cubicOut(clamp(k / 1.5)) : 120 + 80 * rest) / 4 * 1.9;
+    const g = bx.createRadialGradient(ox, oy, 0, ox, oy, R);
+    g.addColorStop(0, `rgba(${c},${0.13 * auraI})`); g.addColorStop(1, `rgba(${c},0)`);
+    bx.fillStyle = g; bx.fillRect(0, 0, W / 4, H / 4);
+  });
+  x.globalCompositeOperation = 'lighter'; x.imageSmoothingQuality = 'high';
+  x.drawImage(B, 0, 0, W, H);
+
+  // camera transform for everything else
+  const cam2 = (ctx, sc = 1) => { ctx.setTransform(sc, 0, 0, sc, 0, 0); ctx.translate(CX / 1, CY / 1); ctx.scale(cam, cam); ctx.translate(-CX, -CY); };
+
+  // ---------- dust ----------
+  x.globalCompositeOperation = 'lighter';
+  cam2(x);
+  dust.forEach((d) => {
+    let r, a;
+    if (!lit) { r = d.r * (1 - 0.82 * e) * 900; a = expo * 0.5 * lin(t, 0.05, 0.4); }
+    else { r = (d.r * 0.18 + d.v * 0.55 * cubicOut(clamp(k / 2.6))) * 900; a = 0.55 * Math.exp(-k * 1.1) * (1 - out); }
+    const ang = d.a + (lit ? 0 : rest * 0.9 * (d.v - 1));
+    const px = CX + Math.cos(ang) * r * 1.25, py = CY + Math.sin(ang) * r * 0.62 - (lit ? 40 * k * d.v : 0);
+    const tw = 0.55 + 0.45 * Math.sin(t * 5 + d.ph);
+    x.globalAlpha = clamp(a * tw); x.fillStyle = `rgb(${d.c})`;
+    x.beginPath(); x.arc(px, py, d.s * d.z * 1.3, 0, 6.283); x.fill();
+  });
+  x.globalAlpha = 1;
+
+  // ---------- lockup layer ----------
+  const { mcx, wordX } = layout(t);
+  lx.setTransform(1, 0, 0, 1, 0, 0); lx.globalCompositeOperation = 'source-over'; lx.filter = 'none'; lx.globalAlpha = 1;
+  lx.clearRect(0, 0, W, H);
+  cam2(lx);
+  lx.translate(mcx - S / 2, CY - S / 2); lx.scale(S / 100, S / 100);
+
+  // pieces: pill from the lower left, arc from the upper right, each spinning into place
+  const hot = lit ? Math.pow(1 - clamp(k / 0.4), 2.5) * 0.85 : 0;
+  const preFill = lit ? 1 : 0.1 + 0.25 * charge;
+  const preStroke = lit ? Math.pow(1 - clamp(k / 0.3), 2) : 0.9;
+  const pillT = { tx: -150 * rest, ty: 30 * rest, rot: -0.9 * rest, sc: 1 + 0.9 * rest, pivot: [28, 50] };
+  const arcT = { tx: 150 * rest, ty: -30 * rest, rot: 1.1 * rest, sc: 1 + 0.9 * rest, pivot: [64, 50] };
+  const focus = lit ? 0 : 26 * Math.pow(rest, 1.3);   // rack focus: soft and far -> sharp at the lock
+  const settle = lit ? Math.exp(-k * 9) * Math.cos(k * 30) : 0;   // a tiny elastic settle on the lock
+  lx.filter = focus > 0.4 ? `blur(${focus / (S / 100)}px)` : 'none';
+  [[PILL, pillT, -1], [ARC, arcT, 1]].forEach(([path, tr, dir]) => {
+    drawPiece(lx, path, { ...tr, tx: tr.tx + dir * -2.2 * settle, fill: preFill, stroke: preStroke * (lit ? 1 : 1), hot });
+  });
+  lx.filter = 'none';
+
+  // wordmark: letters track in and rise out of focus, one per beat of the motif tail
+  if (t > N2) {
+    lx.setTransform(1, 0, 0, 1, 0, 0); cam2(lx);
+    lx.font = `600 ${FS}px Sora`; lx.letterSpacing = `${-0.035 * FS}px`; lx.textBaseline = 'alphabetic';
+    const base = CY + (word.asc - word.desc) / 2 - 2;
+    [...'ludo'].forEach((ch, i) => {
+      const st = N2 + 0.18 + i * 0.075, q = clamp((t - st) / 0.85);
+      if (q <= 0) return;
+      const eo = expoOut(q);
+      const bl = 14 * (1 - cubicOut(clamp(q * 1.6)));
+      lx.filter = bl > 0.3 ? `blur(${bl}px)` : 'none';
+      lx.globalAlpha = clamp(q * 2.2);
+      const g = lx.createLinearGradient(0, base - word.asc, 0, base);
+      g.addColorStop(0, '#ffffff'); g.addColorStop(1, '#d8ecff');
+      lx.fillStyle = g;
+      lx.fillText(ch, wordX + word.xs[i] + (1 - eo) * (40 + i * 26), base + (1 - eo) * FS * 0.22);
+    });
+    lx.filter = 'none'; lx.globalAlpha = 1;
+  }
+
+  // sheen: one clean diagonal pass of light across the whole lockup
+  const sh = lin(t, 1.95, 2.85);
+  if (sh > 0 && sh < 1) {
+    lx.setTransform(1, 0, 0, 1, 0, 0);
+    lx.globalCompositeOperation = 'source-atop';
+    const sx = mix(CX - 520, CX + 560, quartInOut(sh));
+    const g = lx.createLinearGradient(sx - 90, CY - 60, sx + 90, CY + 60);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(0.5, 'rgba(255,255,255,0.85)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    lx.fillStyle = g; lx.fillRect(0, 0, W, H);
+    lx.globalCompositeOperation = 'source-over';
+  }
+
+  // ---------- composite lockup: bloom + core ----------
+  const vis = expo * (1 - out);
+  const outBlur = 10 * out;
+  // bloom (quarter res)
+  gx.setTransform(1, 0, 0, 1, 0, 0); gx.globalCompositeOperation = 'source-over'; gx.clearRect(0, 0, W / 4, H / 4);
+  gx.filter = 'blur(7px)'; gx.drawImage(L, 0, 0, W / 4, H / 4); gx.filter = 'none';
+  const bloom = (lit ? 0.4 + 0.75 * Math.exp(-k * 4) : 0.5 + 0.9 * charge) * vis;
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'lighter';
+  x.globalAlpha = clamp(bloom * 0.55); x.filter = 'saturate(1.6) hue-rotate(-8deg)'; x.drawImage(G, -12, -12, W + 24, H + 24);
+  x.globalAlpha = clamp(bloom * 0.6); x.drawImage(G, 0, 0, W, H);
+  x.filter = 'none';
+  // core
+  x.globalCompositeOperation = 'source-over';
+  x.globalAlpha = clamp(vis); x.filter = outBlur > 0.3 ? `blur(${outBlur}px)` : 'none';
+  x.drawImage(L, 0, 0);
+  x.filter = 'none'; x.globalAlpha = 1;
+
+  // ---------- ignition ----------
+  if (lit && k < 1.4) {
+    cam2(x); x.globalCompositeOperation = 'lighter';
+    // seam flash: a vertical slit of light where the two pieces meet, blooming out
+    const sxp = layout(t).mcx + (46 - 50) * S / 100;
+    const f = Math.exp(-k * 6.5);
+    if (f > 0.01) {
+      x.save(); x.translate(sxp, CY); x.scale(1 + k * 30, 1);
+      const g = x.createRadialGradient(0, 0, 0, 0, 0, S * 0.9);
+      g.addColorStop(0, `rgba(240,250,255,${0.9 * f})`); g.addColorStop(0.25, `rgba(150,215,255,${0.35 * f})`); g.addColorStop(1, 'rgba(120,118,238,0)');
+      x.scale(0.16, 1); x.fillStyle = g; x.beginPath(); x.arc(0, 0, S * 0.9, 0, 6.283); x.fill();
+      x.restore();
+    }
+    // a clean shock ring with a hint of chromatic split
+    const rq = clamp(k / 1.25), rr = S * 0.6 + 900 * expoOut(rq * 0.85), ra = Math.pow(1 - rq, 2.6) * 0.4;
+    if (ra > 0.004) {
+      [[255, 120, 140, -3], [120, 255, 220, 0], [130, 150, 255, 3]].forEach(([r, g2, b, o]) => {
+        x.strokeStyle = `rgba(${r},${g2},${b},${ra * 0.55})`; x.lineWidth = Math.max(0.8, 3 * (1 - rq));
+        x.beginPath(); x.ellipse(CX, CY, rr + o * (1 + rq * 3), (rr + o * (1 + rq * 3)) * 0.98, 0, 0, 6.283); x.stroke();
+      });
+    }
+    // exposure lift
+    x.setTransform(1, 0, 0, 1, 0, 0);
+    x.fillStyle = `rgba(200,230,255,${0.085 * Math.exp(-k * 9)})`; x.fillRect(0, 0, W, H);
+  }
+
+  // vignette
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over';
+  const vg = x.createRadialGradient(CX, CY, H * 0.35, CX, CY, H * 1.05);
+  vg.addColorStop(0, 'rgba(5,5,6,0)'); vg.addColorStop(1, 'rgba(5,5,6,0.75)');
+  x.fillStyle = vg; x.fillRect(0, 0, W, H);
+}
+
+let acc = null;
+window.renderFrame = (t0, dt, n) => {
+  if (!word) measure();
+  if (!acc) acc = new Float32Array(W * H * 4);
+  acc.fill(0);
+  for (let i = 0; i < n; i++) {
+    frame(t0 + (n === 1 ? 0 : (i / (n - 1) - 0.5) * dt));
+    const d = x.getImageData(0, 0, W, H).data;
+    for (let j = 0; j < d.length; j++) acc[j] += d[j];
+  }
+  // average, dither to kill banding in the soft light, pack RGB
+  const out = new Uint8Array(W * H * 3);
+  for (let p = 0, q = 0; p < acc.length; p += 4, q += 3) {
+    const dn = Math.random() - Math.random();
+    out[q] = clamp(acc[p] / n + dn, 0, 255); out[q + 1] = clamp(acc[p + 1] / n + dn, 0, 255); out[q + 2] = clamp(acc[p + 2] / n + dn, 0, 255);
+  }
+  let s = ''; for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+document.fonts.load(`600 40px Sora`).then(() => (window.ready = true));
+</script>
