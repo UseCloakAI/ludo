@@ -1,7 +1,7 @@
 # Ludo — notes for Claude
 
 Browser game console (PS5-style shell). Static site, vanilla ES modules, **no build, no npm, no tests**.
-Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push to `main` → Cloudflare Pages (ludo.usecloak.org) and GitHub Pages (`pages.yml`); both run `tools/build.sh` → `_site/`.
+Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push to `main` → Cloudflare (Workers Builds `ludo`, ludo.usecloak.org) and GitHub Pages (`pages.yml`); both run `tools/build.sh` → `_site/`.
 
 ## Map (read only what the task needs)
 | Path | What |

@@ -28,5 +28,5 @@ In a game: the quick menu opens from the game (mouse held on the left edge for 2
 
 ## Deploy
 `sh tools/build.sh` builds the site into `_site/` (files + `ludo.json` manifest + `_headers`).
-- **Cloudflare Pages** (ludo.usecloak.org): Git integration on `main`. Build command `sh tools/build.sh`, output `_site`, no framework.
+- **Cloudflare** (ludo.usecloak.org): Workers Builds project `ludo`, Git-connected to `main`. Build command `sh tools/build.sh`, serves `_site` as static assets.
 - **GitHub Pages** (usecloakai.github.io/ludo): `.github/workflows/pages.yml` runs the same script on push to `main`.
