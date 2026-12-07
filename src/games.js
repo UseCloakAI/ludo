@@ -1,8 +1,11 @@
-// Catalogue. `hue` drives the ambient background; `url` launches the game (null = coming soon).
+// Catalogue. `hue` drives the ambient background; `url` launches the game (null = coming soon); `save` is what
+// cloud saves carry (src/sync.js).
 export const GAMES = [
   { id: 'vela-keys', title: 'The Vela Keys (Alpha)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
+    // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).
+    save: { prefix: 'lowtide_', skip: ['lowtide_ludo', 'lowtide_slow'], local: { lowtide_settings: ['quality', 'pixels', 'fps', 'padHDFmt'] } },
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
     icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', logo: 'games/vela-keys/wordmark.svg', logoThe: 'The', fade: '#07090C',
     cards: [

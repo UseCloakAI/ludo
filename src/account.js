@@ -1,6 +1,6 @@
 /* Ludo accounts: the client for the `account` edge function (supabase/functions/account) and the account
    screens. Username + password; email optional (recommended: it's the easy way back in); two security
-   questions as the other way back in. Guests can play, but their saves only live in this browser.
+   questions as the other way back in. Guests can play, but their saves only live in this browser; signed-in saves sync (src/sync.js).
    The screens are one full-screen card, used in the start-up (after controller setup, before the boot) and
    from the home screen (the avatar, or Settings › Users and Accounts). Keys, controller and mouse all work:
    Up / Down move between fields and buttons, Left / Right change a question, Enter goes on, Escape goes back. */
@@ -46,11 +46,12 @@ async function token() {
   if (!session.expires_at || session.expires_at * 1000 - Date.now() < 60e3) await refreshToken();
   return session.access_token;
 }
-export async function call(action, body = {}, authed = false) {
+export async function call(action, body = {}, authed = false, opts = {}) {
   const h = { apikey: KEY, 'Content-Type': 'application/json' };
   if (authed) h.Authorization = 'Bearer ' + await token();
   let r;
-  try { r = await fetch(FN, { method: 'POST', headers: h, body: JSON.stringify({ action, ...body }) }); }
+  const data = JSON.stringify({ action, ...body });
+  try { r = await fetch(FN, { method: 'POST', headers: h, body: data, keepalive: !!opts.keepalive && data.length < 6e4 }); }   // keepalive caps bodies at 64 KB
   catch (e) { throw new Error(navigator.onLine ? 'Couldn’t reach Ludo’s servers. Try again.' : 'You’re offline. Connect to the internet first.'); }
   const j = await r.json().catch(() => ({}));
   if (!r.ok || j.error) { if (r.status === 401 && authed) signOut(); throw new Error(j.error || 'Something went wrong. Try again.'); }

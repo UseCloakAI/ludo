@@ -31,6 +31,8 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const fail = (error: string, status = 400, extra: Record<string, unknown> = {}) => json({ error, ...extra }, status);
 
 const SEVERITIES = ["info", "general", "status", "critical"];
+const SLOT_RE = /^[a-z0-9-]{1,32}$/;
+const SAVE_MAX = 1_000_000;   // bytes of JSON per slot
 const USER_RE = /^[a-z0-9_]{3,16}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const normUser = (u: unknown) => String(u ?? "").trim().toLowerCase();
@@ -198,6 +200,41 @@ Deno.serve(async (req) => {
         }
         const { data: list } = await admin.from("announcements").select("id, severity, title, body, created_at, expires_at, withdrawn").order("created_at", { ascending: false }).limit(20);
         return json({ announcements: list || [] });
+      }
+
+      // ---- signed in: cloud saves (public.saves, written only through ludo_save_put) ----
+      case "saves": case "save": {
+        const user = await caller(req);
+        if (!user) return fail("Sign in again.", 401);
+        if (b.action === "saves") {
+          // every slot's revision; data only for slots whose revision differs from what the client has
+          const have: Record<string, number> = b.have && typeof b.have === "object" ? b.have : {};
+          let q = admin.from("saves").select("slot, rev, device, updated_at").eq("user_id", user.id);
+          if (Array.isArray(b.only) && b.only.length) q = q.in("slot", b.only.map(String).slice(0, 32));
+          const { data: rows, error } = await q;
+          if (error) throw error;
+          const want = (rows || []).filter((r) => have[r.slot] !== r.rev).map((r) => r.slot);
+          const blobs: Record<string, unknown> = {};
+          if (want.length) {
+            const { data: d, error: e2 } = await admin.from("saves").select("slot, data").eq("user_id", user.id).in("slot", want);
+            if (e2) throw e2;
+            (d || []).forEach((r) => { blobs[r.slot] = r.data; });
+          }
+          return json({ saves: (rows || []).map((r) => ({ ...r, data: blobs[r.slot] })) });
+        }
+        const slot = String(b.slot ?? "");
+        if (!SLOT_RE.test(slot)) return fail("That save slot isn’t valid.");
+        if (!b.data || typeof b.data !== "object" || Array.isArray(b.data)) return fail("That save isn’t valid.");
+        if (new TextEncoder().encode(JSON.stringify(b.data)).length > SAVE_MAX) return fail("That save is too big to sync (1 MB at most).", 413);
+        const base = b.force ? null : Math.max(0, Math.floor(Number(b.base) || 0));
+        const { data: r, error }: { data: any; error: any } = await admin.rpc("ludo_save_put", { p_user: user.id, p_slot: slot, p_data: b.data, p_base: base, p_device: String(b.device ?? "").slice(0, 80) }).single();
+        if (error) throw error;
+        if (!r.o_ok) {
+          // the cloud moved on: send its copy back so the player can pick
+          const { data: cur } = await admin.from("saves").select("slot, rev, device, updated_at, data").eq("user_id", user.id).eq("slot", slot).maybeSingle();
+          return json({ conflict: true, save: cur });
+        }
+        return json({ rev: r.o_rev, updated_at: r.o_at });
       }
 
       // ---- signed in ----

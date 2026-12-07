@@ -21,7 +21,8 @@ const ICON = {
 
 const LS = 'ludo.settings';
 export const prefs = Object.assign({ volume: 8, muted: false, clock24: false, reduceMotion: false, ambient: true, menuHaptics: true, noticeHaptics: true, perf: 'auto' }, JSON.parse(localStorage.getItem(LS) || '{}'));
-export const save = () => localStorage.setItem(LS, JSON.stringify(prefs));
+// every save tells cloud sync (src/sync.js) Ludo's settings changed
+export const save = () => { localStorage.setItem(LS, JSON.stringify(prefs)); dispatchEvent(new CustomEvent('ludo-save', { detail: 'ludo' })); };
 
 export function createSettings(ctx) {
   const { el, sfx, toast, paint, dialog, games, apply } = ctx;

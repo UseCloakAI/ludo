@@ -1,7 +1,9 @@
+import { moved as carried } from './migrate.js';   // first: a save carried in the link is written before anything reads storage
 import { GAMES, APPS, GLYPHS } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
 import * as disk from './disk.js';
-import { createSettings, prefs } from './settings.js';
+import { createSettings, prefs, save as savePrefs } from './settings.js';
+import { createSync } from './sync.js';
 import { createShop, GEAR } from './shop.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
@@ -520,7 +522,9 @@ function unmuzzle() {
 let launchTimer;
 function launch(it) {
   if (!playUrl(it)) { sfx.error(); return toast(`${it.title} isn't installed. Download it from the Store.`); }
-  preload(it);
+  // a newer cloud save comes down first (a few seconds at most), then the game loads and reads it
+  let pulled = false;
+  sync.beforePlay(it.id).finally(() => { pulled = true; if (state.launching) preload(it); });
   state.launching = true; document.body.classList.add('launching');
   const fade = $('#fade'); fade.style.background = it.fade || '#000';
   $('#launchArt').innerHTML = art(it).replace('class="art', 'class="art launch-icon');
@@ -532,7 +536,7 @@ function launch(it) {
   // the launch screen stays up until the frame has loaded (at least 900 ms, at most 20 s)
   const ready = () => {
     if (!state.launching) return;
-    if (gframe && !gframe.dataset.loaded && performance.now() - t0 < 20000) { launchTimer = setTimeout(ready, 100); return; }
+    if ((!pulled || (gframe && !gframe.dataset.loaded)) && performance.now() - t0 < 20000) { launchTimer = setTimeout(ready, 100); return; }
     fade.classList.add('on');
     launchTimer = setTimeout(() => {
       state.screen = 'game';
@@ -657,11 +661,13 @@ function enterHome() {
   try { localStorage.setItem('ludo.seen', '1'); } catch (e) {}
   account.refresh();
   if (onHome) { const f = onHome; onHome = null; f(); }
+  setTimeout(() => { sync.incoming(); syncNow(); }, carried.n ? 2400 : 600);   // cloud saves (and a moved save that needs a pick)
 }
 const setup = createSetup({ el: screens.setup, sfx, toast: (m) => toast(m) });
 async function openAccount() {
   moved = true; await acct.run('manage');
   moved = true; settings.render(); paintFocus();
+  syncNow();
 }
 function paintAvatar() {
   const p = account.profile;
@@ -707,6 +713,24 @@ const ctxBase = {
 };
 const settings = createSettings({ ...ctxBase, el: $('#settings') });
 const shop = createShop({ ...ctxBase, el: $('#store') });
+// Cloud saves for signed-in players (src/sync.js)
+const sync = createSync({
+  dialog: (o) => dialog(o), notify: (o) => notify(o),
+  busy: (id) => !!gframe && frameFor === id,                 // never swap a save under a running game
+  applied: (id) => { if (id === 'ludo') { Object.assign(prefs, JSON.parse(localStorage.getItem('ludo.settings') || '{}')); applyPrefs(); settings.render(); } },
+  installed: () => GAMES.filter((g) => disk.installed(g.id)).map((g) => g.id),
+  offer: (ids) => {
+    const gs = ids.map((id) => GAMES.find((g) => g.id === id));
+    notify({ title: 'Your games are in your library', text: `${gs.map((g) => g.title).join(', ')} ${gs.length > 1 ? 'are' : 'is'} ready to download on this computer.`, icon: 'input', open: () => shop.open('store', gs[0]), action: 'to open the Store' });
+  },
+});
+let syncedFor = null;
+function syncNow() {
+  const u = account.signedIn && account.profile.id;
+  if (!u || u === syncedFor || !document.body.classList.contains('lit') || acct.open) return;
+  syncedFor = u; sync.syncAll();
+}
+account.onChange(() => { if (!account.signedIn) syncedFor = null; else syncNow(); });
 gear.addEventListener('click', () => { if (!page()) { sfx.open(); settings.open(); } });
 
 // Dialog: a small card over everything with a title, a line of text and a row of buttons.
@@ -1111,7 +1135,7 @@ function input(key) {
   // on the home screen: ` or the controller's Create / Share (View). Home stays "jump to the start of the row" here.
   if ((key === '`' || key === 'Quick') && !state.launching && !dlg.open) { if (page()) { page().close(); placed = false; ringDirty = true; paintFocus(); } openQuick(); return true; }
   if (!typing && (e.key === 'f' || e.key === 'F')) { return document.fullscreenElement ? document.exitFullscreen() : goFullscreen(); }
-  if (!typing && (e.key === 'm' || e.key === 'M')) { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
+  if (!typing && (e.key === 'm' || e.key === 'M')) { prefs.muted = !prefs.muted; savePrefs(); applyPrefs(); settings.render(); return toast(isMuted() ? 'Sound off' : 'Sound on'); }
   if (state.launching) { if (e.key === 'Escape' || e.key === 'Backspace') { closeLaunch(); sfx.back(); } return true; }
   if (lb.open) return lightboxKey(key);
   if (dlg.open) return dialogKey(key);
@@ -1242,7 +1266,7 @@ const quickItems = () => inGame() ? [
   QFULL(),
 ] : [
   { label: 'Back', icon: 'back', run: () => closeQuick() },
-  { label: isMuted() ? 'Sound On' : 'Sound Off', icon: isMuted() ? 'mute' : 'sound', run: () => { prefs.muted = !prefs.muted; localStorage.setItem('ludo.settings', JSON.stringify(prefs)); applyPrefs(); settings.render(); renderQuick(); } },
+  { label: isMuted() ? 'Sound On' : 'Sound Off', icon: isMuted() ? 'mute' : 'sound', run: () => { prefs.muted = !prefs.muted; savePrefs(); applyPrefs(); settings.render(); renderQuick(); } },
   QFULL(),
   { label: 'Settings', icon: 'gear', run: () => { closeQuick(); sfx.open(); settings.open(); paintFocus(); } },
 ];
@@ -1355,6 +1379,7 @@ function closeQuick() {
 // Close the game and go straight to the home screen (no boot): from the quick menu, or the game's own Quit.
 function closeGame() {
   if (state.screen !== 'game') return;
+  sync.flush();   // the game's save goes up now
   if (quick.open) { hideQuick(); haptic(false); }
   if (document.fullscreenElement === gframe) goFullscreen();
   sfx.close();
@@ -1381,32 +1406,19 @@ addEventListener('message', (e) => {
    ?home (a game's Quit when it was opened outside Ludo): no power screen, setup or boot. Sound starts with
    the first key or click, as browsers require. */
 /* ?migrate=<game>#save=<data>: a game's own web page (or Ludo's retired github.io copy) moving its player to Ludo. The save travels in the
-   fragment (never sent to a server), is written into Ludo's storage, and the game installs straight away. */
+   fragment (never sent to a server); src/migrate.js writes it into Ludo's storage before anything else loads,
+   and the game installs straight away. */
 const Q = new URLSearchParams(location.search);
-function takeSave() {
-  const m = /[#&]save=([^&]+)/.exec(location.hash); if (!m) return 0;
-  try {
-    const b = atob(decodeURIComponent(m[1]).replace(/-/g, '+').replace(/_/g, '/'));
-    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(b, (c) => c.charCodeAt(0))));
-    let n = 0;
-    for (const [k, v] of Object.entries(data)) {
-      if (typeof v !== 'string') continue;
-      if (/^lowtide_/.test(k)) { localStorage.setItem(k, v); n++; }
-      else if (k === 'ludo.settings' && !localStorage.getItem(k)) localStorage.setItem(k, v); // from the retired github.io copy
-    }
-    return n;
-  } catch (e) { console.warn('Ludo: save transfer', e); return -1; }
-}
 if (Q.has('migrate')) {
   const g = GAMES.find((x) => x.id === Q.get('migrate'));
-  const n = takeSave();
+  const n = carried.err ? -1 : carried.n;   // written by migrate.js before start-up
   // New to Ludo: the whole start-up (power on, controller setup, boot), then the welcome on the home screen.
   // Been here before: straight to the home screen.
   history.replaceState(null, '', location.pathname + (firstRun ? '' : '?home'));
   if (g) onHome = async () => {
     await new Promise((r) => setTimeout(r, firstRun ? 1400 : 900));
     notify({ title: n > 0 ? 'Your save moved to Ludo' : n < 0 ? 'Your save couldn’t be moved' : `Welcome to Ludo`,
-      text: n < 0 ? 'Open the game’s page and try again.' : `${g.title} is installing now. It’ll be on your home screen, and it runs offline once it’s in.`, icon: 'input' });
+      text: n < 0 ? 'Open the game’s page and try again.' : `${g.title} is installing now. It’ll be on your home screen, and it runs offline once it’s in.${account.signedIn ? '' : ' Sign in to keep your saves in sync on every computer.'}`, icon: 'input' });
     await diskReady;
     if (disk.supported && !disk.installed(g.id)) { await disk.check(g.id); download(g); }
   };
