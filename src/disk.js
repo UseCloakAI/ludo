@@ -6,10 +6,9 @@
    with its size and sha256. Files are downloaded into a fresh cache for that version, every hash is checked,
    files that didn't change are copied over from the version already installed, and only when all of them
    are in does the install record switch to the new version. An interrupted download leaves the old version
-   untouched; its half-filled cache is cleared on the next start. */
+   untouched and keeps the files it finished (`__partial/<id>` in ludo-meta), so the next try resumes. */
 const META = 'ludo-meta', FONTS = 'ludo-fonts';
 const SCOPE = new URL('./', document.baseURI);
-const PARALLEL = 6;
 
 export const supported = 'serviceWorker' in navigator && 'caches' in window && window.isSecureContext && !!crypto.subtle;
 
@@ -47,8 +46,9 @@ export function init(ids) {
       const r = await mc.match(metaKey(id));
       metas[id] = r ? await r.json() : null;
     }
-    // clear half-finished downloads and versions nothing points at any more
+    // clear versions nothing points at any more (a download in progress or left half-done is kept, to resume)
     const keep = new Set(Object.entries(metas).filter(([, m]) => m).map(([id, m]) => cacheName(id, m)));
+    for (const id of ['ludo', ...ids]) { const r = await mc.match(new URL('__partial/' + id, SCOPE).href); if (r) keep.add((await r.json()).cache); }
     for (const k of await caches.keys()) if (k.startsWith('ludo-') && k !== META && k !== FONTS && !keep.has(k) && !Object.keys(jobs).some((id) => k.startsWith(`ludo-${id}-`))) await caches.delete(k);
     if (reg) await navigator.serviceWorker.ready;
     return !!reg;
@@ -65,22 +65,124 @@ export async function ensureShell() {
 }
 
 /* ---------- checking ---------- */
-const bases = { ludo: SCOPE.href };
-export const setBase = (id, url) => { bases[id] = url; };
+// Each game can be served from more than one of our own hosts (GitHub Pages and a Cloudflare mirror). The
+// first host that answers is used, and remembered, so a network that can't reach one still gets the game.
+const hosts = { ludo: [SCOPE.href] };
+const PREF = 'ludo.hosts';
+const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
+const prefer = (id, h) => { if (pref[id] === h) return; pref[id] = h; try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch {} };
+const order = (id) => { const l = hosts[id] || []; return pref[id] && l.includes(pref[id]) ? [pref[id], ...l.filter((h) => h !== pref[id])] : l; };
+export const setBase = (id, url, mirrors = []) => { hosts[id] = [url, ...mirrors.filter((m) => m !== url)]; };
+export const hostNames = (id) => [...new Set((hosts[id] || []).map((h) => new URL(h).hostname))];
+const checkErr = {};
 export async function check(id) {
   if (!online()) return remotes[id] || null;
-  try {
-    const r = await fetch(new URL('ludo.json?t=' + Date.now(), bases[id]).href, { cache: 'no-store' });
-    if (!r.ok) throw new Error(r.status);
-    remotes[id] = await r.json();
-  } catch (e) { console.warn(`Ludo: couldn't check ${id}`, e); }
+  let err = null;
+  for (const h of order(id)) {
+    try {
+      const r = await fetch(new URL('ludo.json?t=' + Date.now(), h).href, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
+      if (!r.ok) throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+      remotes[id] = await r.json(); prefer(id, h); err = null; break;
+    } catch (e) { err = e; console.warn(`Ludo: couldn't check ${id} on ${new URL(h).hostname}`, e); }
+  }
+  checkErr[id] = err;
   emit(id);
   return remotes[id] || null;
 }
 
 /* ---------- installing ---------- */
+// Downloads are built for flaky networks (school wifi, filtering proxies): every request has a stall timeout,
+// big files come in ranged chunks so a dropped connection resumes where it stopped, each file is retried with
+// backoff across every host, and a half-done install survives a reload. When it still fails, the error names
+// the file, the reason and the hosts, so the player (or their IT) knows what to allow.
+const PARALLEL = 4;
+const CHUNK = 2 << 20;            // files over 2 chunks come in 2 MB ranges
+const STALL = 20000;              // no bytes for this long = the connection is stuck
+const TRIES = 6;
+const partialKey = (id) => new URL('__partial/' + id, SCOPE).href;
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 export const fmtSize = (b) => b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(b >= 1e8 ? 0 : 1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB';
+const sleep = (ms, signal) => new Promise((ok, no) => { const t = setTimeout(ok, ms); signal.addEventListener('abort', () => (clearTimeout(t), no(new Error('cancelled'))), { once: true }); });
+const fail = (kind, extra) => Object.assign(new Error(kind), { kind, ...extra });
+
+// One request for bytes [start, end) of a file. Calls take(bytes) as they arrive; throws on a stall.
+async function fetchPart(url, start, end, size, signal, take) {
+  const ab = new AbortController(), stop = () => ab.abort();
+  signal.addEventListener('abort', stop, { once: true });
+  let stalled = false, timer;
+  const arm = () => { clearTimeout(timer); timer = setTimeout(() => { stalled = true; ab.abort(); }, STALL); };
+  const ranged = start > 0 || end < size;
+  try {
+    arm();
+    const res = await fetch(url, { cache: 'no-store', signal: ab.signal, headers: ranged ? { Range: `bytes=${start}-${end - 1}` } : {} });
+    if (!res.ok) throw fail('http', { status: res.status });
+    const whole = res.status !== 206;              // a host or proxy that ignores Range sends the whole file
+    if (ranged && !whole && !/^bytes \d/.test(res.headers.get('Content-Range') || 'bytes 0')) throw fail('altered');
+    const rd = res.body.getReader(), type = res.headers.get('Content-Type') || '';
+    take(null, whole, type);
+    let n = 0;
+    for (;;) { const { done, value } = await rd.read(); if (done) break; arm(); n += value.length; take(value); }
+    // a whole response that ends early and cleanly is something else standing in for the file (a filter's page)
+    if (whole && n < size && /html/i.test(type)) throw fail('altered', { html: true });
+  } catch (e) {
+    if (signal.aborted) throw new Error('cancelled');
+    if (stalled) throw fail('stall');
+    throw e.kind ? e : fail('net', { cause: e });
+  } finally { clearTimeout(timer); signal.removeEventListener('abort', stop); ab.abort(); }
+}
+
+// Fetch one file with retries across hosts; resumes from the bytes already in hand. Returns a verified Blob.
+async function getFile(id, p, size, hash, jb, signal) {
+  const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12);  // ?h= skips stale CDN copies
+  let parts = [], got = 0, type = '', last = null;
+  const reset = () => { jb.done -= got; parts = []; got = 0; };
+  for (let a = 0; a < TRIES; a++) {
+    const list = order(id), host = list[a % list.length];
+    try {
+      while (got < size) {
+        const end = size > CHUNK * 2 ? Math.min(size, got + CHUNK) : size;
+        const before = got;
+        await fetchPart(new URL(path, host).href, got, end, size, signal, (v, whole, ct) => {
+          if (!v) { if (whole && got) reset(); if (ct) type = ct; return; }
+          if (got + v.length > size) throw fail('altered');
+          parts.push(v); got += v.length; jb.done += v.length; jb.tick();
+        });
+        if (got === before) throw fail('short');
+      }
+      const blob = new Blob(parts);
+      if (hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) === hash) { jb.retry = false; prefer(id, host); return { blob, type }; }
+      reset(); throw fail('altered', { html: /html/i.test(type) && !/\.html?$/.test(p) });
+    } catch (e) {
+      if (e.message === 'cancelled') throw e;
+      if (e.kind === 'altered' && got) reset();      // what came in isn't the file: start it over
+      last = { ...e, kind: e.kind || 'net', host: new URL(host).hostname };
+      // missing everywhere, or a block page from every host: no point retrying
+      if (a >= list.length - 1 && (e.kind === 'http' && e.status === 404 || e.html)) break;
+    }
+    jb.retry = true; jb.tick(true);
+    await sleep(Math.min(16000, 1000 * 2 ** a) * (0.75 + Math.random() / 2), signal);
+  }
+  throw Object.assign(fail(last.kind), last, { file: p });
+}
+
+// What went wrong, in words for the player: { title, text }.
+export function describe(id, e) {
+  const names = hostNames(id).join(' and ');
+  const allow = `If you’re on a school or work network, it may be blocking this. Ask IT to allow ${names}.`;
+  const f = e.file ? `“${e.file.split('/').pop()}”` : 'A file';
+  if (e.kind === 'space' || /quota/i.test(e.name + e.message)) return { title: 'Not enough space', text: `This needs ${e.need ? fmtSize(e.need) : 'more space'} free on this computer. Delete something in Settings › Storage and try again.` };
+  if (e.message === 'unavailable') return { title: 'Couldn’t reach the download server', text: `Ludo couldn’t connect to ${names}. ${allow}` };
+  const why = {
+    stall: 'the connection stopped sending data',
+    net: `the connection to ${e.host || names} was cut off or refused`,
+    short: 'the download kept ending early',
+    altered: e.html ? 'a web page came back instead of the file (often a network filter’s block page)' : 'it arrived damaged or changed on the way',
+    http: e.status === 404 ? 'it’s missing on the server (the game may be mid-update, try again in a few minutes)'
+      : [401, 403, 407, 451].includes(e.status) ? `the network refused it (HTTP ${e.status})` : `the server answered HTTP ${e.status}`,
+  }[e.kind] || e.message;
+  const blocked = e.kind !== 'http' || e.status !== 404;
+  return { title: 'Download didn’t finish', text: `${f} couldn’t download: ${why}. Everything else is saved, so trying again picks up where it stopped.${blocked ? ' ' + allow : ''}` };
+}
 
 export async function install(id, { quiet } = {}) {
   if (jobs[id]) return;
@@ -88,12 +190,20 @@ export async function install(id, { quiet } = {}) {
   if (!m) throw new Error('unavailable');
   if (metas[id] && metas[id].version === m.version) return;
   if (!online()) throw new Error('offline');
+  const mc = await caches.open(META);
   const old = metas[id], oldCache = old && await caches.open(cacheName(id, old));
-  const name = newCache(id, m), c = await caches.open(name);
+  const name = newCache(id, m);
+  // a half-done download of another build is dropped; one of this build carries on
+  const part = await mc.match(partialKey(id)).then((r) => r && r.json()).catch(() => null);
+  if (part && part.cache !== name) await caches.delete(part.cache);
+  await mc.put(partialKey(id), new Response(JSON.stringify({ cache: name }), { headers: { 'Content-Type': 'application/json' } }));
+  const c = await caches.open(name);
   const entries = Object.entries(m.files);
   const ab = new AbortController();
-  const jb = jobs[id] = { done: 0, total: 0, phase: 'download', abort: () => ab.abort(), quiet };
-  const pre = prefix(id), base = bases[id];
+  let last = 0;
+  const jb = jobs[id] = { done: 0, total: 0, phase: 'download', retry: false, abort: () => ab.abort('cancel'), quiet,
+    tick: (now) => { const t = performance.now(); if (now || t - last > 120) { last = t; emit(id); } } };
+  const pre = prefix(id);
   // only what changed is downloaded
   const todo = [];
   for (const [p, [size, hash]] of entries) {
@@ -105,40 +215,33 @@ export async function install(id, { quiet } = {}) {
   emit(id);
   if (!quiet && navigator.storage?.persist) navigator.storage.persist().catch(() => {});
   try {
-    let i = 0, tick = 0;
+    const est = navigator.storage?.estimate ? await navigator.storage.estimate().catch(() => ({})) : {};
+    if (est.quota && est.quota - est.usage < jb.total * 1.05) throw fail('space', { need: jb.total });
+    todo.sort((a, b) => b[1] - a[1]);                // big files first, so the tail isn't one long file
+    let i = 0;
     const worker = async () => {
-      while (i < todo.length) {
+      while (i < todo.length && !ab.signal.aborted) {
         const [p, size, hash] = todo[i++];
-        // the hash in the query gets a fresh copy past any CDN cache still holding the old file
-        const res = await fetch(new URL(p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12), base).href, { cache: 'no-store', signal: ab.signal });
-        if (!res.ok) throw new Error(`${p}: HTTP ${res.status}`);
-        const rd = res.body.getReader(), parts = [];
-        let got = 0;
-        for (;;) {
-          const { done, value } = await rd.read(); if (done) break;
-          parts.push(value); got += value.length; jb.done += value.length;
-          const t = performance.now(); if (t - tick > 120) { tick = t; emit(id); }
-        }
-        const blob = new Blob(parts);
-        if (hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) !== hash) throw new Error(`${p} didn't match its checksum (the update may have changed mid-download)`);
-        jb.done += size - got;
-        await c.put(pre + p, new Response(blob, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream', 'Content-Length': String(blob.size) } }));
+        const { blob, type } = await getFile(id, p, size, hash, jb, ab.signal);
+        await c.put(pre + p, new Response(blob, { headers: { 'Content-Type': type || 'application/octet-stream', 'Content-Length': String(blob.size) } }))
+          .catch((e) => { throw /quota/i.test(e.name + e.message) ? fail('space', { need: jb.total - jb.done }) : e; });
       }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     if (id === 'ludo') await cacheFonts();
     // switch: write the install record, tell the service worker, drop the old version
     jb.phase = 'finish'; emit(id);
-    await (await caches.open(META)).put(metaKey(id), new Response(JSON.stringify({ ...m, cache: name }), { headers: { 'Content-Type': 'application/json' } }));
+    await mc.put(metaKey(id), new Response(JSON.stringify({ ...m, cache: name }), { headers: { 'Content-Type': 'application/json' } }));
+    await mc.delete(partialKey(id));
     metas[id] = { ...m, cache: name };
     navigator.serviceWorker.controller?.postMessage({ type: 'meta-changed' });
     (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'meta-changed' });
     if (old && cacheName(id, old) !== name) await caches.delete(cacheName(id, old));
   } catch (e) {
-    const cancelled = ab.signal.aborted;
+    const cancelled = ab.signal.reason === 'cancel';
     ab.abort();                                    // stop the other downloads
-    if (cancelled) { await caches.delete(name); e = new Error('cancelled'); }
-    throw e;
+    if (cancelled) { await caches.delete(name); await mc.delete(partialKey(id)); e = new Error('cancelled'); }
+    throw e;                                       // otherwise the finished files stay, and the next try resumes
   } finally {
     delete jobs[id]; emit(id);
   }
@@ -159,10 +262,10 @@ export async function remove(id) {
 async function cacheFonts() {
   const link = document.querySelector('link[href*="fonts.googleapis.com/css"]'); if (!link) return;
   try {
-    const c = await caches.open(FONTS);
-    const css = await fetch(link.href); await c.put(link.href, css.clone());
+    const c = await caches.open(FONTS), signal = AbortSignal.timeout(20000);   // a blocked font host never holds up an install
+    const css = await fetch(link.href, { signal }); await c.put(link.href, css.clone());
     const urls = [...(await css.text()).matchAll(/url\((https:[^)]+)\)/g)].map((x) => x[1]);
-    await Promise.all(urls.map(async (u) => { if (!(await c.match(u))) { const r = await fetch(u, { mode: 'cors' }); if (r.ok) await c.put(u, r); } }));
+    await Promise.all(urls.map(async (u) => { if (!(await c.match(u))) { const r = await fetch(u, { mode: 'cors', signal }); if (r.ok) await c.put(u, r); } }));
   } catch (e) { console.warn('Ludo: fonts not cached', e); }
 }
 

@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Fixed: game downloads no longer get stuck at 99% on slow or filtered networks like school wifi. Stalled files retry and resume, big files download in pieces, and The Vela Keys can now download from a second server. If a network blocks a download, Ludo tells you which file failed and which address to ask IT to allow."
+    ]
   },
   "releases": [
     {
