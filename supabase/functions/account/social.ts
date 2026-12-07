@@ -14,7 +14,10 @@ const DM = ["everyone", "known", "nobody"];
 const LIMITS: Record<string, [number, number]> = {
   "msg-min": [15, 60], "msg-day": [400, 86400], "new-day": [20, 86400],
   "snap-day": [30, 86400], "search-min": [30, 60], "report-day": [10, 86400], "block-min": [20, 60],
+  "play-min": [6, 60],
 };
+const ONLINE_MS = 5 * 60e3;            // seen this recently = online (the client polls every 3 minutes)
+const PLAY_MAX = 360;                  // seconds one play-time report can add (the client reports every 5 minutes)
 
 type Ctx = {
   admin: SupabaseClient; url: string; service: string; userId: string; isAdmin: () => Promise<boolean>;
@@ -138,14 +141,14 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       });
       const list = [...convo.values()].slice(0, 60);
       const nm = await names([...list.map((x) => x.other), ...mine]);
-      const { data: p } = await admin.from("profiles").select("social_find, social_dm").eq("id", me).single();
+      const { data: p } = await admin.from("profiles").select("social_find, social_dm, social_online").eq("id", me).single();
       const { count: active } = await admin.from("snaps").select("id", { count: "exact", head: true }).eq("sender", me).gt("expires_at", new Date().toISOString())
         .or(`state.eq.sent,and(state.eq.pending,created_at.gt.${new Date(Date.now() - 15 * 60e3).toISOString()})`);
       const m = await muted();
       return json({
         conversations: list.filter((x) => nm.has(x.other)).map((x) => ({ user: nm.get(x.other), last: x.last, unread: x.unread })),
         blocked: [...mine].filter((id) => nm.has(id)).map((id) => nm.get(id)),
-        prefs: { find: p?.social_find ?? true, dm: p?.social_dm ?? "everyone" },
+        prefs: { find: p?.social_find ?? true, dm: p?.social_dm ?? "everyone", online: p?.social_online ?? true },
         snaps: { active: active || 0, max: SNAP_ACTIVE, max_bytes: SNAP_MAX },
         muted: m ? mutedMsg(m) : null,
         admin: await c.isAdmin(),
@@ -153,6 +156,7 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
     }
 
     case "social-unread": {
+      await admin.from("profiles").update({ last_seen: new Date().toISOString() }).eq("id", me);   // presence
       const { mine, theirs } = await blocks();
       const { data } = await admin.from("dm_messages").select("sender").eq("recipient", me).is("read_at", null).eq("removed", false).order("id", { ascending: false }).limit(200);
       const ok = (data || []).filter((r) => !mine.has(r.sender) && !theirs.has(r.sender));
@@ -311,9 +315,51 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       const patch: Record<string, unknown> = {};
       if (typeof b.find === "boolean") patch.social_find = b.find;
       if (DM.includes(b.dm)) patch.social_dm = b.dm;
+      if (typeof b.online === "boolean") patch.social_online = b.online;
       if (Object.keys(patch).length) await admin.from("profiles").update(patch).eq("id", me);
-      const { data: p } = await admin.from("profiles").select("social_find, social_dm").eq("id", me).single();
-      return json({ prefs: { find: p!.social_find, dm: p!.social_dm } });
+      const { data: p } = await admin.from("profiles").select("social_find, social_dm, social_online").eq("id", me).single();
+      return json({ prefs: { find: p!.social_find, dm: p!.social_dm, online: p!.social_online } });
+    }
+
+    // ---- profile: stats, play time, friends (players you've messaged both ways) and who's online ----
+    case "profile": {
+      const now = new Date();
+      await admin.from("profiles").update({ last_seen: now.toISOString() }).eq("id", me);
+      const { mine, theirs } = await blocks();
+      const [{ data: out }, { data: inn }, sent, snaps, saves, { data: play }, { data: p }] = await Promise.all([
+        admin.from("dm_messages").select("recipient").eq("sender", me).eq("removed", false).order("id", { ascending: false }).limit(1000),
+        admin.from("dm_messages").select("sender").eq("recipient", me).eq("removed", false).order("id", { ascending: false }).limit(1000),
+        admin.from("dm_messages").select("id", { count: "exact", head: true }).eq("sender", me),
+        admin.from("snaps").select("id", { count: "exact", head: true }).eq("sender", me).neq("state", "pending"),
+        admin.from("saves").select("slot", { count: "exact", head: true }).eq("user_id", me),
+        admin.from("playtime").select("game, seconds, plays, last_played").eq("user_id", me).order("last_played", { ascending: false }).limit(50),
+        admin.from("profiles").select("created_at, social_online").eq("id", me).single(),
+      ]);
+      const to = new Set((out || []).map((r) => r.recipient)), from = new Set((inn || []).map((r) => r.sender));
+      const ids = [...to].filter((id) => from.has(id) && !mine.has(id) && !theirs.has(id)).slice(0, 100);
+      const { data: fr } = ids.length ? await admin.from("profiles").select("username, display_name, last_seen, social_online").in("id", ids) : { data: [] };
+      const friends = (fr || []).map((f) => {
+        const seen = f.social_online && f.last_seen ? f.last_seen : null;
+        return { username: f.username, display_name: f.display_name, online: !!seen && now.getTime() - new Date(seen).getTime() < ONLINE_MS, last_seen: seen };
+      }).sort((a, b) => (+b.online - +a.online) || String(b.last_seen || "").localeCompare(String(a.last_seen || "")) || a.username.localeCompare(b.username));
+      return json({
+        since: p?.created_at || null,
+        prefs: { online: p?.social_online ?? true },
+        stats: { messages: sent.count || 0, snaps: snaps.count || 0, saves: saves.count || 0, friends: friends.length, chats: new Set([...to, ...from]).size },
+        games: play || [],
+        friends,
+      });
+    }
+
+    // ---- play time: the shell reports seconds played (each report clamped, rate-limited) ----
+    case "played": {
+      const game = String(b.game ?? "");
+      if (!/^[a-z0-9-]{1,32}$/.test(game)) return fail("Bad game.");
+      const secs = Math.max(0, Math.min(PLAY_MAX, Math.floor(Number(b.seconds) || 0)));
+      if (!secs && !b.start) return json({ ok: true });
+      if (!(await rate("play-min"))) return slow();
+      await admin.rpc("ludo_playtime_add", { p_user: me, p_game: game, p_secs: secs, p_play: !!b.start });
+      return json({ ok: true });
     }
 
     // ---- admins only (checked here against ludo_private.admins) ----

@@ -6,6 +6,8 @@ import { createSettings, prefs, save as savePrefs } from './settings.js';
 import { createSync } from './sync.js';
 import { createShop, GEAR } from './shop.js';
 import { createSocial } from './social.js';
+import { createProfile } from './profile.js';
+import { playtime } from './playtime.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
@@ -540,7 +542,7 @@ function launch(it) {
     if ((!pulled || (gframe && !gframe.dataset.loaded)) && performance.now() - t0 < 20000) { launchTimer = setTimeout(ready, 100); return; }
     fade.classList.add('on');
     launchTimer = setTimeout(() => {
-      state.screen = 'game';
+      state.screen = 'game'; playtime.start(it.id);
       document.body.classList.add('ingame'); unmuzzle();
       try { const gate = gframe.contentDocument && gframe.contentDocument.getElementById('gate'); if (gate) { gate.click(); started = true; } } catch (e) {}
       gframe.classList.add('on'); gframe.dataset.started = '1'; gframe.focus();
@@ -668,7 +670,9 @@ function enterHome() {
   setTimeout(() => { sync.incoming(); syncNow(); }, carried.n ? 2400 : 600);   // cloud saves (and a moved save that needs a pick)
 }
 const setup = createSetup({ el: screens.setup, sfx, toast: (m) => toast(m) });
+// signed in: the profile page; signed out: the account card (sign in or create)
 async function openAccount() {
+  if (account.signedIn && state.screen === 'home') { shop.close(); settings.close(); social.close(); profile.open(); paintFocus(); return; }
   moved = true; await acct.run('manage');
   moved = true; settings.render(); paintFocus();
   syncNow();
@@ -685,8 +689,8 @@ avatar.addEventListener('click', () => { if (!page() && !dlg.open && !acct.open)
 screens.power.addEventListener('click', (e) => { if (!e.target.closest('#powerBtn')) powerOn(); });
 
 /* ---------- Pages (Settings, Store), dialogs, installs ---------- */
-const page = () => settings.isOpen ? settings : shop.isOpen ? shop : social && social.isOpen ? social : null;
-let social = null;
+const page = () => settings.isOpen ? settings : shop.isOpen ? shop : social && social.isOpen ? social : profile && profile.isOpen ? profile : null;
+let social = null, profile = null;
 const mv = {
   dir: (x, y) => { moveDir = { x, y }; moved = true; },
   bump: (x, y) => { sfx.bump(x || 0); nudge(x, y); return true; },
@@ -707,9 +711,9 @@ const ctxBase = {
   refresh: () => refresh(),
   remove: (g) => remove(g), download: (g) => download(g),
   play: (g) => { shop.isOpen && shop.close(); launch(g); },
-  openStore: (g) => { settings.close(); shop.open('store', g); },
+  openStore: (g) => { settings.close(); profile && profile.close(true); shop.open('store', g); },
   openSettings: (path) => { shop.close(); settings.open(path); paintFocus(); },
-  openSocial: () => { shop.close(); settings.close(); social.open(); paintFocus(); },
+  openSocial: (view, chat) => { shop.close(); settings.close(); profile.close(true); social.open(view, chat); paintFocus(); },
   settingsCatalog: () => settings.catalog(),
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
@@ -722,6 +726,10 @@ const shop = createShop({ ...ctxBase, el: $('#store') });
 // Social: search players, chat, disappearing snaps (src/social.js). The unread count badges the top-bar icon and the Apps tile.
 social = createSocial({ ...ctxBase, el: $('#social'), notify: (o) => notify({ icon: 'social', ...o }), via: () => via,
   badge: (n) => { socialBtn.classList.toggle('badge', n > 0); socialBtn.title = n ? `Social (${n} unread)` : 'Social'; row.querySelector('.tile[data-id="social"]')?.classList.toggle('upd', n > 0); } });
+// Profile: stats, play time, friends and account options (src/profile.js). Its forms are the account card over it.
+profile = createProfile({ ...ctxBase, el: $('#profile'),
+  form: async (sub) => { moved = true; await acct.run('page', sub); moved = true; paintFocus(); },
+  signIn: async () => { await acct.run('manage'); moved = true; if (profile.isOpen) profile.open(); paintFocus(); syncNow(); } });
 // Cloud saves for signed-in players (src/sync.js)
 const sync = createSync({
   dialog: (o) => dialog(o), notify: (o) => notify(o),
@@ -941,7 +949,7 @@ addEventListener('pointermove', (e) => {
 addEventListener('pointerdown', () => { if (live()) setMouse(true); }, true);
 
 // hover: a light tick, once per item
-const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back';
+const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back, .pf-item';
 document.addEventListener('pointerover', (e) => {
   if (!mouseMode || !live()) return;
   const el = e.target.closest(HOVER);
@@ -1390,6 +1398,7 @@ function closeQuick() {
 function closeGame() {
   if (state.screen !== 'game') return;
   sync.flush();   // the game's save goes up now
+  playtime.stop();
   if (quick.open) { hideQuick(); haptic(false); }
   if (document.fullscreenElement === gframe) goFullscreen();
   sfx.close();
