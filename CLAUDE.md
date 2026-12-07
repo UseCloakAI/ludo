@@ -14,6 +14,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |
 | `src/setup.js`, `src/dualsense.js` | Controller setup flow; DualSense WebHID extras |
 | `src/account.js` | Accounts client → Supabase edge fn `supabase/functions/account/index.ts`; schema in `supabase/migrations/` |
+| `src/social.js` | Social page (Chats / Find / Privacy / admin Reports, camera snaps). Server side: `supabase/functions/account/social.ts` (all limits, blocks, mutes enforced there); tables `dm_messages`, `snaps`, `social_*`, bucket `snaps` |
 | `src/sync.js`, `src/savedata.js`, `src/migrate.js` | Cloud saves (slots = Ludo settings + each game's `save` keys in games.js; table `public.saves`, actions `saves`/`save`); `?migrate` save handoff, imported first by app.js |
 | `src/disk.js`, `sw.js` | Offline installs: download a game's `ludo.json` (files + sha256), verify, switch atomically; SW serves from Cache Storage |
 | `src/sfx.js`, `src/ps5audio.js` | UI sounds, synthesized live (no audio files). `ps5audio.js` is a self-contained engine; rarely needs reading |

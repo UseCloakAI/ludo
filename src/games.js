@@ -18,7 +18,7 @@ export const GAMES = [
 
 // Apps (was Media). None yet: the tab shows a single "No apps for now" placeholder.
 export const APPS = [
-  { id: 'noapps', empty: true, title: 'No apps for now', genre: 'Apps', blurb: 'Apps for Ludo will show up here once they’re available.', hue: [228, 262], glyph: 'apps', cards: [] },
+  { id: 'social', title: 'Social', genre: 'Messages and snaps', blurb: 'Find friends by username, chat, and send snaps from your camera that disappear once they’re opened.', hue: [190, 250], glyph: 'social', cards: [] },
 ];
 
 // Simple original glyphs for tile art (100x100 viewBox).
@@ -30,6 +30,7 @@ export const GLYPHS = {
   ledger: '<rect x="28" y="22" width="44" height="56" rx="6" fill="none" stroke="#fff" stroke-width="4"/><path d="M38 38 H62 M38 50 H62 M38 62 H52" stroke="#e7b6ff" stroke-width="4" stroke-linecap="round"/>',
   pale: '<circle cx="50" cy="52" r="6" fill="#fff"/><path d="M36 38 a20 20 0 0 0 0 28 M64 38 a20 20 0 0 1 0 28 M26 28 a34 34 0 0 0 0 48 M74 28 a34 34 0 0 1 0 48" stroke="#fff" stroke-width="4" fill="none" stroke-linecap="round" opacity=".8"/>',
   hush: '<path d="M50 20 V62" stroke="#fff" stroke-width="7" stroke-linecap="round"/><circle cx="50" cy="78" r="4" fill="#fff"/><path d="M22 50 h10 M68 50 h10" stroke="#ffd27a" stroke-width="4" stroke-linecap="round"/>',
+  social: '<path d="M22 28h44a6 6 0 0 1 6 6v22a6 6 0 0 1-6 6H44l-12 10v-10h-10a6 6 0 0 1-6-6V34a6 6 0 0 1 6-6z" fill="#fff" opacity=".95"/><circle cx="34" cy="45" r="3.5" fill="#1d4f8f"/><circle cx="44" cy="45" r="3.5" fill="#1d4f8f"/><circle cx="54" cy="45" r="3.5" fill="#1d4f8f"/>',
   apps: '<g fill="none" stroke="#fff" stroke-width="4" opacity=".55"><rect x="26" y="26" width="20" height="20" rx="5"/><rect x="54" y="26" width="20" height="20" rx="5"/><rect x="26" y="54" width="20" height="20" rx="5"/><rect x="54" y="54" width="20" height="20" rx="5" stroke-dasharray="5 5"/></g>',
   music: '<path d="M40 70 V30 L70 24 V64" stroke="#fff" stroke-width="5" fill="none" stroke-linejoin="round"/><circle cx="34" cy="70" r="8" fill="#fff"/><circle cx="64" cy="64" r="8" fill="#fff"/>',
   clips: '<rect x="20" y="30" width="60" height="42" rx="8" fill="none" stroke="#fff" stroke-width="5"/><circle cx="50" cy="51" r="10" fill="#fff"/>',

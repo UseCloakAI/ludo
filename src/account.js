@@ -58,6 +58,15 @@ export async function call(action, body = {}, authed = false, opts = {}) {
   return keep(j);
 }
 
+// For responses that aren't JSON (a snap's image): the raw Response, errors thrown like call()
+export async function callRaw(action, body = {}) {
+  let r;
+  try { r = await fetch(FN, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json', Authorization: 'Bearer ' + await token() }, body: JSON.stringify({ action, ...body }) }); }
+  catch (e) { throw new Error(navigator.onLine ? 'Couldn’t reach Ludo’s servers. Try again.' : 'You’re offline. Connect to the internet first.'); }
+  if (!r.ok) { const j = await r.json().catch(() => ({})); if (r.status === 401) signOut(); throw new Error(j.error || 'Something went wrong. Try again.'); }
+  return r;
+}
+
 export const account = {
   get profile() { return profile; },
   get signedIn() { return !!(session && profile); },

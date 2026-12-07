@@ -5,6 +5,7 @@ import * as disk from './disk.js';
 import { createSettings, prefs, save as savePrefs } from './settings.js';
 import { createSync } from './sync.js';
 import { createShop, GEAR } from './shop.js';
+import { createSocial } from './social.js';
 import { createAccount, account } from './account.js';
 import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
@@ -16,7 +17,7 @@ const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
-const gear = $('#gear'), search = $('#search'), avatar = $('#avatar'), top = [...tabs, search, gear, avatar];   // the top bar: Games, Apps, then Search, Settings and your account (as on PS5)
+const gear = $('#gear'), search = $('#search'), socialBtn = $('#socialBtn'), avatar = $('#avatar'), top = [...tabs, search, socialBtn, gear, avatar];   // the top bar: Games, Apps, then Search, Social, Settings and your account
 const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a) });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
@@ -191,7 +192,7 @@ function tileState() {
     const id = t.dataset.id, j = disk.job(id);
     t.classList.toggle('dl', !!j);
     if (j) t.querySelector('.tprog i').style.width = (j.total ? j.done / j.total * 100 : 0) + '%';
-    t.classList.toggle('upd', disk.hasUpdate(id));
+    t.classList.toggle('upd', disk.hasUpdate(id) || (id === 'social' && !!social && social.unread > 0));
   });
 }
 
@@ -250,7 +251,7 @@ function select(i, quiet) {
 // Hero buttons for the focused item: Play / Update / Downloading n% / Open, then •••
 function actionsFor(it) {
   if (it.empty) return [];
-  if (it.id === 'store' || it.id === 'library') return [{ act: 'open', label: 'Open' }];
+  if (it.id === 'store' || it.id === 'library' || it.id === 'social') return [{ act: 'open', label: 'Open' }];
   if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
   const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
   if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
@@ -578,12 +579,14 @@ function activate() {
   if (state.zone === 'row') {
     if (it.id === 'store') { sfx.select(); return shop.open('store'); }
     if (it.id === 'library') { sfx.select(); return shop.open('library'); }
+    if (it.id === 'social') { sfx.open(); return social.open(); }
     if (it.empty) { sfx.bump(0); return nudge(0, 0); }
     sfx.select(); state.zone = 'actions'; state.act = 0; return paintFocus();
   }
   if (state.zone === 'tabs') {
     if (top[state.tabFocus] === gear) { sfx.open(); return settings.open(); }
     if (top[state.tabFocus] === search) { sfx.open(); return shop.open('search'); }
+    if (top[state.tabFocus] === socialBtn) { sfx.open(); return social.open(); }
     if (top[state.tabFocus] === avatar) { sfx.open(); return openAccount(); }
     sfx.tab(); switchTab(tabs[state.tabFocus].dataset.tab); state.zone = 'row'; return paintFocus();
   }
@@ -600,6 +603,7 @@ function activate() {
     sfx.select();
     if (it.id === 'store') return shop.open('store');
     if (it.id === 'library') return shop.open('library');
+    if (it.id === 'social') return social.open();
     if (it.url) return launch(it);
     return dialog({ title: it.title, text: it.blurb || '', buttons: [{ label: 'OK' }] });
   }
@@ -681,7 +685,8 @@ avatar.addEventListener('click', () => { if (!page() && !dlg.open && !acct.open)
 screens.power.addEventListener('click', (e) => { if (!e.target.closest('#powerBtn')) powerOn(); });
 
 /* ---------- Pages (Settings, Store), dialogs, installs ---------- */
-const page = () => settings.isOpen ? settings : shop.isOpen ? shop : null;
+const page = () => settings.isOpen ? settings : shop.isOpen ? shop : social && social.isOpen ? social : null;
+let social = null;
 const mv = {
   dir: (x, y) => { moveDir = { x, y }; moved = true; },
   bump: (x, y) => { sfx.bump(x || 0); nudge(x, y); return true; },
@@ -704,6 +709,7 @@ const ctxBase = {
   play: (g) => { shop.isOpen && shop.close(); launch(g); },
   openStore: (g) => { settings.close(); shop.open('store', g); },
   openSettings: (path) => { shop.close(); settings.open(path); paintFocus(); },
+  openSocial: () => { shop.close(); settings.close(); social.open(); paintFocus(); },
   settingsCatalog: () => settings.catalog(),
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
@@ -713,6 +719,9 @@ const ctxBase = {
 };
 const settings = createSettings({ ...ctxBase, el: $('#settings') });
 const shop = createShop({ ...ctxBase, el: $('#store') });
+// Social: search players, chat, disappearing snaps (src/social.js). The unread count badges the top-bar icon and the Apps tile.
+social = createSocial({ ...ctxBase, el: $('#social'), notify: (o) => notify({ icon: 'social', ...o }), via: () => via,
+  badge: (n) => { socialBtn.classList.toggle('badge', n > 0); socialBtn.title = n ? `Social (${n} unread)` : 'Social'; row.querySelector('.tile[data-id="social"]')?.classList.toggle('upd', n > 0); } });
 // Cloud saves for signed-in players (src/sync.js)
 const sync = createSync({
   dialog: (o) => dialog(o), notify: (o) => notify(o),
@@ -973,6 +982,7 @@ function recommendInput() {
 const NOTE_ICONS = {
   input: '<svg viewBox="0 0 48 48"><path d="M15 15h18a8 8 0 0 1 7.7 5.8l2.6 9.4a4.6 4.6 0 0 1-7.9 4.3L31 30H17l-4.4 4.5a4.6 4.6 0 0 1-7.9-4.3l2.6-9.4A8 8 0 0 1 15 15z"/><path d="M15 20v6M12 23h6"/><circle cx="32" cy="20.5" r="1.6" class="f"/><circle cx="36" cy="24.5" r="1.6" class="f"/></svg>',
 };
+NOTE_ICONS.social = '<svg viewBox="0 0 48 48"><path d="M10 13h28a3 3 0 0 1 3 3v15a3 3 0 0 1-3 3H22l-8 6v-6h-4a3 3 0 0 1-3-3V16a3 3 0 0 1 3-3z"/></svg>';
 NOTE_ICONS.update = '<svg viewBox="0 0 48 48"><path d="M24 9v20M16 21l8 8 8-8"/><path d="M11 31v4a4 4 0 0 0 4 4h18a4 4 0 0 0 4-4v-4"/></svg>';
 
 /* Notices queue up (Ludo and a game can both have updated) and each stays 8 s (12 s with something to open).

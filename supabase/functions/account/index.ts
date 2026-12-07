@@ -6,6 +6,7 @@
 // Security answers are bcrypt hashes in a schema the API can't reach; only the ludo_* SQL functions (service
 // role only) read them. Wrong passwords and wrong answers lock the username for a while.
 import { createClient } from "npm:@supabase/supabase-js@2";
+import { social, dropUserSnaps } from "./social.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -237,6 +238,18 @@ Deno.serve(async (req) => {
         return json({ rev: r.o_rev, updated_at: r.o_at });
       }
 
+      // ---- signed in: social (search, messages, snaps, block / report; admins: moderation) — see social.ts ----
+      case "social": case "social-unread": case "social-search": case "social-thread": case "social-send":
+      case "snap-start": case "snap-done": case "snap-cancel": case "snap-open":
+      case "social-block": case "social-report": case "social-prefs":
+      case "mod-reports": case "mod-act": case "mod-snap": {
+        const user = await caller(req);
+        if (!user) return fail("Sign in again.", 401);
+        let adm: boolean | null = null;
+        return await social(b.action, b, { admin, url: URL_, service: SERVICE, userId: user.id, json, fail, cors: CORS,
+          isAdmin: async () => adm ??= !!(await admin.rpc("ludo_is_admin", { p_user: user.id })).data });
+      }
+
       // ---- signed in ----
       case "me": case "set-email": case "set-questions": case "set-password": case "delete": {
         const user = await caller(req);
@@ -260,6 +273,7 @@ Deno.serve(async (req) => {
           const { error } = await admin.auth.admin.updateUserById(user.id, { password: b.password });
           if (error) return fail("Couldn’t change the password.");
         } else if (b.action === "delete") {
+          await dropUserSnaps(admin, user.id);   // snap files don't cascade with the account
           await admin.auth.admin.deleteUser(user.id);
           return json({ ok: true });
         }

@@ -3,7 +3,8 @@
   "unreleased": {
     "notes": [
       "Cloud saves: sign in and your game saves and settings follow you to any computer. If two computers disagree, Ludo asks which save to keep.",
-      "Moving from Ludo’s old address brings your saves along, and asks before replacing a save that’s already here."
+      "Moving from Ludo’s old address brings your saves along, and asks before replacing a save that’s already here.",
+      "New: Social. Find friends by username, chat, and send snaps from your camera that disappear once they’re opened. Block, report and privacy controls are built in."
     ]
   },
   "releases": [

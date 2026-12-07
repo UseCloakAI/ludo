@@ -140,6 +140,7 @@ export function createShop(ctx) {
       { title: 'Store · Latest', sub: 'Featured games and collections', words: 'shop buy download latest featured', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('store') },
       { title: 'Store · Browse All', sub: `Filter and browse all ${games.length} ${games.length === 1 ? 'game' : 'games'}`, words: 'catalog browse all genres filter', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('browse') },
       { title: 'Game Library', sub: 'Every game installed on Ludo', words: 'library installed games', ico: glyph('library', 'rgba(40,44,56,.9)'), run: () => go('library') },
+      { title: 'Social', sub: 'Find players, chat and send snaps', words: 'friends chat message messages snap snaps camera people username dm', ico: glyph('social', 'linear-gradient(145deg,#2a86c9,#2a2f8f)'), run: () => ctx.openSocial() },
       { title: 'Settings', sub: 'Everything you can change on Ludo', words: 'options preferences', ico: `<span class="sr-ico set">${gearSvg}</span>`, run: () => ctx.openSettings() },
       ...ctx.settingsCatalog().map((c) => ({ title: c.name, sub: `Settings · ${c.desc}`, words: c.words, ico: `<span class="sr-ico set">${c.icon}</span>`, run: () => ctx.openSettings([c.name]) })),
     ];
