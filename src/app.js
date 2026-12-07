@@ -257,7 +257,7 @@ function actionsFor(it) {
   if (it.id === 'store' || it.id === 'library' || it.id === 'social') return [{ act: 'open', label: 'Open' }];
   if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
   const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
-  if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
+  if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${j.retry ? 'Retrying' : disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
   const a = [{ act: 'play', label: 'Play' }];
   if (disk.hasUpdate(it.id)) a.push({ act: 'update', label: 'Update' });
   a.push({ act: 'more', label: '•••' });
@@ -860,7 +860,11 @@ async function download(g) {
   }
   catch (e) {
     if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
-    else { sfx.error(); toast(e.message === 'unavailable' ? `${g.title} isn't available to download right now` : /quota|space/i.test(e.message + e.name) ? 'Not enough space on this computer' : `${upd ? 'Update' : 'Download'} failed. Try again.`); console.warn(e); }
+    else {   // say which file failed and why, never just hang or shrug
+      sfx.error(); console.warn(e);
+      const d = disk.describe(g.id, e);
+      dialog({ title: d.title, text: d.text, buttons: [{ label: 'Try Again', run: () => download(g) }, { label: 'OK' }] });
+    }
   }
   refresh();
 }
@@ -870,7 +874,11 @@ async function remove(g) {
 }
 async function updateLudo() {
   try { await disk.install('ludo'); }
-  catch (e) { sfx.error(); return toast(e.message === 'cancelled' ? 'Update cancelled' : 'Ludo couldn’t update. Try again.'); }
+  catch (e) {
+    sfx.error(); if (e.message === 'cancelled') return toast('Update cancelled');
+    console.warn(e); const d = disk.describe('ludo', e);
+    return dialog({ title: d.title, text: d.text, buttons: [{ label: 'Try Again', run: updateLudo }, { label: 'OK' }] });
+  }
   dialog({ title: 'Update installed', text: 'Restart Ludo to finish.', buttons: [{ label: 'Restart Now', run: restart }, { label: 'Later' }] });
 }
 function restart() { sfx.powerOff(); const f = $('#fade'); f.style.background = '#050506'; f.classList.add('on'); setTimeout(() => location.reload(), 1400); }
@@ -920,7 +928,7 @@ async function afterBoot() {
   // Updates waiting: a notice for each, a press away from installing (Ludo: Settings › System › Update Ludo)
   setTimeout(() => { updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
 }
-GAMES.forEach((g) => disk.setBase(g.id, g.url));
+GAMES.forEach((g) => disk.setBase(g.id, g.url, g.mirrors));
 const diskReady = disk.init(GAMES.map((g) => g.id));
 addEventListener('online', refresh); addEventListener('offline', refresh);
 

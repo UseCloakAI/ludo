@@ -2,7 +2,8 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "New start-up intro: the Ludo logo now pieces itself together in a brand-new animation. It’s a tiny video, so it looks and sounds the same on every computer and starts instantly, even on Chromebooks."
+      "New start-up intro: the Ludo logo now pieces itself together in a brand-new animation. It’s a tiny video, so it looks and sounds the same on every computer and starts instantly, even on Chromebooks.",
+      "Fixed: game downloads no longer get stuck at 99% on slow or filtered networks like school wifi. Stalled files retry and resume, big files download in pieces, and The Vela Keys can now download from a second server. If a network blocks a download, Ludo tells you which file failed and which address to ask IT to allow."
     ]
   },
   "releases": [
