@@ -1,7 +1,7 @@
 # Ludo — notes for Claude
 
 Browser game console (PS5-style shell). Static site, vanilla ES modules, **no build, no npm, no tests**.
-Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push to `main` → `.github/workflows/pages.yml` (GitHub Pages).
+Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push to `main` → Cloudflare Pages (ludo.usecloak.org) and GitHub Pages (`pages.yml`); both run `tools/build.sh` → `_site/`.
 
 ## Map (read only what the task needs)
 | Path | What |
@@ -24,4 +24,4 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 - Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
 - Updates are manual only, never automatic (Settings > System > Update Ludo; a game's Update button).
 - Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.
-- Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path the Pages build copies (`index.html sw.js src brand games`).
+- Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path `tools/build.sh` copies (`index.html sw.js src brand games`).
