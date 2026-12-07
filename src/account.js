@@ -362,41 +362,43 @@ export function createAccount({ el, sfx, toast, announced }) {
         { label: 'Close', ghost: true, run: close },
       ] });
   }
+  // where a form goes when it's done: the profile page (S.mode 'page' closes this card) or the account card
+  const home = () => S.mode === 'page' ? close() : manage();
   const current = { id: 'cur', label: 'Current Password', type: 'password', auto: 'current-password', max: 72 };
   function emailView() {
     const p = account.profile;
-    view('email', { icon: ICO.mail, title: p.has_email ? 'Change your email' : 'Add an email', text: 'Only used to get you back in if you forget your password. Leave it empty to remove it.', back: manage,
+    view('email', { icon: ICO.mail, title: p.has_email ? 'Change your email' : 'Add an email', text: 'Only used to get you back in if you forget your password. Leave it empty to remove it.', back: home,
       fields: [{ id: 'email', label: 'Email', type: 'email', auto: 'email', max: 254 }, current],
       btns: [{ label: 'Save', busy: 'Saving…', run: async () => {
         const e = val('email').trim();
         if (!e && !p.has_email) throw new Error('Enter an email.');
         if (!e && !p.questions.length) throw new Error('Set security questions before removing your email.');
-        await call('set-email', { email: e, current: val('cur') }, true); toast(e ? 'Email saved' : 'Email removed'); manage();
-      } }, { label: 'Cancel', ghost: true, run: manage }] });
+        await call('set-email', { email: e, current: val('cur') }, true); toast(e ? 'Email saved' : 'Email removed'); home();
+      } }, { label: 'Cancel', ghost: true, run: home }] });
   }
   function passView() {
-    view('password', { icon: ICO.key, title: 'Change your password', back: manage,
+    view('password', { icon: ICO.key, title: 'Change your password', back: home,
       fields: [current, { id: 'pass', label: 'New Password', type: 'password', auto: 'new-password', max: 72, hint: 'At least 8 characters' }, { id: 'pass2', label: 'Confirm New Password', type: 'password', auto: 'new-password', max: 72 }],
       btns: [{ label: 'Save', busy: 'Saving…', run: async () => {
         pwOk(val('pass'), val('pass2'));
         await call('set-password', { password: val('pass'), current: val('cur') }, true);
         await call('login', { username: account.profile.username, password: val('pass') });   // a fresh session for the new password
-        toast('Password changed'); manage();
-      } }, { label: 'Cancel', ghost: true, run: manage }] });
+        toast('Password changed'); home();
+      } }, { label: 'Cancel', ghost: true, run: home }] });
   }
   function questionsView() {
-    view('questions', { icon: ICO.shield, title: 'Security questions', text: 'Pick two questions and answers you’ll remember.', back: manage,
+    view('questions', { icon: ICO.shield, title: 'Security questions', text: 'Pick two questions and answers you’ll remember.', back: home,
       fields: [{ id: 'q1', pick: QUESTIONS, value: 0 }, { id: 'a1', label: 'Answer' }, { id: 'q2', pick: QUESTIONS, value: 1 }, { id: 'a2', label: 'Answer' }, current],
       focus: 0,
       btns: [{ label: 'Save', busy: 'Saving…', run: async () => {
         const q = qa([['q1', 'a1'], ['q2', 'a2']]);
         if (q.some((x) => x.a.length < 2)) throw new Error('Answer both questions (2 characters or more).');
-        await call('set-questions', { questions: q, current: val('cur') }, true); toast('Security questions saved'); manage();
-      } }, { label: 'Cancel', ghost: true, run: manage }] });
+        await call('set-questions', { questions: q, current: val('cur') }, true); toast('Security questions saved'); home();
+      } }, { label: 'Cancel', ghost: true, run: home }] });
   }
   /* ---- admins: send an announcement to every Ludo player (the server checks the caller is an admin) ---- */
   function announceView(d = {}) {
-    view('announce', { icon: ICO.horn, title: 'Send an announcement', text: 'Every Ludo player sees it as a notice, guests too. Pick a type, then write it.', back: manage,
+    view('announce', { icon: ICO.horn, title: 'Send an announcement', text: 'Every Ludo player sees it as a notice, guests too. Pick a type, then write it.', back: home,
       fields: [{ id: 'sev', pick: SEV_LABELS, value: d.sev ?? 0 }, { id: 'title', label: 'Title', value: d.title, max: 80 },
         { id: 'body', label: 'Message <em>optional</em>', value: d.body, max: 500, hint: 'Shown under the title. Players can open it to read all of it.' },
         { id: 'exp', pick: EXP_LABELS, value: d.exp ?? 0 }],
@@ -405,8 +407,8 @@ export function createAccount({ el, sfx, toast, announced }) {
         const sev = S.picks.sev.value || 0, title = val('title').trim(), body = val('body').trim(), exp = S.picks.exp.value || 0;
         if (!title) throw new Error('Give it a title.');
         const r = await call('announce', { severity: SEVERITY[sev].id, title, body, hours: EXPIRY[exp].h }, true);
-        toast('Announcement sent'); announced && announced(r.announcement); manage();
-      } }, { label: 'Sent Announcements', ghost: true, run: () => sentView() }, { label: 'Cancel', ghost: true, run: manage }] });
+        toast('Announcement sent'); announced && announced(r.announcement); home();
+      } }, { label: 'Sent Announcements', ghost: true, run: () => sentView() }, { label: 'Cancel', ghost: true, run: home }] });
   }
   async function sentView() {
     const r = await call('announcements', {}, true).catch((e) => { err(e.message); return null; });
@@ -425,11 +427,11 @@ export function createAccount({ el, sfx, toast, announced }) {
   }
 
   function deleteView() {
-    view('delete', { icon: ICO.warn, title: 'Delete your Ludo account?', text: 'Your account, friends and messages go for good. Games and saves on this computer stay.', back: manage,
+    view('delete', { icon: ICO.warn, title: 'Delete your Ludo account?', text: 'Your account, friends and messages go for good. Games and saves on this computer stay.', back: home,
       fields: [current],
       btns: [{ label: 'Delete Account', danger: true, busy: 'Deleting…', run: async () => {
         await call('delete', { current: val('cur') }, true); signOut(); toast('Account deleted'); S.mode === 'setup' ? intro() : close();
-      } }, { label: 'Cancel', ghost: true, run: manage }] });
+      } }, { label: 'Cancel', ghost: true, run: home }] });
   }
 
   /* ---- open / close ---- */
@@ -442,12 +444,16 @@ export function createAccount({ el, sfx, toast, announced }) {
   }
   // mode 'setup' (start-up: sign in, create, or play as a guest) or 'manage' (from the home screen).
   // Resolves when the screen closes.
-  function run(mode = 'manage') {
+  // mode 'page': one form over the profile page (sub: email, password, questions, announce, delete), closing back to it.
+  const FORMS = { email: () => emailView(), password: () => passView(), questions: () => questionsView(), announce: () => announceView(), delete: () => deleteView() };
+  function run(mode = 'manage', sub) {
     if (S) return Promise.resolve();
     return new Promise((done) => {
       S = { mode, done, items: [], i: 0, btns: [] };
       el.classList.add('on');
-      if (reset) resetFromLink();
+      el.classList.toggle('over', mode === 'page');
+      if (mode === 'page' && account.signedIn && FORMS[sub]) FORMS[sub]();
+      else if (reset) resetFromLink();
       else if (account.signedIn) manage();
       else intro();
       if (resetError) { const m = resetError; resetError = ''; setTimeout(() => toast(m), 600); }

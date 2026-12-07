@@ -241,7 +241,7 @@ Deno.serve(async (req) => {
       // ---- signed in: social (search, messages, snaps, block / report; admins: moderation) — see social.ts ----
       case "social": case "social-unread": case "social-search": case "social-thread": case "social-send":
       case "snap-start": case "snap-done": case "snap-cancel": case "snap-open":
-      case "social-block": case "social-report": case "social-prefs":
+      case "social-block": case "social-report": case "social-prefs": case "profile": case "played":
       case "mod-reports": case "mod-act": case "mod-snap": {
         const user = await caller(req);
         if (!user) return fail("Sign in again.", 401);

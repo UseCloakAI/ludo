@@ -346,6 +346,7 @@ export function createSocial(ctx) {
     return `<div class="so-prv-wrap">
       <div class="set-item so-prv" data-p="dm"><span class="lab"><b>Who can message you</b><small>Who can start a chat or send you snaps.</small></span><span class="so-val">${DM_OPTS.find((o) => o.id === p.dm).label}</span></div>
       <div class="set-item so-prv" data-p="find"><span class="lab"><b>Show me in search</b><small>Players can find you by your username.</small></span><span class="so-val">${p.find ? 'On' : 'Off'}</span></div>
+      <div class="set-item so-prv" data-p="online"><span class="lab"><b>Show when I’m online</b><small>Friends see a green dot on your profile when you’re on Ludo.</small></span><span class="so-val">${p.online !== false ? 'On' : 'Off'}</span></div>
       <h3 class="so-sub">Blocked players</h3>
       ${B.length ? B.map((u) => `<div class="set-item so-prv" data-u="${esc(u.username)}">${avatar(u)}<span class="lab"><b>${esc(u.display_name)}</b><small>@${esc(u.username)}</small></span><span class="so-val">Unblock</span></div>`).join('') : '<div class="so-hint">You haven’t blocked anyone.</div>'}
       ${S.ov.muted ? `<div class="so-off">${esc(S.ov.muted)}</div>` : ''}</div>`;
@@ -358,6 +359,7 @@ export function createSocial(ctx) {
       return dialog({ anchor: n.querySelector('.so-val'), text: 'Who can message you', buttons: DM_OPTS.map((o) => ({ label: o.label, run: () => setPref({ dm: o.id }) })) });
     }
     if (n.dataset.p === 'find') return setPref({ find: !S.ov.prefs.find });
+    if (n.dataset.p === 'online') return setPref({ online: S.ov.prefs.online === false });
     const u = S.ov.blocked.find((x) => x.username === n.dataset.u); if (u) doBlock(u, false);
   }
   async function setPref(p) { try { S.ov.prefs = (await busy(call('social-prefs', p, true))).prefs; build(); } catch (e) {} }
@@ -684,7 +686,8 @@ export function createSocial(ctx) {
   }
   const typing = () => S.open && account.signedIn && !!S.ov && ((S.view === 'find' && ['field', 'keys', 'results'].includes(S.zone)) || (S.view === 'chats' && ((S.zone === 'compose' && S.ci === 0) || S.zone === 'keys')));
 
-  function open(view = 'chats') {
+  // chat: a username to open straight into (from a friend on the profile page)
+  function open(view = 'chats', chat = null) {
     S.open = true; S.view = view; S.zone = 'top'; S.top = 0;
     el.classList.add('on'); document.body.classList.add('insocial');
     ctx.backdrop && ctx.backdrop(null);
@@ -694,6 +697,7 @@ export function createSocial(ctx) {
       if (S.view === 'chats') S.zone = convos().length ? 'list' : 'top';
       S.top = Math.max(0, tabs().findIndex((t) => t.id === S.view));
       build();
+      if (chat) openChat(chat);
     });
   }
   function close() {
@@ -706,5 +710,5 @@ export function createSocial(ctx) {
     el.innerHTML = '';
     ctx.closed();
   }
-  return { open, close, key, focused, render: build, get isOpen() { return S.open; }, get typing() { return typing(); }, get unread() { return unread; } };
+  return { open, close, key, focused, render: build, back: () => { sfx.back(); close(); }, get isOpen() { return S.open; }, get typing() { return typing(); }, get unread() { return unread; } };
 }
