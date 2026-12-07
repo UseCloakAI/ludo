@@ -27,6 +27,6 @@ Power on: Enter, click, or A / Cross. With no controller connected, a setup scre
 In a game: the quick menu opens from the game (mouse held on the left edge for 2 s, the ` key or Home, or hold Create / Share / View). Close Game goes straight back to the home screen; so does the game's own Quit.
 
 ## Deploy
-`sh tools/build.sh` builds the site into `_site/` (files + `ludo.json` manifest + `_headers`).
-- **Cloudflare Pages** (ludo.usecloak.org): Git integration on `main`. Build command `sh tools/build.sh`, output `_site`, no framework.
-- **GitHub Pages** (usecloakai.github.io/ludo): `.github/workflows/pages.yml` runs the same script on push to `main`.
+`sh tools/build.sh` builds the site into `_site/` (files + `ludo.json` manifest + `_headers`) for Cloudflare.
+- **Cloudflare** (ludo.usecloak.org): Workers Builds project `ludo`, Git-connected to `main`. Build command `sh tools/build.sh`, serves `_site` as static assets.
+- **GitHub Pages** (usecloakai.github.io/ludo): retired. `pages.yml` only ships `tools/moved/` (a full-screen "Ludo has moved" page that carries local saves to the new address, plus a service worker that retires the old offline install).

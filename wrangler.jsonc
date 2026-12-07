@@ -1,0 +1,8 @@
+// Cloudflare Workers Builds (static assets only). Build: `sh tools/build.sh` → _site/.
+// main deploys to production (ludo.usecloak.org, domain set in the dashboard); other branches get a Preview.
+{
+  "name": "ludo",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./_site" },
+  "previews": {}
+}
