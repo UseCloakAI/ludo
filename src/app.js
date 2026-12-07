@@ -1,6 +1,6 @@
 import { moved as carried } from './migrate.js';   // first: a save carried in the link is written before anything reads storage
 import { GAMES, APPS, GLYPHS } from './games.js';
-import { initAudio, sfx, setMuted, isMuted, setVolume } from './sfx.js';
+import { initAudio, sfx, setMuted, isMuted, setVolume, soundLevel } from './sfx.js';
 import * as disk from './disk.js';
 import { createSettings, prefs, save as savePrefs } from './settings.js';
 import { createSync } from './sync.js';
@@ -13,10 +13,11 @@ import { startAnnouncements } from './announce.js';
 import { haptics } from './haptics.js';
 import * as ds from './dualsense.js';
 import { createSetup, kindOf, padName } from './setup.js';
-import { playBoot, BOOT_MS } from './boot.js';
+import { playBoot, preloadBoot } from './boot.js';
 
 const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
+preloadBoot(screens.boot);   // the intro video downloads while the power screen is up
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
 const gear = $('#gear'), search = $('#search'), socialBtn = $('#socialBtn'), avatar = $('#avatar'), top = [...tabs, search, socialBtn, gear, avatar];   // the top bar: Games, Apps, then Search, Social, Settings and your account
@@ -643,16 +644,15 @@ async function powerOn() {
   if (account.needed) { state.screen = 'account'; await acct.run('setup'); }   // then sign in, create an account, or play as a guest
   show('boot'); state.screen = 'booting';
   const isLite = document.documentElement.classList.contains('lite');
-  boot = playBoot(screens.boot, { lite: isLite, calm: prefs.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches });
-  bootAt = performance.now(); sfx.boot({ lite: isLite });
-  bootTimer = setTimeout(endBoot, BOOT_MS);
+  bootAt = performance.now();
+  boot = playBoot(screens.boot, { calm: prefs.reduceMotion || matchMedia('(prefers-reduced-motion: reduce)').matches,
+    volume: soundLevel(), onEnd: () => endBoot(), calmSound: () => sfx.boot({ lite: isLite }) });
 }
 // The intro is skippable (any select / back key, a click) once it's been up long enough not to eat the press
 // that powered on.
-let boot = null, bootAt = 0, bootTimer = 0;
+let boot = null, bootAt = 0;
 function endBoot(skipped) {
   if (state.screen !== 'booting') return;
-  clearTimeout(bootTimer);
   if (skipped) { boot.skip(); sfx.bootStop(); }
   boot.done(); enterHome();
 }

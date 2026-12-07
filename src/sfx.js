@@ -16,6 +16,8 @@ export function initAudio() {
 const apply = () => eng && eng.updateMacros(MACROS.glassShimmer, MACROS.organicWood, MACROS.spatialDepth, level());
 export function setMuted(m) { muted = m; apply(); }
 export const isMuted = () => muted;
+// 0..1: what Ludo's own sound is set to (the boot video plays at this volume)
+export const soundLevel = () => level();
 // Volume 0..10 (Settings > Sound), perceptual curve so each step sounds even.
 export function setVolume(v) { VOL = Math.pow(Math.max(0, Math.min(10, v)) / 10, 1.6); apply(); }
 

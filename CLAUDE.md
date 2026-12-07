@@ -20,6 +20,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/disk.js`, `sw.js` | Offline installs: download a game's `ludo.json` (files + sha256), verify, switch atomically; SW serves from Cache Storage. Downloads: stall timeout, 2 MB ranged chunks, retry with backoff across hosts (`url` + `mirrors` in games.js), resume after reload (`__partial/<id>`), `describe()` turns failures into player text |
 | `src/sfx.js`, `src/ps5audio.js` | UI sounds, synthesized live (no audio files). `ps5audio.js` is a self-contained engine; rarely needs reading |
 | `tools/manifest.py` | Builds Ludo's own `ludo.json` at deploy |
+| `src/boot.js`, `brand/boot.mp4/.webm`, `tools/intro/` | Boot intro = pre-rendered video with baked sound; re-render with `sh tools/intro/build.sh` (see its README) |
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
 
