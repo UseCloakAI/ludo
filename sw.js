@@ -9,6 +9,8 @@
      <scope>/                      Ludo, from its installed version (the network until it's installed)
      <scope>/installed/<id>/...    a game, from its installed version (404 if it isn't installed)
      <scope>/ludo.json, sw.js      always the network (update checks, and downloads, which carry ?h=)
+   Downloads from Ludo 0.3.0 and older (?h= without d=2) had no timeout or retry, so one dropped connection
+   failed the whole update. sw.js is always fresh, so it retries those here until the file's hash matches.
      fonts.googleapis / gstatic    cache first, filled the first time they load */
 const META = 'ludo-meta', FONTS = 'ludo-fonts';
 const SCOPE = new URL(self.registration.scope);
@@ -37,7 +39,11 @@ self.addEventListener('fetch', (e) => {
   if (FONT_HOSTS.includes(url.hostname)) return e.respondWith(font(req));
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
   const rel = url.pathname.slice(SCOPE.pathname.length);
-  if (rel === 'sw.js' || rel === 'ludo.json' || url.searchParams.has('h')) return;   // ?h= is an install download
+  if (rel === 'sw.js' || rel === 'ludo.json') return;
+  if (url.searchParams.has('h')) {                                  // ?h= is an install download
+    if (!url.searchParams.has('d') && !req.headers.get('range')) e.respondWith(oldDownload(req, url.searchParams.get('h')));
+    return;
+  }
   e.respondWith(serve(req, url, rel));
 });
 
@@ -69,6 +75,24 @@ async function ranged(req, res) {
   return new Response(part, { status: 206, headers: {
     'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream',
     'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(part.size), 'Accept-Ranges': 'bytes' } });
+}
+
+// For an old downloader: fetch the whole file with a timeout, retry with backoff, and hand it over only once
+// its sha256 starts with the ?h= prefix. After the last try, pass the network's answer through as before.
+async function oldDownload(req, h) {
+  const hex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
+  let res;
+  for (let a = 0; a < 6; a++) {
+    if (a) await new Promise((r) => setTimeout(r, Math.min(16000, 1000 * 2 ** a)));
+    try {
+      res = await fetch(req.url, { cache: 'no-store', signal: AbortSignal.timeout(90000) });
+      if (!res.ok) { if (res.status === 404) return res; continue; }
+      const buf = await res.arrayBuffer();
+      if (hex(await crypto.subtle.digest('SHA-256', buf)).startsWith(h))
+        return new Response(buf, { headers: { 'Content-Type': res.headers.get('Content-Type') || 'application/octet-stream' } });
+    } catch { res = null; }
+  }
+  return res && !res.bodyUsed ? res : fetch(req.url, { cache: 'no-store' });
 }
 
 async function font(req) {
