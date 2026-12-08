@@ -1,7 +1,9 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Games now come with a license: press Get in the Store to add a game to your account, and only your account can download it."
+    ]
   },
   "releases": [
     {

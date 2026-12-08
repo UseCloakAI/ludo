@@ -71,13 +71,23 @@ const hosts = { ludo: [SCOPE.href] };
 const PREF = 'ludo.hosts';
 const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
 const prefer = (id, h) => { if (pref[id] === h) return; pref[id] = h; try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch {} };
-const order = (id) => { const l = hosts[id] || []; return pref[id] && l.includes(pref[id]) ? [pref[id], ...l.filter((h) => h !== pref[id])] : l; };
+const order = (id) => { if (gates[id]) return [gates[id].host]; const l = hosts[id] || []; return pref[id] && l.includes(pref[id]) ? [pref[id], ...l.filter((h) => h !== pref[id])] : l; };
 export const setBase = (id, url, mirrors = []) => { hosts[id] = [url, ...mirrors.filter((m) => m !== url)]; };
-export const hostNames = (id) => [...new Set((hosts[id] || []).map((h) => new URL(h).hostname))];
+export const hostNames = (id) => [...new Set(order(id).map((h) => new URL(h).hostname))];
+// Licensed games come privately from Ludo's servers instead of a public host (src/licenses.js): `manifest()`
+// gives the build (with its file list only for the account that owns it), `links(hashes)` signed links.
+const gates = {};
+export const setGate = (id, g) => { gates[id] = g; };
+export const isGated = (id) => !!gates[id];
 const checkErr = {};
 export async function check(id) {
   if (!online()) return remotes[id] || null;
   let err = null;
+  if (gates[id]) {
+    try { remotes[id] = await gates[id].manifest(); } catch (e) { err = e; console.warn(`Ludo: couldn't check ${id}`, e); }
+    checkErr[id] = err; emit(id);
+    return remotes[id] || null;
+  }
   for (const h of order(id)) {
     try {
       const r = await fetch(new URL('ludo.json?t=' + Date.now(), h).href, { cache: 'no-store', signal: AbortSignal.timeout(15000) });
@@ -133,7 +143,8 @@ async function fetchPart(url, start, end, size, signal, take) {
 
 // Fetch one file with retries across hosts; resumes from the bytes already in hand. Returns a verified Blob.
 async function getFile(id, p, size, hash, jb, signal) {
-  const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12) + '&d=2';  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
+  const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12) + '&d=2';
+  const gate = gates[id];  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
   let parts = [], got = 0, type = '', last = null;
   const errs = {};                                   // per host: the player hears about the host we actually use, not a dead mirror
   const reset = () => { jb.done -= got; parts = []; got = 0; };
@@ -143,7 +154,8 @@ async function getFile(id, p, size, hash, jb, signal) {
       while (got < size) {
         const end = size > CHUNK * 2 ? Math.min(size, got + CHUNK) : size;
         const before = got;
-        await fetchPart(new URL(path, host).href, got, end, size, signal, (v, whole, ct) => {
+        const url = gate ? await jb.link(hash) : new URL(path, host).href;
+        await fetchPart(url, got, end, size, signal, (v, whole, ct) => {
           if (!v) { if (whole && got) reset(); if (ct) type = ct; return; }
           if (got + v.length > size) throw fail('altered');
           parts.push(v); got += v.length; jb.done += v.length; jb.tick();
@@ -151,12 +163,14 @@ async function getFile(id, p, size, hash, jb, signal) {
         if (got === before) throw fail('short');
       }
       const blob = new Blob(parts);
+      if (gate) type = mime(p) || type;              // private blobs are stored by hash, without their file type
       if (hex(await crypto.subtle.digest('SHA-256', await blob.arrayBuffer())) === hash) { jb.retry = false; prefer(id, host); return { blob, type }; }
       reset(); throw fail('altered', { html: /html/i.test(type) && !/\.html?$/.test(p) });
     } catch (e) {
-      if (e.message === 'cancelled') throw e;
+      if (e.message === 'cancelled' || e.kind === 'license') throw e;
       if (e.kind === 'altered' && got) reset();      // what came in isn't the file: start it over
       last = errs[host] = { ...e, kind: e.kind || 'net', host: new URL(host).hostname };
+      if (gate && e.kind === 'http' && [400, 401, 403].includes(e.status)) jb.links = null;   // the link ran out: sign again
       // missing everywhere, or a block page from every host: no point retrying
       if (a >= list.length - 1 && (e.kind === 'http' && e.status === 404 || e.html)) break;
     }
@@ -173,6 +187,7 @@ export function describe(id, e) {
   const allow = `If you’re on a school or work network, it may be blocking this. Ask IT to allow ${names}.`;
   const f = e.file ? `“${e.file.split('/').pop()}”` : 'A file';
   if (e.kind === 'space' || /quota/i.test(e.name + e.message)) return { title: 'Not enough space', text: `This needs ${e.need ? fmtSize(e.need) : 'more space'} free on this computer. Delete something in Settings › Storage and try again.` };
+  if (e.message === 'license' || e.kind === 'license') return { title: 'Get it first', text: e.text || 'This game is only delivered to accounts that have it. Sign in and press Get in the Store.' };
   if (e.message === 'unavailable') return { title: 'Couldn’t reach the download server', text: `Ludo couldn’t connect to ${names}. ${allow}` };
   const why = {
     stall: 'the connection stopped sending data',
@@ -186,10 +201,17 @@ export function describe(id, e) {
   return { title: 'Download didn’t finish', text: `${f} couldn’t download: ${why}. Everything else is saved, so trying again picks up where it stopped.${blocked ? ' ' + allow : ''}` };
 }
 
+const MIME = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', svg: 'image/svg+xml',
+  png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', gif: 'image/gif', ico: 'image/x-icon', mp4: 'video/mp4', webm: 'video/webm',
+  mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', m4a: 'audio/mp4', woff: 'font/woff', woff2: 'font/woff2', ttf: 'font/ttf', otf: 'font/otf',
+  glb: 'model/gltf-binary', gltf: 'model/gltf+json', bin: 'application/octet-stream', txt: 'text/plain', wasm: 'application/wasm' };
+const mime = (p) => MIME[(p.split('.').pop() || '').toLowerCase()];
+
 export async function install(id, { quiet } = {}) {
   if (jobs[id]) return;
   const m = remotes[id] || await check(id);
   if (!m) throw new Error('unavailable');
+  if (gates[id] && !m.files) throw new Error('license');
   if (metas[id] && metas[id].version === m.version) return;
   if (!online()) throw new Error('offline');
   const mc = await caches.open(META);
@@ -204,6 +226,19 @@ export async function install(id, { quiet } = {}) {
   const ab = new AbortController();
   let last = 0;
   const jb = jobs[id] = { done: 0, total: 0, phase: 'download', retry: false, abort: () => ab.abort('cancel'), quiet,
+    links: null, linksAt: 0,
+    // signed links for a private game, asked for in one go and again when they're close to running out
+    link: async (h) => {
+      if (!jb.links || performance.now() - jb.linksAt > 5 * 3600e3) { jb.linksAt = performance.now(); jb.links = jb.linking ||= gates[id].links(todo.map((t) => t[2])).finally(() => { jb.linking = null; }); }
+      let map;
+      try { map = await jb.links; } catch (e) {
+        jb.links = null;
+        throw /license|doesn’t have|sign in/i.test(e.message) ? fail('license', { text: e.message }) : fail('net', { cause: e });
+      }
+      const l = map[h];
+      if (!l) throw fail('http', { status: 403 });
+      return l;
+    },
     tick: (now) => { const t = performance.now(); if (now || t - last > 120) { last = t; emit(id); } } };
   const pre = prefix(id);
   // only what changed is downloaded
