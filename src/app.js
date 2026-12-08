@@ -2,6 +2,7 @@ import { moved as carried } from './migrate.js';   // first: a save carried in t
 import { GAMES, APPS, GLYPHS } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume, soundLevel } from './sfx.js';
 import * as disk from './disk.js';
+import * as lic from './licenses.js';
 import { createSettings, prefs, save as savePrefs } from './settings.js';
 import { createSync } from './sync.js';
 import { createShop, GEAR } from './shop.js';
@@ -257,6 +258,7 @@ function actionsFor(it) {
   if (it.id === 'store' || it.id === 'library' || it.id === 'social') return [{ act: 'open', label: 'Open' }];
   if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
   const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
+  if (lic.gated(it.id) && !lic.owns(it.id)) return [{ act: 'get', label: 'Get' }, { act: 'more', label: '•••' }];
   if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${j.retry ? 'Retrying' : disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
   const a = [{ act: 'play', label: 'Play' }];
   if (disk.hasUpdate(it.id)) a.push({ act: 'update', label: 'Update' });
@@ -472,7 +474,8 @@ function setBackdrop(it) {
    launched) and is shown once it has loaded; when it's same-origin, Play's key press also counts as the game's own "press any key", so it starts straight into its opening. */
 let gframe = null, frameFor = null;
 // Where a game runs from: its install on this computer (served by sw.js), or the web where installs aren't supported.
-const playUrl = (it) => !disk.supported ? it.url : disk.installed(it.id) ? disk.localUrl(it.id) : null;
+// A licensed game only plays for the account that has it, and only from an install (it has no public page).
+const playUrl = (it) => lic.gated(it.id) && (!lic.owns(it.id) || !disk.supported) ? null : !disk.supported ? it.url : disk.installed(it.id) ? disk.localUrl(it.id) : null;
 function preload(it) {
   const src = it && playUrl(it);
   if (!src || (frameFor === it.id && gframe && gframe.dataset.src === src)) return;
@@ -525,6 +528,7 @@ function unmuzzle() {
 
 let launchTimer;
 function launch(it) {
+  if (lic.gated(it.id) && !lic.owns(it.id)) return getGame(it);
   if (!playUrl(it)) { sfx.error(); return toast(`${it.title} isn't installed. Download it from the Store.`); }
   // a newer cloud save comes down first (a few seconds at most), then the game loads and reads it
   let pulled = false;
@@ -611,6 +615,7 @@ function activate() {
     return dialog({ title: it.title, text: it.blurb || '', buttons: [{ label: 'OK' }] });
   }
   if (act === 'play') return launch(it);
+  if (act === 'get') { sfx.select(); return getGame(it); }
   if (act === 'update') { sfx.select(); return download(it); }
   if (act === 'progress') { sfx.select(); return dialog({ title: 'Cancel the download?', text: disk.installed(it.id) ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(it.id) }, { label: 'Keep Going' }] }); }
   sfx.select();
@@ -709,7 +714,7 @@ const ctxBase = {
     else { backdropFor = null; backdrop.classList.remove('on'); [...backdrop.children].forEach((n) => n.remove()); }
   },
   refresh: () => refresh(),
-  remove: (g) => remove(g), download: (g) => download(g),
+  remove: (g) => remove(g), download: (g) => download(g), get: (g) => getGame(g),
   play: (g) => { shop.isOpen && shop.close(); launch(g); },
   openStore: (g) => { settings.close(); profile && profile.close(true); shop.open('store', g); },
   openSettings: (path) => { shop.close(); settings.open(path); paintFocus(); },
@@ -850,6 +855,7 @@ function lightboxKey(k) {
 
 async function download(g) {
   if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to download.'); }
+  if (lic.gated(g.id) && !lic.owns(g.id)) return getGame(g);
   const upd = !!disk.installed(g.id);
   toast(`${upd ? 'Updating' : 'Downloading'} ${g.title}`);
   refresh();
@@ -868,6 +874,24 @@ async function download(g) {
   }
   refresh();
 }
+// "Get": add the game's license to this account (free games), then download it. Licensed games are only
+// delivered to accounts that have them (src/licenses.js), so a guest is asked to sign in first.
+let getting = false;
+async function getGame(g) {
+  if (getting) return;
+  if (!account.signedIn) return dialog({ title: `Sign in to get ${g.title}`, text: 'Games you get are tied to your Ludo account, so they’re yours on any computer you sign in on.',
+    buttons: [{ label: 'Sign In', run: async () => { await openAccount(); if (account.signedIn) { await lic.load(); if (!lic.owns(g.id)) getGame(g); } } }, { label: 'Not Now' }] });
+  if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to get games.'); }
+  if (!disk.supported) { sfx.error(); return dialog({ title: 'This browser can’t install games', text: 'Open Ludo in Chrome or Edge to get and play games.', buttons: [{ label: 'OK' }] }); }
+  getting = true;
+  try { await lic.get(g.id); }
+  catch (e) { sfx.error(); getting = false; return dialog({ title: `Couldn’t get ${g.title}`, text: e.message, buttons: [{ label: 'OK' }] }); }
+  getting = false;
+  sfx.notify(); toast(`${g.title} is in your library`);
+  await disk.check(g.id);
+  if (!disk.installed(g.id)) download(g); else refresh();
+}
+
 async function remove(g) {
   if (gframe && frameFor === g.id) { gframe.remove(); gframe = null; frameFor = null; setTimeout(dsOpen, 800); }
   await disk.remove(g.id); toast(`${g.title} deleted`); refresh();
@@ -923,12 +947,15 @@ async function afterBoot() {
   // (Ludo's first install is the welcome, not an update.)
   announce('ludo', { silent: fresh });
   GAMES.forEach((g) => announce(g.id));
+  await lic.load();                                  // which games need a license, and which this account has
   await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check));
   refresh();
   // Updates waiting: a notice for each, a press away from installing (Ludo: Settings › System › Update Ludo)
   setTimeout(() => { updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
 }
 GAMES.forEach((g) => disk.setBase(g.id, g.url, g.mirrors));
+// licenses changed (signed in or out, got a game): owners' builds come with their file list, so look again
+lic.onChange(async () => { for (const g of GAMES) if (lic.gated(g.id) && disk.online()) await disk.check(g.id); refresh(); });
 const diskReady = disk.init(GAMES.map((g) => g.id));
 addEventListener('online', refresh); addEventListener('offline', refresh);
 

@@ -7,6 +7,7 @@
 // role only) read them. Wrong passwords and wrong answers lock the username for a while.
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { social, dropUserSnaps } from "./social.ts";
+import { store } from "./store.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -236,6 +237,14 @@ Deno.serve(async (req) => {
           return json({ conflict: true, save: cur });
         }
         return json({ rev: r.o_rev, updated_at: r.o_at });
+      }
+
+      // ---- Store: licenses and private game delivery (store.ts). `catalog` works signed out ----
+      case "catalog": case "licenses": case "license-get": case "deliver": case "license-grant": case "license-revoke": {
+        const user = await caller(req);
+        if (!user && b.action !== "catalog") return fail("Sign in again.", 401);
+        return await store(b.action, b, { admin, userId: user?.id ?? null, json, fail,
+          isAdmin: async () => !!user && !!(await admin.rpc("ludo_is_admin", { p_user: user.id })).data });
       }
 
       // ---- signed in: social (search, messages, snaps, block / report; admins: moderation) — see social.ts ----

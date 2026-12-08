@@ -10,6 +10,7 @@
    - search:  Field + on-screen keyboard (for controllers) and live results across games, Store and Settings.
    Views stack: Back returns to the previous view, and closes the page from the first one. */
 import * as disk from './disk.js';
+import * as lic from './licenses.js';
 import { GLYPHS } from './games.js';
 
 const KEYROWS = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
@@ -45,6 +46,7 @@ export function createShop(ctx) {
       { label: 'Check for Update', run: async () => { const x = await disk.check(g.id); toast(!x ? 'Couldn’t reach the update server' : disk.hasUpdate(g.id) ? `Version ${x.version} is available` : `${g.title} is up to date`); } },
       ...(inst ? [{ label: 'Delete', run: () => dialog({ title: `Delete ${g.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => ctx.remove(g) }, { label: 'Cancel' }] }) }] : []),
       { label: 'Close' }] }) };
+    if (lic.gated(g.id) && !lic.owns(g.id)) return [{ label: `Get  ·  ${lic.price(g.id)}`, run: () => ctx.get(g) }, del];
     if (!disk.supported) return [{ label: 'Play', run: () => ctx.play(g) }];
     if (j) return [{ label: j.phase === 'finish' ? 'Installing…' : `${inst ? 'Updating' : 'Downloading'} ${pct(j)}%`, prog: pct(j),
       run: () => dialog({ title: `Cancel the ${inst ? 'update' : 'download'}?`, text: inst ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(g.id) }, { label: 'Keep Going' }] }) }, del];
@@ -59,14 +61,15 @@ export function createShop(ctx) {
     const j = disk.job(g.id), inst = disk.installed(g.id);
     if (j) return `${inst ? 'Updating' : 'Downloading'} ${pct(j)}%`;
     if (inst && disk.hasUpdate(g.id)) return 'Update available';
-    if (inst || !disk.supported) return 'Installed';
-    return 'Free';
+    if (inst || !disk.supported && !lic.gated(g.id)) return 'Installed';
+    if (lic.gated(g.id) && lic.owns(g.id)) return 'In your library';
+    return lic.price(g.id);
   }
   function badgeKind(g) {
     const j = disk.job(g.id), inst = disk.installed(g.id);
     if (j) return 'dl';
     if (inst && disk.hasUpdate(g.id)) return 'upd';
-    if (inst || !disk.supported) return 'inst';
+    if (inst || !disk.supported && !lic.gated(g.id)) return 'inst';
     return 'free';
   }
   const heroG = () => S.view === 'store' ? featured() : S.view === 'game' ? S.g : null;
