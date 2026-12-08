@@ -133,7 +133,7 @@ async function fetchPart(url, start, end, size, signal, take) {
 
 // Fetch one file with retries across hosts; resumes from the bytes already in hand. Returns a verified Blob.
 async function getFile(id, p, size, hash, jb, signal) {
-  const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12);  // ?h= skips stale CDN copies
+  const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12) + '&d=2';  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
   let parts = [], got = 0, type = '', last = null;
   const reset = () => { jb.done -= got; parts = []; got = 0; };
   for (let a = 0; a < TRIES; a++) {
