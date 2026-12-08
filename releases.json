@@ -7,6 +7,14 @@
   },
   "releases": [
     {
+      "version": "0.3.2-alpha",
+      "date": "2026-12-08",
+      "title": "Vela Keys download fix",
+      "notes": [
+        "Fixed: The Vela Keys download no longer tries a server that doesn’t exist. It downloads straight from GitHub, and if something fails, the message now names the real problem."
+      ]
+    },
+    {
       "version": "0.3.1-alpha",
       "date": "2026-12-08",
       "title": "Chromebook and school wifi fixes",

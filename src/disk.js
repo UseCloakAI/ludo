@@ -146,6 +146,7 @@ async function getFile(id, p, size, hash, jb, signal) {
   const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12) + '&d=2';
   const gate = gates[id];  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
   let parts = [], got = 0, type = '', last = null;
+  const errs = {};                                   // per host: the player hears about the host we actually use, not a dead mirror
   const reset = () => { jb.done -= got; parts = []; got = 0; };
   for (let a = 0; a < TRIES; a++) {
     const list = order(id), host = list[a % list.length];
@@ -168,7 +169,7 @@ async function getFile(id, p, size, hash, jb, signal) {
     } catch (e) {
       if (e.message === 'cancelled' || e.kind === 'license') throw e;
       if (e.kind === 'altered' && got) reset();      // what came in isn't the file: start it over
-      last = { ...e, kind: e.kind || 'net', host: new URL(host).hostname };
+      last = errs[host] = { ...e, kind: e.kind || 'net', host: new URL(host).hostname };
       if (gate && e.kind === 'http' && [400, 401, 403].includes(e.status)) jb.links = null;   // the link ran out: sign again
       // missing everywhere, or a block page from every host: no point retrying
       if (a >= list.length - 1 && (e.kind === 'http' && e.status === 404 || e.html)) break;
@@ -176,6 +177,7 @@ async function getFile(id, p, size, hash, jb, signal) {
     jb.retry = true; jb.tick(true);
     await sleep(Math.min(16000, 1000 * 2 ** a) * (0.75 + Math.random() / 2), signal);
   }
+  last = errs[order(id)[0]] || last;
   throw Object.assign(fail(last.kind), last, { file: p });
 }
 
