@@ -1,6 +1,11 @@
-// Catalogue. `hue` drives the ambient background; `url` launches the game (null = coming soon); `save` is what
-// cloud saves carry (src/sync.js).
-export const GAMES = [
+// Catalogue of everything the Store sells and installs: games and downloadable apps (`kind: 'app'`), all on the
+// same download / license / update / launch path. Apps show on the Apps tab, games on the Games tab.
+// `hue` drives the ambient background; `url` is where its build (and ludo.json) is hosted; `save` is what
+// cloud saves carry (src/sync.js). `draft: true` = only on localhost or with ?dev (not ready for players).
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev');
+// Apps built in this repo (apps/<id>/) are hosted by Ludo itself, next to it.
+const here = (path) => new URL(`../${path}`, import.meta.url).href;
+const CATALOGUE = [
   { id: 'vela-keys', title: 'The Vela Keys (Alpha)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
@@ -14,9 +19,15 @@ export const GAMES = [
       { cap: 'Downtown', img: 'games/vela-keys/downtown.jpg' },
       { cap: 'Midtown', img: 'games/vela-keys/midtown.jpg' },
     ] },
+  { id: 'encore', kind: 'app', draft: true, title: 'Encore (Alpha)', studio: 'Cloak Studios', genre: 'Music',
+    blurb: 'Name any song. Encore finds the most accurate MIDI, matches real instrument sounds, and lets you solo, mute and mix every instrument.',
+    hue: [330, 270], url: here('apps/encore/'),
+    icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', fade: '#0B0710', cards: [] },
 ];
+export const GAMES = CATALOGUE.filter((g) => !g.draft || DEV);
+export const isApp = (g) => g.kind === 'app';
 
-// Apps (was Media). None yet: the tab shows a single "No apps for now" placeholder.
+// Built-in apps (part of Ludo itself, nothing to download). Downloadable apps live in GAMES with kind 'app'. None yet: the tab shows a single "No apps for now" placeholder.
 export const APPS = [
   { id: 'social', title: 'Social', genre: 'Messages and snaps', blurb: 'Find friends by username, chat, and send snaps from your camera that disappear once they’re opened.', hue: [190, 250], glyph: 'social', cards: [] },
 ];

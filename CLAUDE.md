@@ -9,7 +9,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `index.html` | All screens' markup (power, setup, boot, home, launch, dialogs) |
 | `src/app.js` | Shell controller. Sections marked `/* ---------- Name ---------- */`: Ambient background, Rendering, Selector cursor, Actions, Launch, Power + boot, Pages/dialogs/installs, Mouse, Keyboard, Controller. Grep the banner, then read that range |
 | `src/style.css` | All styles (one file, ~40 KB): grep the selector, don't read whole |
-| `src/games.js` | Catalogue (`GAMES`, `APPS`, `GLYPHS`). Add a game here |
+| `src/games.js` | Catalogue (`GAMES` = everything the Store installs: games + apps with `kind: 'app'`; `APPS` = built-in apps; `GLYPHS`). `draft: true` = localhost/`?dev` only |
 | `src/shop.js` | Store (hero + rows), game page, Game Library grid, Search (on-screen keyboard); one page with stacked views |
 | `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |
 | `src/setup.js`, `src/dualsense.js` | Controller setup flow; DualSense WebHID extras |
@@ -24,9 +24,11 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/boot.js`, `brand/boot.mp4/.webm`, `tools/intro/` | Boot intro = pre-rendered video with baked sound; re-render with `sh tools/intro/build.sh` (see its README) |
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
+| `worker/` | The `ludo` Worker, runs only for `/api/*` (static files skip it). `cloak.js` = Cloak gateway for every app/game (`/api/cloak`, app registry + limits; client `src/cloak.js`); `encore/` = Encore backend (`/api/encore`). See `worker/README.md`. Not in `_site` |
+| `apps/<id>/` | Downloadable apps built in this repo (catalogued in games.js with `kind: 'app'`); each gets its own `ludo.json` at build, versioned by `apps/<id>/releases.json` |
 
 ## Conventions
 - Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
 - Updates are manual only, never automatic (Settings > System > Update Ludo; a game's Update button).
 - Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.
-- Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path `tools/build.sh` copies (`index.html sw.js src brand games`).
+- Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path `tools/build.sh` copies (`index.html sw.js src brand games apps`).

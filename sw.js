@@ -8,6 +8,7 @@
 
      <scope>/                      Ludo, from its installed version (the network until it's installed)
      <scope>/installed/<id>/...    a game, from its installed version (404 if it isn't installed)
+     <scope>/api/...               always the network (Cloak gateway, app backends)
      <scope>/ludo.json, sw.js      always the network (update checks, and downloads, which carry ?h=)
    Downloads from Ludo 0.3.0 and older (?h= without d=2) had no timeout or retry, so one dropped connection
    failed the whole update. sw.js is always fresh, so it retries those here until the file's hash matches.
@@ -39,7 +40,7 @@ self.addEventListener('fetch', (e) => {
   if (FONT_HOSTS.includes(url.hostname)) return e.respondWith(font(req));
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
   const rel = url.pathname.slice(SCOPE.pathname.length);
-  if (rel === 'sw.js' || rel === 'ludo.json') return;
+  if (rel === 'sw.js' || rel === 'ludo.json' || rel.startsWith('api/')) return;   // /api is always the network
   if (url.searchParams.has('h')) {                                  // ?h= is an install download
     if (!url.searchParams.has('d') && !req.headers.get('range')) e.respondWith(oldDownload(req, url.searchParams.get('h')));
     return;

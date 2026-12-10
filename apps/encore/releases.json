@@ -1,0 +1,7 @@
+{
+  "name": "Encore",
+  "unreleased": { "notes": [] },
+  "releases": [
+    { "version": "0.1.0-alpha", "date": "2026-12-10", "title": "First look", "notes": ["Encore arrives on Ludo: search any song and play it back instrument by instrument."] }
+  ]
+}

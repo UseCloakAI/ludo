@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Encore</title>
+<!-- Placeholder shell. The real UI + player replace this file (see worker/encore/README.md). -->
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0710; color: #f3eefa; font: 16px/1.5 system-ui, sans-serif; }
+  main { height: 100%; display: grid; place-content: center; text-align: center; gap: 8px; }
+  h1 { margin: 0; font-size: 56px; letter-spacing: .02em; }
+  p { margin: 0; opacity: .7; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Encore</h1>
+  <p>Coming soon.</p>
+  <p id="s"></p>
+</main>
+<script type="module">
+  // Smoke test for the backend: same origin as Ludo, so /api is right there.
+  fetch('/api/health').then((r) => r.json()).then((j) => { document.getElementById('s').textContent = j.ok ? 'Backend online' : ''; }).catch(() => {});
+</script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+/* Ludo's Worker. Static files are served by Workers Assets without touching this code
+   (wrangler.jsonc `run_worker_first: ["/api/*"]`); only /api/* lands here.
+     /api/cloak/*    Cloak gateway for every app and game (cloak.js)
+     /api/encore/*   Encore's backend (encore/) */
+import { send, cors } from './http.js';
+import { handleCloak } from './cloak.js';
+import { handleEncore } from './encore/index.js';
+
+export default {
+  async fetch(req, env, ctx) {
+    const url = new URL(req.url), path = url.pathname;
+    const pub = /^\/api\/encore\/(midi|sf)\//.test(path);
+    const h = cors(req, env, pub);
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+    try {
+      let res;
+      if (path === '/api/health') res = send({ ok: true, cloak: env.CLOAK ? 'service-binding' : env.CLOAK_API_BASE });
+      else if (path.startsWith('/api/cloak/')) res = await handleCloak(req, env, path);
+      else if (path.startsWith('/api/encore/')) res = await handleEncore(req, env, ctx, url);
+      else if (path.startsWith('/api/')) res = send({ error: 'not_found' }, 404);
+      else res = await env.ASSETS.fetch(req);
+      if (Object.keys(h).length) { res = new Response(res.body, res); for (const [k, v] of Object.entries(h)) res.headers.set(k, v); }
+      return res;
+    } catch (e) {
+      return send({ error: e.code || 'server_error', message: e.message }, e.status || 500, h);
+    }
+  },
+};

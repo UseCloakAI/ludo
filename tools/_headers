@@ -3,6 +3,8 @@
   Cache-Control: no-cache
 /ludo.json
   Cache-Control: no-store
+/apps/*/ludo.json
+  Cache-Control: no-store
 /index.html
   Cache-Control: no-cache
 /
