@@ -1,13 +1,13 @@
 // Encore backend: AI MIDI + SoundFont search for the Ludo store app.
 // Separate Worker from the `ludo` static site. Deploy: `cd workers/encore && npx wrangler deploy`.
-// Secrets (never commit): `npx wrangler secret put CLOAK_API_KEY`
+// No secrets needed: Cloak's /v1/chat is public (no API key).
 {
   "name": "encore",
   "main": "src/index.js",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
   "vars": {
-    // Cloak API (worker `cloak-api`), OpenAI-compatible POST {base}/chat/completions, Bearer = cloak-api's API_KEY.
+    // Cloak API (worker `cloak-api`, repo UseCloakAI/cloak api-worker): POST {base}/chat, public, no key.
     // Tier "kairos" = Nemotron 3 Ultra 550B (falls back to Nemotron 3 Super inside Cloak if Ultra is slow).
     "CLOAK_API_BASE": "https://api.usecloak.org/v1",
     "CLOAK_MODEL": "kairos",

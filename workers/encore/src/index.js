@@ -63,7 +63,6 @@ async function search(req, env, ctx, q, limit) {
     const { success } = await env.SEARCH_LIMIT.limit({ key: req.headers.get('cf-connecting-ip') || 'anon' });
     if (!success) throw err(429, 'rate_limited', 'too many searches, try again in a minute');
   }
-  if (!env.CLOAK_API_KEY) throw err(503, 'not_configured', 'CLOAK_API_KEY secret is not set');
 
   let target, aiOk = true;
   try { target = await plan(env, q); } catch (e) { aiOk = false; target = { title: q, terms: [q], urls: [], _error: e.message }; }
@@ -100,7 +99,7 @@ export default {
     const h = cors(req, env, pub);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     try {
-      if (path === '/v1/health') return send({ ok: true, model: env.CLOAK_MODEL, configured: !!env.CLOAK_API_KEY }, 200, h);
+      if (path === '/v1/health') return send({ ok: true, model: env.CLOAK_MODEL, cloak: env.CLOAK ? 'service-binding' : env.CLOAK_API_BASE }, 200, h);
 
       if (path === '/v1/search') {
         let q = url.searchParams.get('q'), limit = +url.searchParams.get('limit') || 5;

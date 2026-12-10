@@ -1,21 +1,17 @@
-/* Cloak API client (OpenAI-compatible chat completions, tier kairos = Nemotron 3 Ultra). Two calls per fresh search: plan, then rank. */
+/* Cloak API client (native /v1/chat, no key; tier kairos = Nemotron 3 Ultra). Two calls per fresh search: plan, then rank. */
 import { BANKS } from './gm.js';
 
 async function chat(env, system, user, maxTokens = 1200) {
-  const r = await (env.CLOAK || globalThis).fetch(`${env.CLOAK_API_BASE.replace(/\/$/, '')}/chat/completions`, {
+  // Cloak's native /v1/chat: public, no API key (same route chat.usecloak.org guests use). Non-streaming → { response }.
+  const r = await (env.CLOAK || globalThis).fetch(`${env.CLOAK_API_BASE.replace(/\/$/, '')}/chat`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', authorization: `Bearer ${env.CLOAK_API_KEY}` },
-    body: JSON.stringify({
-      model: env.CLOAK_MODEL,
-      temperature: 0.2,
-      max_tokens: maxTokens,
-      messages: [{ role: 'system', content: system }, { role: 'user', content: user }],
-    }),
-    signal: AbortSignal.timeout(45000),
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env.CLOAK_MODEL, system, max_tokens: maxTokens, messages: [{ role: 'user', content: user }] }),
+    signal: AbortSignal.timeout(60000),
   });
   if (!r.ok) throw Object.assign(new Error(`cloak ${r.status}: ${(await r.text()).slice(0, 200)}`), { status: 502 });
   const j = await r.json();
-  return json(j.choices?.[0]?.message?.content || '');
+  return json(j.response || '');
 }
 
 // Nemotron may wrap output in <think> or ``` fences: take the last balanced JSON object.
