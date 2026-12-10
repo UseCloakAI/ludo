@@ -45,12 +45,21 @@ self.addEventListener('fetch', (e) => {
     if (!url.searchParams.has('d') && !req.headers.get('range')) e.respondWith(oldDownload(req, url.searchParams.get('h')));
     return;
   }
-  e.respondWith(serve(req, url, rel));
+  e.respondWith(serve(req, url, rel, e));
 });
 
-async function serve(req, url, rel) {
+// ?dev (testing unreleased work on the live site): Ludo's own files come from the network, not the
+// installed version, so drafts and fresh merges show without a release. The page and everything it loads.
+async function dev(url, e) {
+  if (url.searchParams.has('dev')) return true;
+  const c = e.clientId && await self.clients.get(e.clientId).catch(() => null);
+  return !!c && new URL(c.url).searchParams.has('dev');
+}
+
+async function serve(req, url, rel, e) {
   const game = rel.match(/^installed\/([^/]+)\//);
   const id = game ? game[1] : 'ludo';
+  if (!game && await dev(url, e)) try { return await fetch(req, { cache: 'no-cache' }); } catch {}   // offline: the installed version
   let key = url.origin + url.pathname;           // the query (?v=...) never matters: versions are pinned
   if (key.endsWith('/')) key += 'index.html';
   const m = await meta(id).catch(() => null);
