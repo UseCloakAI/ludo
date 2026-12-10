@@ -22,7 +22,7 @@ Everything is pulled **server-side through Cloak's server** (cloak-api `/v1/raw`
 4. Every candidate is **downloaded, parsed and verified** (real `MThd`, has notes, ≤1 MB), stored content-addressed by sha256. Nothing invented or dead reaches the client.
 5. Nemotron ranks the verified files against the target (title, source, duration, instrument set, stem count, density) and picks a SoundFont bank per stem.
 6. Response cached 7 days in KV (repeat searches cost no AI or search calls). Each result saved as `/api/encore/song/:id` for 90 days.
-Bounded to ~30 upstream calls per fresh search (Cloudflare's per-request cap is 50 on the free plan). `web: true` in the response says the fallback ran.
+Bounded to ~37 upstream calls per fresh search (incl. warming up to 6 instrument sounds) (Cloudflare's per-request cap is 50 on the free plan). `web: true` in the response says the fallback ran.
 
 SoundFonts come from gleitz/midi-js-soundfonts (one file per GM instrument, base64 MP3 notes), pulled through Cloak, converted to JSON, cached forever, trimmed to each stem's note range. No 100 MB .sf2 downloads: Chromebook safe.
 Fallbacks: AI plan fails → raw query is the search term; AI rank fails → heuristic score (`ai: false`).
