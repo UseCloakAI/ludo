@@ -3,7 +3,8 @@
    questions as the other way back in. Guests can play, but their saves only live in this browser; signed-in saves sync (src/sync.js).
    The screens are one full-screen card, used in the start-up (after controller setup, before the boot) and
    from the home screen (the avatar, or Settings › Users and Accounts). Keys, controller and mouse all work:
-   Up / Down move between fields and buttons, Left / Right change a question, Enter goes on, Escape goes back. */
+   Up / Down move between fields and buttons, Left / Right change a question, Enter goes on, Escape goes back.
+   On a controller, A on a field opens an on-screen keyboard docked under the card (see oskOpen). */
 const SB = 'https://ueveeulategzpqgluvam.supabase.co';
 const KEY = 'sb_publishable_xnjptYKJu0rBW3cgoACOUw_c78IGA27';
 const FN = SB + '/functions/v1/account';
@@ -111,7 +112,7 @@ const EXPIRY = [{ label: 'Stays up for 14 days', h: 0 }, { label: 'Expires in 1 
 const EXP_LABELS = EXPIRY.map((x) => x.label);
 const PERKS = '<ul class="ac-perks"><li><b>Free</b><span>Always</span></li><li><b>No email or phone</b><span>Just a username and password</span></li><li><b>Messaging and friends</b><span>Unlocked with an account</span></li></ul>';
 
-export function createAccount({ el, sfx, toast, announced }) {
+export function createAccount({ el, sfx, toast, announced, via, padKind }) {
   let S = null;   // { mode, done, view, items: [el], i, back, busy, data }
   const esc = (x) => String(x ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const $ = (s) => el.querySelector(s);
@@ -121,6 +122,7 @@ export function createAccount({ el, sfx, toast, announced }) {
      { id, pick: [options], value } for a question picker. Buttons: { label, run, ghost, danger, wait }. */
   function view(name, o) {
     S.view = name; S.back = o.back || null; S.btns = o.btns; S.busy = false;
+    if (S.osk) { S.osk = null; el.classList.remove('osk'); }   // the card is redrawn below, the keyboard with it
     el.innerHTML = `<div class="su-card ac-card ac-${name}">
       ${o.icon ? `<div class="su-ico${o.avatar ? ' ac-av' : ''}">${o.avatar ? `<span>${esc(o.avatar)}</span>` : o.icon}</div>` : ''}
       <h2>${o.title}</h2>${o.text ? `<p class="su-text">${o.text}</p>` : ''}${o.html || ''}
@@ -180,6 +182,7 @@ export function createAccount({ el, sfx, toast, announced }) {
 
   function key(k) {
     if (!S) return false;
+    if (S.osk) return oskKey(k);
     const n = S.items[S.i], onInput = n && n.classList.contains('ac-field');
     if (k === 'ArrowDown' || k === 'ArrowUp') {
       const d = k === 'ArrowDown' ? 1 : -1, j = S.i + d;
@@ -191,13 +194,99 @@ export function createAccount({ el, sfx, toast, announced }) {
       else if (!onInput) sfx.bump(d);
     } else if (k === 'Enter' || k === ' ') {
       if (k === ' ' && onInput) return false;
-      if (onInput || (n && n.classList.contains('ac-pick') && k === 'Enter')) {
-        const j = S.i + 1;
-        if (S.items[j] && S.items[j].dataset.b != null) { S.i = j; paint(); press(); } else if (S.items[j]) { S.i = j; sfx.move(1); paint(); }
-      } else if (n && n.classList.contains('ac-pick')) cycle(1);
+      if (onInput && k === 'Enter' && via && via() === 'pad') oskOpen();   // a controller types on the on-screen keyboard
+      else if (onInput || (n && n.classList.contains('ac-pick') && k === 'Enter')) advance();
+      else if (n && n.classList.contains('ac-pick')) cycle(1);
       else press();
     } else if (k === 'Escape' || k === 'Backspace') { if (k === 'Backspace' && onInput) return false; back(); }
     else return false;
+    return true;
+  }
+
+  function advance() {
+    const j = S.i + 1;
+    if (S.items[j] && S.items[j].dataset.b != null) { S.i = j; paint(); press(); } else if (S.items[j]) { S.i = j; sfx.move(1); paint(); }
+  }
+
+  /* ---- on-screen keyboard ----
+     A controller types here without a real keyboard: A on a field opens it. It docks under the card, and the
+     card shrinks and scrolls (#account.osk) so the field, its hint and the error line always stay in view.
+     L1 / LB deletes, R1 / RB is shift, B closes, Done goes on like Enter. A real keyboard still types into
+     the field, and Enter there is Done. */
+  const OSK_ABC = ['1234567890', 'qwertyuiop', 'asdfghjkl', 'zxcvbnm-_'];
+  const OSK_SYM = ['1234567890', '!@#$%^&*()', '-_=+[]{};:', '\'",.?/\\|~`'];
+  function oskRows() {
+    const o = S.osk, up = (c) => o.shift && /[a-z]/.test(c) ? c.toUpperCase() : c;
+    const rows = (o.sym ? OSK_SYM : OSK_ABC).map((r) => [...r].map((c) => ({ k: c, t: up(c) })));
+    rows.push([{ k: 'shift', t: o.shift ? 'abc' : 'ABC', cls: 'mid' }, { k: 'sym', t: o.sym ? 'abc' : '#+=', cls: 'mid' }, { k: '@', t: '@' }, { k: '.', t: '.' },
+      { k: ' ', t: 'Space', cls: 'wide' }, { k: 'del', t: 'Delete', cls: 'mid' }, { k: 'done', t: 'Done', cls: 'mid done' }]);
+    return rows;
+  }
+  function oskPaint() {
+    const o = S.osk; if (!o) return;
+    let box = el.querySelector('.ac-osk');
+    if (!box) {
+      box = document.createElement('div'); box.className = 'ac-osk';
+      box.addEventListener('mousedown', (e) => e.preventDefault());   // keep the caret in the field
+      box.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b || !S || !S.osk) return; S.osk.r = +b.dataset.r; S.osk.c = +b.dataset.c; oskType(oskRows()[S.osk.r][S.osk.c].k); });
+      el.appendChild(box);
+    }
+    const rows = oskRows(); o.r = Math.min(o.r, rows.length - 1); o.c = Math.min(o.c, rows[o.r].length - 1);
+    const pk = padKind ? padKind() : '', xb = pk === 'xbox', ps = pk === 'dualsense' || pk === 'dualshock';
+    box.innerHTML = rows.map((row, ri) => `<div class="ak-row">${row.map((b, ci) => `<button type="button" tabindex="-1" class="ak${b.cls ? ' ' + b.cls : ''}${ri === o.r && ci === o.c ? ' focus' : ''}" data-r="${ri}" data-c="${ci}">${esc(b.t)}</button>`).join('')}</div>`).join('')
+      + `<p class="ak-tips"><span><b>${xb ? 'LB' : 'L1'}</b>Delete</span><span><b>${xb ? 'RB' : 'R1'}</b>Shift</span><span><b>${ps ? '○' : 'B'}</b>Close</span><span>Got a keyboard? Just type.</span></p>`;
+  }
+  // the field (with its hint) and any error stay on screen above the keyboard
+  function keepInView() {
+    requestAnimationFrame(() => {
+      if (!S) return;
+      const e = el.querySelector('.ac-err.on'); if (e) e.scrollIntoView({ block: 'nearest' });
+      const n = S.items[S.i]; if (n) n.scrollIntoView({ block: 'nearest' });
+    });
+  }
+  function oskOpen() {
+    S.osk = { r: 1, c: 0, shift: false, sym: false };
+    el.classList.add('osk'); sfx.select(); oskPaint(); keepInView();
+  }
+  function oskClose() {
+    if (!S || !S.osk) return;
+    S.osk = null; el.classList.remove('osk'); el.querySelector('.ac-osk')?.remove(); keepInView();
+  }
+  function oskType(k) {
+    const o = S.osk, n = S.items[S.i], inp = n && n.querySelector('input');
+    if (!inp) return oskClose();
+    if (k === 'done') { sfx.select(); oskClose(); return advance(); }
+    sfx.select();
+    if (k === 'shift') { o.shift = !o.shift; return oskPaint(); }
+    if (k === 'sym') { o.sym = !o.sym; o.shift = false; return oskPaint(); }
+    let v = inp.value;
+    if (k === 'del') v = v.slice(0, -1);
+    else {
+      if (v.length >= (inp.maxLength > 0 ? inp.maxLength : 80)) return;
+      v += o.shift && /[a-z]/.test(k) ? k.toUpperCase() : k;
+      if (o.shift && /[a-z]/.test(k)) { o.shift = false; oskPaint(); }   // one capital, like a phone keyboard
+    }
+    inp.value = v; inp.dispatchEvent(new Event('input', { bubbles: true }));
+    try { inp.setSelectionRange(v.length, v.length); } catch (e) {}
+    keepInView();
+  }
+  function oskKey(k) {
+    const o = S.osk, rows = oskRows(), box = el.querySelector('.ac-osk');
+    if (k === 'Escape') { sfx.back(); oskClose(); return true; }
+    if (k === 'Enter') { if (via && via() === 'key') oskType('done'); else oskType(rows[o.r][o.c].k); return true; }
+    if (k === 'Backspace' || k === 'TabPrev') { oskType('del'); return true; }
+    if (k === 'TabNext') { oskType('shift'); return true; }
+    const dx = k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, dy = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
+    if (dx) { const j = o.c + dx; if (j < 0 || j >= rows[o.r].length) { sfx.bump && sfx.bump(dx); return true; } o.c = j; sfx.move(dx); oskPaint(); return true; }
+    if (dy) {
+      const j = o.r + dy; if (j < 0 || j >= rows.length) { sfx.bump && sfx.bump(dy); return true; }
+      // nearest key straight above / below
+      const R = box ? box.querySelectorAll('.ak-row') : [], cur = R[o.r] && R[o.r].children[o.c];
+      if (cur && R[j]) { const cx = cur.offsetLeft + cur.offsetWidth / 2; let best = 0, bd = Infinity; [...R[j].children].forEach((b, i) => { const d = Math.abs(b.offsetLeft + b.offsetWidth / 2 - cx); if (d < bd) { bd = d; best = i; } }); o.c = best; }
+      else o.c = Math.min(o.c, rows[j].length - 1);
+      o.r = j; sfx.move(dy); oskPaint(); return true;
+    }
+    if (k.length === 1) { oskType(k); return true; }   // a real key that reached us while the field wasn't focused
     return true;
   }
 
@@ -438,7 +527,7 @@ export function createAccount({ el, sfx, toast, announced }) {
   function finish() { close(); }
   function close() {
     if (!S) return;
-    const done = S.done; S = null;
+    const done = S.done; S = null; el.classList.remove('osk');
     if (document.activeElement && el.contains(document.activeElement)) document.activeElement.blur();
     el.classList.remove('on'); done();
   }

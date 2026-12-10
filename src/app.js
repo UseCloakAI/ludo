@@ -22,7 +22,7 @@ preloadBoot(screens.boot);   // the intro video downloads while the power screen
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
 const gear = $('#gear'), search = $('#search'), socialBtn = $('#socialBtn'), avatar = $('#avatar'), top = [...tabs, search, socialBtn, gear, avatar];   // the top bar: Games, Apps, then Search, Social, Settings and your account
-const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a) });
+const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a), via: () => via, padKind: () => inputKind() });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
 const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => localStorage.getItem(k));

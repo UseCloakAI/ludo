@@ -1,7 +1,8 @@
 /* Social: find players by username, chat one-to-one, and send disappearing snaps from the built-in camera.
    A full-screen page like the Store, with tabs (L1 / R1): Chats, Find, Privacy, and Reports for admins.
    - Chats:   conversations on the left; the open chat on the right with a compose bar (message, camera, •••).
-              On a controller the message field opens an on-screen keyboard; on a keyboard you just type.
+              On a controller the message field opens an on-screen keyboard in the chat list's column, so the
+              open chat keeps its full height; on a keyboard you just type.
               A real keyboard works alongside a controller: start typing anywhere in an open chat and it lands in
               the message, and Enter sends even while the on-screen keyboard is up (Find: Enter jumps to results).
    - Find:    username search (field + on-screen keyboard, results on the right). A result: Message / Block / Report.
@@ -197,6 +198,7 @@ export function createSocial(ctx) {
       if (S.zone === 'list' && !convos().length) S.zone = S.thread ? 'compose' : 'top';
       if (S.zone === 'msgs' && !(S.thread && S.thread.messages.length)) S.zone = 'compose';
       if ((S.zone === 'compose' || S.zone === 'keys') && !S.thread) S.zone = convos().length ? 'list' : 'top';
+      if (S.kb && !canReply()) S.kb = false;   // muted or blocked while the keyboard was up
       if (S.zone === 'keys' && !S.kb) S.zone = 'compose';
       S.li = Math.min(S.li, Math.max(0, convos().length - 1));
       if (S.thread) S.mi = Math.min(S.mi, Math.max(0, S.thread.messages.length - 1));
@@ -242,10 +244,13 @@ export function createSocial(ctx) {
         ${off ? `<div class="so-off">${esc(off)}</div>` : ''}
         <div class="so-compose${off ? ' off' : ''}"><label class="sr-field so-field"><input type="text" maxlength="500" spellcheck="true" autocomplete="off" placeholder="${off ? '' : `Message ${esc(t.user.display_name)}`}" ${off ? 'disabled' : ''}></label>
           <button class="btn round so-cambtn" aria-label="Camera" title="Send a snap">${ICO.cam}</button><button class="btn round so-more" aria-label="More">•••</button></div>
-        ${S.kb ? `<div class="so-kb">${keyboard(MSG_ROWS, `<div class="sr-krow"><button class="btn key mid" data-k="shift">${S.shift ? 'abc' : 'ABC'}</button><button class="btn key" data-k="!">!</button><button class="btn key wide" data-k=" ">Space</button><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid send" data-k="send">Send</button></div>`)}<p class="so-kbhint">Got a keyboard? Just type. Enter sends.</p></div>` : ''}
       </div>`;
     }
-    return `<div class="so-wrap"><div class="so-list${S.fadeList ? ' so-fade' : ''}">${list}</div>${pane}</div>`;
+    // the on-screen keyboard takes the chat list's column, so the messages and the field keep their full height
+    const kb = S.kb && t && !S.ov.muted && t.can_send;
+    const left = kb ? `<div class="so-kb">${keyboard(MSG_ROWS, `<div class="sr-krow"><button class="btn key mid" data-k="shift">${S.shift ? 'abc' : 'ABC'}</button><button class="btn key" data-k="!">!</button><button class="btn key wide" data-k=" ">Space</button><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid send" data-k="send">Send</button></div>`)}<p class="so-kbhint">Got a keyboard? Just type. Enter sends.</p></div>`
+      : `<div class="so-list${S.fadeList ? ' so-fade' : ''}">${list}</div>`;
+    return `<div class="so-wrap${kb ? ' kbon' : ''}">${left}${pane}</div>`;
   }
   // the line under my latest message (and under any send that failed): Sending → Delivered → Read
   function status(m, k, latest) {
@@ -665,7 +670,7 @@ export function createSocial(ctx) {
     }
     if (k === 'Escape' || k === 'Backspace') {
       if (inInput) { document.activeElement.blur(); sfx.back(); return true; }
-      if (S.zone === 'keys' && S.view === 'chats') { S.kb = false; S.zone = 'compose'; S.ci = 0; sfx.back(); build(); return true; }
+      if (S.kb && S.view === 'chats' && ['keys', 'compose', 'msgs'].includes(S.zone)) { S.kb = false; S.zone = 'compose'; S.ci = 0; sfx.back(); build(); return true; }
       sfx.back(); close(); return true;
     }
     if (S.zone === 'signin') { if (enter) { sfx.select(); ctx.account(); } else if (dx || dy) return mv.bump(dx, dy); return true; }
@@ -696,6 +701,7 @@ export function createSocial(ctx) {
       if (S.zone === 'msgs') {
         if (enter) { pressMsg(); return true; }
         if (dy) { const j = S.mi + dy; if (j < 0) return mv.bump(0, dy); if (j >= M.length) { S.zone = 'compose'; S.ci = 0; return moved(0, 1, true); } S.mi = j; return moved(0, dy); }
+        if (dx < 0 && S.kb) { S.zone = 'keys'; S.kr = 1; S.kc = $$('.sr-krow')[1].children.length - 1; return moved(-1, 0, true); }
         if (dx < 0 && C.length) { S.zone = 'list'; return moved(-1, 0, true); }
         return mv.bump(dx, 0);
       }
@@ -710,17 +716,17 @@ export function createSocial(ctx) {
           if (S.draft.trim()) { send(); return true; }
           el.querySelector('.so-field input')?.focus(); return true;
         }
-        if (dx) { const j = S.ci + dx; if (j < 0) { if (!C.length) return mv.bump(dx, 0); S.zone = 'list'; return moved(-1, 0, true); } if (j > 2) return mv.bump(dx, 0); S.ci = j; return moved(dx, 0); }
+        if (dx) { const j = S.ci + dx; if (j < 0) { if (S.kb) { S.zone = 'keys'; S.kr = Math.min(S.kr, $$('.sr-krow').length - 1); S.kc = $$('.sr-krow')[S.kr].children.length - 1; return moved(-1, 0, true); } if (!C.length) return mv.bump(dx, 0); S.zone = 'list'; return moved(-1, 0, true); } if (j > 2) return mv.bump(dx, 0); S.ci = j; return moved(dx, 0); }
         if (dy < 0) { if (M.length) { S.zone = 'msgs'; S.mi = M.length - 1; return moved(0, -1, true); } return toTop(); }
-        if (dy > 0) { if (!S.kb) return mv.bump(0, 1); S.zone = 'keys'; S.kr = 0; S.kc = nearKey(0); return moved(0, 1, true); }
+        if (dy > 0) return mv.bump(0, 1);
         return true;
       }
       if (S.zone === 'keys') {
         if (k === 'Enter' && viaKey()) { send(); return true; }   // Enter on a real keyboard sends, whatever key is highlighted
         const rows = $$('.sr-krow'), n = rows[S.kr].children.length;
         if (enter) { pressKey(rows[S.kr].children[S.kc].dataset.k); return true; }
-        if (dx) { const j = S.kc + dx; if (j < 0 || j >= n) return mv.bump(dx, 0); S.kc = j; return moved(dx, 0); }
-        if (dy) { const j = S.kr + dy; if (j < 0) { S.zone = 'compose'; S.ci = 0; return moved(0, -1, true); } if (j >= rows.length) return mv.bump(0, dy); S.kc = nearKey(j); S.kr = j; return moved(0, dy); }
+        if (dx) { const j = S.kc + dx; if (j >= n) { S.zone = 'compose'; S.ci = 0; return moved(1, 0, true); } if (j < 0) return mv.bump(dx, 0); S.kc = j; return moved(dx, 0); }
+        if (dy) { const j = S.kr + dy; if (j < 0 || j >= rows.length) return mv.bump(0, dy); S.kc = nearKey(j); S.kr = j; return moved(0, dy); }
         return true;
       }
     }
