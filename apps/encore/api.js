@@ -1,0 +1,151 @@
+/* Encore API client, streaming SSE search reader, and local library persistence. */
+
+const STORAGE_KEY = 'encore_library_v1';
+const CACHE_NAME = 'encore-media-v1';
+
+/**
+ * Streams a song search via POST /api/encore/search (SSE).
+ * Calls onStatus(statusEvent) for each live status/progress update.
+ * Resolves with the final search result payload.
+ */
+export async function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
+  const res = await fetch('/api/encore/search', {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+    },
+    body: JSON.stringify({ q: query, limit, stream: true }),
+    signal,
+  });
+
+  const ctype = (res.headers.get('content-type') || '').toLowerCase();
+
+  if (!res.ok) {
+    let payload = null;
+    try { payload = await res.json(); } catch {}
+    const err = new Error(payload?.message || (res.status === 429
+      ? 'Too many searches right now. Try again in a moment.'
+      : 'Could not reach Encore search.'));
+    err.code = payload?.error || `http_${res.status}`;
+    err.status = res.status;
+    throw err;
+  }
+
+  // Fallback if an intermediary returned plain JSON instead of SSE
+  if (!ctype.includes('text/event-stream') || !res.body) {
+    return await res.json();
+  }
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = '';
+  let finalResult = null;
+  let streamError = null;
+
+  const dispatchBlock = (block) => {
+    if (!block.trim()) return;
+    let eventName = 'message';
+    const dataLines = [];
+    for (const rawLine of block.split(/\r?\n/)) {
+      if (!rawLine || rawLine.startsWith(':')) continue;
+      const colon = rawLine.indexOf(':');
+      const field = colon === -1 ? rawLine : rawLine.slice(0, colon);
+      let val = colon === -1 ? '' : rawLine.slice(colon + 1);
+      if (val.startsWith(' ')) val = val.slice(1);
+      if (field === 'event') eventName = val;
+      else if (field === 'data') dataLines.push(val);
+    }
+    if (!dataLines.length) return;
+    let parsed;
+    try { parsed = JSON.parse(dataLines.join('\n')); } catch { return; }
+
+    if (eventName === 'status') {
+      onStatus?.(parsed);
+    } else if (eventName === 'result') {
+      finalResult = parsed;
+    } else if (eventName === 'error') {
+      const err = new Error(parsed?.message || 'Search failed.');
+      err.code = parsed?.error || 'server_error';
+      err.status = parsed?.status || 500;
+      streamError = err;
+    }
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let idx;
+      while ((idx = buffer.search(/\r?\n\r?\n/)) !== -1) {
+        const sepMatch = buffer.slice(idx).match(/^\r?\n\r?\n/);
+        const block = buffer.slice(0, idx);
+        buffer = buffer.slice(idx + (sepMatch ? sepMatch[0].length : 2));
+        dispatchBlock(block);
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatchBlock(buffer);
+  } finally {
+    reader.releaseLock();
+  }
+
+  if (streamError) throw streamError;
+  if (!finalResult) {
+    const err = new Error('The search ended unexpectedly. Try again.');
+    err.code = 'empty_stream';
+    throw err;
+  }
+  return finalResult;
+}
+
+/**
+ * Fetches an immutable MIDI or SoundFont resource with Cache Storage backing
+ * so previously opened songs replay immediately and work offline.
+ */
+export async function fetchCached(url, type = 'arrayBuffer') {
+  let cache = null;
+  if (typeof caches !== 'undefined') {
+    try { cache = await caches.open(CACHE_NAME); } catch {}
+  }
+
+  if (cache) {
+    try {
+      const hit = await cache.match(url);
+      if (hit && hit.ok) {
+        return type === 'json' ? await hit.json() : await hit.arrayBuffer();
+      }
+    } catch {}
+  }
+
+  const res = await fetch(url);
+  if (!res.ok) {
+    const err = new Error(`Failed to fetch ${url} (${res.status})`);
+    err.status = res.status;
+    throw err;
+  }
+
+  if (cache) {
+    try { await cache.put(url, res.clone()); } catch {}
+  }
+
+  return type === 'json' ? await res.json() : await res.arrayBuffer();
+}
+
+export function loadLibrary() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const list = JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((x) => x && x.id && x.active && x.active.midi) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLibrary(items) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+  } catch {}
+}

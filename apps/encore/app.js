@@ -1,0 +1,1289 @@
+/* Encore main UI controller.
+   Orchestrates the Powered-by-Cloak intro + loader handoff, the blank-space Siri AI search pill
+   with glowing caret, smooth FLIP transition into the full sidebar + stem-viewer workspace,
+   streaming right-pane pull status, library persistence with visual delete confirmation,
+   and synchronized high-DPI audio scrubbing across master and per-stem lanes. */
+
+import { loader } from './loader.js';
+import { played } from './intro.js';
+import { searchSongs, loadLibrary, saveLibrary } from './api.js';
+import { EncorePlayer } from './player.js';
+import { SiriCaret } from './caret.js';
+
+const STATUS_MIN_HOLD_MS = 650;
+const RATES = [0.75, 1.0, 1.25];
+
+const FAMILY_COLORS = {
+  piano: '#E6DFD3',
+  organ: '#DCD3C5',
+  chromatic: '#D9B68E',
+  guitar: '#CCA485',
+  bass: '#8DAAB9',
+  strings: '#A3B8A0',
+  ensemble: '#B0BEA9',
+  brass: '#D4BC84',
+  reed: '#C9B18A',
+  pipe: '#A4B5BA',
+  synth_lead: '#B5B2C8',
+  synth_pad: '#A3A8BC',
+  synth_fx: '#A7A3B2',
+  ethnic: '#C3A694',
+  percussive: '#D69E82',
+  sfx: '#9F998E',
+};
+
+const $ = (sel, root = document) => root.querySelector(sel);
+
+const el = {
+  app: $('#app'),
+  sidebar: $('#sidebar'),
+  sidebarScrim: $('#sidebarScrim'),
+  menuBtn: $('#menuBtn'),
+  newSearchBtn: $('#newSearchBtn'),
+  libraryCount: $('#libraryCount'),
+  songList: $('#songList'),
+
+  searchSlot: $('#searchSlot'),
+  searchForm: $('#searchForm'),
+  searchField: $('#searchField'),
+  searchInput: $('#searchInput'),
+  searchMirror: $('#searchMirror'),
+  siriCaret: $('#siriCaret'),
+  searchPlaceholder: $('#searchPlaceholder'),
+  searchSubmit: $('#searchSubmit'),
+
+  versionWrap: $('#versionWrap'),
+  versionBtn: $('#versionBtn'),
+  versionLabel: $('#versionLabel'),
+  versionMenu: $('#versionMenu'),
+
+  stagePull: $('#stagePull'),
+  pullStatusText: $('#pullStatusText'),
+  pullProgress: $('#pullProgress'),
+  pullProgressFill: $('#pullProgressFill'),
+  pullActions: $('#pullActions'),
+  pullCancelBtn: $('#pullCancelBtn'),
+
+  stagePlayer: $('#stagePlayer'),
+  trackTitle: $('#trackTitle'),
+  trackMeta: $('#trackMeta'),
+  resetMixBtn: $('#resetMixBtn'),
+  rateBtn: $('#rateBtn'),
+  masterVolSlider: $('#masterVolSlider'),
+
+  restartBtn: $('#restartBtn'),
+  playBtn: $('#playBtn'),
+  loopBtn: $('#loopBtn'),
+  timeCurrent: $('#timeCurrent'),
+  timeTotal: $('#timeTotal'),
+  masterScrubber: $('#masterScrubber'),
+  masterCanvas: $('#masterCanvas'),
+  scrubberHover: $('#scrubberHover'),
+  scrubberTip: $('#scrubberTip'),
+  masterPlayhead: $('#masterPlayhead'),
+  stemsList: $('#stemsList'),
+
+  stageEmpty: $('#stageEmpty'),
+};
+
+/* ---------- Utilities ---------- */
+
+function formatTime(sec) {
+  if (!Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function stemColor(stem) {
+  if (stem.drums || stem.channel === 9) return FAMILY_COLORS.percussive;
+  return FAMILY_COLORS[stem.family] || '#E2DBD0';
+}
+
+function updateSliderFill(input) {
+  const min = Number(input.min || 0);
+  const max = Number(input.max || 100);
+  const val = Number(input.value || 0);
+  const pct = max > min ? ((val - min) / (max - min)) * 100 : 0;
+  input.style.setProperty('--val', `${pct.toFixed(1)}%`);
+}
+
+function escapeHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+/* ---------- Right-Pane Status Line Queue (mirrors loader.js cadence) ---------- */
+
+class PullStatusDisplay {
+  constructor(hostEl) {
+    this.host = hostEl;
+    this.queue = [];
+    this.currentText = null;
+    this.shownAt = 0;
+    this.timer = null;
+  }
+
+  reset() {
+    clearTimeout(this.timer);
+    this.timer = null;
+    this.queue = [];
+    this.currentText = null;
+    this.shownAt = 0;
+    this.host.innerHTML = '';
+  }
+
+  push(text, { problem = false, immediate = false } = {}) {
+    if (!text) return;
+    const lastQueued = this.queue.length ? this.queue[this.queue.length - 1].text : this.currentText;
+    if (text === lastQueued) return;
+
+    if (immediate) {
+      clearTimeout(this.timer);
+      this.timer = null;
+      this.queue = [];
+      this._render(text, problem);
+      return;
+    }
+
+    this.queue.push({ text, problem });
+    this._drain();
+  }
+
+  _drain() {
+    if (this.timer || !this.queue.length) return;
+    const elapsed = performance.now() - this.shownAt;
+    const wait = this.currentText ? Math.max(0, STATUS_MIN_HOLD_MS - elapsed) : 0;
+    if (wait <= 12) {
+      const next = this.queue.shift();
+      this._render(next.text, next.problem);
+      if (this.queue.length) {
+        this.timer = setTimeout(() => { this.timer = null; this._drain(); }, STATUS_MIN_HOLD_MS);
+      }
+    } else {
+      this.timer = setTimeout(() => {
+        this.timer = null;
+        this._drain();
+      }, wait);
+    }
+  }
+
+  _render(text, problem) {
+    const old = this.host.querySelector('span:not(.out)');
+    if (old) {
+      old.classList.add('out');
+      setTimeout(() => old.remove(), 220);
+    }
+    const span = document.createElement('span');
+    span.textContent = text;
+    span.setAttribute('data-t', text);
+    if (problem) span.classList.add('is-problem');
+    this.host.appendChild(span);
+    this.currentText = text;
+    this.shownAt = performance.now();
+  }
+
+  // Wait briefly so the latest status line reads naturally before revealing the stem viewer
+  waitTail(minMs = 420) {
+    return new Promise((resolve) => {
+      const check = () => {
+        if (this.queue.length) {
+          setTimeout(check, 120);
+          return;
+        }
+        const elapsed = performance.now() - this.shownAt;
+        const left = Math.max(0, minMs - elapsed);
+        setTimeout(resolve, left);
+      };
+      check();
+    });
+  }
+}
+
+/* ---------- App State ---------- */
+
+let library = [];
+let activeEntryId = null;
+let confirmDeleteId = null;
+let currentAbort = null;
+let isPulling = false;
+let lastSearchQuery = '';
+let rateIndex = 1; // 1.0x
+let rafId = null;
+let isScrubbing = false;
+let stemRows = new Map(); // channel -> { row, dot, statusEl, muteBtn, soloBtn, slider, lane, canvas, playhead }
+
+const caret = new SiriCaret(el.searchInput, el.siriCaret, el.searchMirror, el.searchPlaceholder);
+const pullStatus = new PullStatusDisplay(el.pullStatusText);
+
+const player = new EncorePlayer({
+  onStateChange({ loadingMidi, buffering, playing }) {
+    const busy = !!loadingMidi || !!buffering;
+    el.playBtn.classList.toggle('is-loading', busy);
+    el.playBtn.classList.toggle('is-playing', !!playing);
+    el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    renderLibraryPlayingState();
+    if (playing) startFrameLoop();
+    else {
+      stopFrameLoop();
+      updatePlayheadsAndCanvases();
+    }
+  },
+  onMidiLoaded(parsed) {
+    el.timeTotal.textContent = formatTime(parsed.duration);
+    el.timeCurrent.textContent = formatTime(0);
+    resizeAndDrawAllCanvases();
+  },
+  onStemStatus(channel, status) {
+    const ui = stemRows.get(channel);
+    if (!ui) return;
+    if (status === 'loading') ui.statusEl.textContent = 'Loading…';
+    else if (status === 'ready') ui.statusEl.textContent = `${ui.noteCount} notes`;
+    else if (status === 'fallback') ui.statusEl.textContent = 'Synth';
+  },
+  onMixChange() {
+    syncStemMixerUI();
+    drawMasterCanvas();
+  },
+  onSeek() {
+    updatePlayheadsAndCanvases();
+  },
+});
+
+/* ---------- Mode & FLIP Transitions ---------- */
+
+function setStageView(view) {
+  el.stagePull.hidden = view !== 'pull';
+  el.stagePlayer.hidden = view !== 'player';
+  el.stageEmpty.hidden = view !== 'empty';
+  if (view !== 'player') {
+    el.versionWrap.hidden = true;
+    closeVersionMenu();
+  } else {
+    const entry = library.find((x) => x.id === activeEntryId);
+    el.versionWrap.hidden = !(entry && (entry.versions?.length || 0) > 1);
+  }
+}
+
+function transitionToWorkspace() {
+  if (el.app.dataset.mode === 'workspace') return;
+
+  const firstRect = el.searchForm.getBoundingClientRect();
+
+  el.app.dataset.mode = 'workspace';
+  el.app.classList.add('is-morphing');
+  caret.setOnboardingMode(false);
+  setStageView('pull');
+
+  const lastRect = el.searchForm.getBoundingClientRect();
+  const dx = (firstRect.left + firstRect.width / 2) - (lastRect.left + lastRect.width / 2);
+  const dy = (firstRect.top + firstRect.height / 2) - (lastRect.top + lastRect.height / 2);
+  const sx = lastRect.width ? firstRect.width / lastRect.width : 1;
+  const sy = lastRect.height ? firstRect.height / lastRect.height : 1;
+
+  el.searchForm.style.transition = 'none';
+  el.searchForm.style.transform = `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+  void el.searchForm.offsetWidth;
+
+  el.searchForm.style.transition = 'transform 560ms cubic-bezier(0.22, 1, 0.36, 1)';
+  el.searchForm.style.transform = 'translate3d(0, 0, 0) scale(1, 1)';
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    el.searchForm.style.transition = '';
+    el.searchForm.style.transform = '';
+    el.app.classList.remove('is-morphing');
+    caret.sync(true);
+  };
+  el.searchForm.addEventListener('transitionend', cleanup, { once: true });
+  setTimeout(cleanup, 620);
+}
+
+function transitionToOnboarding() {
+  player.stop();
+  activeEntryId = null;
+  confirmDeleteId = null;
+  el.app.classList.remove('is-sidebar-open');
+  el.versionWrap.hidden = true;
+  el.app.dataset.mode = 'onboarding';
+  caret.setOnboardingMode(true);
+  el.searchInput.value = '';
+  syncSearchPillState();
+  requestAnimationFrame(() => {
+    el.searchInput.focus();
+    caret.sync(true);
+  });
+}
+
+/* ---------- Search & Streaming Pull Flow ---------- */
+
+function syncSearchPillState() {
+  const val = el.searchInput.value;
+  el.searchForm.classList.toggle('has-value', val.length > 0);
+  el.searchForm.classList.toggle('can-submit', val.trim().length >= 2);
+}
+
+function setPullProgress(done, total) {
+  if (total > 0) {
+    const pct = Math.max(4, Math.min(100, (done / total) * 100));
+    el.pullProgress.classList.add('is-active');
+    el.pullProgressFill.style.width = `${pct.toFixed(1)}%`;
+  } else {
+    el.pullProgress.classList.remove('is-active');
+    el.pullProgressFill.style.width = '0%';
+  }
+}
+
+function setPullErrorActions(showRetry) {
+  el.pullActions.innerHTML = '';
+  if (showRetry) {
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'ghost-btn is-primary';
+    retryBtn.textContent = 'Edit search';
+    retryBtn.addEventListener('click', () => {
+      el.searchInput.value = lastSearchQuery;
+      syncSearchPillState();
+      el.searchInput.focus();
+      el.searchInput.select();
+      caret.sync(true);
+    });
+    el.pullActions.appendChild(retryBtn);
+
+    if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
+      const backBtn = document.createElement('button');
+      backBtn.type = 'button';
+      backBtn.className = 'ghost-btn';
+      backBtn.textContent = 'Back to song';
+      backBtn.addEventListener('click', () => {
+        setStageView('player');
+        resizeAndDrawAllCanvases();
+      });
+      el.pullActions.appendChild(backBtn);
+    }
+  } else {
+    const cancelBtn = document.createElement('button');
+    cancelBtn.type = 'button';
+    cancelBtn.className = 'ghost-btn';
+    cancelBtn.textContent = 'Cancel';
+    cancelBtn.addEventListener('click', cancelCurrentPull);
+    el.pullActions.appendChild(cancelBtn);
+  }
+}
+
+function cancelCurrentPull() {
+  if (currentAbort) {
+    currentAbort.abort();
+    currentAbort = null;
+  }
+  isPulling = false;
+  setPullProgress(0, 0);
+  if (library.length === 0) {
+    transitionToOnboarding();
+  } else if (activeEntryId) {
+    setStageView('player');
+    resizeAndDrawAllCanvases();
+  } else {
+    setStageView('empty');
+  }
+}
+
+async function runSongSearch(rawQuery) {
+  const q = rawQuery.trim();
+  if (q.length < 2) return;
+
+  if (currentAbort) {
+    currentAbort.abort();
+    currentAbort = null;
+  }
+
+  lastSearchQuery = q;
+  isPulling = true;
+  el.app.classList.remove('is-sidebar-open');
+  closeVersionMenu();
+
+  // Pause current playback while pulling a new track
+  if (player.playing) player.pause();
+
+  if (el.app.dataset.mode === 'onboarding') {
+    transitionToWorkspace();
+  } else {
+    setStageView('pull');
+  }
+
+  // Blur pill gently so the right-pane status commands focus cleanly
+  el.searchInput.blur();
+  el.searchInput.value = '';
+  syncSearchPillState();
+  caret.sync(true);
+
+  pullStatus.reset();
+  setPullProgress(0, 0);
+  setPullErrorActions(false);
+  pullStatus.push(`Looking up “${q.slice(0, 56)}”`, { immediate: true });
+
+  const abort = new AbortController();
+  currentAbort = abort;
+
+  try {
+    const data = await searchSongs(q, {
+      limit: 5,
+      signal: abort.signal,
+      onStatus(ev) {
+        if (abort.signal.aborted) return;
+        if (ev.stage === 'progress') {
+          setPullProgress(ev.done || 0, ev.total || 0);
+          return;
+        }
+        if (ev.stage === 'pull' && typeof ev.total === 'number') {
+          setPullProgress(ev.done || 0, ev.total);
+        }
+        if (ev.text) {
+          pullStatus.push(ev.text, { problem: Boolean(ev.problem) });
+        }
+      },
+    });
+
+    if (abort.signal.aborted) return;
+    currentAbort = null;
+    isPulling = false;
+
+    const results = Array.isArray(data?.results) ? data.results : [];
+    if (!results.length) {
+      setPullProgress(0, 0);
+      const title = data?.target?.title || q;
+      pullStatus.push(`Couldn’t find “${title}”. Try adding the artist.`, { problem: true });
+      setPullErrorActions(true);
+      return;
+    }
+
+    setPullProgress(1, 1);
+    pullStatus.push(data.cached ? 'Found it' : 'Ready');
+    await pullStatus.waitTail(data.cached ? 420 : 480);
+    if (abort.signal.aborted) return;
+
+    const best = results[0];
+    const entry = {
+      id: best.id,
+      query: q,
+      addedAt: Date.now(),
+      target: data.target || { title: best.title, artist: best.artist },
+      versions: results,
+      activeIndex: 0,
+      active: best,
+    };
+
+    // Deduplicate by primary result id, placing newest at top of sidebar
+    library = [entry, ...library.filter((item) => item.id !== entry.id)];
+    saveLibrary(library);
+    renderLibrary(entry.id);
+    await selectLibraryEntry(entry.id, { reveal: true });
+  } catch (err) {
+    if (abort.signal.aborted || err.name === 'AbortError') return;
+    currentAbort = null;
+    isPulling = false;
+    setPullProgress(0, 0);
+    pullStatus.push(err.message || 'Something went wrong pulling that song.', { problem: true });
+    setPullErrorActions(true);
+  }
+}
+
+/* ---------- Sidebar Library & Inline "Are you sure?" Delete ---------- */
+
+function renderLibrary(newlyAddedId = null) {
+  el.libraryCount.textContent = String(library.length);
+  el.songList.innerHTML = '';
+
+  if (!library.length) {
+    const empty = document.createElement('div');
+    empty.className = 'song-list-empty';
+    empty.textContent = isPulling ? 'Pulling your first song…' : 'Songs you pull appear here.';
+    el.songList.appendChild(empty);
+    return;
+  }
+
+  for (const item of library) {
+    const active = item.active;
+    const isCurrent = item.id === activeEntryId;
+    const isConfirming = item.id === confirmDeleteId;
+    const isPlayingThis = isCurrent && player.playing;
+
+    const row = document.createElement('div');
+    row.className = 'song-item';
+    row.setAttribute('role', 'listitem');
+    row.dataset.id = item.id;
+    if (isCurrent) row.classList.add('is-active');
+    if (isConfirming) row.classList.add('is-confirming');
+    if (item.id === newlyAddedId) row.classList.add('is-entering');
+
+    const stemCount = active.stems?.length || 0;
+    const subParts = [];
+    if (active.artist) subParts.push(active.artist);
+    if (active.midi?.durationSec) subParts.push(formatTime(active.midi.durationSec));
+    if (stemCount) subParts.push(`${stemCount} stem${stemCount === 1 ? '' : 's'}`);
+
+    row.innerHTML = `
+      <div class="song-main">
+        <button type="button" class="song-select">
+          <span class="song-title-row">
+            ${isPlayingThis ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
+            <span class="song-title">${escapeHtml(active.title || item.query)}</span>
+          </span>
+          <span class="song-sub">${escapeHtml(subParts.join(' · '))}</span>
+        </button>
+        <button type="button" class="song-del" title="Delete song" aria-label="Delete ${escapeHtml(active.title || item.query)}">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6"/>
+            <path d="M6.2 6l.7 9.4a1.2 1.2 0 0 0 1.2 1.1h3.8a1.2 1.2 0 0 0 1.2-1.1L13.8 6"/>
+          </svg>
+        </button>
+      </div>
+      <div class="song-confirm" aria-hidden="${!isConfirming}">
+        <span class="confirm-prompt">Are you sure?</span>
+        <div class="confirm-actions">
+          <button type="button" class="confirm-cancel">Cancel</button>
+          <button type="button" class="confirm-yes">Delete</button>
+        </div>
+      </div>
+    `;
+
+    row.querySelector('.song-select').addEventListener('click', () => {
+      if (confirmDeleteId) setConfirmDelete(null);
+      if (isPulling && currentAbort) {
+        currentAbort.abort();
+        currentAbort = null;
+        isPulling = false;
+      }
+      el.app.classList.remove('is-sidebar-open');
+      selectLibraryEntry(item.id, { reveal: true });
+    });
+
+    row.querySelector('.song-del').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setConfirmDelete(item.id);
+    });
+
+    row.querySelector('.confirm-cancel').addEventListener('click', (e) => {
+      e.stopPropagation();
+      setConfirmDelete(null);
+    });
+
+    row.querySelector('.confirm-yes').addEventListener('click', (e) => {
+      e.stopPropagation();
+      deleteLibraryEntry(item.id, row);
+    });
+
+    el.songList.appendChild(row);
+  }
+}
+
+function renderLibraryPlayingState() {
+  for (const row of el.songList.querySelectorAll('.song-item')) {
+    const id = row.dataset.id;
+    const shouldPlay = id === activeEntryId && player.playing;
+    const titleRow = row.querySelector('.song-title-row');
+    if (!titleRow) continue;
+    const existing = titleRow.querySelector('.eq-bars');
+    if (shouldPlay && !existing) {
+      const bars = document.createElement('span');
+      bars.className = 'eq-bars';
+      bars.setAttribute('aria-hidden', 'true');
+      bars.innerHTML = '<i></i><i></i><i></i>';
+      titleRow.prepend(bars);
+    } else if (!shouldPlay && existing) {
+      existing.remove();
+    }
+  }
+}
+
+function setConfirmDelete(id) {
+  confirmDeleteId = id;
+  for (const row of el.songList.querySelectorAll('.song-item')) {
+    const match = row.dataset.id === id;
+    row.classList.toggle('is-confirming', match);
+    const panel = row.querySelector('.song-confirm');
+    if (panel) panel.setAttribute('aria-hidden', String(!match));
+  }
+}
+
+function deleteLibraryEntry(id, rowEl) {
+  confirmDeleteId = null;
+  rowEl?.classList.remove('is-confirming');
+  rowEl?.classList.add('is-removing');
+
+  const wasActive = activeEntryId === id;
+  if (wasActive) player.stop();
+
+  setTimeout(() => {
+    const idx = library.findIndex((item) => item.id === id);
+    if (idx !== -1) library.splice(idx, 1);
+    saveLibrary(library);
+
+    if (!library.length && !isPulling) {
+      renderLibrary();
+      transitionToOnboarding();
+      return;
+    }
+
+    if (wasActive) {
+      activeEntryId = null;
+      if (library.length) {
+        const next = library[Math.min(idx, library.length - 1)];
+        renderLibrary();
+        selectLibraryEntry(next.id, { reveal: false });
+      } else {
+        renderLibrary();
+        if (!isPulling) setStageView('empty');
+      }
+    } else {
+      renderLibrary();
+    }
+  }, 220);
+}
+
+/* ---------- Song & Version Loading into Stem Viewer ---------- */
+
+async function selectLibraryEntry(entryId, { reveal = false } = {}) {
+  const entry = library.find((x) => x.id === entryId);
+  if (!entry) return;
+
+  activeEntryId = entry.id;
+  renderLibrary();
+  closeVersionMenu();
+
+  const song = entry.active;
+  setStageView('player');
+
+  if (reveal) {
+    el.stagePlayer.classList.remove('is-revealing');
+    void el.stagePlayer.offsetWidth;
+    el.stagePlayer.classList.add('is-revealing');
+  }
+
+  renderTrackHeader(entry, song);
+  renderVersionSelector(entry);
+  buildStemRows(song);
+
+  el.timeCurrent.textContent = '0:00';
+  el.timeTotal.textContent = formatTime(song.midi?.durationSec || 0);
+  el.resetMixBtn.hidden = true;
+
+  try {
+    await player.load(song);
+  } catch (err) {
+    if (activeEntryId !== entry.id) return;
+    setStageView('pull');
+    pullStatus.reset();
+    setPullProgress(0, 0);
+    pullStatus.push('Could not load audio for this song.', { problem: true, immediate: true });
+    setPullErrorActions(true);
+  }
+}
+
+function renderTrackHeader(entry, song) {
+  el.trackTitle.textContent = song.title || entry.query;
+  const meta = [];
+  if (song.artist) meta.push(song.artist);
+  if (entry.target?.year) meta.push(String(entry.target.year));
+  const bpm = song.midi?.bpm || entry.target?.bpm;
+  if (bpm) meta.push(`${bpm} BPM`);
+  if (entry.target?.key) meta.push(entry.target.key);
+  const count = song.stems?.length || 0;
+  meta.push(`${count} stem${count === 1 ? '' : 's'}`);
+
+  el.trackMeta.innerHTML = meta
+    .map((part) => `<span>${escapeHtml(part)}</span>`)
+    .join('<span class="meta-sep" aria-hidden="true">·</span>');
+}
+
+function renderVersionSelector(entry) {
+  const versions = entry.versions || [entry.active];
+  if (versions.length <= 1) {
+    el.versionWrap.hidden = true;
+    return;
+  }
+
+  el.versionWrap.hidden = false;
+  const activeIdx = entry.activeIndex || 0;
+  el.versionLabel.textContent = `Version ${activeIdx + 1} of ${versions.length}`;
+  el.versionMenu.innerHTML = '';
+
+  versions.forEach((v, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'version-opt' + (i === activeIdx ? ' is-selected' : '');
+    btn.setAttribute('role', 'option');
+    btn.setAttribute('aria-selected', String(i === activeIdx));
+
+    const dur = formatTime(v.midi?.durationSec || 0);
+    const stems = v.stems?.length || 0;
+    const reason = v.reason ? v.reason : `${stems} stems · ${dur}`;
+
+    btn.innerHTML = `
+      <span class="version-opt-top">
+        <span>Version ${i + 1}</span>
+        <span>${stems} stems · ${dur}</span>
+      </span>
+      <span class="version-opt-meta">${escapeHtml(reason)}</span>
+    `;
+
+    btn.addEventListener('click', () => {
+      if (i === entry.activeIndex) {
+        closeVersionMenu();
+        return;
+      }
+      entry.activeIndex = i;
+      entry.active = versions[i];
+      saveLibrary(library);
+      closeVersionMenu();
+      selectLibraryEntry(entry.id, { reveal: false });
+    });
+
+    el.versionMenu.appendChild(btn);
+  });
+}
+
+function closeVersionMenu() {
+  el.versionMenu.hidden = true;
+  el.versionBtn.setAttribute('aria-expanded', 'false');
+}
+
+/* ---------- Stem Rows & Mixer Controls ---------- */
+
+function buildStemRows(song) {
+  el.stemsList.innerHTML = '';
+  stemRows.clear();
+
+  for (const s of (song.stems || [])) {
+    const color = stemColor(s);
+    const row = document.createElement('div');
+    row.className = 'stem-row';
+    row.style.setProperty('--stem-color', color);
+    row.dataset.channel = String(s.channel);
+
+    const noteCount = s.notes || 0;
+
+    row.innerHTML = `
+      <div class="stem-controls">
+        <div class="stem-top">
+          <div class="stem-id">
+            <span class="stem-dot" aria-hidden="true"></span>
+            <span class="stem-name" title="${escapeHtml(s.label)}">${escapeHtml(s.label)}</span>
+          </div>
+          <span class="stem-status">${noteCount} notes</span>
+        </div>
+        <div class="stem-bottom">
+          <div class="stem-ms">
+            <button type="button" class="ms-btn btn-mute" title="Mute ${escapeHtml(s.label)}" aria-label="Mute ${escapeHtml(s.label)}" aria-pressed="false">M</button>
+            <button type="button" class="ms-btn btn-solo" title="Solo ${escapeHtml(s.label)}" aria-label="Solo ${escapeHtml(s.label)}" aria-pressed="false">S</button>
+          </div>
+          <input type="range" class="range-slider stem-vol" min="0" max="125" value="100" title="Volume (double-click to reset)" aria-label="${escapeHtml(s.label)} volume">
+        </div>
+      </div>
+      <div class="stem-lane" title="Click or drag to scrub">
+        <canvas class="stem-canvas"></canvas>
+        <div class="stem-playhead" aria-hidden="true"></div>
+      </div>
+    `;
+
+    const dot = row.querySelector('.stem-dot');
+    const statusEl = row.querySelector('.stem-status');
+    const muteBtn = row.querySelector('.btn-mute');
+    const soloBtn = row.querySelector('.btn-solo');
+    const slider = row.querySelector('.stem-vol');
+    const lane = row.querySelector('.stem-lane');
+    const canvas = row.querySelector('.stem-canvas');
+    const playhead = row.querySelector('.stem-playhead');
+
+    updateSliderFill(slider);
+
+    muteBtn.addEventListener('click', () => player.toggleMute(s.channel));
+    soloBtn.addEventListener('click', () => player.toggleSolo(s.channel));
+
+    slider.addEventListener('input', () => {
+      updateSliderFill(slider);
+      player.setStemVolume(s.channel, Number(slider.value) / 100);
+    });
+    slider.addEventListener('dblclick', () => {
+      slider.value = '100';
+      updateSliderFill(slider);
+      player.setStemVolume(s.channel, 1.0);
+    });
+
+    attachScrubHandlers(lane, false);
+
+    stemRows.set(s.channel, {
+      channel: s.channel,
+      color,
+      noteCount,
+      row,
+      dot,
+      statusEl,
+      muteBtn,
+      soloBtn,
+      slider,
+      lane,
+      canvas,
+      playhead,
+    });
+
+    el.stemsList.appendChild(row);
+  }
+}
+
+function syncStemMixerUI() {
+  for (const [ch, ui] of stemRows) {
+    const st = player.stems.get(ch);
+    if (!st) continue;
+    const audible = player.isStemAudible(ch);
+    ui.row.classList.toggle('is-silenced', !audible);
+    ui.muteBtn.classList.toggle('is-mute-on', st.muted);
+    ui.muteBtn.setAttribute('aria-pressed', String(st.muted));
+    ui.soloBtn.classList.toggle('is-solo-on', st.solo);
+    ui.soloBtn.setAttribute('aria-pressed', String(st.solo));
+
+    const pct = Math.round(st.volume * 100);
+    if (Number(ui.slider.value) !== pct) {
+      ui.slider.value = String(pct);
+      updateSliderFill(ui.slider);
+    }
+  }
+  el.resetMixBtn.hidden = !player.hasCustomMix();
+}
+
+/* ---------- High-DPI Canvas Rendering (Master Waveform + Stem Piano-Roll Lanes) ---------- */
+
+function resizeCanvas(canvas) {
+  const rect = canvas.getBoundingClientRect();
+  if (rect.width < 2 || rect.height < 2) return null;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.round(rect.width * dpr);
+  const h = Math.round(rect.height * dpr);
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { ctx, width: rect.width, height: rect.height };
+}
+
+function drawMasterCanvas() {
+  const info = resizeCanvas(el.masterCanvas);
+  if (!info) return;
+  const { ctx, width, height } = info;
+  ctx.clearRect(0, 0, width, height);
+
+  const midi = player.midi;
+  const dur = player.getDuration();
+  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+
+  if (!midi) {
+    // Subtle resting baseline while MIDI parses
+    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
+    ctx.fillRect(0, height / 2 - 1, width, 2);
+    return;
+  }
+
+  const binsCount = midi.binsCount;
+  const combined = new Float32Array(binsCount);
+  let peak = 0;
+
+  for (const [ch, chData] of midi.byChannel) {
+    if (!player.isStemAudible(ch)) continue;
+    const st = player.stems.get(ch);
+    const weight = st ? st.volume : 1;
+    const bins = chData.bins;
+    for (let i = 0; i < binsCount; i++) {
+      const v = combined[i] + bins[i] * weight;
+      combined[i] = v;
+      if (v > peak) peak = v;
+    }
+  }
+
+  // Fit clean vertical bars to width
+  const barGap = 2.5;
+  const targetBars = Math.max(40, Math.min(binsCount, Math.floor(width / 5.5)));
+  const step = binsCount / targetBars;
+  const barW = Math.max(2, (width - barGap * (targetBars - 1)) / targetBars);
+  const midY = height / 2;
+  const maxBarH = height - 10;
+
+  for (let i = 0; i < targetBars; i++) {
+    const b0 = Math.floor(i * step);
+    const b1 = Math.max(b0 + 1, Math.floor((i + 1) * step));
+    let sum = 0;
+    for (let b = b0; b < b1; b++) sum += combined[b] || 0;
+    const norm = peak > 0 ? (sum / (b1 - b0)) / peak : 0;
+    const barH = Math.max(3, Math.pow(norm, 0.85) * maxBarH);
+
+    const x = i * (barW + barGap);
+    const frac = (x + barW * 0.5) / width;
+    const played = frac <= progress;
+
+    ctx.fillStyle = played
+      ? 'rgba(237, 232, 223, 0.88)'
+      : 'rgba(237, 232, 223, 0.19)';
+
+    const y = midY - barH / 2;
+    const r = Math.min(barW / 2, barH / 2, 2);
+    ctx.beginPath();
+    ctx.roundRect(x, y, barW, barH, r);
+    ctx.fill();
+  }
+}
+
+function drawStemCanvas(ui) {
+  const info = resizeCanvas(ui.canvas);
+  if (!info) return;
+  const { ctx, width, height } = info;
+  ctx.clearRect(0, 0, width, height);
+
+  const midi = player.midi;
+  if (!midi) return;
+  const chData = midi.byChannel.get(ui.channel);
+  if (!chData || !chData.notes.length) return;
+
+  const dur = midi.duration;
+  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+  const playX = progress * width;
+
+  const padY = 9;
+  const spanY = Math.max(12, height - padY * 2);
+  const pitchSpan = Math.max(6, chData.hi - chData.lo);
+  const noteH = Math.max(3, Math.min(5, spanY / Math.min(14, pitchSpan + 2)));
+
+  // Subtle horizontal center guide
+  ctx.fillStyle = 'rgba(255, 249, 238, 0.04)';
+  ctx.fillRect(0, Math.round(height / 2), width, 1);
+
+  ctx.fillStyle = ui.color;
+  for (const n of chData.notes) {
+    const x = (n.start / dur) * width;
+    const w = Math.max(2.5, (n.duration / dur) * width);
+    const normPitch = chData.hi === chData.lo ? 0.5 : (n.note - chData.lo) / pitchSpan;
+    const y = padY + (1 - normPitch) * (spanY - noteH);
+
+    const passed = x <= playX;
+    ctx.globalAlpha = passed ? (0.58 + n.velocity * 0.40) : (0.28 + n.velocity * 0.28);
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, noteH, Math.min(noteH / 2, w / 2, 1.8));
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function resizeAndDrawAllCanvases() {
+  drawMasterCanvas();
+  for (const ui of stemRows.values()) drawStemCanvas(ui);
+  updatePlayheadPositions();
+}
+
+function updatePlayheadPositions() {
+  const dur = player.getDuration();
+  const cur = player.getCurrentTime();
+  const frac = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+
+  el.timeCurrent.textContent = formatTime(cur);
+  el.masterScrubber.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+
+  const mW = el.masterScrubber.clientWidth;
+  el.masterPlayhead.style.transform = `translate3d(${(frac * mW).toFixed(2)}px, 0, 0)`;
+
+  for (const ui of stemRows.values()) {
+    const lW = ui.lane.clientWidth;
+    ui.playhead.style.transform = `translate3d(${(frac * lW).toFixed(2)}px, 0, 0)`;
+
+    const act = player.getStemActivity(ui.channel);
+    if (act > 0.02) {
+      ui.dot.style.opacity = String((0.72 + act * 0.28).toFixed(2));
+      ui.dot.style.transform = `scale(${(1 + act * 0.32).toFixed(2)})`;
+      ui.dot.style.boxShadow = `0 0 ${(act * 10).toFixed(1)}px ${ui.color}`;
+    } else {
+      ui.dot.style.opacity = '';
+      ui.dot.style.transform = '';
+      ui.dot.style.boxShadow = '';
+    }
+  }
+}
+
+let lastCanvasPaint = 0;
+function updatePlayheadsAndCanvases(forceCanvases = true) {
+  updatePlayheadPositions();
+  if (forceCanvases) {
+    drawMasterCanvas();
+    for (const ui of stemRows.values()) drawStemCanvas(ui);
+  }
+}
+
+function startFrameLoop() {
+  if (rafId !== null) return;
+  const step = (ts) => {
+    if (!player.playing) {
+      rafId = null;
+      return;
+    }
+    updatePlayheadPositions();
+    // Repaint played/unplayed fill on canvases at ~18fps (super light on Chromebooks; playhead stays 60fps!)
+    if (ts - lastCanvasPaint >= 55) {
+      lastCanvasPaint = ts;
+      drawMasterCanvas();
+      for (const ui of stemRows.values()) drawStemCanvas(ui);
+    }
+    rafId = requestAnimationFrame(step);
+  };
+  rafId = requestAnimationFrame(step);
+}
+
+function stopFrameLoop() {
+  if (rafId !== null) {
+    cancelAnimationFrame(rafId);
+    rafId = null;
+  }
+}
+
+/* ---------- Scrubbing Interaction (Master + Stem Lanes) ---------- */
+
+function attachScrubHandlers(targetEl, showHoverTooltip) {
+  const timeFromEvent = (e) => {
+    const rect = targetEl.getBoundingClientRect();
+    const frac = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
+    return { frac, sec: frac * player.getDuration(), x: frac * rect.width };
+  };
+
+  targetEl.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || !player.midi) return;
+    isScrubbing = true;
+    targetEl.setPointerCapture(e.pointerId);
+    const { sec } = timeFromEvent(e);
+    player.seek(sec);
+    updatePlayheadsAndCanvases(true);
+  });
+
+  targetEl.addEventListener('pointermove', (e) => {
+    if (!player.midi) return;
+    const { sec, x } = timeFromEvent(e);
+    if (showHoverTooltip) {
+      el.scrubberHover.classList.add('is-visible');
+      el.scrubberHover.style.transform = `translate3d(${x.toFixed(1)}px, 0, 0)`;
+      el.scrubberTip.textContent = formatTime(sec);
+    }
+    if (isScrubbing && targetEl.hasPointerCapture(e.pointerId)) {
+      player.seek(sec);
+      updatePlayheadsAndCanvases(true);
+    }
+  });
+
+  const endScrub = (e) => {
+    if (isScrubbing && targetEl.hasPointerCapture(e.pointerId)) {
+      targetEl.releasePointerCapture(e.pointerId);
+      isScrubbing = false;
+    }
+  };
+  targetEl.addEventListener('pointerup', endScrub);
+  targetEl.addEventListener('pointercancel', endScrub);
+
+  if (showHoverTooltip) {
+    targetEl.addEventListener('pointerleave', () => {
+      el.scrubberHover.classList.remove('is-visible');
+    });
+  }
+}
+
+/* ---------- Event Wiring ---------- */
+
+function bindEvents() {
+  // Search form + Siri pill interactions
+  el.searchForm.addEventListener('click', (e) => {
+    if (e.target.closest('button')) return;
+    el.searchInput.focus();
+  });
+
+  el.searchInput.addEventListener('input', syncSearchPillState);
+
+  el.searchForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    runSongSearch(el.searchInput.value);
+  });
+
+  // In onboarding blank space, clicking anywhere focuses the Siri search pill
+  el.app.addEventListener('click', (e) => {
+    if (el.app.dataset.mode === 'onboarding' && !e.target.closest('.search-pill')) {
+      el.searchInput.focus();
+      caret.sync(true);
+    }
+    // Dismiss open delete confirmation or version menu when clicking elsewhere
+    if (confirmDeleteId && !e.target.closest('.song-item')) {
+      setConfirmDelete(null);
+    }
+    if (!el.versionMenu.hidden && !e.target.closest('.version-wrap')) {
+      closeVersionMenu();
+    }
+  });
+
+  // Sidebar controls
+  el.newSearchBtn.addEventListener('click', () => {
+    el.app.classList.remove('is-sidebar-open');
+    el.searchInput.focus();
+    el.searchInput.select();
+    caret.sync(true);
+  });
+
+  el.menuBtn.addEventListener('click', () => {
+    el.app.classList.toggle('is-sidebar-open');
+  });
+  el.sidebarScrim.addEventListener('click', () => {
+    el.app.classList.remove('is-sidebar-open');
+  });
+
+  // Version dropdown
+  el.versionBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const willOpen = el.versionMenu.hidden;
+    el.versionMenu.hidden = !willOpen;
+    el.versionBtn.setAttribute('aria-expanded', String(willOpen));
+  });
+
+  // Pull cancel button
+  el.pullCancelBtn.addEventListener('click', cancelCurrentPull);
+
+  // Transport controls
+  el.playBtn.addEventListener('click', () => player.togglePlay());
+
+  el.restartBtn.addEventListener('click', () => {
+    if (!player.midi) return;
+    const cur = player.getCurrentTime();
+    player.seek(cur > 3 ? Math.max(0, cur - 10) : 0);
+  });
+
+  el.loopBtn.addEventListener('click', () => {
+    const next = !player.loop;
+    player.setLoop(next);
+    el.loopBtn.setAttribute('aria-pressed', String(next));
+  });
+
+  el.rateBtn.addEventListener('click', () => {
+    rateIndex = (rateIndex + 1) % RATES.length;
+    const r = RATES[rateIndex];
+    player.setRate(r);
+    el.rateBtn.textContent = `${r}×`;
+  });
+
+  el.resetMixBtn.addEventListener('click', () => player.resetMix());
+
+  updateSliderFill(el.masterVolSlider);
+  el.masterVolSlider.addEventListener('input', () => {
+    updateSliderFill(el.masterVolSlider);
+    player.setMasterVolume(Number(el.masterVolSlider.value) / 100);
+  });
+
+  // Master scrubber
+  attachScrubHandlers(el.masterScrubber, true);
+
+  // Resize observer for crisp canvas scaling
+  const ro = new ResizeObserver(() => {
+    if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+    caret.sync(true);
+  });
+  ro.observe(el.stagePlayer);
+  ro.observe(el.searchForm);
+
+  // Keyboard shortcuts
+  window.addEventListener('keydown', (e) => {
+    const inInput = document.activeElement === el.searchInput;
+
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      el.searchInput.focus();
+      el.searchInput.select();
+      caret.sync(true);
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (confirmDeleteId) { setConfirmDelete(null); return; }
+      if (!el.versionMenu.hidden) { closeVersionMenu(); return; }
+      if (el.app.classList.contains('is-sidebar-open')) { el.app.classList.remove('is-sidebar-open'); return; }
+      if (inInput && el.app.dataset.mode === 'workspace') { el.searchInput.blur(); return; }
+      return;
+    }
+
+    if (inInput) return;
+
+    if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      el.searchInput.focus();
+      caret.sync(true);
+      return;
+    }
+
+    if (e.code === 'Space' && !el.stagePlayer.hidden && player.midi) {
+      e.preventDefault();
+      player.togglePlay();
+    } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.midi) {
+      e.preventDefault();
+      player.seek(Math.max(0, player.getCurrentTime() - 5));
+    } else if (e.key === 'ArrowRight' && !el.stagePlayer.hidden && player.midi) {
+      e.preventDefault();
+      player.seek(Math.min(player.getDuration(), player.getCurrentTime() + 5));
+    }
+  });
+}
+
+/* ---------- Boot Sequence (respects intro.js + loader.js contract) ---------- */
+
+async function boot() {
+  bindEvents();
+
+  let pausedByLudo = false;
+  window.addEventListener('ludo-pause', () => {
+    if (player.playing) {
+      pausedByLudo = true;
+      player.pause();
+    }
+  });
+  window.addEventListener('ludo-resume', () => {
+    if (pausedByLudo) {
+      pausedByLudo = false;
+      player.play();
+    }
+  });
+
+  // Nothing loads during the Powered by Cloak intro.
+  await played;
+
+  // Startup work: quiet health check + restore local library.
+  await fetch('/api/health').catch(() => {});
+  library = loadLibrary();
+
+  if (library.length > 0) {
+    el.app.dataset.mode = 'workspace';
+    caret.setOnboardingMode(false);
+    renderLibrary();
+    activeEntryId = library[0].id;
+    selectLibraryEntry(library[0].id, { reveal: false });
+  } else {
+    el.app.dataset.mode = 'onboarding';
+    caret.setOnboardingMode(true);
+  }
+
+  loader.ready();
+  await loader.done;
+
+  requestAnimationFrame(() => {
+    el.app.classList.add('is-entered');
+    if (el.app.dataset.mode === 'onboarding') {
+      el.searchInput.focus();
+      caret.sync(true);
+    } else {
+      resizeAndDrawAllCanvases();
+      caret.sync(true);
+    }
+  });
+}
+
+boot();
