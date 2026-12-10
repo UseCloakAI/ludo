@@ -24,6 +24,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/boot.js`, `brand/boot.mp4/.webm`, `tools/intro/` | Boot intro = pre-rendered video with baked sound; re-render with `sh tools/intro/build.sh` (see its README) |
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
+| `workers/encore/` | Encore app backend: separate Cloudflare Worker (Cloak/Nemotron MIDI + SoundFont search). API contract in its README. Not part of `_site` |
 
 ## Conventions
 - Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).

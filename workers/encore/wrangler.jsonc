@@ -1,0 +1,29 @@
+// Encore backend: AI MIDI + SoundFont search for the Ludo store app.
+// Separate Worker from the `ludo` static site. Deploy: `cd workers/encore && npx wrangler deploy`.
+// Secrets (never commit): `npx wrangler secret put CLOAK_API_KEY`
+{
+  "name": "encore",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+  "vars": {
+    // Cloak API (worker `cloak-api`), OpenAI-compatible POST {base}/chat/completions, Bearer = cloak-api's API_KEY.
+    // Tier "kairos" = Nemotron 3 Ultra 550B (falls back to Nemotron 3 Super inside Cloak if Ultra is slow).
+    "CLOAK_API_BASE": "https://api.usecloak.org/v1",
+    "CLOAK_MODEL": "kairos",
+    // Browser origins allowed to call the API (comma list). localhost is for `python3 -m http.server`.
+    "ALLOWED_ORIGINS": "https://ludo.usecloak.org,http://localhost:8000,http://127.0.0.1:8000",
+    // Hosts the Worker may download MIDI from (AI-suggested URLs outside this list are dropped).
+    "MIDI_HOSTS": "bitmidi.com,raw.githubusercontent.com,archive.org",
+    "SF_BASE": "https://gleitz.github.io/midi-js-soundfonts"
+  },
+  // Same-account service binding to cloak-api: no public hop. Remove to go over HTTPS instead.
+  "services": [{ "binding": "CLOAK", "service": "cloak-api" }],
+  // KV holds search cache, songs, and (until R2 is on) MIDI + SoundFont blobs. Namespace ENCORE_KV.
+  "kv_namespaces": [{ "binding": "KV", "id": "15abca57ceec420682a0acc1ae2de987" }],
+  // Optional: once R2 is enabled on the account, `npx wrangler r2 bucket create encore-cache` and uncomment.
+  // Blobs then go to R2 instead of KV (no code change).
+  // "r2_buckets": [{ "binding": "R2", "bucket_name": "encore-cache" }],
+  // Per-IP search limit (AI calls cost money; cached searches are free and not limited).
+  "ratelimits": [{ "name": "SEARCH_LIMIT", "namespace_id": "4201", "simple": { "limit": 8, "period": 60 } }]
+}
