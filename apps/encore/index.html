@@ -12,6 +12,7 @@
 <body>
 <!-- Loading screen (loader.css / loader.js). The app lives in #app and is shown when loader.ready() has been called
      and the status line has finished. -->
+<button id="gate" hidden tabindex="-1"></button>
 <video class="intro" id="intro" playsinline preload="auto"><source src="intro.webm" type="video/webm"><source src="intro.mp4" type="video/mp4"></video>
 <div class="loader" id="loader"><div class="now" role="status" aria-live="polite"><span class="now-t" id="loaderText"></span></div></div>
 
@@ -20,6 +21,7 @@
 </main>
 
 <script type="module">
+  import '../../src/bridge.js';   // Ludo's quick menu: ` / Home, hold Create/Share/View, mouse on the left edge
   import { loader } from './loader.js';
   import { played } from './intro.js';
   // Nothing loads during the intro. After it: real startup work goes here. For now: check the backend answers, then hand over.
