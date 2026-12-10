@@ -961,6 +961,7 @@ GAMES.forEach((g) => disk.setBase(g.id, g.url, g.mirrors));
 function applyChannel() {
   disk.setBeta('ludo', isBeta() ? BETA_HOST : null);
   GAMES.forEach((g) => { const b = betaSource(g); disk.setBeta(g.id, b?.url, b?.mirrors); });
+  lic.gates();                                       // private beta builds (games.js `beta: { private: true }`)
 }
 applyChannel();
 // licenses changed (signed in or out, got a game): owners' builds come with their file list, so look again

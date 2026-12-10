@@ -5,6 +5,8 @@
    The last answer is kept per account in localStorage, so licensed games still play offline. */
 import { call, account, SUPABASE } from './account.js';
 import * as disk from './disk.js';
+import { isBeta } from './channel.js';
+import { GAMES } from './games.js';
 
 const LS = 'ludo.licenses';
 const read = () => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch { return {}; } };
@@ -35,19 +37,24 @@ export async function get(id) {
 }
 
 // Private delivery for disk.js: the full manifest for owners (the Store's summary for everyone else, which
-// has no file list and can't be installed), and signed links for the files a download needs.
-function gates() {
-  for (const id of Object.keys(st.products || {})) {
-    if (!gated(id)) continue;
+// has no file list and can't be installed), and signed links for the files a download needs. On the Beta
+// channel, a game with `beta: { private: true }` always comes this way, from its beta build (testers only).
+const privBeta = (id) => isBeta() && !!GAMES.find((g) => g.id === id)?.beta?.private;
+export function gates() {
+  const ids = new Set([...Object.keys(st.products || {}), ...GAMES.filter((g) => g.beta?.private).map((g) => g.id)]);
+  for (const id of ids) {
+    const beta = privBeta(id);
+    if (!gated(id) && !beta) { disk.setGate(id, null); continue; }
+    const ch = beta ? { channel: 'beta' } : {};
     disk.setGate(id, {
       host: SUPABASE.url + '/',
       manifest: async () => {
-        if (!owns(id)) { const p = product(id); return p.version ? { id, version: p.version, build: p.build, size: p.size, release: p.release, history: p.history } : null; }
-        return (await call('deliver', { game: id }, true)).manifest;
+        if (!beta && !owns(id)) { const p = product(id); return p.version ? { id, version: p.version, build: p.build, size: p.size, release: p.release, history: p.history } : null; }
+        return (await call('deliver', { game: id, ...ch }, true)).manifest;
       },
       links: async (hashes) => {
         const out = {};
-        for (let i = 0; i < hashes.length; i += 400) Object.assign(out, (await call('deliver', { game: id, sign: hashes.slice(i, i + 400) }, true)).links);
+        for (let i = 0; i < hashes.length; i += 400) Object.assign(out, (await call('deliver', { game: id, sign: hashes.slice(i, i + 400), ...ch }, true)).links);
         return out;
       },
     });
