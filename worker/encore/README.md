@@ -5,13 +5,13 @@ Type a song, get the most accurate MIDI we can find, play it in the browser with
 Done: backend (this folder, on Ludo's own Worker at `/api/encore`), catalogue entry, install plumbing, placeholder page.
 Next agent: the UI + player in `apps/encore/` (build inside `#app` in `index.html`; keep the loader).
 
-State now: installed from the Store and opened in Ludo, Encore shows the loader, then an empty `#app` (blank `#0B0A09` screen). Store art is a placeholder: `games/encore/icon.svg`, `art.svg`, `wordmark.svg` (games.js `logo`); swap them for real art. Still `draft: true` in games.js (localhost / `?dev` only) until the UI ships.
+State now: installed from the Store and opened in Ludo, Encore plays the Powered by Cloak intro (`apps/encore/intro.js`, `intro.webm`/`.mp4`, 720p), then the loader, then an empty `#app` (blank `#0B0A09` screen). Store art is a placeholder: `games/encore/icon.svg`, `art.svg`, `wordmark.svg` (games.js `logo`); swap them for real art. Still `draft: true` in games.js (localhost / `?dev` only) until the UI ships.
 
 ## Where things are
 | What | Where |
 |---|---|
 | Catalogue entry | `src/games.js` `encore` (`kind: 'app'`, `draft: true` = only visible on localhost or with `?dev`; drop `draft` to ship) |
-| Loading screen | `apps/encore/loader.js` + `loader.css`: design-system status line (no blink), “Loading Encore” then lines every 2.6 s, ≥3 lines; call `loader.ready()` when the app is set up, `await loader.done` before animating in. It never leaves mid-line |
+| Loading screen | `apps/encore/loader.js` + `loader.css`: design-system status line (no blink), “Loading Encore” then lines every 2.6 s, ≥3 lines; start startup work only after `await played` (intro.js: nothing loads during the intro), call `loader.ready()` when the app is set up, `await loader.done` before animating in. It never leaves mid-line |
 | App files (UI) | `apps/encore/` → served at `ludo.usecloak.org/apps/encore/`, own `ludo.json` built by `tools/build.sh`, installs to `/installed/encore/` |
 | App version | `apps/encore/releases.json` (bump the version to offer players an update) |
 | Store art | `games/encore/icon.svg`, `games/encore/art.svg` (placeholders) |

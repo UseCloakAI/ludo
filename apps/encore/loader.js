@@ -5,9 +5,12 @@
      loader.ready();            // the app is ready; the screen leaves when the status line is done, never sooner
      await loader.done;         // resolves once the loading screen is gone and #app is showing
 
+   Order: the Powered by Cloak intro (intro.js), then the lines. Startup work waits for the intro too (nothing loads while it plays).
    Timing: each line holds for 2.6 s (the design system's status cadence). The screen always shows at least
    MIN_LINES lines, so it reads as a deliberate intro. If the app takes longer, it keeps going through the lines
    and leaves at the end of the line on screen once ready() was called: it never cuts a line short. */
+import { played } from './intro.js';   // the Powered by Cloak intro plays first; the lines start after it
+
 const LINES = ['Loading Encore', 'Tuning the instruments', 'Setting the levels', 'Warming up the stage', 'Almost there', 'Still tuning', 'Nearly ready'];
 const HOLD = 2600;      // ms per line (design-system.html status(): setInterval 2600)
 const MIN_LINES = 3;    // ≈ 7.8 s minimum
@@ -39,6 +42,6 @@ function tick() {
   line(LINES[i]); shown++;
   setTimeout(tick, HOLD);
 }
-tick();
+played.then(tick);
 
 export const loader = { ready() { isReady = true; }, done };
