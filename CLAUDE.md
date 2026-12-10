@@ -25,6 +25,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
 | `worker/` | The `ludo` Worker, runs only for `/api/*` (static files skip it). `cloak.js` = Cloak gateway for every app/game (`/api/cloak`, app registry + limits; client `src/cloak.js`); `encore/` = Encore backend (`/api/encore`). See `worker/README.md`. Not in `_site` |
+| `src/live.js`, `worker/live.js` | **Ludo Live**, multiplayer for any game: SDK games import from `/src/live.js` (rooms, quick join, 20 Hz state snapshots, events, host room data; token comes from the shell via `live-token` postMessage in app.js). Worker `/api/live/*` checks the Ludo account and hands the WebSocket to Cloak Brain through `BLINKS` (server: UseCloakAI/cloak `brain/live.js`). Runs on Weston's home PC on purpose: no paid Cloudflare, no fallback |
 | `src/bridge.js` | Ludo bridge for apps in the game frame: quick menu via ` / Home, hold Create/Share/View, mouse on the left edge; `ludo-pause`/`ludo-resume` events. Apps import `../../src/bridge.js` (games have their own, RLR `lowtide/js/ludo.js`) |
 | `apps/<id>/` | Downloadable apps built in this repo (catalogued in games.js with `kind: 'app'`); each gets its own `ludo.json` at build, versioned by `apps/<id>/releases.json` |
 
