@@ -1,7 +1,7 @@
 /* Blob store: R2 when bound, else KV (values ≤25 MB; MIDI ≤1 MB, SoundFonts ~0.3-3 MB). Same tiny API either way. */
 export function blobs(env) {
   if (env.R2) return env.R2;
-  const k = (key) => `blob:${key}`;
+  const k = (key) => `encore:blob:${key}`;
   return {
     head: async (key) => (await env.KV.get(k(key), 'stream'))?.cancel().then(() => true) ?? null,
     get: async (key) => {

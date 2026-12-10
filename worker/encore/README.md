@@ -1,0 +1,83 @@
+# Encore: backend + handoff
+
+Encore is a **Ludo app** (Store → Download → Apps tab → Open), installed and updated exactly like The Vela Keys, typed `kind: 'app'`.
+Type a song, get the most accurate MIDI we can find, play it in the browser with per-instrument stem control.
+Done: backend (this folder, on Ludo's own Worker at `/api/encore`), catalogue entry, install plumbing, placeholder page.
+Next agent: the UI + player in `apps/encore/` (replace the placeholder `index.html`).
+
+## Where things are
+| What | Where |
+|---|---|
+| Catalogue entry | `src/games.js` `encore` (`kind: 'app'`, `draft: true` = only visible on localhost or with `?dev`; drop `draft` to ship) |
+| App files (UI) | `apps/encore/` → served at `ludo.usecloak.org/apps/encore/`, own `ludo.json` built by `tools/build.sh`, installs to `/installed/encore/` |
+| App version | `apps/encore/releases.json` (bump the version to offer players an update) |
+| Store art | `games/encore/icon.svg`, `games/encore/art.svg` (placeholders) |
+| Backend | `worker/encore/` mounted by `worker/index.js`; models via the shared Cloak gateway (`worker/cloak.js`, app `encore`, role `smart`) |
+
+## How search works
+1. `POST /api/encore/search {q}` → Nemotron 3 Ultra (Cloak tier `kairos`, through the gateway; no keys) identifies the song: title, artist, instruments, MIDI search terms.
+2. Worker searches BitMidi with those terms (+ any direct .mid links the model is sure of, host-allowlisted by `MIDI_HOSTS`).
+3. Every candidate is **downloaded, parsed and verified** (real `MThd`, has notes, ≤1 MB), stored content-addressed by sha256. Nothing the model invents reaches the client.
+4. Nemotron ranks the verified files against the target (title, duration, instrument set, stem count, density) and picks a SoundFont bank per stem.
+5. Response cached 7 days in KV (repeat searches cost no AI calls). Each result saved as `/api/encore/song/:id` for 90 days.
+
+SoundFonts come from gleitz/midi-js-soundfonts (one file per GM instrument, base64 MP3 notes), proxied, converted to JSON, cached forever, trimmed to each stem's note range. No 100 MB .sf2 downloads: Chromebook safe.
+Fallbacks: AI plan fails → raw query is the search term; AI rank fails → heuristic score (`ai: false`).
+Limits: 8 fresh searches/min/IP (cached ones free). Storage: KV `LUDO_KV` (keys `encore:*`); R2 isn't enabled on the account, add an `R2` binding later and blobs move there with no code change.
+
+## API contract (v1)
+Base: Ludo's own origin (same origin as the installed app, so plain `fetch('/api/encore/…')`). All responses JSON unless noted. Errors: `{ error: code, message }` with HTTP status
+(`400 bad_query`, `403 origin`, `405 method`, `429 rate_limited`, `502` upstream/AI, `404 not_found`).
+
+### `POST /api/encore/search` (POST only)
+Body `{ "q": "toto africa", "limit": 5 }` (limit 1-10). Fresh search takes ~5-20 s (two model calls + downloads): show a progress state. Cached: ~50 ms.
+```jsonc
+{
+  "query": "toto africa", "cached": false, "ai": true, "model": "smart (Nemotron 3 Ultra via Cloak)", "at": "2026-12-10T…Z",
+  "target": { "title": "Africa", "artist": "Toto", "year": 1982, "genre": "soft rock", "key": "B major", "bpm": 93,
+              "instruments": ["synth", "marimba", "drums", "bass", "vocals"], "terms": ["toto africa", "africa"] },
+  "results": [{                       // best first; anything scored < 0.3 is dropped (first result always kept)
+    "id": "74b0a9db5cafbd8b",         // stable (sha256 prefix): use for favourites / GET /api/encore/song/:id
+    "title": "Africa", "artist": "Toto", "name": "Toto - Africa.mid",
+    "score": 0.92, "reason": "full arrangement, 4:55 matches, marimba+synth+drums",
+    "source": { "site": "bitmidi", "page": "https://bitmidi.com/…", "url": "https://bitmidi.com/uploads/….mid" },
+    "midi": { "url": "/api/encore/midi/<sha256>.mid", "sha256": "…", "bytes": 48213, "format": 1, "ppq": 480, "bpm": 93,
+              "durationSec": 295.4, "tracks": 12 },
+    "stems": [{
+      "id": "ch0", "channel": 0,       // stems are MIDI channels (0-15). channel 9 = drums
+      "label": "Marimba",              // track name if the file has one, else the GM instrument
+      "instrument": "Marimba", "program": 12, "family": "chromatic", "drums": false,
+      "notes": 812, "range": [55, 84], "tracks": [3],
+      "soundfont": { "bank": "FluidR3_GM", "instrument": "marimba",
+                     "url": "/api/encore/sf/FluidR3_GM/marimba.json?lo=55&hi=84" }
+    }]
+  }]
+}
+```
+URLs in results are root-relative (`/api/encore/…`). Empty `results` = nothing playable found: offer a rephrase.
+
+### `GET /api/encore/song/:id` → one result object (same shape, plus `target`). 404 after 90 days unused.
+### `GET /api/encore/midi/:sha256.mid` → `audio/midi` bytes. Immutable, CORS `*`. Verify sha256 if storing offline.
+### `GET /api/encore/sf/:bank/:instrument.json[?lo=&hi=]`
+```json
+{ "bank": "FluidR3_GM", "instrument": "marimba", "mime": "audio/mpeg", "notes": { "A3": "<base64 mp3>", "Bb3": "…" } }
+```
+Note names use flats (`Db Eb Gb Ab Bb`), octave per MIDI convention (C4 = 60). Banks: `FluidR3_GM` (default, small), `MusyngKite` (realistic, bigger), `FatBoy` (punchy/game). Unknown bank or missing instrument falls back to FluidR3_GM. Drums: instrument `percussion`. Immutable, CORS `*`.
+
+## Player notes (for the UI agent)
+- Parse the MIDI client-side (small hand parser or a tiny lib, no npm build: vanilla ES modules like the rest of Ludo).
+- One `GainNode` per stem → master. Mute/solo/volume = gain ramps (`setTargetAtTime`), never stop/restart notes.
+- Load only stems that will be heard; fetch SoundFonts with the given `lo/hi` URL. Decode base64 → `decodeAudioData` lazily per note on first use, cache `AudioBuffer`s. Missing note → nearest sample + `playbackRate = 2^(semis/12)` (we include a ±2 semitone margin).
+- Schedule with a lookahead loop (~100 ms window, `setTimeout` 25 ms), not per-frame work. Cap polyphony (~48 voices) for Chromebooks; steal oldest.
+- Respect sustain (CC64), volume (CC7), expression (CC11), pan (CC10) per channel; pitch bend is a nice-to-have.
+- Fresh search can take up to ~20 s and hit 429: show it nicely.
+- Runs in Ludo's full-screen iframe like a game. Offline: the app's files are installed, but search/MIDI/SoundFonts need the network; cache what the player opened (Cache Storage) if you want offline replay.
+- Need extra model calls (e.g. "describe this arrangement")? Use `import * as cloak from '/src/cloak.js'` with `app: 'encore'`; never call Cloak directly.
+- Controller: the game side of the bridge is in RLR `lowtide/js/ludo.js`; mirror what you need (quit/back, pad input).
+- Local dev: `sh tools/build.sh && npx wrangler dev`, then open `http://localhost:8787` (Encore shows because it's localhost).
+
+## Open items
+- Ship: drop `draft: true` in games.js once the UI is in, and add a line to Ludo's `releases.json` unreleased notes.
+- Pricing/licensing: Encore is free and public (no `products` row). To gate it like Vela Keys later, add a product + private bucket upload.
+- Sources: BitMidi + allowlisted direct links. More catalogues (e.g. a Lakh MIDI index) plug into `sources.js`.
+- Not live-tested from the dev sandbox (network blocks Cloak, BitMidi, gleitz): tested with mocks. After the first deploy: `/api/health`, one search, one midi, one sf.

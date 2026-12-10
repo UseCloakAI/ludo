@@ -1,5 +1,5 @@
 import { moved as carried } from './migrate.js';   // first: a save carried in the link is written before anything reads storage
-import { GAMES, APPS, GLYPHS } from './games.js';
+import { GAMES, APPS, GLYPHS, isApp } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume, soundLevel } from './sfx.js';
 import * as disk from './disk.js';
 import * as lic from './licenses.js';
@@ -154,7 +154,8 @@ GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V3
 STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image, game: g }));
 LIBRARY.cards = [];
 const onLudo = (g) => !disk.supported || disk.installed(g.id) || disk.job(g.id);
-const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter(onLudo), LIBRARY] : APPS);
+// Apps tab: built-in apps, then downloadable apps installed on Ludo (they launch like games).
+const items = () => (state.tab === 'games' ? [STORE, ...GAMES.filter((g) => !isApp(g) && onLudo(g)), LIBRARY] : [...APPS, ...GAMES.filter((g) => isApp(g) && onLudo(g))]);
 const list = items;
 
 const bg = (it) => it.tileDark ? 'background:rgba(20,24,32,.85)' :
@@ -256,11 +257,11 @@ function select(i, quiet) {
 function actionsFor(it) {
   if (it.empty) return [];
   if (it.id === 'store' || it.id === 'library' || it.id === 'social') return [{ act: 'open', label: 'Open' }];
-  if (state.tab !== 'games') return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];
+  if (!GAMES.includes(it)) return [{ act: 'open', label: 'Open' }, { act: 'more', label: '•••' }];   // built-in app
   const j = disk.job(it.id), pc = j && j.total ? Math.floor(j.done / j.total * 100) : 0;
   if (lic.gated(it.id) && !lic.owns(it.id)) return [{ act: 'get', label: 'Get' }, { act: 'more', label: '•••' }];
   if (j) return [{ act: 'progress', label: j.phase === 'finish' ? 'Installing…' : `${j.retry ? 'Retrying' : disk.installed(it.id) ? 'Updating' : 'Downloading'} ${pc}%`, prog: pc }, { act: 'more', label: '•••' }];
-  const a = [{ act: 'play', label: 'Play' }];
+  const a = [{ act: 'play', label: isApp(it) ? 'Open' : 'Play' }];
   if (disk.hasUpdate(it.id)) a.push({ act: 'update', label: 'Update' });
   a.push({ act: 'more', label: '•••' });
   return a;
@@ -554,7 +555,7 @@ function launch(it) {
       try { gframe.contentWindow.focus(); } catch (e) {}
       $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching');
       setTimeout(() => fade.classList.remove('on'), 120);
-      if (!started) toast('Press any key to start');
+      if (!started && !isApp(it)) toast('Press any key to start');
     }, 700);
   };
   launchTimer = setTimeout(ready, 900);
@@ -619,7 +620,7 @@ function activate() {
   if (act === 'update') { sfx.select(); return download(it); }
   if (act === 'progress') { sfx.select(); return dialog({ title: 'Cancel the download?', text: disk.installed(it.id) ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(it.id) }, { label: 'Keep Going' }] }); }
   sfx.select();
-  if (state.tab !== 'games') {
+  if (!GAMES.includes(it)) {
     return dialog({ anchor: actions[state.act], title: it.title, text: it.genre || '', buttons: [
       { label: `About ${it.title}`, run: () => dialog({ title: it.title, text: it.blurb || '', buttons: [{ label: 'OK' }] }) },
       { label: 'View Store', run: () => shop.open('store') },

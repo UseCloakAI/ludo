@@ -47,11 +47,11 @@ export function createShop(ctx) {
       ...(inst ? [{ label: 'Delete', run: () => dialog({ title: `Delete ${g.title}?`, text: 'You can download it again from the Store.', buttons: [{ label: 'Delete', run: () => ctx.remove(g) }, { label: 'Cancel' }] }) }] : []),
       { label: 'Close' }] }) };
     if (lic.gated(g.id) && !lic.owns(g.id)) return [{ label: `Get  ·  ${lic.price(g.id)}`, run: () => ctx.get(g) }, del];
-    if (!disk.supported) return [{ label: 'Play', run: () => ctx.play(g) }];
+    if (!disk.supported) return [{ label: g.kind === 'app' ? 'Open' : 'Play', run: () => ctx.play(g) }];
     if (j) return [{ label: j.phase === 'finish' ? 'Installing…' : `${inst ? 'Updating' : 'Downloading'} ${pct(j)}%`, prog: pct(j),
       run: () => dialog({ title: `Cancel the ${inst ? 'update' : 'download'}?`, text: inst ? 'The version you have stays installed.' : 'Nothing will be kept.', buttons: [{ label: 'Cancel Download', run: () => disk.cancel(g.id) }, { label: 'Keep Going' }] }) }, del];
     const b = [];
-    if (inst) b.push({ label: 'Play', run: () => ctx.play(g) });
+    if (inst) b.push({ label: g.kind === 'app' ? 'Open' : 'Play', run: () => ctx.play(g) });
     if (inst && disk.hasUpdate(g.id)) b.push({ label: 'Update', run: () => ctx.download(g) });
     if (!inst) b.push({ label: r ? `Download  ·  ${disk.fmtSize(r.size)}` : 'Download', run: () => ctx.download(g) });
     b.push(del);
@@ -138,7 +138,7 @@ export function createShop(ctx) {
     const gearSvg = '<svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="' + GEAR + '"/></svg>';
     const glyph = (k, bg) => `<span class="sr-ico" style="background:${bg}"><svg viewBox="0 0 100 100">${GLYPHS[k] || ''}</svg></span>`;
     return [
-      ...games.map((g) => ({ title: g.title, sub: [g.genre, status(g)].join(' · '), words: [g.studio, g.genre, 'game'].join(' '),
+      ...games.map((g) => ({ title: g.title, sub: [g.genre, status(g)].join(' · '), words: [g.studio, g.genre, g.kind === 'app' ? 'app' : 'game'].join(' '),
         ico: `<span class="sr-ico"><img src="${g.icon}" alt=""></span>`, run: () => go('game', g) })),
       { title: 'Store · Latest', sub: 'Featured games and collections', words: 'shop buy download latest featured', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('store') },
       { title: 'Store · Browse All', sub: `Filter and browse all ${games.length} ${games.length === 1 ? 'game' : 'games'}`, words: 'catalog browse all genres filter', ico: glyph('store', 'linear-gradient(145deg,#2a62c9,#1b2a6b)'), run: () => go('browse') },

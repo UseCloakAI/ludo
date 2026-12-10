@@ -1,8 +1,30 @@
-// Cloudflare Workers Builds (static assets only). Build: `sh tools/build.sh` → _site/.
+// Cloudflare Workers Builds. Build: `sh tools/build.sh` → _site/. Deploy: `npx wrangler deploy`.
 // main deploys to production (ludo.usecloak.org, domain set in the dashboard); other branches get a Preview.
+// Static files are served straight from _site; only /api/* runs worker/index.js (Cloak gateway + app backends).
 {
   "name": "ludo",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./_site" },
-  "previews": {}
+  "assets": { "directory": "./_site", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
+  "previews": {},
+  "observability": { "enabled": true },
+  "vars": {
+    // Cloak API (UseCloakAI/cloak api-worker). /v1/chat and /v1/search are public: no keys.
+    "CLOAK_API_BASE": "https://api.usecloak.org/v1",
+    // Extra browser origins allowed on /api (Ludo's own origin and localhost always are). Comma list.
+    "EXTRA_ORIGINS": "https://usecloakai.github.io",
+    // Encore: hosts it may download MIDI from, and the SoundFont source
+    "MIDI_HOSTS": "bitmidi.com,raw.githubusercontent.com,archive.org",
+    "SF_BASE": "https://gleitz.github.io/midi-js-soundfonts"
+  },
+  // Same-account service binding to cloak-api: no public hop.
+  "services": [{ "binding": "CLOAK", "service": "cloak-api" }],
+  // LUDO_KV: app backends' caches (keys prefixed by app, e.g. encore:*). R2 isn't enabled on the account;
+  // once it is, add an r2 binding "R2" and Encore stores blobs there instead (no code change).
+  "kv_namespaces": [{ "binding": "KV", "id": "15abca57ceec420682a0acc1ae2de987" }],
+  // Cloak gateway limits per app+IP (worker/cloak.js APPS picks the tier)
+  "ratelimits": [
+    { "name": "CLOAK_RL_LOW", "namespace_id": "4201", "simple": { "limit": 8, "period": 60 } },
+    { "name": "CLOAK_RL_HIGH", "namespace_id": "4202", "simple": { "limit": 30, "period": 60 } }
+  ]
 }
