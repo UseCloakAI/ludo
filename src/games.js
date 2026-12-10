@@ -11,6 +11,8 @@ const CATALOGUE = [
   { id: 'vela-keys', title: 'The Vela Keys (Alpha)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
+    // Beta channel: the game repo's `beta` branch, published next to main under /beta/ with its own ludo.json
+    beta: { url: 'https://usecloakai.github.io/Red-Light-Riviera/beta/' },
     // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).
     save: { prefix: 'lowtide_', skip: ['lowtide_ludo', 'lowtide_slow'], local: { lowtide_settings: ['quality', 'pixels', 'fps', 'padHDFmt'] } },
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
