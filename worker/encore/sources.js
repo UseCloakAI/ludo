@@ -46,7 +46,7 @@ export function midiLinks(html, base) {
 
 // Web fallback: search, then dig .mid links out of the best-looking pages. Bounded so a search stays well under
 // Cloudflare's per-request subrequest cap: ≤3 searches, ≤5 pages read, ≤10 links returned.
-export async function webFind(env, target) {
+export async function webFind(env, target, onPages = () => {}) {
   const who = [target.artist, target.title].filter(Boolean).join(' ');
   const queries = [...new Set([`${who} midi`, `"${target.title}" midi file download`, `${target.title} ${target.artist || ''} .mid`.trim()])].slice(0, 3);
   const items = (await Promise.all(queries.map((query) => cloakSearch(env, { app: APP, query }).then((r) => r.items).catch(() => [])))).flat();
@@ -60,6 +60,7 @@ export async function webFind(env, target) {
     else if (!/youtube\.com|youtu\.be|spotify\.com|apple\.com|wikipedia\.org|reddit\.com|facebook\.com|tiktok\.com|instagram\.com/i.test(url)) pages.push({ url, title: it.title, score });
   }
   pages.sort((a, b) => b.score - a.score);
+  onPages(Math.min(5, pages.length) + direct.length);
   const crawled = await Promise.all(pages.slice(0, 5).map(async (p) => {
     const f = await cloakRead(env, APP, p.url).catch(() => null);
     if (!f || f.binary || !f.content) return [];

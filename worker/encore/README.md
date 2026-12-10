@@ -33,7 +33,7 @@ Base: Ludo's own origin (same origin as the installed app, so plain `fetch('/api
 (`400 bad_query`, `403 origin`, `405 method`, `429 rate_limited`, `502` upstream/AI, `404 not_found`).
 
 ### `POST /api/encore/search` (POST only)
-Body `{ "q": "toto africa", "limit": 5 }` (limit 1-10). Fresh search takes ~5-20 s (two model calls + downloads): show a progress state. Cached: ~50 ms.
+Body `{ "q": "toto africa", "limit": 5, "stream": true }` (limit 1-10; `stream` for live status, below). Fresh search takes ~5-20 s (two model calls + downloads): show a progress state. Cached: ~50 ms.
 ```jsonc
 {
   "query": "toto africa", "cached": false, "ai": true, "web": false, "model": "smart (Nemotron 3 Ultra via Cloak)", "at": "2026-12-10T…Z",
@@ -58,6 +58,36 @@ Body `{ "q": "toto africa", "limit": 5 }` (limit 1-10). Fresh search takes ~5-20
 }
 ```
 URLs in results are root-relative (`/api/encore/…`). Empty `results` = nothing playable found: offer a rephrase.
+
+### Live status (streaming search)
+Same `POST /api/encore/search`, with `"stream": true` in the body (or `Accept: text/event-stream`). Server-sent events, read with `fetch` + a stream reader (EventSource can't POST):
+```
+event: status
+data: {"seq":3,"stage":"search","text":"Searching for Joy to the World","title":"Joy to the World","artist":null,"t":1765349000000}
+
+event: status
+data: {"seq":6,"stage":"progress","text":null,"done":2,"total":5,"t":…}
+
+event: result
+data: { …same JSON as the plain response… }
+```
+or a final `event: error` with `{ error, message, status }`. `: ping` comments every 10 s keep the connection open.
+
+Every status comes from something that really happened (counts, failures, retries), never a timer. `text` is player-ready: it never mentions websites, files or MIDI, only sources, versions and the song.
+
+| stage | when | example text |
+|---|---|---|
+| `identify` | working out the song | “Looking up “joy to the world””, on AI trouble “Having trouble placing that one, searching anyway” |
+| `search` | song known, catalogue checked | “Searching for Joy to the World by …”, “Found 6 possible versions” |
+| `retry` | first pass came up short | “Nothing yet, trying different sources”, “Those didn’t work out, trying different sources”, “Looking for better versions”, “Checking 5 more sources”, “Coming up short on sources” |
+| `pull` | downloading + checking candidates | “Pulling song”, on failures “Some sources aren’t answering, trying the rest” |
+| `progress` | each candidate checked (`text: null`, use `done/total` for a bar) | |
+| `prep` | ranking | “Prepping song”, “Comparing 4 versions”, “Picking the best version another way” |
+| `finish` | warming the best version’s instrument sounds | “Adding finishing touches”, “One instrument is filling in with a stand-in sound” |
+| `done` | end | “Ready”, “Found it” (cached), “Couldn’t find X. Try adding the artist.” (`found: false`) |
+
+Extra fields: `problem` (machine code when something went wrong: `ai_plan`, `none_found`, `weak_matches`, `all_failed`, `sources_failing`, `no_more_sources`, `ai_rank`, `instrument_missing`), `done`/`total`, `count`, `versions`, `instruments`, `found`.
+UI tips: show the latest non-null `text`; hold each line ≥600 ms so fast steps don't flicker; tint lines that carry `problem`.
 
 ### `GET /api/encore/song/:id` → one result object (same shape, plus `target`). 404 after 90 days unused.
 ### `GET /api/encore/midi/:sha256.mid` → `audio/midi` bytes. Immutable, CORS `*`. Verify sha256 if storing offline.
