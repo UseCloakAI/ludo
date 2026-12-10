@@ -24,7 +24,7 @@ Include every candidate id, best first. Score below 0.3 if it is clearly a diffe
 
 export function rank(env, target, cands) {
   const brief = cands.map((c) => ({
-    id: c.id, name: c.name, sec: c.midi.durationSec, bpm: c.midi.bpm, tracks: c.midi.tracks,
+    id: c.id, name: c.name, from: c.page ? new URL(c.page).hostname : c.source, sec: c.midi.durationSec, bpm: c.midi.bpm, tracks: c.midi.tracks,
     stems: c.midi.stems.map((s) => `${s.channel}:${s.drums ? 'drums' : s.gm}${s.names.length ? `(${s.names[0]})` : ''}x${s.notes}`).join(' '),
   }));
   return ask(env, RANK_SYS, JSON.stringify({ target, candidates: brief }), 1500);

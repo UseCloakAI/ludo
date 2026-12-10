@@ -4,7 +4,7 @@
    GET  /api/encore/midi/:sha.mid         MIDI bytes (immutable)
    GET  /api/encore/sf/:bank/:inst.json[?lo=&hi=]   SoundFont notes (immutable) */
 import { plan, rank } from './ai.js';
-import { bitmidi, allowed, load } from './sources.js';
+import { bitmidi, webFind, load, match } from './sources.js';
 import { soundfont } from './soundfont.js';
 import { DEFAULT_BANK, BANKS } from './gm.js';
 import { blobs } from './store.js';
@@ -59,10 +59,18 @@ async function search(req, env, ctx, q, limit) {
   target.terms = [...new Map([...(target.terms || []).slice(0, 3), target.artist ? `${target.artist} ${target.title}` : target.title]
     .filter((t) => typeof t === 'string' && t.trim()).map((t) => [norm(t), t.trim()])).values()].slice(0, 3);
 
-  const found = (await Promise.all(target.terms.map((t) => bitmidi(t)))).flat();
-  for (const u of (target.urls || []).slice(0, 4)) if (allowed(env, u)) found.push({ name: decodeURIComponent(u.split('/').pop()), source: 'ai', url: u });
-  const seen = new Set(), list = found.filter((c) => !seen.has(c.url) && seen.add(c.url)).slice(0, 10);
-  const shas = new Set(), cands = (await Promise.all(list.map((c) => load(env, c)))).filter((c) => c && !shas.has(c.sha256) && shas.add(c.sha256));
+  // 1) BitMidi (+ any direct links the model is sure of)
+  const seen = new Set(), shas = new Set(), cands = [];
+  const take = async (list) => {
+    const fresh = list.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url));
+    for (const c of await Promise.all(fresh.map((c) => load(env, c)))) if (c && !shas.has(c.sha256) && shas.add(c.sha256)) cands.push(c);
+  };
+  const found = (await Promise.all(target.terms.map((t) => bitmidi(env, t)))).flat();
+  for (const u of (target.urls || []).slice(0, 3)) if (/^https?:\/\//.test(u)) found.push({ name: decodeURIComponent(u.split('/').pop()), source: 'ai', url: u });
+  await take(found.slice(0, 8));
+  // 2) Not enough that look like the right song: search the web through Cloak and dig links out of the pages
+  let web = false;
+  if (cands.filter((c) => match(target, c.name) >= 0.5).length < 2) { web = true; await take(await webFind(env, target)); }
 
   let ranked = { ranked: [] };
   if (cands.length) {
@@ -74,7 +82,7 @@ async function search(req, env, ctx, q, limit) {
   const results = order.filter((r, i) => i === 0 || r.score >= 0.3).map((r) => shape(byId.get(r.id), r, target));
 
   const { _error, urls, ...pub } = target;
-  const out = { query: q, target: pub, ai: aiOk, results, model: 'smart (Nemotron 3 Ultra via Cloak)', at: new Date().toISOString() };
+  const out = { query: q, target: pub, ai: aiOk, web, results, model: 'smart (Nemotron 3 Ultra via Cloak)', at: new Date().toISOString() };
   ctx.waitUntil(Promise.all([
     results.length && env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
     ...results.map((r) => env.KV.put(`encore:song:${r.id}`, JSON.stringify({ ...r, target: pub }), { expirationTtl: 90 * DAY })),

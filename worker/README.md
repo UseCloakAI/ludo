@@ -20,7 +20,7 @@ Errors: `{ error, message }`. Codes: `unknown_app` 403, `model_not_allowed` 403,
 
 **Add an app:** one line in `APPS` in `cloak.js`: allowed roles, token cap, limit tier (`low` 8/min/IP, `high` 30/min/IP), search on/off.
 **Guards:** origin check (Ludo's own origin, localhost, `EXTRA_ORIGINS`), per app+IP rate limits, token caps, message size caps.
-Worker-side code (an app backend) calls `cloakChat(env, {...})` directly.
+Worker-side code (an app backend) calls `cloakChat` / `cloakSearch` directly, and pulls files and pages through Cloak's server with `cloakRaw(env, app, url)` / `cloakRead(env, app, url)` (app needs `fetch: true`; Cloak blocks private addresses, 10 MB cap).
 
 Calls draw on cloak-api's NVIDIA free-tier key pool, shared with Cloak chat: keep caches in front of anything repeatable.
 

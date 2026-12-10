@@ -15,13 +15,16 @@ Next agent: the UI + player in `apps/encore/` (replace the placeholder `index.ht
 | Backend | `worker/encore/` mounted by `worker/index.js`; models via the shared Cloak gateway (`worker/cloak.js`, app `encore`, role `smart`) |
 
 ## How search works
-1. `POST /api/encore/search {q}` → Nemotron 3 Ultra (Cloak tier `kairos`, through the gateway; no keys) identifies the song: title, artist, instruments, MIDI search terms.
-2. Worker searches BitMidi with those terms (+ any direct .mid links the model is sure of, host-allowlisted by `MIDI_HOSTS`).
-3. Every candidate is **downloaded, parsed and verified** (real `MThd`, has notes, ≤1 MB), stored content-addressed by sha256. Nothing the model invents reaches the client.
-4. Nemotron ranks the verified files against the target (title, duration, instrument set, stem count, density) and picks a SoundFont bank per stem.
-5. Response cached 7 days in KV (repeat searches cost no AI calls). Each result saved as `/api/encore/song/:id` for 90 days.
+Everything is pulled **server-side through Cloak's server** (cloak-api `/v1/raw` for files, `/v1/file` for pages, `/v1/search` for web search). The browser only ever talks to `/api/encore`.
+1. `POST /api/encore/search {q}` → Nemotron 3 Ultra (role `smart` via the gateway) identifies the song: title, artist, instruments, search terms.
+2. **BitMidi** search with those terms (+ any direct .mid links the model is sure of).
+3. **Web fallback** when fewer than 2 verified files look like the song: 3 Cloak web searches (`artist title midi`, …) → direct `.mid` links + the 5 best-looking pages → each page is read and its MIDI download links pulled out (`.mid/.midi/.kar` hrefs and download-style links). Social/video/wiki sites are skipped.
+4. Every candidate is **downloaded, parsed and verified** (real `MThd`, has notes, ≤1 MB), stored content-addressed by sha256. Nothing invented or dead reaches the client.
+5. Nemotron ranks the verified files against the target (title, source, duration, instrument set, stem count, density) and picks a SoundFont bank per stem.
+6. Response cached 7 days in KV (repeat searches cost no AI or search calls). Each result saved as `/api/encore/song/:id` for 90 days.
+Bounded to ~30 upstream calls per fresh search (Cloudflare's per-request cap is 50 on the free plan). `web: true` in the response says the fallback ran.
 
-SoundFonts come from gleitz/midi-js-soundfonts (one file per GM instrument, base64 MP3 notes), proxied, converted to JSON, cached forever, trimmed to each stem's note range. No 100 MB .sf2 downloads: Chromebook safe.
+SoundFonts come from gleitz/midi-js-soundfonts (one file per GM instrument, base64 MP3 notes), pulled through Cloak, converted to JSON, cached forever, trimmed to each stem's note range. No 100 MB .sf2 downloads: Chromebook safe.
 Fallbacks: AI plan fails → raw query is the search term; AI rank fails → heuristic score (`ai: false`).
 Limits: 8 fresh searches/min/IP (cached ones free). Storage: KV `LUDO_KV` (keys `encore:*`); R2 isn't enabled on the account, add an `R2` binding later and blobs move there with no code change.
 
@@ -33,14 +36,14 @@ Base: Ludo's own origin (same origin as the installed app, so plain `fetch('/api
 Body `{ "q": "toto africa", "limit": 5 }` (limit 1-10). Fresh search takes ~5-20 s (two model calls + downloads): show a progress state. Cached: ~50 ms.
 ```jsonc
 {
-  "query": "toto africa", "cached": false, "ai": true, "model": "smart (Nemotron 3 Ultra via Cloak)", "at": "2026-12-10T…Z",
+  "query": "toto africa", "cached": false, "ai": true, "web": false, "model": "smart (Nemotron 3 Ultra via Cloak)", "at": "2026-12-10T…Z",
   "target": { "title": "Africa", "artist": "Toto", "year": 1982, "genre": "soft rock", "key": "B major", "bpm": 93,
               "instruments": ["synth", "marimba", "drums", "bass", "vocals"], "terms": ["toto africa", "africa"] },
   "results": [{                       // best first; anything scored < 0.3 is dropped (first result always kept)
     "id": "74b0a9db5cafbd8b",         // stable (sha256 prefix): use for favourites / GET /api/encore/song/:id
     "title": "Africa", "artist": "Toto", "name": "Toto - Africa.mid",
     "score": 0.92, "reason": "full arrangement, 4:55 matches, marimba+synth+drums",
-    "source": { "site": "bitmidi", "page": "https://bitmidi.com/…", "url": "https://bitmidi.com/uploads/….mid" },
+    "source": { "site": "bitmidi", "page": "https://bitmidi.com/…", "url": "https://bitmidi.com/uploads/….mid" },   // site: bitmidi | web | ai
     "midi": { "url": "/api/encore/midi/<sha256>.mid", "sha256": "…", "bytes": 48213, "format": 1, "ppq": 480, "bpm": 93,
               "durationSec": 295.4, "tracks": 12 },
     "stems": [{
@@ -79,5 +82,6 @@ Note names use flats (`Db Eb Gb Ab Bb`), octave per MIDI convention (C4 = 60). B
 ## Open items
 - Ship: drop `draft: true` in games.js once the UI is in, and add a line to Ludo's `releases.json` unreleased notes.
 - Pricing/licensing: Encore is free and public (no `products` row). To gate it like Vela Keys later, add a product + private bucket upload.
-- Sources: BitMidi + allowlisted direct links. More catalogues (e.g. a Lakh MIDI index) plug into `sources.js`.
+- Sources: BitMidi, then Cloak web search + page crawl. More catalogues (e.g. a Lakh MIDI index) plug into `sources.js`.
+- Cloak Brain PC: it has no file-fetch route (its own web reads go through blinks-api's `/internal/net`, and it needs `BRAIN_TOKEN`). If some MIDI sites block Cloudflare IPs, adding a token-gated fetch route on the brain (home IP) is the next step.
 - Not live-tested from the dev sandbox (network blocks Cloak, BitMidi, gleitz): tested with mocks. After the first deploy: `/api/health`, one search, one midi, one sf.

@@ -5,7 +5,8 @@
    HTTP (browser):  POST /api/cloak/chat    { app, model?, system?, messages | prompt, maxTokens?, json? }
                                              → { text } or, with json:true, { json }
                     POST /api/cloak/search  { app, query } → { items: [{ title, url, snippet }] }
-   In the Worker:   import { cloakChat } from './cloak.js' (same checks, no HTTP hop).
+   In the Worker:   import { cloakChat, cloakSearch, cloakRaw, cloakRead } from './cloak.js' (same checks, no HTTP hop).
+                    cloakRaw / cloakRead pull files and pages through Cloak's server (/v1/raw, /v1/file), never the browser.
 
    Each app is registered in APPS with its allowed roles, token cap and rate-limit tier. Unknown app = 403. */
 import { err, send, originOk } from './http.js';
@@ -16,7 +17,7 @@ export const MODELS = { smart: 'kairos', fast: 'kairos-fast' };
 // Registry: who may use Cloak and how much. limit 'low' = 8 calls/min/IP, 'high' = 30 (wrangler.jsonc ratelimits).
 export const APPS = {
   ludo: { models: ['fast'], maxTokens: 800, limit: 'high', search: true },
-  encore: { models: ['smart', 'fast'], maxTokens: 2000, limit: 'low', search: true },
+  encore: { models: ['smart', 'fast'], maxTokens: 2000, limit: 'low', search: true, fetch: true },
   'vela-keys': { models: ['fast'], maxTokens: 600, limit: 'high', search: false },
 };
 
@@ -78,6 +79,19 @@ export async function cloakSearch(env, { app, query }, req = null) {
   const r = await cloakFetch(env, '/search', { query: q }, 20000);
   const j = await r.json().catch(() => ({}));
   return { items: (j.items || []).slice(0, 10) };
+}
+
+// Server-side only (no HTTP route): pull a file / read a page through Cloak's server. Cloak blocks private
+// addresses (SSRF guard) and caps files at 10 MB. Returns the upstream Response / { content, type, binary }.
+const canFetch = (app) => { if (!APPS[app]?.fetch) throw err(403, 'fetch_not_allowed', `app "${app}" can't fetch through Cloak`); };
+export async function cloakRaw(env, app, url, ms = 12000) {
+  canFetch(app);
+  return (env.CLOAK || globalThis).fetch(`${env.CLOAK_API_BASE.replace(/\/$/, '')}/raw?url=${encodeURIComponent(url)}`, { signal: AbortSignal.timeout(ms) });
+}
+export async function cloakRead(env, app, url, maxChars = 200000) {
+  canFetch(app);
+  const r = await cloakFetch(env, '/file', { url, maxChars }, 15000);
+  return r.ok ? r.json() : null;
 }
 
 export async function handleCloak(req, env, path) {
