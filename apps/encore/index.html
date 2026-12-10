@@ -12,6 +12,7 @@
 <body>
 <!-- Loading screen (loader.css / loader.js). The app lives in #app and is shown when loader.ready() has been called
      and the status line has finished. -->
+<video class="intro" id="intro" playsinline preload="auto"><source src="intro.webm" type="video/webm"><source src="intro.mp4" type="video/mp4"></video>
 <div class="loader" id="loader"><div class="now" role="status" aria-live="polite"><span class="now-t" id="loaderText"></span></div></div>
 
 <main id="app" hidden>
@@ -20,8 +21,11 @@
 
 <script type="module">
   import { loader } from './loader.js';
-  // Real startup work goes here. For now: make sure the backend answers, then hand over.
-  fetch('/api/health').catch(() => {}).finally(() => loader.ready());
+  import { played } from './intro.js';
+  // Nothing loads during the intro. After it: real startup work goes here. For now: check the backend answers, then hand over.
+  await played;
+  await fetch('/api/health').catch(() => {});
+  loader.ready();
 </script>
 </body>
 </html>
