@@ -1,37 +1,68 @@
-/* Encore's two model calls, through Ludo's Cloak gateway: plan (fast) then rank (smart = Nemotron 3 Ultra). */
+/* Encore's two model calls, through Ludo's Cloak gateway:
+   1. plan() — fast song identification + search queries for MP3 stems and full-mix MP3s
+   2. rank() — smart (Nemotron 3 Ultra) ranking of verified MP3 stem packs or full-mix MP3 candidates */
 import { cloakChat } from '../cloak.js';
-import { BANKS } from './gm.js';
 
 const ask = async (env, o) => (await cloakChat(env, { app: 'encore', json: true, ...o })).json;
 
-const PLAN_SYS = `You identify songs for a MIDI search engine. Reply with ONE JSON object only, no prose:
+const PLAN_SYS = `You identify songs for an MP3 stem and audio search engine. Reply with ONE JSON object only, no prose:
 {"title":str,"artist":str|null,"year":int|null,"genre":str,"key":str|null,"bpm":int|null,
- "seconds":int|null,            // length of the best-known recording, in seconds
- "instruments":[str],          // instruments in the original recording, lead first
- "terms":[str],                // 2-4 short search queries for MIDI sites, best first (e.g. "artist title", "title")
- "urls":[str]}                 // direct .mid URLs you are confident exist; [] if unsure. Never invent.
-If the query is vague (mood/genre), pick the single most likely famous piece.`;
+ "durationSec":int|null,       // approximate duration of the original studio recording in seconds
+ "instruments":[str],          // main parts in the original recording, vocals/lead first
+ "stemTerms":[str],            // 2-3 short search queries for MP3 stems / multitracks / isolated tracks
+ "audioTerms":[str],           // 2-3 short search queries for the best matching full-song MP3
+ "urls":[str]}                 // direct .mp3 URLs you are confident exist; [] if unsure. Never invent.
+If the query is vague (mood/genre), pick the single most likely famous song.`;
 
-// Identifying the song is easy: the fast model, little thinking, 25 s cap (then we search with the raw query).
-export const plan = (env, q, onActivity) => ask(env, { model: 'fast', effort: 'minimal', timeoutMs: 25000, system: PLAN_SYS, prompt: `Query: ${q.slice(0, 200)}`, maxTokens: 600, onActivity });
+export const plan = (env, q, onActivity) => ask(env, {
+  model: 'fast',
+  effort: 'minimal',
+  timeoutMs: 25000,
+  system: PLAN_SYS,
+  prompt: `Query: ${q.slice(0, 200)}`,
+  maxTokens: 700,
+  onActivity,
+});
 
-const RANK_SYS = `You rank MIDI files for how accurately they reproduce a target song, then pick SoundFont banks.
-Banks: ${Object.entries(BANKS).map(([k, v]) => `${k} (${v})`).join('; ')}.
-Each candidate has a "check" from a strict verifier (title words found in the file/link/page, length vs the real song, parts). Never score a candidate above 0.3 when check.ok is false. "plays" = how many people played/downloaded it on its source: among correct versions, prefer the popular one.
-Judge by: filename/title match, artist, duration vs the real song, instrument set vs the original, note density, number of stems (too few = simplified, one piano track = reduction).
+const RANK_SYS = `You rank verified MP3 audio candidates for how accurately they match a requested song.
+Candidates are either:
+- kind "stem-pack": pre-separated MP3 stems (vocals, drums, bass, guitar, keys, instrumental, etc.)
+- kind "mp3": a single full-mix MP3 that will be split into stems.
+Judge by:
+1. Title, artist, and ID3 tag match to the target song (avoid remixes, covers, speeches, or wrong songs unless requested).
+2. Duration closeness to the real song (penalize 15-35s previews/ringtones heavily if longer full versions exist).
+3. Audio quality (higher bitrate/stereo preferred) and stem completeness (for stem-packs, more real isolated stems is better).
 Reply with ONE JSON object only:
-{"ranked":[{"id":str,"score":0..1,"reason":str (<=120 chars),
-  "banks":{"<channel>":"<bank>"}}]}   // bank per channel; omit channels that should use FluidR3_GM
-Include every candidate id, best first. Score below 0.3 if it is clearly a different song.`;
+{"ranked":[{"id":str,"score":0..1,"reason":str (<=120 chars)}]}
+Include every candidate id, best first. Score below 0.3 if it is clearly a different song or an unusable snippet.`;
 
-// Ranking is the hard part: the smart model (Nemotron 3 Ultra), some thinking, 40 s cap; then the fast model
-// (20 s); then a heuristic.
 export function rank(env, target, cands, fast = false) {
-  const brief = cands.map((c) => ({
-    id: c.id, name: c.name, from: c.page ? new URL(c.page).hostname : c.source, sec: c.midi.durationSec, bpm: c.midi.bpm, tracks: c.midi.tracks,
-    check: c.check, plays: c.pop || undefined, title: c.midi.title || undefined,
-    stems: c.midi.stems.map((s) => `${s.channel}:${s.drums ? 'drums' : s.gm}${s.names.length ? `(${s.names[0]})` : ''}x${s.notes}`).join(' '),
-  }));
-  return ask(env, fast ? { model: 'fast', effort: 'minimal', timeoutMs: 20000, system: RANK_SYS, prompt: JSON.stringify({ target, candidates: brief }), maxTokens: 1200 }
+  const brief = cands.map((c) => {
+    const host = (() => { try { return c.page ? new URL(c.page).hostname : c.source; } catch { return c.source; } })();
+    if (c.kind === 'stem-pack') {
+      return {
+        id: c.id,
+        kind: 'stem-pack',
+        name: c.name,
+        from: host,
+        sec: c.durationSec,
+        stems: c.stems.map((s) => `${s.role}:${s.label}(${s.durationSec}s,${s.bitrateKbps}kbps)`).join(', '),
+      };
+    }
+    return {
+      id: c.id,
+      kind: 'mp3',
+      name: c.name,
+      from: host,
+      sec: c.audio.durationSec,
+      kbps: c.audio.bitrateKbps,
+      ch: c.audio.channels,
+      id3Title: c.audio.title || undefined,
+      id3Artist: c.audio.artist || undefined,
+    };
+  });
+
+  return ask(env, fast
+    ? { model: 'fast', effort: 'minimal', timeoutMs: 20000, system: RANK_SYS, prompt: JSON.stringify({ target, candidates: brief }), maxTokens: 1200 }
     : { model: 'smart', effort: 'low', timeoutMs: 40000, system: RANK_SYS, prompt: JSON.stringify({ target, candidates: brief }), maxTokens: 1500 });
 }

@@ -14,21 +14,27 @@ const STATUS_MIN_HOLD_MS = 650;
 const RATES = [0.75, 1.0, 1.25];
 
 const FAMILY_COLORS = {
+  vocals: '#EDE6DA',
+  drums: '#D69E82',
+  bass: '#8DAAB9',
+  guitar: '#CCA485',
+  keys: '#E2D8C8',
   piano: '#E6DFD3',
   organ: '#DCD3C5',
   chromatic: '#D9B68E',
-  guitar: '#CCA485',
-  bass: '#8DAAB9',
   strings: '#A3B8A0',
   ensemble: '#B0BEA9',
+  instrumental: '#B0BEA9',
   brass: '#D4BC84',
   reed: '#C9B18A',
   pipe: '#A4B5BA',
+  synth: '#A8ACC2',
   synth_lead: '#B5B2C8',
   synth_pad: '#A3A8BC',
   synth_fx: '#A7A3B2',
   ethnic: '#C3A694',
   percussive: '#D69E82',
+  other: '#A7B4AA',
   sfx: '#9F998E',
 };
 
@@ -97,8 +103,8 @@ function formatTime(sec) {
 }
 
 function stemColor(stem) {
-  if (stem.drums || stem.channel === 9) return FAMILY_COLORS.percussive;
-  return FAMILY_COLORS[stem.family] || '#E2DBD0';
+  if (stem.drums || stem.channel === 9 || stem.role === 'drums') return FAMILY_COLORS.drums;
+  return FAMILY_COLORS[stem.role] || FAMILY_COLORS[stem.family] || '#E2DBD0';
 }
 
 function updateSliderFill(input) {
@@ -219,8 +225,8 @@ const caret = new SiriCaret(el.searchInput, el.siriCaret, el.searchMirror, el.se
 const pullStatus = new PullStatusDisplay(el.pullStatusText);
 
 const player = new EncorePlayer({
-  onStateChange({ loadingMidi, buffering, playing }) {
-    const busy = !!loadingMidi || !!buffering;
+  onStateChange({ loading, splitting, playing }) {
+    const busy = !!loading || !!splitting;
     el.playBtn.classList.toggle('is-loading', busy);
     el.playBtn.classList.toggle('is-playing', !!playing);
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
@@ -231,16 +237,18 @@ const player = new EncorePlayer({
       updatePlayheadsAndCanvases();
     }
   },
-  onMidiLoaded(parsed) {
-    el.timeTotal.textContent = formatTime(parsed.duration);
+  onTrackLoaded({ duration }) {
+    el.timeTotal.textContent = formatTime(duration);
     el.timeCurrent.textContent = formatTime(0);
     resizeAndDrawAllCanvases();
   },
-  onStemStatus(channel, status) {
-    const ui = stemRows.get(channel);
+  onStemStatus(stemId, status) {
+    const ui = stemRows.get(stemId);
     if (!ui) return;
     if (status === 'loading') ui.statusEl.textContent = 'Loading…';
-    else if (status === 'ready') ui.statusEl.textContent = `${ui.noteCount} notes`;
+    else if (status === 'splitting') ui.statusEl.textContent = 'Splitting…';
+    else if (status === 'ready') ui.statusEl.textContent = ui.readyLabel;
+    else if (status === 'error') ui.statusEl.textContent = 'Unavailable';
     else if (status === 'fallback') ui.statusEl.textContent = 'Synth';
   },
   onMixChange() {
@@ -521,9 +529,10 @@ function renderLibrary(newlyAddedId = null) {
     if (item.id === newlyAddedId) row.classList.add('is-entering');
 
     const stemCount = active.stems?.length || 0;
+    const durSec = active.audio?.durationSec || active.midi?.durationSec || 0;
     const subParts = [];
     if (active.artist) subParts.push(active.artist);
-    if (active.midi?.durationSec) subParts.push(formatTime(active.midi.durationSec));
+    if (durSec) subParts.push(formatTime(durSec));
     if (stemCount) subParts.push(`${stemCount} stem${stemCount === 1 ? '' : 's'}`);
 
     row.innerHTML = `
@@ -669,7 +678,7 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   buildStemRows(song);
 
   el.timeCurrent.textContent = '0:00';
-  el.timeTotal.textContent = formatTime(song.midi?.durationSec || 0);
+  el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
   el.resetMixBtn.hidden = true;
 
   try {
@@ -694,6 +703,8 @@ function renderTrackHeader(entry, song) {
   if (entry.target?.key) meta.push(entry.target.key);
   const count = song.stems?.length || 0;
   meta.push(`${count} stem${count === 1 ? '' : 's'}`);
+  if (song.split === 'source') meta.push('Isolated MP3 stems');
+  else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
 
   el.trackMeta.innerHTML = meta
     .map((part) => `<span>${escapeHtml(part)}</span>`)
@@ -719,7 +730,7 @@ function renderVersionSelector(entry) {
     btn.setAttribute('role', 'option');
     btn.setAttribute('aria-selected', String(i === activeIdx));
 
-    const dur = formatTime(v.midi?.durationSec || 0);
+    const dur = formatTime(v.audio?.durationSec || v.midi?.durationSec || 0);
     const stems = v.stems?.length || 0;
     const reason = v.reason ? v.reason : `${stems} stems · ${dur}`;
 
@@ -758,14 +769,19 @@ function buildStemRows(song) {
   el.stemsList.innerHTML = '';
   stemRows.clear();
 
+  const isAudioSong = Boolean(song.audio) || song.mode === 'mp3-stems' || song.mode === 'mp3-split-client';
+
   for (const s of (song.stems || [])) {
+    const stemId = s.id || s.role || `ch${s.channel}`;
     const color = stemColor(s);
     const row = document.createElement('div');
     row.className = 'stem-row';
     row.style.setProperty('--stem-color', color);
-    row.dataset.channel = String(s.channel);
+    row.dataset.stemId = String(stemId);
 
-    const noteCount = s.notes || 0;
+    const readyLabel = isAudioSong
+      ? (s.url && s.bitrateKbps ? `${s.bitrateKbps} kbps` : (song.split === 'source' ? 'MP3 stem' : 'Split stem'))
+      : `${s.notes || 0} notes`;
 
     row.innerHTML = `
       <div class="stem-controls">
@@ -774,7 +790,7 @@ function buildStemRows(song) {
             <span class="stem-dot" aria-hidden="true"></span>
             <span class="stem-name" title="${escapeHtml(s.label)}">${escapeHtml(s.label)}</span>
           </div>
-          <span class="stem-status">${noteCount} notes</span>
+          <span class="stem-status">${escapeHtml(isAudioSong ? 'Loading…' : readyLabel)}</span>
         </div>
         <div class="stem-bottom">
           <div class="stem-ms">
@@ -801,25 +817,26 @@ function buildStemRows(song) {
 
     updateSliderFill(slider);
 
-    muteBtn.addEventListener('click', () => player.toggleMute(s.channel));
-    soloBtn.addEventListener('click', () => player.toggleSolo(s.channel));
+    muteBtn.addEventListener('click', () => player.toggleMute(stemId));
+    soloBtn.addEventListener('click', () => player.toggleSolo(stemId));
 
     slider.addEventListener('input', () => {
       updateSliderFill(slider);
-      player.setStemVolume(s.channel, Number(slider.value) / 100);
+      player.setStemVolume(stemId, Number(slider.value) / 100);
     });
     slider.addEventListener('dblclick', () => {
       slider.value = '100';
       updateSliderFill(slider);
-      player.setStemVolume(s.channel, 1.0);
+      player.setStemVolume(stemId, 1.0);
     });
 
     attachScrubHandlers(lane, false);
 
-    stemRows.set(s.channel, {
+    stemRows.set(stemId, {
+      id: stemId,
       channel: s.channel,
       color,
-      noteCount,
+      readyLabel,
       row,
       dot,
       statusEl,
@@ -836,10 +853,10 @@ function buildStemRows(song) {
 }
 
 function syncStemMixerUI() {
-  for (const [ch, ui] of stemRows) {
-    const st = player.stems.get(ch);
+  for (const [id, ui] of stemRows) {
+    const st = player.stems.get(id);
     if (!st) continue;
-    const audible = player.isStemAudible(ch);
+    const audible = player.isStemAudible(id);
     ui.row.classList.toggle('is-silenced', !audible);
     ui.muteBtn.classList.toggle('is-mute-on', st.muted);
     ui.muteBtn.setAttribute('aria-pressed', String(st.muted));
@@ -855,7 +872,7 @@ function syncStemMixerUI() {
   el.resetMixBtn.hidden = !player.hasCustomMix();
 }
 
-/* ---------- High-DPI Canvas Rendering (Master Waveform + Stem Piano-Roll Lanes) ---------- */
+/* ---------- High-DPI Canvas Rendering (Master Waveform + Per-Stem Waveforms) ---------- */
 
 function resizeCanvas(canvas) {
   const rect = canvas.getBoundingClientRect();
@@ -872,62 +889,26 @@ function resizeCanvas(canvas) {
   return { ctx, width: rect.width, height: rect.height };
 }
 
-function drawMasterCanvas() {
-  const info = resizeCanvas(el.masterCanvas);
-  if (!info) return;
-  const { ctx, width, height } = info;
-  ctx.clearRect(0, 0, width, height);
-
-  const midi = player.midi;
-  const dur = player.getDuration();
-  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
-
-  if (!midi) {
-    // Subtle resting baseline while MIDI parses
-    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
-    ctx.fillRect(0, height / 2 - 1, width, 2);
-    return;
-  }
-
-  const binsCount = midi.binsCount;
-  const combined = new Float32Array(binsCount);
-  let peak = 0;
-
-  for (const [ch, chData] of midi.byChannel) {
-    if (!player.isStemAudible(ch)) continue;
-    const st = player.stems.get(ch);
-    const weight = st ? st.volume : 1;
-    const bins = chData.bins;
-    for (let i = 0; i < binsCount; i++) {
-      const v = combined[i] + bins[i] * weight;
-      combined[i] = v;
-      if (v > peak) peak = v;
-    }
-  }
-
-  // Fit clean vertical bars to width
-  const barGap = 2.5;
-  const targetBars = Math.max(40, Math.min(binsCount, Math.floor(width / 5.5)));
+function drawBarsWaveform(ctx, width, height, bins, peak, progress, playedStyle, unplayedStyle, maxPadding = 10) {
+  const binsCount = bins.length;
+  const barGap = 2.4;
+  const targetBars = Math.max(40, Math.min(binsCount, Math.floor(width / 5.4)));
   const step = binsCount / targetBars;
   const barW = Math.max(2, (width - barGap * (targetBars - 1)) / targetBars);
   const midY = height / 2;
-  const maxBarH = height - 10;
+  const maxBarH = Math.max(8, height - maxPadding);
 
   for (let i = 0; i < targetBars; i++) {
     const b0 = Math.floor(i * step);
     const b1 = Math.max(b0 + 1, Math.floor((i + 1) * step));
     let sum = 0;
-    for (let b = b0; b < b1; b++) sum += combined[b] || 0;
+    for (let b = b0; b < b1; b++) sum += bins[b] || 0;
     const norm = peak > 0 ? (sum / (b1 - b0)) / peak : 0;
-    const barH = Math.max(3, Math.pow(norm, 0.85) * maxBarH);
+    const barH = Math.max(2.5, Math.pow(norm, 0.85) * maxBarH);
 
     const x = i * (barW + barGap);
     const frac = (x + barW * 0.5) / width;
-    const played = frac <= progress;
-
-    ctx.fillStyle = played
-      ? 'rgba(237, 232, 223, 0.88)'
-      : 'rgba(237, 232, 223, 0.19)';
+    ctx.fillStyle = frac <= progress ? playedStyle : unplayedStyle;
 
     const y = midY - barH / 2;
     const r = Math.min(barW / 2, barH / 2, 2);
@@ -937,29 +918,127 @@ function drawMasterCanvas() {
   }
 }
 
+function drawMasterCanvas() {
+  const info = resizeCanvas(el.masterCanvas);
+  if (!info) return;
+  const { ctx, width, height } = info;
+  ctx.clearRect(0, 0, width, height);
+
+  const dur = player.getDuration();
+  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+
+  if (!player.ready) {
+    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
+    ctx.fillRect(0, height / 2 - 1, width, 2);
+    return;
+  }
+
+  let binsCount = 0;
+  let combined = null;
+  let peak = 0;
+
+  if (player.kind === 'audio') {
+    for (const [id, st] of player.stems) {
+      if (!st.peaks || !player.isStemAudible(id)) continue;
+      if (!combined) {
+        binsCount = st.peaks.length;
+        combined = new Float32Array(binsCount);
+      }
+      const weight = st.volume;
+      for (let i = 0; i < binsCount; i++) {
+        const v = combined[i] + st.peaks[i] * weight;
+        combined[i] = v;
+        if (v > peak) peak = v;
+      }
+    }
+  } else if (player.midi) {
+    binsCount = player.midi.binsCount;
+    combined = new Float32Array(binsCount);
+    for (const [id, st] of player.stems) {
+      const chData = player.midi.byChannel.get(st.channel);
+      if (!chData || !player.isStemAudible(id)) continue;
+      for (let i = 0; i < binsCount; i++) {
+        const v = combined[i] + chData.bins[i] * st.volume;
+        combined[i] = v;
+        if (v > peak) peak = v;
+      }
+    }
+  }
+
+  if (!combined) {
+    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
+    ctx.fillRect(0, height / 2 - 1, width, 2);
+    return;
+  }
+
+  drawBarsWaveform(
+    ctx, width, height, combined, peak, progress,
+    'rgba(237, 232, 223, 0.88)',
+    'rgba(237, 232, 223, 0.19)',
+    10,
+  );
+}
+
 function drawStemCanvas(ui) {
   const info = resizeCanvas(ui.canvas);
   if (!info) return;
   const { ctx, width, height } = info;
   ctx.clearRect(0, 0, width, height);
 
+  const dur = player.getDuration();
+  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+
+  // Subtle horizontal center guide
+  ctx.fillStyle = 'rgba(255, 249, 238, 0.04)';
+  ctx.fillRect(0, Math.round(height / 2), width, 1);
+
+  if (player.kind === 'audio') {
+    const st = player.stems.get(ui.id);
+    if (!st?.peaks) return;
+    let peak = 0;
+    for (let i = 0; i < st.peaks.length; i++) if (st.peaks[i] > peak) peak = st.peaks[i];
+    if (peak <= 0) return;
+
+    const barGap = 2.2;
+    const targetBars = Math.max(48, Math.min(st.peaks.length, Math.floor(width / 5.2)));
+    const step = st.peaks.length / targetBars;
+    const barW = Math.max(2, (width - barGap * (targetBars - 1)) / targetBars);
+    const midY = height / 2;
+    const maxBarH = Math.max(10, height - 16);
+
+    ctx.fillStyle = ui.color;
+    for (let i = 0; i < targetBars; i++) {
+      const b0 = Math.floor(i * step);
+      const b1 = Math.max(b0 + 1, Math.floor((i + 1) * step));
+      let sum = 0;
+      for (let b = b0; b < b1; b++) sum += st.peaks[b] || 0;
+      const norm = (sum / (b1 - b0)) / peak;
+      const barH = Math.max(2.5, Math.pow(norm, 0.88) * maxBarH);
+      const x = i * (barW + barGap);
+      const passed = (x + barW * 0.5) / width <= progress;
+
+      ctx.globalAlpha = passed ? 0.86 : 0.30;
+      const y = midY - barH / 2;
+      const r = Math.min(barW / 2, barH / 2, 1.8);
+      ctx.beginPath();
+      ctx.roundRect(x, y, barW, barH, r);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    return;
+  }
+
+  // Legacy MIDI piano-roll rendering
   const midi = player.midi;
   if (!midi) return;
   const chData = midi.byChannel.get(ui.channel);
   if (!chData || !chData.notes.length) return;
 
-  const dur = midi.duration;
-  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
   const playX = progress * width;
-
   const padY = 9;
   const spanY = Math.max(12, height - padY * 2);
   const pitchSpan = Math.max(6, chData.hi - chData.lo);
   const noteH = Math.max(3, Math.min(5, spanY / Math.min(14, pitchSpan + 2)));
-
-  // Subtle horizontal center guide
-  ctx.fillStyle = 'rgba(255, 249, 238, 0.04)';
-  ctx.fillRect(0, Math.round(height / 2), width, 1);
 
   ctx.fillStyle = ui.color;
   for (const n of chData.notes) {
@@ -998,7 +1077,7 @@ function updatePlayheadPositions() {
     const lW = ui.lane.clientWidth;
     ui.playhead.style.transform = `translate3d(${(frac * lW).toFixed(2)}px, 0, 0)`;
 
-    const act = player.getStemActivity(ui.channel);
+    const act = player.getStemActivity(ui.id);
     if (act > 0.02) {
       ui.dot.style.opacity = String((0.72 + act * 0.28).toFixed(2));
       ui.dot.style.transform = `scale(${(1 + act * 0.32).toFixed(2)})`;
@@ -1056,7 +1135,7 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
   };
 
   targetEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !player.midi) return;
+    if (e.button !== 0 || !player.ready) return;
     isScrubbing = true;
     targetEl.setPointerCapture(e.pointerId);
     const { sec } = timeFromEvent(e);
@@ -1065,7 +1144,7 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
   });
 
   targetEl.addEventListener('pointermove', (e) => {
-    if (!player.midi) return;
+    if (!player.ready) return;
     const { sec, x } = timeFromEvent(e);
     if (showHoverTooltip) {
       el.scrubberHover.classList.add('is-visible');
@@ -1155,7 +1234,7 @@ function bindEvents() {
   el.playBtn.addEventListener('click', () => player.togglePlay());
 
   el.restartBtn.addEventListener('click', () => {
-    if (!player.midi) return;
+    if (!player.ready) return;
     const cur = player.getCurrentTime();
     player.seek(cur > 3 ? Math.max(0, cur - 10) : 0);
   });
@@ -1221,13 +1300,13 @@ function bindEvents() {
       return;
     }
 
-    if (e.code === 'Space' && !el.stagePlayer.hidden && player.midi) {
+    if (e.code === 'Space' && !el.stagePlayer.hidden && player.ready) {
       e.preventDefault();
       player.togglePlay();
-    } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.midi) {
+    } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.ready) {
       e.preventDefault();
       player.seek(Math.max(0, player.getCurrentTime() - 5));
-    } else if (e.key === 'ArrowRight' && !el.stagePlayer.hidden && player.midi) {
+    } else if (e.key === 'ArrowRight' && !el.stagePlayer.hidden && player.ready) {
       e.preventDefault();
       player.seek(Math.min(player.getDuration(), player.getCurrentTime() + 5));
     }

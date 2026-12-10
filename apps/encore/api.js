@@ -32,7 +32,6 @@ export async function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
     throw err;
   }
 
-  // Fallback if an intermediary returned plain JSON instead of SSE
   if (!ctype.includes('text/event-stream') || !res.body) {
     return await res.json();
   }
@@ -101,7 +100,7 @@ export async function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
 }
 
 /**
- * Fetches an immutable MIDI or SoundFont resource with Cache Storage backing
+ * Fetches an immutable audio, MIDI, or SoundFont resource with Cache Storage backing
  * so previously opened songs replay immediately and work offline.
  */
 export async function fetchCached(url, type = 'arrayBuffer') {
@@ -138,7 +137,9 @@ export function loadLibrary() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return [];
     const list = JSON.parse(raw);
-    return Array.isArray(list) ? list.filter((x) => x && x.id && x.active && x.active.midi) : [];
+    return Array.isArray(list)
+      ? list.filter((x) => x && x.id && x.active && (x.active.audio || x.active.midi || (Array.isArray(x.active.stems) && x.active.stems.length > 0)))
+      : [];
   } catch {
     return [];
   }

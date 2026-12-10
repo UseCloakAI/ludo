@@ -1,15 +1,20 @@
-/* Encore Web Audio SoundFont + MIDI playback engine.
-   Chromebook-safe: lookahead scheduler (110ms window / 25ms tick), 48-voice polyphony cap,
-   lazy per-note AudioBuffer decoding with 1.5s pre-decode horizon, smooth setTargetAtTime gain ramps,
-   CC7/CC10/CC11/CC64/pitch-bend support, and Cache Storage backing. */
+/* Encore Web Audio Multi-Stem Player.
+   Supports:
+   1. mp3-stems        — pre-separated MP3 stems (from websites/Archive or server-side Demucs)
+   2. mp3-split-client — full-mix MP3 split in-browser via phase-coherent 4-stem DSP splitter
+   3. midi (legacy)    — backward compatibility for previously saved MIDI songs
+   All modes use per-stem GainNodes with smooth setTargetAtTime ramps for click-free Mute/Solo/Volume,
+   synchronized scrubbing, Cache Storage backing, and Chromebook-friendly lightweight activity metering. */
 
 import { parseMidi } from './midi.js';
 import { fetchCached } from './api.js';
+import { splitAudioBuffer, computePeaks } from './splitter.js';
 
 const LOOKAHEAD_SEC = 0.11;
 const PREDECODE_AHEAD_SEC = 1.6;
 const TICK_MS = 25;
 const MAX_VOICES = 48;
+const PEAK_BINS = 180;
 
 const NOTE_OFFSETS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
@@ -45,10 +50,16 @@ export class EncorePlayer {
     this.masterGain = null;
     this.compressor = null;
 
-    this.song = null;       // Active version result object from /api/encore
-    this.midi = null;       // Parsed MIDI structure
-    this.stems = new Map(); // channel -> stem runtime state
-    this.sfJsonCache = new Map(); // url -> { notesByMidi: Map<number, string>, available: number[] }
+    this.song = null;
+    this.kind = 'audio'; // 'audio' | 'midi'
+    this.midi = null;
+    this.duration = 0;
+    this.ready = false;
+
+    this.stems = new Map(); // stemId -> stem state
+    this.splitCache = new Map(); // sha256 -> { vocals, drums, bass, other }
+    this.audioBufferCache = new Map(); // url -> AudioBuffer
+    this.sfJsonCache = new Map();
     this.sfInFlight = new Map();
 
     this.playing = false;
@@ -56,16 +67,22 @@ export class EncorePlayer {
     this.rate = 1.0;
     this.masterVolume = 0.88;
 
-    this.songTime = 0;       // Current position in seconds when paused
-    this.startCtxTime = 0;   // ctx.currentTime corresponding to songTime = 0 (adjusted for rate)
+    this.songTime = 0;
+    this.startCtxTime = 0;
+
+    // Audio mode active buffer sources
+    this.activeSources = [];
+    this.endTimer = null;
+
+    // Legacy MIDI mode scheduler state
     this.noteCursor = 0;
     this.ccCursor = 0;
     this.predecodeCursor = 0;
-
     this.voices = [];
     this.timer = null;
+
     this.loadSeq = 0;
-    this.stemActivity = new Map(); // channel -> { peak, at }
+    this.stemActivity = new Map();
   }
 
   _ensureContext() {
@@ -76,9 +93,9 @@ export class EncorePlayer {
       this.masterGain.gain.value = this.masterVolume;
 
       this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -12;
+      this.compressor.threshold.value = -10;
       this.compressor.knee.value = 18;
-      this.compressor.ratio.value = 6;
+      this.compressor.ratio.value = 4;
       this.compressor.attack.value = 0.003;
       this.compressor.release.value = 0.16;
 
@@ -91,24 +108,46 @@ export class EncorePlayer {
     return this.ctx;
   }
 
+  _ensureDecodeContext() {
+    // Web Audio decodeAudioData works even while AudioContext is suspended (before gesture)
+    if (!this.ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      this.ctx = new AC();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.masterVolume;
+
+      this.compressor = this.ctx.createDynamicsCompressor();
+      this.compressor.threshold.value = -10;
+      this.compressor.knee.value = 18;
+      this.compressor.ratio.value = 4;
+      this.compressor.attack.value = 0.003;
+      this.compressor.release.value = 0.16;
+
+      this.masterGain.connect(this.compressor);
+      this.compressor.connect(this.ctx.destination);
+    }
+    return this.ctx;
+  }
+
   _ensureStemNodes(st) {
     if (!this.ctx || st.stemGain) return;
-    st.channelGain = this.ctx.createGain();
-    st.channelGain.gain.value = (st.cc7 / 127) * (st.cc11 / 127);
-
     st.stemGain = this.ctx.createGain();
     st.stemGain.gain.value = this._computeStemGain(st);
-
-    if (typeof this.ctx.createStereoPanner === 'function') {
-      st.channelPan = this.ctx.createStereoPanner();
-      st.channelPan.pan.value = (st.cc10 - 64) / 64;
-      st.channelGain.connect(st.channelPan);
-      st.channelPan.connect(st.stemGain);
-    } else {
-      st.channelPan = null;
-      st.channelGain.connect(st.stemGain);
-    }
     st.stemGain.connect(this.masterGain);
+
+    if (this.kind === 'midi') {
+      st.channelGain = this.ctx.createGain();
+      st.channelGain.gain.value = (st.cc7 / 127) * (st.cc11 / 127);
+      if (typeof this.ctx.createStereoPanner === 'function') {
+        st.channelPan = this.ctx.createStereoPanner();
+        st.channelPan.pan.value = (st.cc10 - 64) / 64;
+        st.channelGain.connect(st.channelPan);
+        st.channelPan.connect(st.stemGain);
+      } else {
+        st.channelPan = null;
+        st.channelGain.connect(st.stemGain);
+      }
+    }
   }
 
   _hasAnySolo() {
@@ -116,16 +155,15 @@ export class EncorePlayer {
     return false;
   }
 
-  isStemAudible(channel) {
-    const st = this.stems.get(channel);
+  isStemAudible(stemId) {
+    const st = this.stems.get(stemId);
     if (!st) return false;
-    const anySolo = this._hasAnySolo();
-    if (anySolo) return st.solo && !st.muted;
+    if (this._hasAnySolo()) return st.solo && !st.muted;
     return !st.muted;
   }
 
   _computeStemGain(st) {
-    return this.isStemAudible(st.channel) ? st.volume : 0;
+    return this.isStemAudible(st.id) ? st.volume : 0;
   }
 
   _refreshAllStemGains() {
@@ -135,94 +173,11 @@ export class EncorePlayer {
       if (st.stemGain && this.ctx) {
         st.stemGain.gain.setTargetAtTime(target, now, 0.015);
       }
-      if (this.isStemAudible(st.channel) && st.sfStatus === 'idle' && this.ctx) {
+      if (this.kind === 'midi' && this.isStemAudible(st.id) && st.sfStatus === 'idle' && this.ctx) {
         this._loadSoundFont(st);
       }
     }
     this.cb.onMixChange?.();
-  }
-
-  async load(songResult) {
-    const seq = ++this.loadSeq;
-    this.stop(true);
-    this._teardownStemNodes();
-
-    this.song = songResult;
-    this.midi = null;
-    this.stems.clear();
-    this.stemActivity.clear();
-    this.songTime = 0;
-    this.noteCursor = 0;
-    this.ccCursor = 0;
-    this.predecodeCursor = 0;
-
-    for (const s of (songResult.stems || [])) {
-      this.stems.set(s.channel, {
-        meta: s,
-        channel: s.channel,
-        drums: !!s.drums || s.channel === 9,
-        volume: 1.0,
-        muted: false,
-        solo: false,
-        cc7: 100,
-        cc11: 127,
-        cc10: 64,
-        sustain: false,
-        bend: 0,
-        sfUrl: s.soundfont?.url || null,
-        sfStatus: 'idle', // idle | loading | ready | fallback
-        sfEntry: null,
-        buffers: new Map(),
-        pendingDecodes: new Map(),
-        channelGain: null,
-        channelPan: null,
-        stemGain: null,
-      });
-    }
-
-    this.cb.onStateChange?.({ loadingMidi: true, playing: false });
-
-    const buf = await fetchCached(songResult.midi.url, 'arrayBuffer');
-    if (seq !== this.loadSeq) return null;
-
-    const parsed = parseMidi(buf);
-    if (seq !== this.loadSeq) return null;
-
-    this.midi = parsed;
-
-    // Ensure every channel present in the MIDI exists in stems (defensive)
-    for (const ch of parsed.byChannel.keys()) {
-      if (!this.stems.has(ch)) {
-        this.stems.set(ch, {
-          meta: { id: `ch${ch}`, channel: ch, label: ch === 9 ? 'Drums' : `Channel ${ch + 1}`, instrument: 'Piano', family: ch === 9 ? 'percussive' : 'piano', drums: ch === 9 },
-          channel: ch,
-          drums: ch === 9,
-          volume: 1.0,
-          muted: false,
-          solo: false,
-          cc7: 100,
-          cc11: 127,
-          cc10: 64,
-          sustain: false,
-          bend: 0,
-          sfUrl: null,
-          sfStatus: 'fallback',
-          sfEntry: null,
-          buffers: new Map(),
-          pendingDecodes: new Map(),
-          channelGain: null,
-          channelPan: null,
-          stemGain: null,
-        });
-      }
-    }
-
-    this.cb.onMidiLoaded?.(parsed);
-    this.cb.onStateChange?.({ loadingMidi: false, playing: false });
-
-    // Quietly fetch SoundFont JSON for audible stems in background (no AudioContext needed yet)
-    this._warmAudibleSoundFonts(seq);
-    return parsed;
   }
 
   _teardownStemNodes() {
@@ -236,196 +191,213 @@ export class EncorePlayer {
     }
   }
 
-  async _warmAudibleSoundFonts(seq) {
-    const tasks = [];
-    for (const st of this.stems.values()) {
-      if (this.isStemAudible(st.channel) && st.sfUrl) {
-        tasks.push(this._loadSoundFont(st, seq));
+  async _decodeAudioUrl(url) {
+    const cached = this.audioBufferCache.get(url);
+    if (cached) return cached;
+    const ctx = this._ensureDecodeContext();
+    const raw = await fetchCached(url, 'arrayBuffer');
+    // Slice before decode so cached ArrayBuffer isn't detached
+    const decoded = await ctx.decodeAudioData(raw.slice(0));
+    this.audioBufferCache.set(url, decoded);
+    return decoded;
+  }
+
+  async load(songResult) {
+    const seq = ++this.loadSeq;
+    this.stop(true);
+    this._teardownStemNodes();
+
+    this.song = songResult;
+    this.midi = null;
+    this.ready = false;
+    this.stems.clear();
+    this.stemActivity.clear();
+    this.songTime = 0;
+    this.duration = songResult.audio?.durationSec || songResult.midi?.durationSec || 0;
+
+    const isLegacyMidi = !songResult.audio && Boolean(songResult.midi);
+    this.kind = isLegacyMidi ? 'midi' : 'audio';
+
+    if (isLegacyMidi) {
+      return this._loadLegacyMidi(songResult, seq);
+    }
+
+    const stemsList = songResult.stems || [];
+    for (const s of stemsList) {
+      const id = s.id || s.role;
+      this.stems.set(id, {
+        id,
+        meta: s,
+        role: s.role || id,
+        volume: 1.0,
+        muted: false,
+        solo: false,
+        buffer: null,
+        peaks: null,
+        status: 'loading',
+        stemGain: null,
+      });
+    }
+
+    const isClientSplit = songResult.mode === 'mp3-split-client' || songResult.split === 'client' || stemsList.every((s) => !s.url);
+    this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+
+    if (isClientSplit) {
+      if (!songResult.audio?.url) throw new Error('Missing source audio URL');
+      for (const st of this.stems.values()) this.cb.onStemStatus?.(st.id, 'loading');
+
+      const sha = songResult.audio.sha256 || songResult.audio.url;
+      let splitBuffers = this.splitCache.get(sha);
+
+      if (!splitBuffers) {
+        const fullBuf = await this._decodeAudioUrl(songResult.audio.url);
+        if (seq !== this.loadSeq) return null;
+
+        this.cb.onStateChange?.({ loading: true, splitting: true, playing: false });
+        for (const st of this.stems.values()) this.cb.onStemStatus?.(st.id, 'splitting');
+
+        // Yield one frame so the UI renders the "Splitting…" state cleanly
+        await new Promise((r) => setTimeout(r, 20));
+        if (seq !== this.loadSeq) return null;
+
+        splitBuffers = await splitAudioBuffer(this._ensureDecodeContext(), fullBuf);
+        if (seq !== this.loadSeq) return null;
+        this.splitCache.set(sha, splitBuffers);
       }
-    }
-    await Promise.allSettled(tasks);
-  }
 
-  async _loadSoundFont(st, seq = this.loadSeq) {
-    if (!st.sfUrl) {
-      st.sfStatus = 'fallback';
-      this.cb.onStemStatus?.(st.channel, 'fallback');
-      return;
-    }
-    if (st.sfStatus === 'ready' || st.sfStatus === 'loading') return;
-
-    const cached = this.sfJsonCache.get(st.sfUrl);
-    if (cached) {
-      st.sfEntry = cached;
-      st.sfStatus = 'ready';
-      this.cb.onStemStatus?.(st.channel, 'ready');
-      return;
-    }
-
-    st.sfStatus = 'loading';
-    this.cb.onStemStatus?.(st.channel, 'loading');
-
-    try {
-      let p = this.sfInFlight.get(st.sfUrl);
-      if (!p) {
-        p = fetchCached(st.sfUrl, 'json').then((json) => {
-          const notesByMidi = new Map();
-          const available = [];
-          if (json && json.notes) {
-            for (const [name, b64] of Object.entries(json.notes)) {
-              const num = noteNameToMidi(name);
-              if (num >= 0 && typeof b64 === 'string' && b64.length > 0) {
-                notesByMidi.set(num, b64);
-                available.push(num);
-              }
-            }
-          }
-          available.sort((a, b) => a - b);
-          if (!available.length) throw new Error('Empty soundfont');
-          const entry = { notesByMidi, available, mime: json.mime || 'audio/mpeg' };
-          this.sfJsonCache.set(st.sfUrl, entry);
-          return entry;
-        }).finally(() => {
-          this.sfInFlight.delete(st.sfUrl);
-        });
-        this.sfInFlight.set(st.sfUrl, p);
+      let maxDur = 0;
+      for (const st of this.stems.values()) {
+        const buf = splitBuffers[st.role] || splitBuffers.other;
+        if (buf) {
+          st.buffer = buf;
+          st.peaks = computePeaks(buf, PEAK_BINS);
+          st.status = 'ready';
+          if (buf.duration > maxDur) maxDur = buf.duration;
+          this.cb.onStemStatus?.(st.id, 'ready');
+        }
       }
-
-      const entry = await p;
-      if (seq !== this.loadSeq) return;
-      st.sfEntry = entry;
-      st.sfStatus = 'ready';
-      this.cb.onStemStatus?.(st.channel, 'ready');
-    } catch {
-      if (seq !== this.loadSeq) return;
-      st.sfStatus = 'fallback';
-      this.cb.onStemStatus?.(st.channel, 'fallback');
+      this.duration = maxDur || this.duration;
+    } else {
+      // Pre-separated MP3 stems (from websites / Internet Archive or server-side Demucs)
+      let maxDur = 0;
+      await Promise.all(stemsList.map(async (s) => {
+        const id = s.id || s.role;
+        const st = this.stems.get(id);
+        if (!st || !s.url) return;
+        this.cb.onStemStatus?.(id, 'loading');
+        try {
+          const buf = await this._decodeAudioUrl(s.url);
+          if (seq !== this.loadSeq) return;
+          st.buffer = buf;
+          st.peaks = computePeaks(buf, PEAK_BINS);
+          st.status = 'ready';
+          if (buf.duration > maxDur) maxDur = buf.duration;
+          this.cb.onStemStatus?.(id, 'ready');
+        } catch {
+          if (seq !== this.loadSeq) return;
+          st.status = 'error';
+          this.cb.onStemStatus?.(id, 'error');
+        }
+      }));
+      if (seq !== this.loadSeq) return null;
+      if (maxDur <= 0) throw new Error('Could not decode any audio stems');
+      this.duration = maxDur;
     }
+
+    this.ready = true;
+    this.cb.onTrackLoaded?.({ kind: 'audio', duration: this.duration, binsCount: PEAK_BINS });
+    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+    return { duration: this.duration };
   }
 
-  _findNearestNote(st, midiNote) {
-    const avail = st.sfEntry?.available;
-    if (!avail || !avail.length) return -1;
-    if (st.sfEntry.notesByMidi.has(midiNote)) return midiNote;
-    let lo = 0;
-    let hi = avail.length - 1;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (avail[mid] < midiNote) lo = mid + 1;
-      else hi = mid;
-    }
-    if (lo === 0) return avail[0];
-    const a = avail[lo - 1];
-    const b = avail[lo];
-    return Math.abs(midiNote - a) <= Math.abs(b - midiNote) ? a : b;
-  }
+  /* ---------- Synchronized Multi-Stem MP3 Playback ---------- */
 
-  _decodeNote(st, sampleMidi) {
-    if (!this.ctx || !st.sfEntry || sampleMidi < 0) return Promise.resolve(null);
-    const existing = st.buffers.get(sampleMidi);
-    if (existing) return Promise.resolve(existing);
-    const pending = st.pendingDecodes.get(sampleMidi);
-    if (pending) return pending;
-
-    const b64 = st.sfEntry.notesByMidi.get(sampleMidi);
-    if (!b64) return Promise.resolve(null);
-
-    const p = (async () => {
+  _stopAudioSources() {
+    clearTimeout(this.endTimer);
+    this.endTimer = null;
+    const now = this.ctx ? this.ctx.currentTime : 0;
+    for (const s of this.activeSources) {
       try {
-        const ab = base64ToArrayBuffer(b64);
-        const decoded = await this.ctx.decodeAudioData(ab);
-        st.buffers.set(sampleMidi, decoded);
-        return decoded;
-      } catch {
-        return null;
-      } finally {
-        st.pendingDecodes.delete(sampleMidi);
-      }
-    })();
+        s.onended = null;
+        s.stop(now);
+        s.disconnect();
+      } catch {}
+    }
+    this.activeSources = [];
+  }
 
-    st.pendingDecodes.set(sampleMidi, p);
-    return p;
+  _startAudioSourcesAt(offsetSec) {
+    this._stopAudioSources();
+    const ctx = this._ensureContext();
+    for (const st of this.stems.values()) this._ensureStemNodes(st);
+
+    const startAt = ctx.currentTime + 0.025;
+    this.startCtxTime = startAt - (offsetSec / this.rate);
+
+    for (const st of this.stems.values()) {
+      if (!st.buffer || offsetSec >= st.buffer.duration) continue;
+      const src = ctx.createBufferSource();
+      src.buffer = st.buffer;
+      src.playbackRate.value = this.rate;
+      src.connect(st.stemGain);
+      src.start(startAt, Math.max(0, offsetSec));
+      this.activeSources.push(src);
+    }
+
+    const remainingRealMs = Math.max(30, ((this.duration - offsetSec) / this.rate) * 1000 + 40);
+    this.endTimer = setTimeout(() => {
+      if (!this.playing) return;
+      if (this.loop) {
+        this.seek(0);
+      } else {
+        this.songTime = this.duration;
+        this.playing = false;
+        this._stopAudioSources();
+        this.cb.onStateChange?.({ loading: false, splitting: false, playing: false, ended: true });
+      }
+    }, remainingRealMs);
   }
 
   async play() {
-    if (!this.midi || this.playing) return;
-    const seq = this.loadSeq;
-    this._ensureContext();
-    for (const st of this.stems.values()) this._ensureStemNodes(st);
+    if (!this.ready || this.playing) return;
+    if (this.kind === 'midi') return this._playLegacyMidi();
 
-    // If at end, restart cleanly
-    if (this.songTime >= this.midi.duration - 0.05) {
+    if (this.songTime >= this.duration - 0.05) {
       this.songTime = 0;
     }
 
-    // Ensure audible stems have started loading and pre-decode upcoming notes right at the playhead
-    const loadingPromises = [];
-    for (const st of this.stems.values()) {
-      if (this.isStemAudible(st.channel) && st.sfStatus !== 'ready' && st.sfStatus !== 'fallback') {
-        loadingPromises.push(this._loadSoundFont(st, seq));
-      }
+    this._ensureContext();
+    if (this.ctx.state === 'suspended') {
+      await this.ctx.resume().catch(() => {});
     }
-    if (loadingPromises.length) {
-      this.cb.onStateChange?.({ buffering: true, playing: false });
-      await Promise.race([
-        Promise.allSettled(loadingPromises),
-        new Promise((r) => setTimeout(r, 2400)),
-      ]);
-      if (seq !== this.loadSeq) return;
-    }
-
-    // Pre-decode the first burst of notes right after songTime so bar 1 is crisp
-    const startIdx = lowerBound(this.midi.notes, this.songTime, (n) => n.start);
-    const warmupDecodes = [];
-    const seen = new Set();
-    for (let i = startIdx; i < this.midi.notes.length && warmupDecodes.length < 18; i++) {
-      const n = this.midi.notes[i];
-      if (n.start > this.songTime + 1.2) break;
-      const st = this.stems.get(n.channel);
-      if (!st || !this.isStemAudible(n.channel) || st.sfStatus !== 'ready') continue;
-      const sampleMidi = this._findNearestNote(st, n.note);
-      const key = `${st.channel}:${sampleMidi}`;
-      if (sampleMidi >= 0 && !seen.has(key) && !st.buffers.has(sampleMidi)) {
-        seen.add(key);
-        warmupDecodes.push(this._decodeNote(st, sampleMidi));
-      }
-    }
-    if (warmupDecodes.length) {
-      await Promise.race([
-        Promise.allSettled(warmupDecodes),
-        new Promise((r) => setTimeout(r, 450)),
-      ]);
-      if (seq !== this.loadSeq) return;
-    }
-
-    this._applyControlsUpTo(this.songTime);
-    this.noteCursor = lowerBound(this.midi.notes, this.songTime, (n) => n.start);
-    this.predecodeCursor = this.noteCursor;
-    this.ccCursor = lowerBound(this.midi.controls, this.songTime, (c) => c.time);
 
     this.playing = true;
-    this.startCtxTime = this.ctx.currentTime - (this.songTime / this.rate);
-    this.cb.onStateChange?.({ buffering: false, playing: true });
-    this._scheduleLoop();
+    this._startAudioSourcesAt(this.songTime);
+    this.cb.onStateChange?.({ loading: false, splitting: false, playing: true });
   }
 
   pause() {
     if (!this.playing) return;
     this.songTime = this.getCurrentTime();
     this.playing = false;
-    clearTimeout(this.timer);
-    this.timer = null;
-    this._releaseAllVoices(0.03);
-    this.cb.onStateChange?.({ buffering: false, playing: false });
+    if (this.kind === 'audio') {
+      this._stopAudioSources();
+    } else {
+      clearTimeout(this.timer);
+      this.timer = null;
+      this._releaseAllVoices(0.03);
+    }
+    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
   }
 
   stop(silent = false) {
     this.playing = false;
+    this.songTime = 0;
+    this._stopAudioSources();
     clearTimeout(this.timer);
     this.timer = null;
-    this.songTime = 0;
     this._releaseAllVoices(0.02);
-    if (!silent) this.cb.onStateChange?.({ buffering: false, playing: false });
+    if (!silent) this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
   }
 
   togglePlay() {
@@ -434,31 +406,34 @@ export class EncorePlayer {
   }
 
   getCurrentTime() {
-    if (!this.midi) return 0;
+    if (!this.ready) return 0;
     if (!this.playing || !this.ctx) return this.songTime;
     const t = (this.ctx.currentTime - this.startCtxTime) * this.rate;
-    return Math.max(0, Math.min(this.midi.duration, t));
+    return Math.max(0, Math.min(this.duration, t));
   }
 
   getDuration() {
-    return this.midi?.duration || this.song?.midi?.durationSec || 0;
+    return this.duration || this.song?.audio?.durationSec || this.song?.midi?.durationSec || 0;
   }
 
   seek(sec) {
-    if (!this.midi) return;
-    const clamped = Math.max(0, Math.min(this.midi.duration, sec));
+    if (!this.ready) return;
+    const clamped = Math.max(0, Math.min(this.duration, sec));
     this.songTime = clamped;
-    this._releaseAllVoices(0.015);
-    this._applyControlsUpTo(clamped);
 
-    this.noteCursor = lowerBound(this.midi.notes, clamped, (n) => n.start);
-    this.predecodeCursor = this.noteCursor;
-    this.ccCursor = lowerBound(this.midi.controls, clamped, (c) => c.time);
-
-    if (this.playing && this.ctx) {
-      this.startCtxTime = this.ctx.currentTime - (clamped / this.rate);
-      clearTimeout(this.timer);
-      this._scheduleLoop();
+    if (this.kind === 'audio') {
+      if (this.playing) this._startAudioSourcesAt(clamped);
+    } else {
+      this._releaseAllVoices(0.015);
+      this._applyControlsUpTo(clamped);
+      this.noteCursor = lowerBound(this.midi.notes, clamped, (n) => n.start);
+      this.predecodeCursor = this.noteCursor;
+      this.ccCursor = lowerBound(this.midi.controls, clamped, (c) => c.time);
+      if (this.playing && this.ctx) {
+        this.startCtxTime = this.ctx.currentTime - (clamped / this.rate);
+        clearTimeout(this.timer);
+        this._scheduleLoop();
+      }
     }
     this.cb.onSeek?.(clamped);
   }
@@ -468,7 +443,11 @@ export class EncorePlayer {
     if (this.playing && this.ctx) {
       const cur = this.getCurrentTime();
       this.rate = r;
-      this.startCtxTime = this.ctx.currentTime - (cur / this.rate);
+      if (this.kind === 'audio') {
+        this._startAudioSourcesAt(cur);
+      } else {
+        this.startCtxTime = this.ctx.currentTime - (cur / this.rate);
+      }
     } else {
       this.rate = r;
     }
@@ -485,23 +464,23 @@ export class EncorePlayer {
     }
   }
 
-  setStemVolume(channel, vol) {
-    const st = this.stems.get(channel);
+  setStemVolume(stemId, vol) {
+    const st = this.stems.get(stemId);
     if (!st) return;
     st.volume = Math.max(0, Math.min(1.25, Number(vol)));
     this._refreshAllStemGains();
   }
 
-  toggleMute(channel) {
-    const st = this.stems.get(channel);
+  toggleMute(stemId) {
+    const st = this.stems.get(stemId);
     if (!st) return;
     st.muted = !st.muted;
     if (st.muted) st.solo = false;
     this._refreshAllStemGains();
   }
 
-  toggleSolo(channel) {
-    const st = this.stems.get(channel);
+  toggleSolo(stemId) {
+    const st = this.stems.get(stemId);
     if (!st) return;
     st.solo = !st.solo;
     if (st.solo) st.muted = false;
@@ -524,325 +503,275 @@ export class EncorePlayer {
     return false;
   }
 
-  getStemActivity(channel) {
-    const a = this.stemActivity.get(channel);
-    if (!a || !this.playing) return 0;
+  getStemActivity(stemId) {
+    if (!this.playing || !this.isStemAudible(stemId)) return 0;
+    const st = this.stems.get(stemId);
+    if (!st) return 0;
+    if (this.kind === 'audio' && st.peaks && this.duration > 0) {
+      const idx = Math.max(0, Math.min(st.peaks.length - 1, Math.floor((this.getCurrentTime() / this.duration) * st.peaks.length)));
+      return Math.min(1, st.peaks[idx] * st.volume);
+    }
+    const a = this.stemActivity.get(stemId);
+    if (!a) return 0;
     const age = performance.now() - a.at;
     if (age > 420) return 0;
     return a.peak * Math.max(0, 1 - age / 420);
   }
 
+  /* ==========================================================================
+     Legacy MIDI Playback Support (for previously saved songs in localStorage)
+     ========================================================================== */
+
+  async _loadLegacyMidi(songResult, seq) {
+    for (const s of (songResult.stems || [])) {
+      const id = s.id || `ch${s.channel}`;
+      this.stems.set(id, {
+        id,
+        meta: s,
+        channel: s.channel,
+        drums: !!s.drums || s.channel === 9,
+        volume: 1.0,
+        muted: false,
+        solo: false,
+        cc7: 100,
+        cc11: 127,
+        cc10: 64,
+        sustain: false,
+        bend: 0,
+        sfUrl: s.soundfont?.url || null,
+        sfStatus: 'idle',
+        sfEntry: null,
+        buffers: new Map(),
+        pendingDecodes: new Map(),
+        channelGain: null,
+        channelPan: null,
+        stemGain: null,
+      });
+    }
+
+    this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+    const buf = await fetchCached(songResult.midi.url, 'arrayBuffer');
+    if (seq !== this.loadSeq) return null;
+
+    const parsed = parseMidi(buf);
+    if (seq !== this.loadSeq) return null;
+
+    this.midi = parsed;
+    this.duration = parsed.duration;
+    this.ready = true;
+    this.cb.onTrackLoaded?.({ kind: 'midi', duration: parsed.duration, parsed });
+    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+
+    for (const st of this.stems.values()) {
+      if (this.isStemAudible(st.id) && st.sfUrl) this._loadSoundFont(st, seq);
+    }
+    return parsed;
+  }
+
+  _stemByChannel(ch) {
+    for (const st of this.stems.values()) if (st.channel === ch) return st;
+    return null;
+  }
+
+  async _loadSoundFont(st, seq = this.loadSeq) {
+    if (!st.sfUrl) { st.sfStatus = 'fallback'; return; }
+    if (st.sfStatus === 'ready' || st.sfStatus === 'loading') return;
+    const cached = this.sfJsonCache.get(st.sfUrl);
+    if (cached) { st.sfEntry = cached; st.sfStatus = 'ready'; return; }
+    st.sfStatus = 'loading';
+    try {
+      let p = this.sfInFlight.get(st.sfUrl);
+      if (!p) {
+        p = fetchCached(st.sfUrl, 'json').then((json) => {
+          const notesByMidi = new Map();
+          const available = [];
+          for (const [name, b64] of Object.entries(json?.notes || {})) {
+            const num = noteNameToMidi(name);
+            if (num >= 0 && typeof b64 === 'string' && b64.length) { notesByMidi.set(num, b64); available.push(num); }
+          }
+          available.sort((a, b) => a - b);
+          if (!available.length) throw new Error('Empty sf');
+          const entry = { notesByMidi, available };
+          this.sfJsonCache.set(st.sfUrl, entry);
+          return entry;
+        }).finally(() => this.sfInFlight.delete(st.sfUrl));
+        this.sfInFlight.set(st.sfUrl, p);
+      }
+      const entry = await p;
+      if (seq !== this.loadSeq) return;
+      st.sfEntry = entry;
+      st.sfStatus = 'ready';
+    } catch {
+      if (seq !== this.loadSeq) return;
+      st.sfStatus = 'fallback';
+    }
+  }
+
+  _findNearestNote(st, midiNote) {
+    const avail = st.sfEntry?.available;
+    if (!avail?.length) return -1;
+    if (st.sfEntry.notesByMidi.has(midiNote)) return midiNote;
+    let lo = 0, hi = avail.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (avail[mid] < midiNote) lo = mid + 1; else hi = mid; }
+    if (lo === 0) return avail[0];
+    return Math.abs(midiNote - avail[lo - 1]) <= Math.abs(avail[lo] - midiNote) ? avail[lo - 1] : avail[lo];
+  }
+
+  _decodeNote(st, sampleMidi) {
+    if (!this.ctx || !st.sfEntry || sampleMidi < 0) return Promise.resolve(null);
+    if (st.buffers.has(sampleMidi)) return Promise.resolve(st.buffers.get(sampleMidi));
+    if (st.pendingDecodes.has(sampleMidi)) return st.pendingDecodes.get(sampleMidi);
+    const b64 = st.sfEntry.notesByMidi.get(sampleMidi);
+    if (!b64) return Promise.resolve(null);
+    const p = (async () => {
+      try {
+        const decoded = await this.ctx.decodeAudioData(base64ToArrayBuffer(b64));
+        st.buffers.set(sampleMidi, decoded);
+        return decoded;
+      } catch { return null; }
+      finally { st.pendingDecodes.delete(sampleMidi); }
+    })();
+    st.pendingDecodes.set(sampleMidi, p);
+    return p;
+  }
+
+  async _playLegacyMidi() {
+    const seq = this.loadSeq;
+    this._ensureContext();
+    for (const st of this.stems.values()) this._ensureStemNodes(st);
+    if (this.songTime >= this.midi.duration - 0.05) this.songTime = 0;
+
+    const loads = [];
+    for (const st of this.stems.values()) {
+      if (this.isStemAudible(st.id) && st.sfStatus !== 'ready' && st.sfStatus !== 'fallback') loads.push(this._loadSoundFont(st, seq));
+    }
+    if (loads.length) {
+      this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+      await Promise.race([Promise.allSettled(loads), new Promise((r) => setTimeout(r, 2000))]);
+      if (seq !== this.loadSeq) return;
+    }
+
+    this._applyControlsUpTo(this.songTime);
+    this.noteCursor = lowerBound(this.midi.notes, this.songTime, (n) => n.start);
+    this.predecodeCursor = this.noteCursor;
+    this.ccCursor = lowerBound(this.midi.controls, this.songTime, (c) => c.time);
+    this.playing = true;
+    this.startCtxTime = this.ctx.currentTime - (this.songTime / this.rate);
+    this.cb.onStateChange?.({ loading: false, splitting: false, playing: true });
+    this._scheduleLoop();
+  }
+
   _applyControlsUpTo(sec) {
     for (const st of this.stems.values()) {
-      st.cc7 = 100;
-      st.cc11 = 127;
-      st.cc10 = 64;
-      st.sustain = false;
-      st.bend = 0;
+      st.cc7 = 100; st.cc11 = 127; st.cc10 = 64; st.sustain = false; st.bend = 0;
     }
-    if (this.midi) {
-      for (const c of this.midi.controls) {
-        if (c.time > sec) break;
-        const st = this.stems.get(c.channel);
-        if (!st) continue;
-        if (c.kind === 'cc') {
-          if (c.cc === 7) st.cc7 = c.value;
-          else if (c.cc === 11) st.cc11 = c.value;
-          else if (c.cc === 10) st.cc10 = c.value;
-          else if (c.cc === 64) st.sustain = c.value >= 64;
-          else if (c.cc === 121) { st.cc7 = 100; st.cc11 = 127; st.cc10 = 64; st.sustain = false; st.bend = 0; }
-        } else if (c.kind === 'bend') {
-          st.bend = c.value;
-        }
-      }
-    }
-    if (this.ctx) {
-      const now = this.ctx.currentTime;
-      for (const st of this.stems.values()) {
-        if (st.channelGain) st.channelGain.gain.setTargetAtTime((st.cc7 / 127) * (st.cc11 / 127), now, 0.01);
-        if (st.channelPan) st.channelPan.pan.setTargetAtTime((st.cc10 - 64) / 64, now, 0.01);
-      }
+    for (const c of (this.midi?.controls || [])) {
+      if (c.time > sec) break;
+      const st = this._stemByChannel(c.channel);
+      if (!st) continue;
+      if (c.kind === 'cc') {
+        if (c.cc === 7) st.cc7 = c.value;
+        else if (c.cc === 11) st.cc11 = c.value;
+        else if (c.cc === 10) st.cc10 = c.value;
+        else if (c.cc === 64) st.sustain = c.value >= 64;
+      } else if (c.kind === 'bend') st.bend = c.value;
     }
   }
 
   _scheduleLoop() {
     if (!this.playing || !this.ctx || !this.midi) return;
-
     const now = this.ctx.currentTime;
     const curSongTime = (now - this.startCtxTime) * this.rate;
-    const horizonSongTime = curSongTime + LOOKAHEAD_SEC * this.rate;
+    const horizon = curSongTime + LOOKAHEAD_SEC * this.rate;
 
-    // 1) Process CC / pitch bend automation in window
-    const controls = this.midi.controls;
-    while (this.ccCursor < controls.length && controls[this.ccCursor].time <= horizonSongTime) {
-      const c = controls[this.ccCursor++];
+    while (this.ccCursor < this.midi.controls.length && this.midi.controls[this.ccCursor].time <= horizon) {
+      const c = this.midi.controls[this.ccCursor++];
+      const st = this._stemByChannel(c.channel);
+      if (!st) continue;
       const when = Math.max(now, this.startCtxTime + c.time / this.rate);
-      this._applyControlEvent(c, when);
-    }
-
-    // 2) Pre-decode notes approaching in the next ~1.6s
-    const notes = this.midi.notes;
-    const preHorizon = curSongTime + PREDECODE_AHEAD_SEC * this.rate;
-    while (this.predecodeCursor < notes.length && notes[this.predecodeCursor].start <= preHorizon) {
-      const n = notes[this.predecodeCursor++];
-      const st = this.stems.get(n.channel);
-      if (st && st.sfStatus === 'ready' && this.isStemAudible(n.channel)) {
-        const nearest = this._findNearestNote(st, n.note);
-        if (nearest >= 0 && !st.buffers.has(nearest) && !st.pendingDecodes.has(nearest)) {
-          this._decodeNote(st, nearest);
-        }
+      if (c.kind === 'cc') {
+        if (c.cc === 7) { st.cc7 = c.value; st.channelGain?.gain.setTargetAtTime((st.cc7 / 127) * (st.cc11 / 127), when, 0.012); }
+        else if (c.cc === 11) { st.cc11 = c.value; st.channelGain?.gain.setTargetAtTime((st.cc7 / 127) * (st.cc11 / 127), when, 0.012); }
+        else if (c.cc === 10) { st.cc10 = c.value; st.channelPan?.pan.setTargetAtTime((st.cc10 - 64) / 64, when, 0.012); }
+        else if (c.cc === 64) st.sustain = c.value >= 64;
       }
     }
 
-    // 3) Schedule notes inside lookahead window
-    while (this.noteCursor < notes.length && notes[this.noteCursor].start <= horizonSongTime) {
-      const n = notes[this.noteCursor++];
+    const preHorizon = curSongTime + PREDECODE_AHEAD_SEC * this.rate;
+    while (this.predecodeCursor < this.midi.notes.length && this.midi.notes[this.predecodeCursor].start <= preHorizon) {
+      const n = this.midi.notes[this.predecodeCursor++];
+      const st = this._stemByChannel(n.channel);
+      if (st && st.sfStatus === 'ready' && this.isStemAudible(st.id)) {
+        const nearest = this._findNearestNote(st, n.note);
+        if (nearest >= 0 && !st.buffers.has(nearest) && !st.pendingDecodes.has(nearest)) this._decodeNote(st, nearest);
+      }
+    }
+
+    while (this.noteCursor < this.midi.notes.length && this.midi.notes[this.noteCursor].start <= horizon) {
+      const n = this.midi.notes[this.noteCursor++];
       const when = Math.max(now, this.startCtxTime + n.start / this.rate);
       const dur = Math.max(0.03, n.duration / this.rate);
-      this._triggerNote(n, when, dur);
+      this._triggerMidiNote(n, when, dur);
     }
 
-    // 4) Check end of track
     if (curSongTime >= this.midi.duration + 0.15) {
-      if (this.loop) {
-        this.seek(0);
-        return;
-      } else {
-        this.songTime = this.midi.duration;
-        this.playing = false;
-        this._releaseAllVoices(0.05);
-        this.cb.onStateChange?.({ buffering: false, playing: false, ended: true });
-        return;
-      }
+      if (this.loop) { this.seek(0); return; }
+      this.songTime = this.midi.duration;
+      this.playing = false;
+      this._releaseAllVoices(0.05);
+      this.cb.onStateChange?.({ loading: false, splitting: false, playing: false, ended: true });
+      return;
     }
 
     this.timer = setTimeout(() => this._scheduleLoop(), TICK_MS);
   }
 
-  _applyControlEvent(c, when) {
-    const st = this.stems.get(c.channel);
-    if (!st) return;
-
-    if (c.kind === 'cc') {
-      if (c.cc === 7) {
-        st.cc7 = c.value;
-        st.channelGain?.gain.setTargetAtTime((st.cc7 / 127) * (st.cc11 / 127), when, 0.012);
-      } else if (c.cc === 11) {
-        st.cc11 = c.value;
-        st.channelGain?.gain.setTargetAtTime((st.cc7 / 127) * (st.cc11 / 127), when, 0.012);
-      } else if (c.cc === 10) {
-        st.cc10 = c.value;
-        st.channelPan?.pan.setTargetAtTime((st.cc10 - 64) / 64, when, 0.012);
-      } else if (c.cc === 64) {
-        const down = c.value >= 64;
-        if (st.sustain && !down) {
-          // Pedal lifted: release any sustained voices on this channel
-          for (const v of this.voices) {
-            if (v.channel === c.channel && v.sustained && !v.released) {
-              this._stopVoiceAt(v, when, 0.09);
-            }
-          }
-        }
-        st.sustain = down;
-      } else if (c.cc === 120 || c.cc === 123) {
-        for (const v of this.voices) {
-          if (v.channel === c.channel && !v.released) this._stopVoiceAt(v, when, 0.025);
-        }
-      }
-    } else if (c.kind === 'bend' && !st.drums) {
-      st.bend = c.value;
-      const cents = st.bend * 200; // ±2 semitones standard GM bend
-      for (const v of this.voices) {
-        if (v.channel === c.channel && !v.released && v.detuneParam) {
-          try { v.detuneParam.setValueAtTime(cents, when); } catch {}
-        }
-      }
-    }
-  }
-
-  _pruneVoices(now) {
-    if (!this.voices.length) return;
-    this.voices = this.voices.filter((v) => !v.done && v.stopAt > now);
-  }
-
-  _enforcePolyphony(now) {
-    this._pruneVoices(now);
-    while (this.voices.length >= MAX_VOICES) {
-      const oldest = this.voices.shift();
-      if (oldest && !oldest.done) {
-        this._stopVoiceAt(oldest, now, 0.016);
-      }
-    }
-  }
-
-  _stopVoiceAt(v, when, fadeSec = 0.04) {
+  _stopVoiceAt(v, when, fade = 0.04) {
     if (v.released || v.done) return;
     v.released = true;
-    const end = when + fadeSec;
     try {
       v.gain.gain.cancelScheduledValues(when);
-      v.gain.gain.setTargetAtTime(0.0001, when, fadeSec / 3.5);
-      v.source.stop(end + 0.02);
+      v.gain.gain.setTargetAtTime(0.0001, when, fade / 3.5);
+      v.source.stop(when + fade + 0.02);
     } catch {}
-    v.stopAt = end + 0.02;
+    v.stopAt = when + fade + 0.02;
   }
 
-  _releaseAllVoices(fadeSec = 0.02) {
-    if (!this.ctx) {
-      this.voices = [];
-      return;
-    }
+  _releaseAllVoices(fade = 0.02) {
+    if (!this.ctx) { this.voices = []; return; }
     const now = this.ctx.currentTime;
-    for (const v of this.voices) {
-      this._stopVoiceAt(v, now, fadeSec);
-    }
+    for (const v of this.voices) this._stopVoiceAt(v, now, fade);
     this.voices = [];
   }
 
-  _triggerNote(n, when, dur) {
-    const st = this.stems.get(n.channel);
-    if (!st) return;
-
-    // Track visual activity even if muted? Only when audible so indicator reflects sound.
-    if (this.isStemAudible(n.channel)) {
-      const delayMs = Math.max(0, (when - this.ctx.currentTime) * 1000);
-      if (delayMs < 15) {
-        this.stemActivity.set(n.channel, { peak: Math.max(0.35, n.velocity), at: performance.now() });
-      } else {
-        setTimeout(() => {
-          if (this.playing) this.stemActivity.set(n.channel, { peak: Math.max(0.35, n.velocity), at: performance.now() });
-        }, delayMs);
-      }
-    } else {
-      return;
-    }
-
+  _triggerMidiNote(n, when, dur) {
+    const st = this._stemByChannel(n.channel);
+    if (!st || !this.isStemAudible(st.id)) return;
+    this.stemActivity.set(st.id, { peak: Math.max(0.35, n.velocity), at: performance.now() });
     this._ensureStemNodes(st);
-    this._enforcePolyphony(this.ctx.currentTime);
+
+    const now = this.ctx.currentTime;
+    this.voices = this.voices.filter((v) => !v.done && v.stopAt > now);
+    while (this.voices.length >= MAX_VOICES) { const o = this.voices.shift(); if (o) this._stopVoiceAt(o, now, 0.015); }
 
     const velGain = Math.max(0.04, Math.pow(n.velocity, 1.35) * 0.62);
-
-    if (st.sfStatus === 'ready' && st.sfEntry) {
-      const nearest = this._findNearestNote(st, n.note);
-      const buf = nearest >= 0 ? st.buffers.get(nearest) : null;
-      if (buf) {
-        this._playSampleVoice(st, buf, n.note, nearest, velGain, when, dur);
-        return;
-      }
-      if (nearest >= 0) this._decodeNote(st, nearest);
-    }
-
-    // Graceful synth fallback if SoundFont failed or a single note isn't decoded yet
-    this._playFallbackVoice(st, n.note, velGain * 0.55, when, dur);
-  }
-
-  _playSampleVoice(st, buffer, midiNote, sampleMidi, velGain, when, dur) {
-    const src = this.ctx.createBufferSource();
-    src.buffer = buffer;
-
-    if (!st.drums && midiNote !== sampleMidi) {
-      src.playbackRate.value = Math.pow(2, (midiNote - sampleMidi) / 12);
-    }
-    if (!st.drums && st.bend && src.detune) {
-      src.detune.setValueAtTime(st.bend * 200, when);
-    }
-
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(velGain, when);
-
-    src.connect(gain);
-    gain.connect(st.channelGain);
-
-    const releaseSec = st.drums ? 0.14 : 0.12;
-    const sustained = !st.drums && st.sustain;
-    const holdDur = st.drums
-      ? Math.min(buffer.duration, Math.max(dur, 0.35))
-      : (sustained ? Math.min(buffer.duration, 5.5) : Math.min(buffer.duration, dur));
-
-    const stopAt = when + holdDur + releaseSec;
-
-    if (!st.drums && !sustained) {
-      gain.gain.setValueAtTime(velGain, when + holdDur);
-      gain.gain.exponentialRampToValueAtTime(0.0008, stopAt);
-    } else if (sustained) {
-      gain.gain.setValueAtTime(velGain, when + holdDur);
-      gain.gain.exponentialRampToValueAtTime(0.0008, stopAt);
-    }
-
-    const voice = {
-      channel: st.channel,
-      note: midiNote,
-      source: src,
-      gain,
-      detuneParam: !st.drums ? src.detune : null,
-      sustained,
-      released: false,
-      done: false,
-      stopAt,
-    };
-
-    src.onended = () => {
-      voice.done = true;
-      try { gain.disconnect(); } catch {}
-    };
-
-    try {
-      src.start(when);
-      src.stop(stopAt + 0.02);
-      this.voices.push(voice);
-    } catch {
-      try { gain.disconnect(); } catch {}
-    }
-  }
-
-  _playFallbackVoice(st, midiNote, velGain, when, dur) {
-    const gain = this.ctx.createGain();
-    gain.connect(st.channelGain);
-
-    let src;
-    if (st.drums) {
-      // Short percussive impulse
-      const len = Math.floor(this.ctx.sampleRate * 0.08);
-      const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      const isKick = midiNote <= 38;
-      for (let i = 0; i < len; i++) {
-        const env = Math.exp(-i / (len * (isKick ? 0.35 : 0.2)));
-        data[i] = isKick
-          ? Math.sin(2 * Math.PI * (120 * Math.exp(-i / (len * 0.25)) + 42) * (i / this.ctx.sampleRate)) * env
-          : (Math.random() * 2 - 1) * env * 0.6;
-      }
-      src = this.ctx.createBufferSource();
+    const nearest = st.sfStatus === 'ready' ? this._findNearestNote(st, n.note) : -1;
+    const buf = nearest >= 0 ? st.buffers.get(nearest) : null;
+    if (buf) {
+      const src = this.ctx.createBufferSource();
       src.buffer = buf;
+      if (!st.drums && n.note !== nearest) src.playbackRate.value = Math.pow(2, (n.note - nearest) / 12);
+      const gain = this.ctx.createGain();
       gain.gain.setValueAtTime(velGain, when);
-      src.connect(gain);
-      const stopAt = when + 0.1;
-      const voice = { channel: st.channel, note: midiNote, source: src, gain, detuneParam: null, sustained: false, released: false, done: false, stopAt };
-      src.onended = () => { voice.done = true; try { gain.disconnect(); } catch {} };
-      src.start(when);
-      this.voices.push(voice);
-      return;
+      src.connect(gain); gain.connect(st.channelGain);
+      const stopAt = when + Math.min(buf.duration, st.drums ? Math.max(dur, 0.35) : dur) + 0.12;
+      if (!st.drums) { gain.gain.setValueAtTime(velGain, stopAt - 0.12); gain.gain.exponentialRampToValueAtTime(0.0008, stopAt); }
+      const v = { source: src, gain, released: false, done: false, stopAt };
+      src.onended = () => { v.done = true; try { gain.disconnect(); } catch {} };
+      src.start(when); src.stop(stopAt + 0.02);
+      this.voices.push(v);
+    } else if (nearest >= 0) {
+      this._decodeNote(st, nearest);
     }
-
-    const osc = this.ctx.createOscillator();
-    osc.type = st.meta.family === 'bass' ? 'triangle' : 'sine';
-    const freq = 440 * Math.pow(2, (midiNote - 69) / 12);
-    osc.frequency.setValueAtTime(freq, when);
-    if (st.bend) osc.detune.setValueAtTime(st.bend * 200, when);
-
-    const hold = Math.min(dur, 2.5);
-    const stopAt = when + hold + 0.1;
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(velGain, when + 0.01);
-    gain.gain.setTargetAtTime(velGain * 0.45, when + 0.06, 0.22);
-    gain.gain.setValueAtTime(Math.max(0.001, velGain * 0.4), when + hold);
-    gain.gain.exponentialRampToValueAtTime(0.0006, stopAt);
-
-    osc.connect(gain);
-    const voice = { channel: st.channel, note: midiNote, source: osc, gain, detuneParam: osc.detune, sustained: false, released: false, done: false, stopAt };
-    osc.onended = () => { voice.done = true; try { gain.disconnect(); } catch {} };
-    osc.start(when);
-    osc.stop(stopAt + 0.02);
-    this.voices.push(voice);
   }
 }
