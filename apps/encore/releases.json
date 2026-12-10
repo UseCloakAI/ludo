@@ -1,6 +1,11 @@
 {
   "name": "Encore",
-  "unreleased": { "notes": [] },
+  "unreleased": {
+    "notes": [
+      "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
+      "Uses much less memory on phones when splitting a song."
+    ]
+  },
   "releases": [
     {
       "version": "0.2.1-alpha",
