@@ -1,30 +1,31 @@
-/* MP3 stem & full-track audio discovery, all pulled server-side through Cloak's server
+/* MP3 multitrack stem & full-track audio discovery, all pulled server-side through Cloak's server
    (cloak-api /v1/raw, /v1/file, /v1/search):
-   Pass 1 — Pre-separated MP3 stems:
-     1. Internet Archive stem/multitrack items (JSON metadata → direct .mp3 stem files)
-     2. Cloak web search for stem/multitrack/isolated MP3 pages + direct MP3 links
-   Pass 2 — Best matching full-mix MP3 fallback (when no pre-split stems exist):
-     1. Internet Archive audio items (mediatype:audio)
-     2. Cloak web search + page crawl for direct .mp3 audio links
-   Every candidate MP3 is downloaded with bounded concurrency, verified via MPEG frame parsing,
-   and stored content-addressed by sha256 so nothing broken or fake reaches the client. */
+   Pass 1 — Pre-separated Studio Multitracks & MP3 Stems:
+     1. Internet Archive advanced search (with plural/wildcard multitrack(s) & stem(s) queries)
+     2. Cloak web search (`site:archive.org/details` + general stem search) — intercepts ANY
+        archive.org/details/<id> hit and inspects its JSON metadata directly!
+     3. Recognizes real studio multitracks (synchronized durations across 2–24 MP3 tracks, preserving
+        authentic studio stem names like "Michael Lead Comp", "Organ Theremin", "Rhodes Guitar Clav")
+        and verifies a probe MP3 before exposing the full multitrack via lazy cached stem proxying.
+   Pass 2 — Fallback full-mix MP3s (used only when Brain PC YouTube pull is offline). */
 
-import { parseMp3, detectStemRole } from './mp3.js';
+import { parseMp3, detectStemRole, cleanStemLabel, isCountInTrack } from './mp3.js';
 import { blobs } from './store.js';
 import { cloakRaw, cloakRead, cloakSearch } from '../cloak.js';
 
 const APP = 'encore';
 export const MAX_MP3_BYTES = 10 * 1024 * 1024; // 10 MB: matches Cloak /v1/raw cap
-const MIN_MP3_BYTES = 16 * 1024;               // 16 KB: filters tiny error/UI clips
+const MIN_MP3_BYTES = 16 * 1024;               // 16 KB
 const MP3_EXT = /\.mp3(?:$|[?#])/i;
 const SKIP_HOSTS = /youtube\.com|youtu\.be|spotify\.com|music\.apple\.com|apple\.com\/.*music|wikipedia\.org|facebook\.com|tiktok\.com|instagram\.com|twitter\.com|x\.com|genius\.com|azlyrics\.com|discogs\.com|imdb\.com|amazon\./i;
+const MULTITRACK_RE = /\b(multitracks?|multi[\s_-]?tracks?|stems?|isolated|rock[\s_-]?band|guitar[\s_-]?hero|mogg|acapella|a[\s_-]?capella|instrumental)\b/i;
 
 export const words = (s) => String(s || '')
   .toLowerCase()
   .normalize('NFKD')
   .replace(/[^\w\s]/g, ' ')
   .split(/\s+/)
-  .filter((w) => w.length > 2 && !['the', 'and', 'mp3', 'audio', 'song', 'track', 'file', 'download', 'free', 'stem', 'stems', 'multitrack', 'official', 'music'].includes(w));
+  .filter((w) => w.length > 2 && !['the', 'and', 'mp3', 'audio', 'song', 'track', 'file', 'download', 'free', 'stem', 'stems', 'multitrack', 'multitracks', 'official', 'music', 'version', 'demo'].includes(w));
 
 // Share of the target's title words found in a string (0..1)
 export const match = (target, s) => {
@@ -40,7 +41,7 @@ export const artistMatch = (target, s) => {
   return a.length ? a.filter((w) => n.includes(w)).length / a.length : 0;
 };
 
-async function sha256(buf) {
+export async function sha256(buf) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))]
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
@@ -72,6 +73,43 @@ function isLikelyPreview(text) {
   return /\b(preview|sample|snippet|ringtone|30\s?sec|teaser|trailer)\b/i.test(String(text || ''));
 }
 
+function isFullMixTrack(name) {
+  return /\b(full[\s_-]?mix|master[\s_-]?mix|studio[\s_-]?recreation|original[\s_-]?mix)\b/i.test(String(name || ''));
+}
+
+function parseArchiveLength(v) {
+  if (!v) return 0;
+  if (typeof v === 'number') return v;
+  const s = String(v).trim();
+  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
+  const parts = s.split(':').map(Number);
+  if (parts.every(Number.isFinite)) {
+    if (parts.length === 2) return parts[0] * 60 + parts[1];
+    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  }
+  return 0;
+}
+
+function archiveIdFromUrl(url) {
+  const m = /^https?:\/\/(?:www\.)?archive\.org\/(?:details|download|metadata)\/([^/?#]+)/i.exec(String(url || ''));
+  return m ? decodeURIComponent(m[1]) : null;
+}
+
+function stemSortRank(stem) {
+  const l = String(stem.label || '').toLowerCase();
+  if (stem.defaultMuted || isCountInTrack(l)) return 90;
+  if (/\btake\s*\d/i.test(l) && !/\bcomp\b/i.test(l)) return 70;
+  if (/\b(lead|lvox|vocal|vox)\b/i.test(l) && !/\b(bgv|backing|bg)\b/i.test(l)) return 10;
+  if (stem.role === 'drums') return 20;
+  if (stem.role === 'bass') return 30;
+  if (stem.role === 'guitar') return 40;
+  if (stem.role === 'keys') return 45;
+  if (stem.role === 'synth') return 50;
+  if (stem.role === 'vocals') return 55; // BGV / choir / harmonies
+  if (stem.role === 'instrumental') return 60;
+  return 65;
+}
+
 /* ---------- HTML / Page MP3 Link Extraction ---------- */
 
 export function extractMp3Links(html, base) {
@@ -97,7 +135,6 @@ export function extractMp3Links(html, base) {
     }
   };
 
-  // 1) <a href="...">
   for (const m of text.matchAll(/<a\b[^>]*?href\s*=\s*["']([^"'#]+)["'][^>]*>([\s\S]{0,220}?)<\/a>/gi)) {
     const raw = m[1];
     const label = m[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -106,15 +143,12 @@ export function extractMp3Links(html, base) {
     if (direct || dl) add(raw, label, direct);
   }
 
-  // 2) <audio src>, <source src>, data-mp3 / data-audio / data-src / data-url
   for (const m of text.matchAll(/<(?:audio|source)\b[^>]*?(?:src|data-src|data-mp3|data-audio)\s*=\s*["']([^"'#]+)["'][^>]*>/gi)) {
     add(m[1], '', MP3_EXT.test(m[1]));
   }
   for (const m of text.matchAll(/\bdata-(?:mp3|audio|track-url|stream-url|file|src)\s*=\s*["']([^"'#]+\.mp3(?:[?#][^"']*)?)["']/gi)) {
     add(m[1], '', true);
   }
-
-  // 3) Embedded absolute or root-relative .mp3 URLs in JSON/JS player data
   for (const m of text.matchAll(/["'](https?:\\?\/\\?\/[^"'\s<>\\]{8,400}\.mp3(?:\?[^"'\s<>]{0,160})?)["']/gi)) {
     add(m[1], '', true);
   }
@@ -122,11 +156,11 @@ export function extractMp3Links(html, base) {
   return [...out.values()].sort((a, b) => Number(b.direct) - Number(a.direct));
 }
 
-/* ---------- Internet Archive (MP3 Stem Packs & Full MP3s) ---------- */
+/* ---------- Internet Archive Helpers ---------- */
 
-async function archiveAdvancedSearch(env, query, rows = 6) {
+async function archiveAdvancedSearch(env, query, rows = 8) {
   try {
-    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier,title,creator,mediatype&rows=${rows}&page=1&output=json`;
+    const url = `https://archive.org/advancedsearch.php?q=${encodeURIComponent(query)}&fl[]=identifier,title,creator,mediatype,subject,collection&rows=${rows}&page=1&output=json`;
     const r = await cloakRaw(env, APP, url, 8000);
     if (!r.ok) return [];
     const j = await r.json().catch(() => null);
@@ -148,182 +182,361 @@ async function archiveMetadata(env, identifier) {
 
 function archiveMp3Files(meta, identifier) {
   const files = Array.isArray(meta?.files) ? meta.files : [];
-  const out = [];
+  const byStem = new Map();
   for (const f of files) {
     if (!f?.name || !MP3_EXT.test(f.name)) continue;
+    if (isLikelyPreview(f.name)) continue;
     const size = Number(f.size || 0);
     if (size && (size < MIN_MP3_BYTES || size > MAX_MP3_BYTES)) continue;
     const lengthSec = parseArchiveLength(f.length);
-    if (lengthSec && lengthSec < 8) continue;
+    if (lengthSec && lengthSec < 12) continue;
+
     const encodedPath = f.name.split('/').map(encodeURIComponent).join('/');
-    out.push({
-      name: f.title || f.name.replace(/\.mp3$/i, '').replace(/[_]+/g, ' '),
+    const label = cleanStemLabel(f.name, f.title || 'Stem');
+    const key = label.toLowerCase();
+    const isVbr = /vbr mp3/i.test(String(f.format || ''));
+
+    // Deduplicate if Archive has both 64kb/128kb and VBR MP3 of the exact same stem
+    const prev = byStem.get(key);
+    if (prev && (prev.isVbr || prev.size >= size)) continue;
+
+    const detected = detectStemRole(`${f.name} ${f.title || ''} ${label}`);
+    byStem.set(key, {
+      name: f.title || label,
+      label,
       fileName: f.name,
       url: `https://archive.org/download/${encodeURIComponent(identifier)}/${encodedPath}`,
       size,
       durationSec: lengthSec || 0,
-      stem: detectStemRole(`${f.name} ${f.title || ''}`),
+      isVbr,
+      role: detected?.role || 'other',
+      family: detected?.family || 'other',
+      hasExplicitRole: Boolean(detected),
+      defaultMuted: isCountInTrack(`${f.name} ${label}`),
     });
   }
-  return out;
+  return [...byStem.values()];
 }
 
-function parseArchiveLength(v) {
-  if (!v) return 0;
-  if (typeof v === 'number') return v;
-  const s = String(v).trim();
-  if (/^\d+(?:\.\d+)?$/.test(s)) return Number(s);
-  const parts = s.split(':').map(Number);
-  if (parts.every(Number.isFinite)) {
-    if (parts.length === 2) return parts[0] * 60 + parts[1];
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  }
-  return 0;
-}
-
-function buildArchiveQuery(target, extra = '') {
+function buildArchiveQuery(target, extra = '', includeArtist = true) {
   const titleWords = words(target.title).slice(0, 4);
-  const artistWords = words(target.artist).slice(0, 2);
+  const artistWords = includeArtist ? words(target.artist).slice(0, 2) : [];
   const core = [...titleWords, ...artistWords].map((w) => `"${w}"`).join(' AND ');
   if (!core) return '';
   return extra ? `(${core}) AND (${extra})` : core;
 }
 
 /**
- * Pass 1A: Search Internet Archive for pre-separated MP3 stem / multitrack collections.
+ * Inspects a single Archive.org item via its metadata JSON and validates whether it is
+ * a genuine multitrack / stem pack for `target`.
  */
-export async function archiveStemPacks(env, target) {
-  const q = buildArchiveQuery(target, 'stems OR multitrack OR "isolated" OR acapella OR instrumental');
-  if (!q) return [];
-  const docs = await archiveAdvancedSearch(env, q, 6);
-  const scoredDocs = docs
-    .map((d) => ({
-      id: d.identifier,
-      title: String(d.title || d.identifier),
-      creator: Array.isArray(d.creator) ? d.creator.join(', ') : String(d.creator || ''),
-      score: match(target, `${d.title} ${d.identifier}`) + artistMatch(target, `${d.creator} ${d.title}`) * 0.5,
-    }))
-    .filter((d) => d.score >= 0.45)
-    .sort((a, b) => b.score - a.score)
-    .slice(0, 3);
+export async function inspectArchiveMultitrack(env, identifier, target) {
+  const meta = await archiveMetadata(env, identifier);
+  if (!meta?.metadata) return null;
 
-  const packs = [];
-  for (const doc of scoredDocs) {
-    const meta = await archiveMetadata(env, doc.id);
-    if (!meta) continue;
-    const mp3s = archiveMp3Files(meta, doc.id);
-    const stemFiles = mp3s.filter((f) => f.stem);
-    const uniqueRoles = new Set(stemFiles.map((f) => f.stem.role));
-    if (stemFiles.length >= 2 && uniqueRoles.size >= 2) {
-      packs.push({
-        name: doc.title,
-        source: 'archive',
-        page: `https://archive.org/details/${encodeURIComponent(doc.id)}`,
-        score: doc.score + Math.min(uniqueRoles.size, 5) * 0.15,
-        files: dedupeStemFiles(stemFiles).slice(0, 6),
-      });
-    }
+  const md = meta.metadata;
+  const mediatype = String(md.mediatype || '').toLowerCase();
+  if (mediatype && mediatype !== 'audio') return null;
+
+  const flat = (v) => (Array.isArray(v) ? v.join(' ') : String(v || ''));
+  const titleStr = flat(md.title) || identifier;
+  const creatorStr = flat(md.creator);
+  const subjectStr = flat(md.subject);
+  const descStr = flat(md.description);
+  const collStr = flat(md.collection);
+  const itemHay = `${titleStr} ${creatorStr} ${subjectStr} ${descStr} ${identifier}`;
+
+  // 1) Must genuinely match the requested song title + artist (when artist is known)
+  const titleHit = match(target, `${titleStr} ${identifier} ${subjectStr}`);
+  if (titleHit < 0.6) return null;
+  if (target.artist) {
+    const artHit = artistMatch(target, itemHay);
+    if (artHit < 0.5) return null;
   }
-  return packs;
+
+  // 2) Must contain MP3 audio files
+  const allMp3s = archiveMp3Files(meta, identifier);
+  if (allMp3s.length < 2) return null;
+
+  const hasMultitrackSignal = MULTITRACK_RE.test(`${titleStr} ${subjectStr} ${collStr} ${descStr} ${identifier}`);
+  const explicitRoleCount = new Set(allMp3s.filter((f) => f.hasExplicitRole).map((f) => f.role)).size;
+
+  // Must either be explicitly tagged as multitracks/stems OR have ≥2 distinct stem roles
+  if (!hasMultitrackSignal && explicitRoleCount < 2) return null;
+
+  // 3) Synchronized duration check: real multitrack stems share the same song length!
+  //    Regular albums / bootlegs have different track lengths for each song and get rejected here.
+  const withDur = allMp3s.filter((f) => f.durationSec > 0);
+  let stems = allMp3s;
+  let medianDur = 0;
+
+  if (withDur.length >= 2) {
+    const sorted = withDur.map((f) => f.durationSec).sort((a, b) => a - b);
+    medianDur = sorted[Math.floor(sorted.length / 2)];
+    const tol = Math.max(15, medianDur * 0.14);
+    const synced = allMp3s.filter((f) => !f.durationSec || Math.abs(f.durationSec - medianDur) <= tol);
+    // Reject albums/compilations where tracks are all different durations
+    if (synced.length < 2 || synced.length / allMp3s.length < 0.55) return null;
+    stems = synced;
+  } else if (explicitRoleCount < 2) {
+    return null;
+  }
+
+  // Drop full-mix reference tracks if we already have ≥3 real isolated tracks alongside them
+  const withoutMix = stems.filter((f) => !isFullMixTrack(f.fileName));
+  if (withoutMix.length >= 3) stems = withoutMix;
+
+  // Reject if duration wildly disagrees with the real song (e.g. a 30s snippet or 20-minute medley)
+  if (target.durationSec && medianDur > 0) {
+    if (medianDur < target.durationSec * 0.4 || medianDur > target.durationSec * 2.2) return null;
+  }
+
+  // Sort core instruments first, cap at 24 stems so browser Web Audio stays responsive
+  stems.sort((a, b) => stemSortRank(a) - stemSortRank(b) || a.label.localeCompare(b.label));
+  const selected = stems.slice(0, 24);
+
+  // Deduplicate display labels cleanly
+  const seenLabels = new Map();
+  const files = selected.map((f) => {
+    const k = (seenLabels.get(f.label.toLowerCase()) || 0) + 1;
+    seenLabels.set(f.label.toLowerCase(), k);
+    const label = k > 1 ? `${f.label} ${k}` : f.label;
+    return { ...f, label };
+  });
+
+  const score = titleHit * 1.2
+    + (target.artist ? artistMatch(target, itemHay) * 0.8 : 0.4)
+    + (hasMultitrackSignal ? 0.6 : 0)
+    + Math.min(files.length, 16) * 0.04;
+
+  return {
+    name: titleStr,
+    source: 'archive',
+    identifier,
+    page: `https://archive.org/details/${encodeURIComponent(identifier)}`,
+    durationSec: medianDur || Math.max(...files.map((f) => f.durationSec || 0)),
+    score,
+    files,
+  };
 }
 
 /**
- * Pass 1B: Web search + page crawl for pre-separated MP3 stem packs.
+ * Pass 1: Discover pre-separated studio multitracks & MP3 stem packs from BOTH:
+ *  - Internet Archive Advanced Search (handles singular & plural multitrack/multitracks/stem/stems)
+ *  - Cloak Web Search (`site:archive.org/details` + general web stem pages)
  */
-export async function webFindStemPacks(env, target, onPages = () => {}) {
+export async function findStemPacks(env, target, onStatus = () => {}) {
   const who = [target.artist, target.title].filter(Boolean).join(' ');
-  const rawTerms = Array.isArray(target.stemTerms) && target.stemTerms.length
-    ? target.stemTerms.slice(0, 2)
-    : [`${who} stems mp3`, `"${target.title}" ${target.artist || ''} multitrack isolated mp3`.trim()];
-  const queries = [...new Set(rawTerms.map((t) => /mp3/i.test(t) ? t : `${t} mp3`))].slice(0, 2);
+  const stemClause = 'multitrack OR multitracks OR "multi-track" OR stem OR stems OR "isolated" OR "rock band" OR "guitar hero" OR acapella';
 
-  const items = (await Promise.all(
-    queries.map((query) => cloakSearch(env, { app: APP, query }).then((r) => r.items).catch(() => [])),
-  )).flat();
+  const qArch1 = buildArchiveQuery(target, stemClause, true);
+  const qArch2 = target.artist ? buildArchiveQuery(target, 'multitrack OR multitracks OR stem OR stems', false) : '';
 
-  const seen = new Set();
-  const directStems = [];
-  const pages = [];
+  const webQueries = [
+    `site:archive.org/details ${who} multitracks OR stems`,
+    `${who} multitracks OR stems mp3`,
+  ];
 
-  for (const it of items) {
+  // Run Archive.org searches and Cloak web searches in parallel!
+  const [archDocs1, archDocs2, webItems1, webItems2] = await Promise.all([
+    qArch1 ? archiveAdvancedSearch(env, qArch1, 8) : [],
+    qArch2 ? archiveAdvancedSearch(env, qArch2, 6) : [],
+    cloakSearch(env, { app: APP, query: webQueries[0] }).then((r) => r.items).catch(() => []),
+    cloakSearch(env, { app: APP, query: webQueries[1] }).then((r) => r.items).catch(() => []),
+  ]);
+
+  // Collect unique Archive.org candidate identifiers from BOTH Archive search AND web search!
+  const archiveCandidates = new Map();
+  const addArchiveCand = (id, title, creator, subject, bonus = 0) => {
+    if (!id) return;
+    const hay = `${title || ''} ${creator || ''} ${subject || ''} ${id}`;
+    const tHit = match(target, hay);
+    if (tHit < 0.5) return;
+    const aHit = target.artist ? artistMatch(target, hay) : 0.3;
+    const multiBonus = MULTITRACK_RE.test(hay) ? 0.75 : 0;
+    const sc = tHit + aHit * 0.6 + multiBonus + bonus;
+    const prev = archiveCandidates.get(id);
+    if (!prev || sc > prev.score) archiveCandidates.set(id, { id, score: sc });
+  };
+
+  for (const d of [...archDocs1, ...archDocs2]) {
+    if (d.mediatype && String(d.mediatype).toLowerCase() !== 'audio') continue;
+    const subj = Array.isArray(d.subject) ? d.subject.join(' ') : String(d.subject || '');
+    const cr = Array.isArray(d.creator) ? d.creator.join(' ') : String(d.creator || '');
+    addArchiveCand(d.identifier, d.title, cr, subj, 0.2);
+  }
+
+  const webPages = [];
+  const directWebStems = [];
+  const seenUrls = new Set();
+
+  for (const it of [...webItems1, ...webItems2]) {
     const url = it.link || it.url;
-    if (!url || seen.has(url)) continue;
-    seen.add(url);
+    if (!url || seenUrls.has(url)) continue;
+    seenUrls.add(url);
+
+    // Intercept archive.org/details/<id> links discovered via web search!
+    const archId = archiveIdFromUrl(url);
+    if (archId) {
+      addArchiveCand(archId, it.title, '', it.snippet, 0.35);
+      continue;
+    }
+
     const hay = `${it.title || ''} ${it.snippet || ''} ${url}`;
-    const mScore = match(target, hay) + artistMatch(target, hay) * 0.4;
-    const stemBonus = /stem|multitrack|isolated|acapella|instrumental/i.test(hay) ? 0.5 : 0;
+    const tHit = match(target, hay);
+    const aHit = target.artist ? artistMatch(target, hay) : 0.3;
+    if (tHit < 0.5) continue;
+    if (target.artist && aHit < 0.4) continue;
 
     if (MP3_EXT.test(url)) {
       const stem = detectStemRole(`${it.title || ''} ${cleanFileName(url)}`);
-      if (stem && mScore >= 0.4) {
-        directStems.push({ url, name: it.title || cleanFileName(url), stem, score: mScore + stemBonus });
+      if (stem) {
+        directWebStems.push({
+          url,
+          name: it.title || cleanFileName(url),
+          label: cleanStemLabel(url, stem.label),
+          role: stem.role,
+          family: stem.family,
+          score: tHit + aHit * 0.5,
+        });
       }
-    } else if (!SKIP_HOSTS.test(url) && mScore >= 0.35) {
-      pages.push({ url, title: it.title || url, score: mScore + stemBonus });
+    } else if (!SKIP_HOSTS.test(url) && MULTITRACK_RE.test(hay)) {
+      webPages.push({ url, title: it.title || url, score: tHit + aHit * 0.5 + 0.4 });
     }
   }
 
-  pages.sort((a, b) => b.score - a.score);
-  const topPages = pages.slice(0, 4);
-  onPages(topPages.length + directStems.length);
+  const topArchIds = [...archiveCandidates.values()]
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 4);
 
-  const packs = [];
+  const topWebPages = webPages.sort((a, b) => b.score - a.score).slice(0, 3);
+  const totalSources = topArchIds.length + topWebPages.length;
+  if (totalSources > 0) {
+    onStatus(`Checking ${totalSources} multitrack source${totalSources === 1 ? '' : 's'}`);
+  }
 
-  // Crawl top pages for groups of ≥2 stem MP3 files on the same page
-  const crawled = await Promise.all(topPages.map(async (p) => {
-    const f = await cloakRead(env, APP, p.url).catch(() => null);
-    if (!f || f.binary || !f.content) return null;
-    const links = extractMp3Links(f.content, f.url || p.url);
-    const stemLinks = links.filter((l) => l.stem && !isLikelyPreview(l.name));
-    const uniqueRoles = new Set(stemLinks.map((l) => l.stem.role));
-    if (stemLinks.length >= 2 && uniqueRoles.size >= 2) {
-      return {
-        name: p.title,
+  const [inspectedArchive, crawledWeb] = await Promise.all([
+    Promise.all(topArchIds.map((c) => inspectArchiveMultitrack(env, c.id, target).catch(() => null))),
+    Promise.all(topWebPages.map(async (p) => {
+      const f = await cloakRead(env, APP, p.url).catch(() => null);
+      if (!f || f.binary || !f.content) return null;
+      const links = extractMp3Links(f.content, f.url || p.url);
+      const stemLinks = links.filter((l) => l.stem && !isLikelyPreview(l.name));
+      const uniqueRoles = new Set(stemLinks.map((l) => l.stem.role));
+      if (stemLinks.length >= 2 && uniqueRoles.size >= 2) {
+        return {
+          name: p.title,
+          source: 'web',
+          page: p.url,
+          durationSec: 0,
+          score: p.score + Math.min(uniqueRoles.size, 6) * 0.12,
+          files: stemLinks.slice(0, 16).map((l) => ({
+            url: l.url,
+            name: l.name,
+            label: cleanStemLabel(l.url, l.stem.label),
+            role: l.stem.role,
+            family: l.stem.family,
+            size: 0,
+            durationSec: 0,
+            defaultMuted: isCountInTrack(l.name),
+          })),
+        };
+      }
+      return null;
+    })),
+  ]);
+
+  const packs = [...inspectedArchive, ...crawledWeb].filter(Boolean);
+
+  if (!packs.length && directWebStems.length >= 2) {
+    const roles = new Set(directWebStems.map((d) => d.role));
+    if (roles.size >= 2) {
+      packs.push({
+        name: `${target.artist ? `${target.artist} - ` : ''}${target.title} (Stems)`,
         source: 'web',
-        page: p.url,
-        score: p.score + Math.min(uniqueRoles.size, 5) * 0.15,
-        files: dedupeStemFiles(stemLinks).slice(0, 6),
-      };
+        page: null,
+        durationSec: 0,
+        score: Math.max(...directWebStems.map((d) => d.score)),
+        files: directWebStems.slice(0, 8),
+      });
     }
-    return null;
-  }));
-
-  for (const pk of crawled) if (pk) packs.push(pk);
-
-  // Pair standalone direct stem links if ≥2 distinct roles were found for the exact song
-  const directRoles = new Set(directStems.map((d) => d.stem.role));
-  if (directStems.length >= 2 && directRoles.size >= 2) {
-    packs.push({
-      name: `${target.artist ? `${target.artist} - ` : ''}${target.title} (Stems)`,
-      source: 'web',
-      page: null,
-      score: Math.max(...directStems.map((d) => d.score)),
-      files: dedupeStemFiles(directStems).slice(0, 6),
-    });
   }
 
   return packs.sort((a, b) => b.score - a.score).slice(0, 3);
 }
 
-function dedupeStemFiles(files) {
-  const byUrl = new Set();
-  const roleCount = new Map();
-  const out = [];
-  for (const f of files) {
-    if (!f.url || byUrl.has(f.url) || !f.stem) continue;
-    const k = roleCount.get(f.stem.role) || 0;
-    if (k >= 2) continue; // cap duplicate roles at 2 per pack
-    byUrl.add(f.url);
-    roleCount.set(f.stem.role, k + 1);
-    out.push(f);
+/**
+ * Verifies a multitrack pack by probing 1 core stem MP3 (via parseMp3) so we know the source
+ * serves real playable audio without blowing Cloudflare's 50-subrequest budget on 22-track packs.
+ * Registers a compact KV pack manifest (`encore:pack:<packId>`) so every remaining stem is
+ * lazily fetched, verified, and cached on demand via `GET /api/encore/stem/:packId/:stemId.mp3`.
+ */
+export async function prepareVerifiedStemPack(env, pack) {
+  const files = (pack.files || []).slice(0, 24);
+  if (files.length < 2) return null;
+
+  // Probe the first unmuted core stem to guarantee the source serves valid MP3 audio
+  let probeIdx = files.findIndex((f) => !f.defaultMuted);
+  if (probeIdx < 0) probeIdx = 0;
+
+  let probeLoaded = await loadMp3(env, { ...files[probeIdx], source: pack.source, page: pack.page });
+  if (!probeLoaded && files.length > 1) {
+    probeIdx = probeIdx === 0 ? 1 : 0;
+    probeLoaded = await loadMp3(env, { ...files[probeIdx], source: pack.source, page: pack.page });
   }
-  return out;
+  if (!probeLoaded) return null;
+
+  const packSig = await sha256(new TextEncoder().encode(
+    `${pack.source}:${pack.identifier || pack.page || pack.name}:${files.map((f) => f.url).join('|')}`,
+  ));
+  const packId = packSig.slice(0, 16);
+
+  const manifestFiles = {};
+  const stems = files.map((f, idx) => {
+    const stemId = `s${idx + 1}`;
+    const isProbe = idx === probeIdx;
+    if (!isProbe) manifestFiles[stemId] = f.url;
+    return {
+      id: stemId,
+      role: f.role || 'other',
+      label: f.label || f.name || `Stem ${idx + 1}`,
+      family: f.family || f.role || 'other',
+      url: isProbe ? probeLoaded.audio.url : `/api/encore/stem/${packId}/${stemId}.mp3`,
+      sha256: isProbe ? probeLoaded.audio.sha256 : null,
+      bytes: isProbe ? probeLoaded.audio.bytes : (f.size || 0),
+      durationSec: isProbe ? probeLoaded.audio.durationSec : (f.durationSec || probeLoaded.audio.durationSec),
+      bitrateKbps: isProbe ? probeLoaded.audio.bitrateKbps : 160,
+      defaultMuted: Boolean(f.defaultMuted),
+    };
+  });
+
+  // Save compact URL manifest for lazy on-demand stem proxying (90 days)
+  await env.KV.put(
+    `encore:pack:${packId}`,
+    JSON.stringify({ packId, source: pack.source, page: pack.page || null, files: manifestFiles }),
+    { expirationTtl: 90 * 86400 },
+  );
+
+  const durationSec = Math.max(probeLoaded.audio.durationSec, ...stems.map((s) => s.durationSec || 0));
+  const totalBytes = stems.reduce((acc, s) => acc + (s.bytes || 0), 0);
+
+  return {
+    kind: 'stem-pack',
+    id: packId,
+    name: pack.name,
+    source: pack.source,
+    page: pack.page || null,
+    url: pack.page || files[0].url,
+    durationSec,
+    totalBytes,
+    stems,
+  };
 }
 
-/* ---------- Pass 2: Best Matching Full-Mix MP3 Discovery ---------- */
+/* ---------- Fallback Full-Mix MP3 Discovery (when Brain PC is offline) ---------- */
 
 export async function archiveMp3s(env, target) {
-  const q = buildArchiveQuery(target, 'mediatype:audio');
+  const q = buildArchiveQuery(target, 'mediatype:audio', true);
   if (!q) return [];
   const docs = await archiveAdvancedSearch(env, q, 6);
   const scoredDocs = docs
@@ -333,7 +546,7 @@ export async function archiveMp3s(env, target) {
       creator: Array.isArray(d.creator) ? d.creator.join(', ') : String(d.creator || ''),
       score: match(target, `${d.title} ${d.identifier}`) + artistMatch(target, `${d.creator} ${d.title}`) * 0.55,
     }))
-    .filter((d) => d.score >= 0.4)
+    .filter((d) => d.score >= 0.55)
     .sort((a, b) => b.score - a.score)
     .slice(0, 3);
 
@@ -348,14 +561,12 @@ export async function archiveMp3s(env, target) {
         const durBonus = (target.durationSec && f.durationSec)
           ? Math.max(0, 0.35 - Math.abs(f.durationSec - target.durationSec) / Math.max(60, target.durationSec))
           : 0;
-        // Prefer full mix over a single isolated stem file when looking for full mix
-        const stemPenalty = f.stem && f.stem.role !== 'instrumental' ? -0.35 : 0;
         return {
           name: `${doc.creator ? `${doc.creator} - ` : ''}${f.name}`,
           source: 'archive',
           page: `https://archive.org/details/${encodeURIComponent(doc.id)}`,
           url: f.url,
-          score: Math.max(doc.score, fileScore) + fileScore * 0.4 + durBonus + stemPenalty,
+          score: Math.max(doc.score, fileScore) + fileScore * 0.4 + durBonus,
         };
       })
       .sort((a, b) => b.score - a.score);
@@ -370,10 +581,7 @@ export async function webFindMp3s(env, target, onPages = () => {}) {
   const terms = Array.isArray(target.audioTerms) && target.audioTerms.length
     ? target.audioTerms.slice(0, 2)
     : [`${who} mp3`, `"${target.title}" ${target.artist || ''} mp3 download`.trim()];
-  const queries = [...new Set([
-    ...terms.map((t) => /mp3/i.test(t) ? t : `${t} mp3`),
-    `${who} audio .mp3`.trim(),
-  ])].slice(0, 3);
+  const queries = [...new Set(terms.map((t) => /mp3/i.test(t) ? t : `${t} mp3`))].slice(0, 2);
 
   const items = (await Promise.all(
     queries.map((query) => cloakSearch(env, { app: APP, query }).then((r) => r.items).catch(() => [])),
@@ -389,24 +597,17 @@ export async function webFindMp3s(env, target, onPages = () => {}) {
     seen.add(url);
     const hay = `${it.title || ''} ${it.snippet || ''} ${url}`;
     const mScore = match(target, hay) + artistMatch(target, hay) * 0.45;
-    const mp3Bonus = /\.mp3|mp3/i.test(hay) ? 0.35 : 0;
-    const prevPenalty = isLikelyPreview(hay) ? -0.6 : 0;
+    if (mScore < 0.45) continue;
 
     if (MP3_EXT.test(url)) {
-      direct.push({
-        name: it.title || cleanFileName(url),
-        source: 'web',
-        page: null,
-        url,
-        score: mScore + mp3Bonus + prevPenalty + 0.6,
-      });
-    } else if (!SKIP_HOSTS.test(url) && mScore >= 0.3) {
-      pages.push({ url, title: it.title || url, score: mScore + mp3Bonus + prevPenalty });
+      direct.push({ name: it.title || cleanFileName(url), source: 'web', page: null, url, score: mScore + 0.6 });
+    } else if (!SKIP_HOSTS.test(url)) {
+      pages.push({ url, title: it.title || url, score: mScore });
     }
   }
 
   pages.sort((a, b) => b.score - a.score);
-  const topPages = pages.slice(0, 4);
+  const topPages = pages.slice(0, 3);
   onPages(topPages.length + direct.length);
 
   const crawled = await Promise.all(topPages.map(async (p) => {
@@ -414,13 +615,13 @@ export async function webFindMp3s(env, target, onPages = () => {}) {
     if (!f || f.binary || !f.content) return [];
     return extractMp3Links(f.content, f.url || p.url)
       .filter((l) => !isLikelyPreview(l.name))
-      .slice(0, 6)
+      .slice(0, 4)
       .map((l) => ({
         name: l.name || p.title,
         source: 'web',
         page: p.url,
         url: l.url,
-        score: p.score + match(target, `${l.name} ${l.url}`) * 0.5 + (l.direct ? 0.35 : 0) - (l.stem ? 0.25 : 0),
+        score: p.score + match(target, `${l.name} ${l.url}`) * 0.5 + (l.direct ? 0.35 : 0),
       }));
   }));
 
@@ -430,15 +631,11 @@ export async function webFindMp3s(env, target, onPages = () => {}) {
     const prev = merged.get(c.url);
     if (!prev || c.score > prev.score) merged.set(c.url, c);
   }
-  return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, 8);
+  return [...merged.values()].sort((a, b) => b.score - a.score).slice(0, 6);
 }
 
 /* ---------- Verified MP3 Downloading & Storage ---------- */
 
-/**
- * Downloads an MP3 through Cloak, verifies valid MPEG audio frames, stores it by sha256
- * in KV/R2, and immediately drops the raw ArrayBuffer reference to keep Worker RAM low.
- */
 export async function loadMp3(env, cand) {
   try {
     const r = await cloakRaw(env, APP, cand.url, 15000);
@@ -478,73 +675,4 @@ export async function loadMp3(env, cand) {
   } catch {
     return null;
   }
-}
-
-/**
- * Downloads & verifies all stem MP3s belonging to a pre-separated stem pack.
- * Ensures at least 2 verified stems with compatible durations (within 35% of median).
- */
-export async function loadStemPack(env, pack, onStemDone = () => {}) {
-  const files = (pack.files || []).slice(0, 6);
-  if (files.length < 2) return null;
-
-  const loaded = await mapLimit(files, 2, async (f) => {
-    const res = await loadMp3(env, { ...f, source: pack.source, page: pack.page });
-    onStemDone(Boolean(res));
-    if (!res) return null;
-    return {
-      role: f.stem.role,
-      label: f.stem.label,
-      family: f.stem.family,
-      audio: res.audio,
-      sourceUrl: f.url,
-    };
-  });
-
-  const valid = loaded.filter(Boolean);
-  if (valid.length < 2) return null;
-
-  // Keep only stems whose duration aligns reasonably with the pack median (filters random unrelated MP3s on a page)
-  const durs = valid.map((s) => s.audio.durationSec).sort((a, b) => a - b);
-  const median = durs[Math.floor(durs.length / 2)];
-  const aligned = valid.filter((s) => Math.abs(s.audio.durationSec - median) <= Math.max(12, median * 0.35));
-  const distinctRoles = new Set(aligned.map((s) => s.role));
-  if (aligned.length < 2 || distinctRoles.size < 2) return null;
-
-  // Deduplicate stem labels cleanly (e.g. "Guitar", "Guitar 2")
-  const seen = new Map();
-  const stems = aligned.map((s) => {
-    const n = (seen.get(s.label) || 0) + 1;
-    seen.set(s.label, n);
-    const label = n > 1 ? `${s.label} ${n}` : s.label;
-    return {
-      id: n > 1 ? `${s.role}-${n}` : s.role,
-      role: s.role,
-      label,
-      family: s.family,
-      url: s.audio.url,
-      sha256: s.audio.sha256,
-      bytes: s.audio.bytes,
-      durationSec: s.audio.durationSec,
-      bitrateKbps: s.audio.bitrateKbps,
-      sampleRate: s.audio.sampleRate,
-      channels: s.audio.channels,
-    };
-  });
-
-  const packSig = await sha256(new TextEncoder().encode(stems.map((s) => s.sha256).sort().join(':')));
-  const maxDur = Math.max(...stems.map((s) => s.durationSec));
-  const totalBytes = stems.reduce((acc, s) => acc + s.bytes, 0);
-
-  return {
-    kind: 'stem-pack',
-    id: packSig.slice(0, 16),
-    name: pack.name,
-    source: pack.source,
-    page: pack.page || null,
-    url: pack.page || aligned[0].sourceUrl,
-    durationSec: maxDur,
-    totalBytes,
-    stems,
-  };
 }

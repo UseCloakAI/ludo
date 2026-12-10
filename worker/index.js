@@ -9,7 +9,7 @@ import { handleEncore } from './encore/index.js';
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname;
-    const pub = /^\/api\/encore\/(audio|midi|sf)\//.test(path);
+    const pub = /^\/api\/encore\/(audio|stem|midi|sf)\//.test(path);
     const h = cors(req, env, pub);
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
     try {

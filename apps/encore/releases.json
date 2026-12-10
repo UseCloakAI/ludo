@@ -3,6 +3,15 @@
   "unreleased": { "notes": [] },
   "releases": [
     {
+      "version": "0.2.1-alpha",
+      "date": "2026-12-10",
+      "title": "Studio multitracks first + neural fallback",
+      "notes": [
+        "Finds and plays real studio multitracks (Archive.org & web) first with progressive stem loading and automatic multi-stem headroom.",
+        "Falls back to YouTube pull + neural Demucs splitting on Cloak Brain when no pre-separated multitracks exist."
+      ]
+    },
+    {
       "version": "0.2.0-alpha",
       "date": "2026-12-10",
       "title": "Real MP3 stems & neural splitting",

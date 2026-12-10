@@ -210,17 +210,17 @@ export function parseMp3(buf) {
   };
 }
 
-/* ---------- Stem Role Classification ---------- */
+/* ---------- Stem Role Classification & Multitrack Label Cleaning ---------- */
 
 const STEM_PATTERNS = [
-  { role: 'vocals', label: 'Vocals', family: 'vocals', re: /\b(vocals?|vox|voice|lead[\s_-]?vox|acapella|a[\s_-]?capella|singing|choir|backing[\s_-]?vox|bgv)\b/i },
-  { role: 'drums', label: 'Drums', family: 'drums', re: /\b(drums?|percussion|perc|kick|snare|hi[\s_-]?hat|hats?|cymbals?|beats?|kit|toms?)\b/i },
-  { role: 'bass', label: 'Bass', family: 'bass', re: /\b(bass|sub[\s_-]?bass|808|low[\s_-]?end)\b/i },
+  { role: 'vocals', label: 'Vocals', family: 'vocals', re: /\b(vocals?|vox|lvox|lead[\s_-]?vox|lead[\s_-]?vocal|lead[\s_-]?comp|voice|acapella|a[\s_-]?capella|singing|choir|bgv|bg[\s_-]?vox|backing[\s_-]?vox|backing[\s_-]?vocal|howl|bridge[\s_-]?take|od[\s_-]?take|harmonies|harmony)\b/i },
+  { role: 'drums', label: 'Drums', family: 'drums', re: /\b(drums?|percussion|perc|kick|snare|hi[\s_-]?hat|hats?|cymbals?|crash|ride|beats?|kit|toms?|clap|claps|shaker|tambourine|timpani|stick|linn|sn)\b/i },
+  { role: 'bass', label: 'Bass', family: 'bass', re: /\b(bass|sub[\s_-]?bass|808|low[\s_-]?end|minimoog|dx7[\s_-]?bass)\b/i },
   { role: 'guitar', label: 'Guitar', family: 'guitar', re: /\b(guitars?|gtr|acoustic[\s_-]?gtr|electric[\s_-]?gtr|rhythm[\s_-]?gtr|lead[\s_-]?gtr)\b/i },
-  { role: 'keys', label: 'Keys', family: 'piano', re: /\b(piano|keys|keyboards?|organ|rhodes|wurli|clav|harpsichord|ep)\b/i },
-  { role: 'synth', label: 'Synth', family: 'synth_pad', re: /\b(synths?|pads?|arps?|leads?|strings?|orchestra|brass|horns?|sax|saxophone|flute|marimba|bells?)\b/i },
+  { role: 'keys', label: 'Keys', family: 'piano', re: /\b(piano|keys|keyboards?|organ|rhodes|wurli|clav|clavinet|harpsichord|ep)\b/i },
+  { role: 'synth', label: 'Synth', family: 'synth_pad', re: /\b(synths?|synclavier|synclaviar|pads?|arps?|theremin|strings?|orchestra|brass|horns?|sax|saxophone|flute|marimba|bells?)\b/i },
   { role: 'instrumental', label: 'Instrumental', family: 'ensemble', re: /\b(instrumental|inst|backing|karaoke|no[\s_-]?vocals?|music[\s_-]?only|accompaniment|band)\b/i },
-  { role: 'other', label: 'Other', family: 'other', re: /\b(other|others|rest|misc|melody|harmony|fx|effects)\b/i },
+  { role: 'other', label: 'Other', family: 'other', re: /\b(other|others|rest|misc|fx|effects|intro|hits|counter|click|metronome)\b/i },
 ];
 
 export function detectStemRole(text) {
@@ -229,6 +229,21 @@ export function detectStemRole(text) {
     if (p.re.test(clean)) return { role: p.role, label: p.label, family: p.family };
   }
   return null;
+}
+
+export function isCountInTrack(text) {
+  return /\b(bar[\s_-]?counter|click[\s_-]?track|metronome|count[\s_-]?in)\b/i.test(String(text || ''));
+}
+
+export function cleanStemLabel(fileName, fallback = 'Stem') {
+  let s = String(fileName || '').split('/').pop() || '';
+  s = s.replace(/\.[a-z0-9]{2,5}$/i, '');
+  // Strip common studio multitrack prefixes/suffixes like "Audio01_", "Track_02)", "001_", "_01", "_1", "-PiSh_01"
+  s = s.replace(/^(?:audio|track)?\s*0*\d{1,3}\s*[)._ -]+\s*/i, '');
+  s = s.replace(/-[A-Za-z0-9]{2,6}_0?\d+$/i, '');
+  s = s.replace(/[_\s]+0?\d$/i, '');
+  s = s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return s || fallback;
 }
 
 export const DEFAULT_SPLIT_STEMS = [

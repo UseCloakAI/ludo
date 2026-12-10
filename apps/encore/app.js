@@ -251,6 +251,12 @@ const player = new EncorePlayer({
     else if (status === 'error') ui.statusEl.textContent = 'Unavailable';
     else if (status === 'fallback') ui.statusEl.textContent = 'Synth';
   },
+  onStemReady(stemId) {
+    const ui = stemRows.get(stemId);
+    if (ui) drawStemCanvas(ui);
+    el.timeTotal.textContent = formatTime(player.getDuration());
+    drawMasterCanvas();
+  },
   onMixChange() {
     syncStemMixerUI();
     drawMasterCanvas();

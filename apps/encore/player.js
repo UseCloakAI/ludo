@@ -163,7 +163,11 @@ export class EncorePlayer {
   }
 
   _computeStemGain(st) {
-    return this.isStemAudible(st.id) ? st.volume : 0;
+    if (!this.isStemAudible(st.id)) return 0;
+    let audibleCount = 0;
+    for (const s of this.stems.values()) if (this.isStemAudible(s.id)) audibleCount++;
+    const headroom = audibleCount > 6 ? 1 / Math.sqrt(audibleCount / 4) : 1;
+    return st.volume * headroom;
   }
 
   _refreshAllStemGains() {
@@ -230,7 +234,7 @@ export class EncorePlayer {
         meta: s,
         role: s.role || id,
         volume: 1.0,
-        muted: false,
+        muted: Boolean(s.defaultMuted),
         solo: false,
         buffer: null,
         peaks: null,
@@ -241,6 +245,7 @@ export class EncorePlayer {
 
     const isClientSplit = songResult.mode === 'mp3-split-client' || songResult.split === 'client' || stemsList.every((s) => !s.url);
     this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+    this.cb.onMixChange?.();
 
     if (isClientSplit) {
       if (!songResult.audio?.url) throw new Error('Missing source audio URL');
@@ -278,27 +283,38 @@ export class EncorePlayer {
       }
       this.duration = maxDur || this.duration;
     } else {
-      // Pre-separated MP3 stems (from websites / Internet Archive or server-side Demucs)
+      // Pre-separated MP3 stems (Archive.org multitracks or Brain PC Demucs):
+      // Fetch & decode 4 at a time so 20+ track studio multitracks load smoothly & draw progressively.
       let maxDur = 0;
-      await Promise.all(stemsList.map(async (s) => {
-        const id = s.id || s.role;
-        const st = this.stems.get(id);
-        if (!st || !s.url) return;
-        this.cb.onStemStatus?.(id, 'loading');
-        try {
-          const buf = await this._decodeAudioUrl(s.url);
-          if (seq !== this.loadSeq) return;
-          st.buffer = buf;
-          st.peaks = computePeaks(buf, PEAK_BINS);
-          st.status = 'ready';
-          if (buf.duration > maxDur) maxDur = buf.duration;
-          this.cb.onStemStatus?.(id, 'ready');
-        } catch {
-          if (seq !== this.loadSeq) return;
-          st.status = 'error';
-          this.cb.onStemStatus?.(id, 'error');
+      let cursor = 0;
+      const loadWorker = async () => {
+        while (cursor < stemsList.length) {
+          const s = stemsList[cursor++];
+          const id = s.id || s.role;
+          const st = this.stems.get(id);
+          if (!st || !s.url) continue;
+          this.cb.onStemStatus?.(id, 'loading');
+          try {
+            const buf = await this._decodeAudioUrl(s.url);
+            if (seq !== this.loadSeq) return;
+            st.buffer = buf;
+            st.peaks = computePeaks(buf, PEAK_BINS);
+            st.status = 'ready';
+            if (buf.duration > maxDur) {
+              maxDur = buf.duration;
+              this.duration = maxDur;
+            }
+            this.ready = true;
+            this.cb.onStemStatus?.(id, 'ready');
+            this.cb.onStemReady?.(id);
+          } catch {
+            if (seq !== this.loadSeq) return;
+            st.status = 'error';
+            this.cb.onStemStatus?.(id, 'error');
+          }
         }
-      }));
+      };
+      await Promise.all(Array.from({ length: Math.min(4, stemsList.length) }, loadWorker));
       if (seq !== this.loadSeq) return null;
       if (maxDur <= 0) throw new Error('Could not decode any audio stems');
       this.duration = maxDur;
