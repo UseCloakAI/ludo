@@ -18,12 +18,13 @@ type Ctx = {
 };
 
 const manifests: Record<string, { at: number; m: any }> = {};
-async function manifest(admin: SupabaseClient, id: string) {
-  const c = manifests[id];
+// channel "beta": the game's test build (games/<id>/beta.json, same blobs), published from its beta branch
+async function manifest(admin: SupabaseClient, id: string, channel = "") {
+  const key = channel ? `${id}:${channel}` : id, c = manifests[key];
   if (c && Date.now() - c.at < MANIFEST_MS) return c.m;
-  const { data, error } = await admin.storage.from(BUCKET).download(`${id}/ludo.json`);
+  const { data, error } = await admin.storage.from(BUCKET).download(`${id}/${channel === "beta" ? "beta.json" : "ludo.json"}`);
   const m = error || !data ? null : JSON.parse(await data.text());
-  manifests[id] = { at: Date.now(), m };
+  manifests[key] = { at: Date.now(), m };
   return m;
 }
 const owned = async (admin: SupabaseClient, user: string) => {
@@ -68,12 +69,18 @@ export async function store(action: string, b: Record<string, any>, x: Ctx): Pro
 
   if (action === "licenses") return json({ owned: await owned(admin, userId) });
 
-  // The manifest, and signed links for the blobs asked for (by sha256). License holders only.
+  // The manifest, and signed links for the blobs asked for (by sha256). License holders only; the beta
+  // channel (test builds) is testers only: admins, licensed or not.
   if (action === "deliver") {
-    const { data: lic } = await admin.from("licenses").select("game_id").eq("user_id", userId).eq("game_id", game).is("revoked_at", null).maybeSingle();
-    if (!lic) return fail("This account doesn’t have a license for that game. Get it from the Store.", 403, { license: false });
-    const m = await manifest(admin, game);
-    if (!m) return fail("That game isn’t available to download yet.", 503);
+    const beta = b.channel === "beta";
+    if (beta) {
+      if (!(await x.isAdmin())) return fail("Beta builds are for testers only. Switch back to Regular in Settings.", 403, { beta: false });
+    } else {
+      const { data: lic } = await admin.from("licenses").select("game_id").eq("user_id", userId).eq("game_id", game).is("revoked_at", null).maybeSingle();
+      if (!lic) return fail("This account doesn’t have a license for that game. Get it from the Store.", 403, { license: false });
+    }
+    const m = await manifest(admin, game, beta ? "beta" : "");
+    if (!m) return fail(beta ? "There’s no beta build of that game right now." : "That game isn’t available to download yet.", 503);
     const want = Array.isArray(b.sign) ? [...new Set(b.sign.map(String))].filter((h) => HEX.test(h)).slice(0, SIGN_MAX) : [];
     let links: Record<string, string> | undefined;
     if (want.length) {
