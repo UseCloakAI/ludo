@@ -9,7 +9,7 @@ const MACROS = { glassShimmer: 0.65, organicWood: 0.60, spatialDepth: 1.0 };
 const level = () => (muted ? 0 : VOL);
 
 export function initAudio() {
-  if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return; }
+  if (ctx) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); return; }
   ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
   eng = new MetaPS5AudioEngine(ctx, { ...MACROS, masterVolume: level() });
 }
@@ -21,7 +21,7 @@ export const soundLevel = () => level();
 // Volume 0..10 (Settings > Sound), perceptual curve so each step sounds even.
 export function setVolume(v) { VOL = Math.pow(Math.max(0, Math.min(10, v)) / 10, 1.6); apply(); }
 
-const play = (id, arg) => { if (!eng || muted) return; if (ctx.state === 'suspended') ctx.resume(); eng.trigger(id, 0.005, arg); };
+const play = (id, arg) => { if (!eng || muted) return; if (ctx.state !== 'running') ctx.resume().catch(() => {}); eng.trigger(id, 0.005, arg); };
 
 export const sfx = {
   move() { play('nav_tick'); haptics.menu('nav'); },
@@ -35,7 +35,7 @@ export const sfx = {
   error() { play('error'); },
   launch() { play('game_launch'); },
   // the start-up sound (src/bootsound.js), scored to the boot intro; bootStop() fades it when the intro is skipped
-  boot(opts) { if (!eng || muted) return; if (ctx.state === 'suspended') ctx.resume(); bootH = bootSound(ctx, eng.inputBus, opts); },
+  boot(opts) { if (!eng || muted) return; if (ctx.state !== 'running') ctx.resume().catch(() => {}); bootH = bootSound(ctx, eng.inputBus, opts); },
   bootStop() { if (bootH) { bootH.stop(); bootH = null; } },
   powerOff() { play('power_off'); },
   open() { play('control_open'); },

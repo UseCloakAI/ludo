@@ -193,9 +193,10 @@ export class EncorePlayer {
     } catch {}
   }
 
-  // Silent-switch workaround for iOS before 17 (no navigator.audioSession). Only on iOS.
+  // Silent-switch workaround for iOS before 17 (no navigator.audioSession), and inside Ludo's frame. Only on iOS.
   _mediaKeepAlive(on) {
-    if (!IOS || navigator.audioSession) return;
+    // iOS 17+ has audioSession, but inside Ludo's frame the top page's session may win: keep the fallback there too.
+    if (!IOS || (navigator.audioSession && window.parent === window)) return;
     if (!this._keep) {
       if (!on) return;
       const a = document.createElement('audio');

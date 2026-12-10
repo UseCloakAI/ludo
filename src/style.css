@@ -918,3 +918,35 @@ body.mouse .pf-item.focus:not(:hover) { background: rgba(255,255,255,.04); box-s
   box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.08), inset 0 0 0 1px rgba(255,255,255,.05); }
 @media (max-width: 900px) { .pf-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @media (max-aspect-ratio: 4/3) { .pf-stats { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+
+/* ---------- Phones ----------
+   index.html asks for viewport-fit=cover, so Ludo draws under the notch and the home bar; the screens and pages
+   pad themselves in by the safe areas (backgrounds still reach the edges). On touch screens (pointer: coarse)
+   everything tappable is at least 44 px, text fields are 16 px so iOS doesn't zoom into them, and a tap gets
+   no grey flash or double-tap zoom. Swipes work like the mouse wheel (app.js, Mouse). */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+.screen:not(#boot), .page { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.page:not(#store) { padding-bottom: env(safe-area-inset-bottom); }
+#home, #store { padding-bottom: calc(2.5 * var(--u) + env(safe-area-inset-bottom)); }
+#account { padding: calc(32px + env(safe-area-inset-top)) env(safe-area-inset-right) calc(32px + env(safe-area-inset-bottom)) env(safe-area-inset-left); }
+.ac-osk { margin-bottom: env(safe-area-inset-bottom); }
+.toast { top: calc(84px + env(safe-area-inset-top)); }
+#notice { top: max(76px, calc(7.4 * var(--u)), calc(env(safe-area-inset-top) + 16px)); }
+@media (pointer: coarse) {
+  .btn { height: max(44px, calc(3.8 * var(--u))); }
+  .btn.round { width: max(44px, calc(3.8 * var(--u))); }
+  .gear { width: max(44px, calc(3.2 * var(--u))); height: max(44px, calc(3.2 * var(--u))); }
+  .pg-back { height: max(44px, calc(3.4 * var(--u))); }
+  .tab { min-height: 44px; display: inline-flex; align-items: center; }
+  .set-row, .set-item { min-height: 52px; }
+  .ak { height: max(44px, clamp(32px, 5.2vh, 46px)); }
+  input, textarea, select { font-size: max(16px, 1em) !important; }
+  .status .ico { display: none; }
+}
+/* Small phones in portrait: a touch more room at the sides, and dialogs use the width */
+@media (max-width: 480px) and (max-aspect-ratio: 1/1) {
+  #dialog .dlg, #dialog > div { max-width: 94vw; }
+  .toast { left: 12px; right: 12px; text-align: center; }
+  #notice { right: 3vw; width: 94vw; }
+}
