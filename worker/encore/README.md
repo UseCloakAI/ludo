@@ -28,6 +28,8 @@ Everything is pulled **server-side through Cloak's server** (cloak-api `/v1/raw`
 Bounded to ~37 upstream calls per fresh search (incl. warming up to 6 instrument sounds) (Cloudflare's per-request cap is 50 on the free plan). `web: true` in the response says the fallback ran.
 
 SoundFonts come from gleitz/midi-js-soundfonts (one file per GM instrument, base64 MP3 notes), pulled through Cloak, converted to JSON, cached forever, trimmed to each stem's note range. No 100 MB .sf2 downloads: Chromebook safe.
+Accuracy: every file is verified before it can be returned (`sources.js` `verify`): its name, link, page, embedded title and track names must carry the song title (every word for titles of ≤4 words), or it's dropped. Full versions always sort ahead of cut-down ones; among them, popularity (plays/downloads) is a strong boost. Fewer than 2 full versions → web search too. Nothing verified → `results: []` with an honest status, never a different song.
+
 Fallbacks: AI plan fails → raw query is the search term; AI rank fails → heuristic score (`ai: false`).
 Limits: 8 fresh searches/min/IP (cached ones free). Storage: KV `LUDO_KV` (keys `encore:*`); R2 isn't enabled on the account, add an `R2` binding later and blobs move there with no code change.
 
@@ -47,6 +49,9 @@ Body `{ "q": "toto africa", "limit": 5, "stream": true }` (limit 1-10; `stream` 
     "title": "Africa", "artist": "Toto", "name": "Toto - Africa.mid",
     "score": 0.92, "reason": "full arrangement, 4:55 matches, marimba+synth+drums",
     "rankedBy": "ai",                 // ai (Nemotron Ultra) | ai-fast (Super fallback) | heuristic
+    "full": true,                     // verified: right title, real length (≥55% of the song), not a one-part reduction
+    "check": "ok",                    // or why it isn't full: "too short (76 s of ~239 s)", "single-part reduction"
+    "popularity": 12000,              // plays/downloads the source reports (null = unknown); boosts ranking among matches
     "source": { "site": "bitmidi", "page": "https://bitmidi.com/…", "url": "https://bitmidi.com/uploads/….mid" },   // site: bitmidi | web | ai
     "midi": { "url": "/api/encore/midi/<sha256>.mid", "sha256": "…", "bytes": 48213, "format": 1, "ppq": 480, "bpm": 93,
               "durationSec": 295.4, "tracks": 12 },
@@ -90,7 +95,7 @@ Every status comes from something that really happened (counts, failures, retrie
 | `finish` | warming the best version’s instrument sounds | “Adding finishing touches”, “One instrument is filling in with a stand-in sound” |
 | `done` | end | “Ready”, “Found it” (cached), “Couldn’t find X. Try adding the artist.” (`found: false`) |
 
-Extra fields: `problem` (machine code when something went wrong: `ai_plan`, `none_found`, `weak_matches`, `all_failed`, `sources_failing`, `no_more_sources`, `ai_rank`, `instrument_missing`), `done`/`total`, `count`, `versions`, `instruments`, `found`.
+Extra fields: `problem` (machine code when something went wrong: `ai_plan`, `none_found`, `weak_matches`, `all_failed`, `wrong_song`, `partial_only`, `no_match`, `sources_failing`, `no_more_sources`, `ai_rank`, `instrument_missing`), `done`/`total`, `count`, `versions`, `instruments`, `found`.
 UI tips: show the latest non-null `text`; hold each line ≥600 ms so fast steps don't flicker; tint lines that carry `problem`.
 
 ### `GET /api/encore/song/:id` → one result object (same shape, plus `target`). 404 after 90 days unused.

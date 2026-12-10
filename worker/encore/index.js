@@ -4,25 +4,20 @@
    GET  /api/encore/midi/:sha.mid         MIDI bytes (immutable)
    GET  /api/encore/sf/:bank/:inst.json[?lo=&hi=]   SoundFont notes (immutable) */
 import { plan, rank } from './ai.js';
-import { bitmidi, webFind, load, match } from './sources.js';
+import { bitmidi, webFind, load, verify, words } from './sources.js';
 import { soundfont } from './soundfont.js';
 import { DEFAULT_BANK, BANKS } from './gm.js';
 import { blobs } from './store.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 2; // bump to invalidate cached searches when the response shape changes
+const VERSION = 3; // bump to invalidate cached searches when the response shape changes
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 
 function heuristic(target, cands) {
-  const words = norm(`${target.title} ${target.artist || ''}`).split(' ').filter((w) => w.length > 2);
-  return { ranked: cands.map((c) => {
-    const n = norm(c.name), hit = words.filter((w) => n.includes(w)).length / (words.length || 1);
-    const stems = Math.min(c.midi.stems.length, 8) / 8, len = c.midi.durationSec > 60 ? 1 : 0.4;
-    return { id: c.id, score: +(0.6 * hit + 0.25 * stems + 0.15 * len).toFixed(2), reason: 'heuristic (AI rank unavailable)' };
-  }).sort((a, b) => b.score - a.score) };
+  return { ranked: cands.map((c) => ({ id: c.id, score: c.check.score, reason: 'heuristic (AI rank unavailable)' })).sort((a, b) => b.score - a.score) };
 }
 
 // Stem label: the file's track name only when it really names this part (short, unique to the stem, not the song
@@ -45,7 +40,7 @@ function shape(c, r, target) {
   const banks = r.banks || {};
   const names = labels(c.midi.stems, target);
   return {
-    id: c.id, title: target.title, artist: target.artist || null, name: c.name, score: r.score ?? 0, reason: r.reason || '', rankedBy: r.via === 'fast' ? 'ai-fast' : /heuristic|unranked/.test(r.reason || '') ? 'heuristic' : 'ai',
+    id: c.id, title: target.title, artist: target.artist || null, name: c.name, score: r.score ?? 0, full: c.check.full, check: c.check.reason || 'ok', popularity: c.pop || null, reason: r.reason || '', rankedBy: r.via === 'fast' ? 'ai-fast' : /heuristic|unranked/.test(r.reason || '') ? 'heuristic' : 'ai',
     source: { site: c.source, page: c.page || null, url: c.url },
     midi: { url: `/api/encore/midi/${c.sha256}.mid`, sha256: c.sha256, bytes: c.bytes, format: c.midi.format, ppq: c.midi.ppq, bpm: c.midi.bpm, durationSec: c.midi.durationSec, tracks: c.midi.tracks },
     stems: c.midi.stems.map((s, i) => {
@@ -87,7 +82,7 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
   const song = `${target.title}${target.artist ? ` by ${target.artist}` : ''}`;
   emit('search', `Searching for ${song}`, { title: target.title, artist: target.artist || null });
 
-  const seen = new Set(), shas = new Set(), cands = [];
+  const seen = new Set(), shas = new Set(), cands = [], all = [];   // cands = files whose title really matches
   // download + verify a batch, reporting progress and failures as they happen
   const take = async (list) => {
     const fresh = list.filter((c) => c.url && !seen.has(c.url) && seen.add(c.url));
@@ -97,7 +92,7 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
     await Promise.all(fresh.map(async (c0) => {
       const c = await load(env, c0);
       done++;
-      if (c && !shas.has(c.sha256) && shas.add(c.sha256)) { cands.push(c); got++; }
+      if (c && !shas.has(c.sha256) && shas.add(c.sha256)) { c.check = verify(target, c); all.push(c); if (c.check.ok) { cands.push(c); got++; } }
       else if (!c && ++bad === Math.ceil(fresh.length / 2)) emit('pull', 'Some sources aren’t answering, trying the rest', { done, total: fresh.length, problem: 'sources_failing' });
       emit('progress', null, { done, total: fresh.length });
     }));
@@ -105,25 +100,29 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
   };
 
   // 1) main catalogue (+ any direct links the model is sure of)
-  const found = (await Promise.all(target.terms.map((t) => bitmidi(env, t)))).flat();
+  const found = [...new Map((await Promise.all(target.terms.map((t) => bitmidi(env, t)))).flat().map((c) => [c.url, c])).values()];
   for (const u of (target.urls || []).slice(0, 3)) if (/^https?:\/\//.test(u)) found.push({ name: decodeURIComponent(u.split('/').pop()), source: 'ai', url: u });
   if (!found.length) emit('retry', 'Nothing yet, trying different sources', { problem: 'none_found' });
   else emit('search', `Found ${found.length} possible version${found.length === 1 ? '' : 's'}`, { count: found.length });
+  // pull the likeliest first: names that carry the whole title, then the most played / downloaded
+  const named = (c) => { const t = words(target.title), n = `${c.name} ${c.url}`.toLowerCase(); return t.length && t.every((w) => n.includes(w)) ? 1 : 0; };
+  found.sort((a, b) => named(b) - named(a) || (b.pop || 0) - (a.pop || 0));
   await take(found.slice(0, 8));
 
   // 2) not enough that look like the right song: search wider and dig through what comes back
   let web = false;
-  const good = () => cands.filter((c) => match(target, c.name) >= 0.5).length;
+  // only full versions count: the right song, its real length, more than a one-part reduction
+  const good = () => cands.filter((c) => c.check.full).length;
   if (good() < 2) {
     web = true;
-    if (found.length) emit('retry', cands.length ? 'Looking for better versions' : 'Those didn’t work out, trying different sources', { problem: cands.length ? 'weak_matches' : 'all_failed' });
+    if (found.length) emit('retry', good() ? 'Looking for better versions' : cands.length ? 'Only found cut-down versions, trying different sources' : 'Those weren’t the right song, trying different sources', { problem: good() ? 'weak_matches' : cands.length ? 'partial_only' : 'wrong_song' });
     const more = await webFind(env, target, (n) => emit('retry', n ? `Checking ${n} more source${n === 1 ? '' : 's'}` : 'Still looking', { sources: n }));
     if (more.length) await take(more);
     else emit('retry', 'Coming up short on sources', { problem: 'no_more_sources' });
   }
 
   if (!cands.length) {
-    emit('done', `Couldn’t find ${target.title}. Try adding the artist.`, { found: false });
+    emit('done', all.length ? `Couldn’t find a version of ${target.title} that’s really it` : `Couldn’t find ${target.title}. Try adding the artist.`, { found: false, problem: all.length ? 'no_match' : 'none_found' });
     return { query: q, target: (({ _error, urls, ...p }) => p)(target), ai: aiOk, web, results: [], cached: false, at: new Date().toISOString() };
   }
 
@@ -142,7 +141,14 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
   const byId = new Map(cands.map((c) => [c.id, c]));
   const order = (ranked.ranked || []).filter((r) => byId.has(r.id));
   for (const c of cands) if (!order.some((r) => r.id === c.id)) order.push({ id: c.id, score: 0.1, reason: 'unranked' });
+  // full versions always ahead of cut-down ones, whatever the ranker said; then by score
+  // Popularity (plays / downloads the source reports) is a strong signal among real matches: up to +0.3, log-scaled
+  // against the most popular candidate, so the version most people use wins unless the ranker saw a real problem.
+  const top = Math.max(1, ...cands.map((c) => c.pop || 0));
+  for (const r of order) { const c = byId.get(r.id); r.pop = c.pop || 0; r.final = r.score + (c.pop ? 0.3 * Math.log1p(c.pop) / Math.log1p(top) : 0); }
+  order.sort((a, b) => byId.get(b.id).check.full - byId.get(a.id).check.full || b.final - a.final);
   const results = order.filter((r, i) => i === 0 || r.score >= 0.3).map((r) => shape(byId.get(r.id), r, target));
+  if (!results[0].full) emit('prep', 'Only found a cut-down version of this one', { problem: 'partial_only' });
 
   // finishing touches: warm the instrument sounds for the best version so it plays right away
   const stems = results[0].stems.slice(0, 6);
