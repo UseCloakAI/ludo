@@ -2,6 +2,8 @@
    A full-screen page like the Store, with tabs (L1 / R1): Chats, Find, Privacy, and Reports for admins.
    - Chats:   conversations on the left; the open chat on the right with a compose bar (message, camera, •••).
               On a controller the message field opens an on-screen keyboard; on a keyboard you just type.
+              A real keyboard works alongside a controller: start typing anywhere in an open chat and it lands in
+              the message, and Enter sends even while the on-screen keyboard is up (Find: Enter jumps to results).
    - Find:    username search (field + on-screen keyboard, results on the right). A result: Message / Block / Report.
    - Privacy: who can message you, whether you show up in search, and your blocked players.
    - Reports: admins only (the server checks too): open reports with Dismiss / Remove / Mute / Ban.
@@ -240,7 +242,7 @@ export function createSocial(ctx) {
         ${off ? `<div class="so-off">${esc(off)}</div>` : ''}
         <div class="so-compose${off ? ' off' : ''}"><label class="sr-field so-field"><input type="text" maxlength="500" spellcheck="true" autocomplete="off" placeholder="${off ? '' : `Message ${esc(t.user.display_name)}`}" ${off ? 'disabled' : ''}></label>
           <button class="btn round so-cambtn" aria-label="Camera" title="Send a snap">${ICO.cam}</button><button class="btn round so-more" aria-label="More">•••</button></div>
-        ${S.kb ? `<div class="so-kb">${keyboard(MSG_ROWS, `<div class="sr-krow"><button class="btn key mid" data-k="shift">${S.shift ? 'abc' : 'ABC'}</button><button class="btn key" data-k="!">!</button><button class="btn key wide" data-k=" ">Space</button><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid send" data-k="send">Send</button></div>`)}</div>` : ''}
+        ${S.kb ? `<div class="so-kb">${keyboard(MSG_ROWS, `<div class="sr-krow"><button class="btn key mid" data-k="shift">${S.shift ? 'abc' : 'ABC'}</button><button class="btn key" data-k="!">!</button><button class="btn key wide" data-k=" ">Space</button><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid send" data-k="send">Send</button></div>`)}<p class="so-kbhint">Got a keyboard? Just type. Enter sends.</p></div>` : ''}
       </div>`;
     }
     return `<div class="so-wrap"><div class="so-list${S.fadeList ? ' so-fade' : ''}">${list}</div>${pane}</div>`;
@@ -631,7 +633,7 @@ export function createSocial(ctx) {
   /* ---------- Keys (keyboard and controller) ---------- */
   function key(k, mv) {
     const dx = k === 'ArrowRight' ? 1 : k === 'ArrowLeft' ? -1 : 0, dy = k === 'ArrowDown' ? 1 : k === 'ArrowUp' ? -1 : 0;
-    const enter = k === 'Enter' || (k === ' ' && !typing());
+    const enter = k === 'Enter' || (k === ' ' && !inField());
     const moved = (x, y, section) => { mv.dir(x, y); section ? sfx.section(y || x) : sfx.move(x || y); reveal(); return true; };
     const inInput = document.activeElement && document.activeElement.tagName === 'INPUT' && el.contains(document.activeElement);
 
@@ -649,6 +651,12 @@ export function createSocial(ctx) {
       if (i < 0 || i >= T.length) return mv.bump(k === 'TabNext' ? 1 : -1, 0);
       if (inInput) document.activeElement.blur();
       switchTab(T[i].id); return true;
+    }
+    // a physical keyboard next to a controller: start typing from the chat list or messages and it lands in the reply
+    if (canReply() && ['list', 'msgs'].includes(S.zone) && k.length === 1 && k !== ' ') {
+      S.zone = 'compose'; S.ci = 0; setDraft(S.draft + k); rebuild();
+      if (!S.kb) { const inp = el.querySelector('.so-field input'); if (inp) { inp.focus({ preventScroll: true }); inp.setSelectionRange(inp.value.length, inp.value.length); } }
+      return true;
     }
     // typing (letters reach here when the field isn't focused: pad-typed or the page has focus)
     if (typing()) {
@@ -708,6 +716,7 @@ export function createSocial(ctx) {
         return true;
       }
       if (S.zone === 'keys') {
+        if (k === 'Enter' && viaKey()) { send(); return true; }   // Enter on a real keyboard sends, whatever key is highlighted
         const rows = $$('.sr-krow'), n = rows[S.kr].children.length;
         if (enter) { pressKey(rows[S.kr].children[S.kc].dataset.k); return true; }
         if (dx) { const j = S.kc + dx; if (j < 0 || j >= n) return mv.bump(dx, 0); S.kc = j; return moved(dx, 0); }
@@ -725,6 +734,7 @@ export function createSocial(ctx) {
         return !inInput && dx ? mv.bump(dx, 0) : false;
       }
       if (S.zone === 'keys') {
+        if (k === 'Enter' && viaKey()) { if (S.results.length) { S.res = 0; S.zone = 'results'; paint(); } else sfx.bump && sfx.bump(0); return true; }
         const rows = $$('.sr-krow'), n = rows[S.kr].children.length;
         if (enter) { findKey(rows[S.kr].children[S.kc].dataset.k); return true; }
         if (dx) { const j = S.kc + dx; if (j >= n && S.results.length) { S.zone = 'results'; return moved(1, 0, true); } if (j < 0 || j >= n) return mv.bump(dx, 0); S.kc = j; return moved(dx, 0); }
@@ -761,7 +771,11 @@ export function createSocial(ctx) {
     }
     return false;
   }
-  const typing = () => S.open && account.signedIn && !!S.ov && ((S.view === 'find' && ['field', 'keys', 'results'].includes(S.zone)) || (S.view === 'chats' && ((S.zone === 'compose' && S.ci === 0) || S.zone === 'keys')));
+  const inField = () => S.open && account.signedIn && !!S.ov && ((S.view === 'find' && ['field', 'keys', 'results'].includes(S.zone)) || (S.view === 'chats' && ((S.zone === 'compose' && S.ci === 0) || S.zone === 'keys')));
+  const canReply = () => S.view === 'chats' && !!S.thread && !!S.ov && !S.ov.muted && S.thread.can_send;
+  // a chat is open you can write in: letters typed anywhere in Chats go to the message (so "f" or "m" don't fire shortcuts)
+  const typing = () => inField() || (S.open && account.signedIn && canReply() && ['list', 'msgs'].includes(S.zone));
+  const viaKey = () => !!ctx.via && ctx.via() === 'key';
 
   // chat: a username to open straight into (from a friend on the profile page)
   function open(view = 'chats', chat = null) {
