@@ -2,7 +2,8 @@
    Orchestrates the Powered-by-Cloak intro + loader handoff, the blank-space Siri AI search pill
    with glowing caret, smooth FLIP transition into the full sidebar + stem-viewer workspace,
    streaming right-pane pull status, library persistence with visual delete confirmation,
-   and synchronized high-DPI audio scrubbing across master and per-stem lanes. */
+   and synchronized high-DPI audio scrubbing across master and per-stem lanes.
+   Inputs: keyboard, mouse and phone (touch) only. No controller support, on purpose. */
 
 import { loader } from './loader.js';
 import { played } from './intro.js';
