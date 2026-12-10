@@ -2,7 +2,10 @@
   "name": "Ludo",
   "unreleased": {
     "notes": [
-      "Games now come with a license: press Get in the Store to add a game to your account, and only your account can download it."
+      "Games now come with a license: press Get in the Store to add a game to your account, and only your account can download it.",
+      "Social: messages send instantly and show Sending, Delivered and Read under them, with Ludo loading animations instead of blank screens.",
+      "Controller players get an on-screen keyboard in every text box, placed so it never covers what you’re reading. A real keyboard works too.",
+      "Better on phones: Ludo fits around the notch and home bar, everything is easier to tap, and you can swipe through the home row."
     ]
   },
   "releases": [
