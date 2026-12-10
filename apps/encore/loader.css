@@ -1,0 +1,40 @@
+/* Encore loading screen: the design system's status line (Cloak design-system.html "Status", from blinks/app.css),
+   without the blink, centred on a blank screen. Keyframes, timing and the spotlight sweep are copied as-is. */
+:root {
+  --ink: #EDE8DF; --ink-3: #958F84; --bg: #0B0A09;
+  --sp-snap: cubic-bezier(.3,1.35,.55,1); --ease-in: cubic-bezier(.55,0,1,.45);
+  --fb: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+@supports (transition-timing-function: linear(0, 1)) {
+  :root { --sp-snap: linear(0,.007 1.2%,.028 2.5%,.068 4%,.12 5.5%,.17 6.8%,.237 8.2%,.516 14%,.631 16.5%,.745 19.2%,.834 21.8%,.909 24.2%,.968 26.8%,1.013 29.2%,1.048 32%,1.065 34%,1.076 36%,1.082 38.2%,1.078 41.5%,1.063 45.5%,1.023 53.5%,1.004 61%,.996 70%,1); }
+}
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font-family: var(--fb); }
+
+.loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--bg); z-index: 10; transition: opacity 320ms var(--ease-in); }
+.loader.gone { opacity: 0; pointer-events: none; }
+
+/* status line */
+.now { display: flex; align-items: center; justify-content: center; min-height: 40px; width: min(80vw, 520px); font-size: clamp(1.05rem, 2.2vw, 1.4rem); color: var(--ink); }
+.now-t { position: relative; display: grid; justify-items: center; overflow: hidden; min-width: 0; flex: 1; }
+.now-t span {
+  --spot: linear-gradient(90deg, var(--ink-3) 0%, var(--ink-3) 38%, color-mix(in oklab, var(--ink) 70%, var(--ink-3)) 44%, var(--ink) 50%, color-mix(in oklab, var(--ink) 70%, var(--ink-3)) 56%, var(--ink-3) 62%, var(--ink-3) 100%);
+  position: relative; grid-area: 1/1; justify-self: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding-block: 6px; margin-block: -6px; font-weight: 500;
+  background: var(--spot); background-size: 300% 100%; background-position: 100% 0; -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: now-in 420ms var(--sp-snap) 60ms both, spot 2.4s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+.now-t span::after {
+  content: attr(data-t); position: absolute; inset: 0; padding-block: 6px; white-space: nowrap; overflow: hidden; pointer-events: none;
+  background: linear-gradient(90deg, transparent 0%, transparent 41%, var(--ink) 50%, transparent 59%, transparent 100%); background-size: 300% 100%; background-position: 100% 0;
+  -webkit-background-clip: text; background-clip: text; color: transparent; filter: blur(4px); opacity: .45;
+  animation: spot 2.4s cubic-bezier(.45,.05,.55,.95) infinite;
+}
+.now-t span.out { animation: now-out 200ms var(--ease-in) both; }
+@keyframes spot { from { background-position: 100% 0 } to { background-position: 0% 0 } }
+@keyframes now-in { from { translate: 0 105% } }
+@keyframes now-out { to { opacity: 0; translate: 0 -105% } }
+@media (prefers-reduced-motion: reduce) {
+  .now-t span, .now-t span::after { animation: none; background-position: 50% 0; }
+  .now-t span::after { display: none; }
+  .loader { transition: none; }
+}
