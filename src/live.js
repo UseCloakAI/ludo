@@ -77,13 +77,14 @@ function onMessage(m) {
   switch (m.t) {
     case 'hello':
       me = m.you;
-      if (want && want.code) out({ t: 'join', room: want.code });   // back after a restart
+      // back after a restart: rejoin, and bring the room back if the brain lost it (rooms live in its memory)
+      if (want && want.code) out({ t: 'join', room: want.code, again: want.again });
       return;
     case 'room':
       room = m.room;
       peers.clear();
       if (room) for (const p of room.players) if (!me || p.id !== me.id) peers.set(p.id, { ...p, state: null, prev: null, at: 0, prevAt: 0 });
-      want = room ? { code: room.code } : null;
+      want = room ? { code: room.code, again: { game: room.game, max: room.max, public: room.public, name: room.name, data: room.data } } : null;
       emit('room', room);
       settle(room);
       return;
@@ -110,7 +111,10 @@ function onMessage(m) {
     case 'ev': return emit('ev', m.d, m.from);
     case 'pong': ping = Math.round(performance.now() - m.n); return;
     case 'error':
-      if (['no_room', 'room_full', 'full', 'game'].includes(m.code)) { want = null; settle(null, m); }
+      if (['no_room', 'room_full', 'full', 'game'].includes(m.code)) {
+        want = null; settle(null, m);
+        if (room && !waiting.length && m.code !== 'game') { room = null; peers.clear(); emit('room', null); }   // a rejoin that failed
+      }
       return emit('error', m);
   }
 }
