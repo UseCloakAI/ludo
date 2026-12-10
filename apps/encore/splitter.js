@@ -66,6 +66,15 @@ export function computePeaks(buffer, binCount = 180) {
  * Splits a full-mix AudioBuffer into 4 phase-coherent AudioBuffers:
  * { vocals, drums, bass, other }.
  */
+// Phones render the three bands one after another (each render holds its own copy of the song).
+const SMALL = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+async function all(jobs) {
+  if (!SMALL) return Promise.all(jobs.map((j) => j()));
+  const out = [];
+  for (const j of jobs) out.push(await j());
+  return out;
+}
+
 export async function splitAudioBuffer(audioCtx, sourceBuffer) {
   const sr = sourceBuffer.sampleRate;
   const len = sourceBuffer.length;
@@ -73,9 +82,9 @@ export async function splitAudioBuffer(audioCtx, sourceBuffer) {
   const isStereo = chCount >= 2;
 
   // 1) Hardware-accelerated parallel frequency band extraction via OfflineAudioContext
-  const [bassBuf, vocalBandBuf, highBuf] = await Promise.all([
+  const [bassBuf, vocalBandBuf, highBuf] = await all([
     // Bass: 4th-order low-pass at 175 Hz
-    renderFiltered(sourceBuffer, (ctx, src) => {
+    () => renderFiltered(sourceBuffer, (ctx, src) => {
       const f1 = ctx.createBiquadFilter();
       f1.type = 'lowpass';
       f1.frequency.value = 175;
@@ -89,7 +98,7 @@ export async function splitAudioBuffer(audioCtx, sourceBuffer) {
       return f2;
     }),
     // Vocal presence band: 220 Hz – 4.4 kHz
-    renderFiltered(sourceBuffer, (ctx, src) => {
+    () => renderFiltered(sourceBuffer, (ctx, src) => {
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 220;
@@ -103,7 +112,7 @@ export async function splitAudioBuffer(audioCtx, sourceBuffer) {
       return lp;
     }),
     // High percussion / hi-hat air band: > 5.4 kHz
-    renderFiltered(sourceBuffer, (ctx, src) => {
+    () => renderFiltered(sourceBuffer, (ctx, src) => {
       const hp = ctx.createBiquadFilter();
       hp.type = 'highpass';
       hp.frequency.value = 5400;
@@ -125,9 +134,12 @@ export async function splitAudioBuffer(audioCtx, sourceBuffer) {
   const hiInL = highBuf.getChannelData(0);
   const hiInR = isStereo ? highBuf.getChannelData(1) : hiInL;
 
-  const outBass = audioCtx.createBuffer(chCount, len, sr);
-  const outVocals = audioCtx.createBuffer(chCount, len, sr);
-  const outDrums = audioCtx.createBuffer(chCount, len, sr);
+  // Write bass, vocals and drums back into the filtered buffers they're made from (every sample is
+  // read before it's overwritten), so a split needs one new buffer instead of four. On a phone
+  // that's the difference between ~430 MB and ~680 MB for a 4-minute song.
+  const outBass = bassBuf;
+  const outVocals = vocalBandBuf;
+  const outDrums = highBuf;
   const outOther = audioCtx.createBuffer(chCount, len, sr);
 
   const bL = outBass.getChannelData(0);

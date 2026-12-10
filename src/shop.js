@@ -279,7 +279,7 @@ export function createShop(ctx) {
     const hero = el.querySelector('.hero');
     if (hero) {
       const src = g && (disk.remote(g.id) || disk.installed(g.id));
-      hero.querySelector('.hero-meta').textContent = g ? [g.studio, g.genre, src && disk.fmtSize(src.size), status(g)].filter(Boolean).join('  |  ') : '';
+      hero.querySelector('.hero-meta').textContent = g ? [g.studio, g.genre, g.inputs, src && disk.fmtSize(src.size), status(g)].filter(Boolean).join('  |  ') : '';
       const B = buttons(g), box = hero.querySelector('.actions');
       const sig = B.map((b) => (b.round ? 'r' : 'p') + (b.prog != null ? 'g' : '') + b.label.replace(/\d+%/, '')).join('|');
       if (sig !== btnSig) {

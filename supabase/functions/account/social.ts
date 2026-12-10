@@ -192,7 +192,11 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       }
       // mark what they sent me as read
       const unread = (msgs || []).filter((m) => m.sender === other.id && !m.read_at).map((m) => m.id);
-      if (unread.length) await admin.from("dm_messages").update({ read_at: new Date().toISOString() }).in("id", unread);
+      if (unread.length) {
+        await admin.from("dm_messages").update({ read_at: new Date().toISOString() }).in("id", unread);
+        const seen = nudge(other.id, "seen");   // their open chat flips Delivered to Read
+        (globalThis as any).EdgeRuntime?.waitUntil?.(seen);
+      }
       const why = mine.has(other.id) ? "You’ve blocked this player." : await canSend(other);
       return json({
         user: { username: other.username, display_name: other.display_name },

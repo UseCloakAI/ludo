@@ -23,7 +23,7 @@ preloadBoot(screens.boot);   // the intro video downloads while the power screen
 const row = $('#row'), hero = $('#hero'), tabs = [...document.querySelectorAll('.tab')];
 let actions = [];
 const gear = $('#gear'), search = $('#search'), socialBtn = $('#socialBtn'), avatar = $('#avatar'), top = [...tabs, search, socialBtn, gear, avatar];   // the top bar: Games, Apps, then Search, Social, Settings and your account
-const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a) });
+const acct = createAccount({ el: $('#account'), sfx, toast: (m) => toast(m), announced: (a) => news && news.mark(a), via: () => via, padKind: () => inputKind() });
 
 // First time on Ludo on this browser? (checked before anything writes Ludo's own keys)
 const firstRun = !['ludo.seen', 'ludo.settings', 'ludo.inputTip'].some((k) => localStorage.getItem(k));
@@ -974,23 +974,24 @@ addEventListener('online', refresh); addEventListener('offline', refresh);
    right click goes back. The first key or controller press brings the selector straight back. Once a day,
    switching to the mouse shows a notice recommending a keyboard or controller. */
 let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0, wheelT = 0;
-function setMouse(on) {
+function setMouse(on, touch = false) {
+  if (touch) document.body.classList.add('touch');
   if (on === mouseMode) return;
   mouseMode = on;
   document.body.classList.toggle('mouse', on);
-  if (on) recommendInput();
+  if (on && !touch && !document.body.classList.contains('touch')) recommendInput();   // phones don't get the keyboard/controller tip
   if (noteCur) paintNoteHint();
   else { hoverEl = null; ringDirty = true; paintFocus(); }
 }
 const live = () => state.screen === 'home' && !state.launching;
 addEventListener('pointermove', (e) => {
   if (!live()) return;
-  if (e.pointerType === 'touch') return setMouse(true);
+  if (e.pointerType === 'touch') return setMouse(true, true);
   if (e.timeStamp - moveT > 250) moveAcc = 0;      // ignore a nudge of the desk: it takes a real move
   moveT = e.timeStamp; moveAcc += Math.abs(e.movementX) + Math.abs(e.movementY);
   if (moveAcc > 24) setMouse(true);
 }, { passive: true });
-addEventListener('pointerdown', () => { if (live()) setMouse(true); }, true);
+addEventListener('pointerdown', (e) => { if (live()) setMouse(true, e.pointerType === 'touch'); }, true);
 
 // hover: a light tick, once per item
 const HOVER = '.tile, .btn, .card, .tab, .gear, .set-item, .set-row, .set-sec, .pg-back, .pf-item';
@@ -1021,6 +1022,23 @@ addEventListener('wheel', (e) => {
   if (settings.isOpen) { if (settings.level === 0) input(d > 0 ? 'ArrowDown' : 'ArrowUp'); }
   else if (shop.isOpen) input(d > 0 ? 'ArrowDown' : 'ArrowUp');
   else { state.zone = 'row'; input(d > 0 ? 'ArrowRight' : 'ArrowLeft'); }
+}, { passive: true });
+
+// swipe (phones): the same moves as the wheel. Home: left/right through the row. Store, Settings: up/down.
+let swipe = null;
+addEventListener('touchstart', (e) => { swipe = live() && !dlg.open && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
+addEventListener('touchend', (e) => {
+  if (!swipe || !live() || dlg.open) return (swipe = null);
+  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y; swipe = null;
+  if (e.target.closest('input, textarea, .so-msgs, .so-list, .sr-right, #account')) return;   // lists that scroll on their own
+  const horiz = Math.abs(dx) > Math.abs(dy), d = horiz ? dx : dy;
+  if (Math.abs(d) < 40) return;                                                  // a tap, not a swipe
+  const steps = Math.min(4, Math.max(1, Math.round(Math.abs(d) / 90)));
+  let key;
+  if (settings.isOpen) { if (settings.level === 0 && !horiz) key = d < 0 ? 'ArrowDown' : 'ArrowUp'; }
+  else if (shop.isOpen) { if (!horiz) key = d < 0 ? 'ArrowDown' : 'ArrowUp'; }
+  else if (!page() && horiz) { state.zone = 'row'; key = d < 0 ? 'ArrowRight' : 'ArrowLeft'; }
+  if (key) for (let i = 0; i < steps; i++) input(key);
 }, { passive: true });
 
 // The notice: once a day, the first time the mouse takes over

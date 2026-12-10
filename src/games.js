@@ -2,6 +2,7 @@
 // same download / license / update / launch path. Apps show on the Apps tab, games on the Games tab.
 // `hue` drives the ambient background; `url` is where its build (and ludo.json) is hosted; `save` is what
 // cloud saves carry (src/sync.js). `draft: true` = only on localhost, with ?dev or on the Beta channel (not ready for players).
+// `inputs` = what it can be played with, when that's not "everything" (shown on its Store page).
 import { BETA_HOST, isBeta, onBetaHost } from './channel.js';
 // `beta: { url, mirrors }` = where its beta build is hosted (src/channel.js); apps built here get one automatically.
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev') || isBeta() || onBetaHost();
@@ -24,6 +25,8 @@ const CATALOGUE = [
   { id: 'encore', kind: 'app', draft: true, title: 'Encore (Alpha)', studio: 'Cloak Studios', genre: 'Music',
     blurb: 'Name any song. Encore finds the most accurate MIDI, matches real instrument sounds, and lets you solo, mute and mix every instrument.',
     hue: [330, 270], url: here('apps/encore/'),
+    // No controller support on purpose: Encore is built for keyboard, mouse and phone (touch).
+    inputs: 'Keyboard, mouse or phone only. No controllers.',
     icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },   // placeholder art
 ];
 // Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.

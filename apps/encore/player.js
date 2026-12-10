@@ -16,6 +16,42 @@ const TICK_MS = 25;
 const MAX_VOICES = 48;
 const PEAK_BINS = 180;
 
+// iPhone, iPad (iPadOS reports as a Mac with touch), iPod.
+const IOS = typeof navigator !== 'undefined' &&
+  (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
+// Phones and tablets get small caches: iOS closes a tab that holds too many decoded songs.
+const SMALL = IOS || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
+const CACHE_SONGS = SMALL ? 1 : 3;
+
+// Older Safari only has the callback form of decodeAudioData.
+function decode(ctx, buf) {
+  return new Promise((resolve, reject) => {
+    const p = ctx.decodeAudioData(buf, resolve, reject);
+    if (p && p.then) p.then(resolve, reject);
+  });
+}
+
+// 0.25 s of silence as a WAV data URI (for the iOS silent-switch keep-alive).
+let SILENT;
+function silentWav() {
+  if (SILENT) return SILENT;
+  const rate = 8000, n = 2000, bytes = new Uint8Array(44 + n);
+  const v = new DataView(bytes.buffer);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) bytes[o + i] = t.charCodeAt(i); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true); bytes.fill(128, 44);
+  let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
+  return (SILENT = 'data:audio/wav;base64,' + btoa(bin));
+}
+
+// Map that forgets the oldest entries past a limit.
+function lru(map, key, value, limit) {
+  map.delete(key); map.set(key, value);
+  while (map.size > limit) map.delete(map.keys().next().value);
+}
+
 const NOTE_OFFSETS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 
 function noteNameToMidi(name) {
@@ -83,50 +119,96 @@ export class EncorePlayer {
 
     this.loadSeq = 0;
     this.stemActivity = new Map();
+    this._bindUnlock();
+  }
+
+  // One AudioContext for decoding and playback. Made lazily (it can exist before a tap; it only
+  // makes sound once a tap has resumed it).
+  _makeContext() {
+    if (this.ctx) return this.ctx;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    this.ctx = new AC();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.masterVolume;
+
+    this.compressor = this.ctx.createDynamicsCompressor();
+    this.compressor.threshold.value = -10;
+    this.compressor.knee.value = 18;
+    this.compressor.ratio.value = 4;
+    this.compressor.attack.value = 0.003;
+    this.compressor.release.value = 0.16;
+
+    this.masterGain.connect(this.compressor);
+    this.compressor.connect(this.ctx.destination);
+    return this.ctx;
+  }
+
+  // iOS parks the context as 'suspended' before a tap and 'interrupted' after a call, Siri or a
+  // trip to the home screen. Anything but 'running' gets a resume.
+  _wake() {
+    const ctx = this._makeContext();
+    return ctx.state === 'running' ? Promise.resolve() : ctx.resume().catch(() => {});
   }
 
   _ensureContext() {
-    if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.masterVolume;
-
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -10;
-      this.compressor.knee.value = 18;
-      this.compressor.ratio.value = 4;
-      this.compressor.attack.value = 0.003;
-      this.compressor.release.value = 0.16;
-
-      this.masterGain.connect(this.compressor);
-      this.compressor.connect(this.ctx.destination);
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
+    this._wake();
     return this.ctx;
   }
 
   _ensureDecodeContext() {
-    // Web Audio decodeAudioData works even while AudioContext is suspended (before gesture)
-    if (!this.ctx) {
-      const AC = window.AudioContext || window.webkitAudioContext;
-      this.ctx = new AC();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.masterVolume;
+    // decodeAudioData works while the context is still suspended (before any tap)
+    return this._makeContext();
+  }
 
-      this.compressor = this.ctx.createDynamicsCompressor();
-      this.compressor.threshold.value = -10;
-      this.compressor.knee.value = 18;
-      this.compressor.ratio.value = 4;
-      this.compressor.attack.value = 0.003;
-      this.compressor.release.value = 0.16;
+  /* iPhone / iPad Safari. Three things keep Web Audio silent there:
+     1. The context only starts inside a tap. unlock() runs on the first touch, click or key and
+        plays one silent sample, which is what older iOS needs to really start the output.
+     2. The ring/silent switch mutes Web Audio (but not media). iOS 17+: audioSession 'playback'.
+        Older iOS: a silent looping <audio> started in the same tap puts the page in the media
+        category, so the switch no longer mutes it.
+     3. After a call or backgrounding the context is 'interrupted'; it resumes on the next tap
+        or when the page comes back. */
+  _bindUnlock() {
+    if (this._unlockBound || typeof window === 'undefined') return;
+    this._unlockBound = true;
+    try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+    const tap = () => this.unlock();
+    for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, tap, { capture: true, passive: true });
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && this.playing) this._wake();
+    });
+  }
 
-      this.masterGain.connect(this.compressor);
-      this.compressor.connect(this.ctx.destination);
+  unlock() {
+    const ctx = this._makeContext();
+    if (ctx.state === 'running' && this._primed) return;
+    this._wake();
+    try {
+      const b = ctx.createBuffer(1, 1, ctx.sampleRate);
+      const src = ctx.createBufferSource();
+      src.buffer = b;
+      src.connect(ctx.destination);
+      src.start(0);
+      this._primed = true;
+    } catch {}
+  }
+
+  // Silent-switch workaround for iOS before 17 (no navigator.audioSession), and inside Ludo's frame. Only on iOS.
+  _mediaKeepAlive(on) {
+    // iOS 17+ has audioSession, but inside Ludo's frame the top page's session may win: keep the fallback there too.
+    if (!IOS || (navigator.audioSession && window.parent === window)) return;
+    if (!this._keep) {
+      if (!on) return;
+      const a = document.createElement('audio');
+      a.setAttribute('playsinline', '');
+      a.setAttribute('x-webkit-airplay', 'deny');
+      a.loop = true;
+      a.preload = 'auto';
+      a.src = silentWav();
+      this._keep = a;
     }
-    return this.ctx;
+    if (on) this._keep.play().catch(() => {});
+    else this._keep.pause();
   }
 
   _ensureStemNodes(st) {
@@ -195,14 +277,30 @@ export class EncorePlayer {
     }
   }
 
+  // Decoded audio is big (a 4-minute stereo song is ~85 MB). Keep the newest under a budget;
+  // the playing song's stems stay alive through their own references either way.
+  _trimAudioCache(keep) {
+    const budget = (SMALL ? 160 : 640) * 1024 * 1024;
+    const size = (b) => b.length * b.numberOfChannels * 4;
+    let total = 0;
+    for (const b of this.audioBufferCache.values()) total += size(b);
+    for (const [k, b] of this.audioBufferCache) {
+      if (total <= budget) break;
+      if (k === keep) continue;
+      this.audioBufferCache.delete(k);
+      total -= size(b);
+    }
+  }
+
   async _decodeAudioUrl(url) {
     const cached = this.audioBufferCache.get(url);
     if (cached) return cached;
     const ctx = this._ensureDecodeContext();
     const raw = await fetchCached(url, 'arrayBuffer');
     // Slice before decode so cached ArrayBuffer isn't detached
-    const decoded = await ctx.decodeAudioData(raw.slice(0));
+    const decoded = await decode(ctx, raw.slice(0));
     this.audioBufferCache.set(url, decoded);
+    this._trimAudioCache(url);
     return decoded;
   }
 
@@ -267,7 +365,9 @@ export class EncorePlayer {
 
         splitBuffers = await splitAudioBuffer(this._ensureDecodeContext(), fullBuf);
         if (seq !== this.loadSeq) return null;
-        this.splitCache.set(sha, splitBuffers);
+        lru(this.splitCache, sha, splitBuffers, CACHE_SONGS);
+        // The full mix isn't needed once it's split; dropping it saves a whole song of memory.
+        this.audioBufferCache.delete(songResult.audio.url);
       }
 
       let maxDur = 0;
@@ -382,10 +482,10 @@ export class EncorePlayer {
       this.songTime = 0;
     }
 
-    this._ensureContext();
-    if (this.ctx.state === 'suspended') {
-      await this.ctx.resume().catch(() => {});
-    }
+    // Everything before the first await still counts as the tap on iOS.
+    this.unlock();
+    this._mediaKeepAlive(true);
+    await this._wake();
 
     this.playing = true;
     this._startAudioSourcesAt(this.songTime);
@@ -396,6 +496,7 @@ export class EncorePlayer {
     if (!this.playing) return;
     this.songTime = this.getCurrentTime();
     this.playing = false;
+    this._mediaKeepAlive(false);
     if (this.kind === 'audio') {
       this._stopAudioSources();
     } else {
@@ -408,6 +509,7 @@ export class EncorePlayer {
 
   stop(silent = false) {
     this.playing = false;
+    this._mediaKeepAlive(false);
     this.songTime = 0;
     this._stopAudioSources();
     clearTimeout(this.timer);
