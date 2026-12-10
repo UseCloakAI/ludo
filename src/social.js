@@ -8,7 +8,11 @@
    Snaps open once: the server hands over the image and purges it; unopened ones expire after 7 days.
    A sender can have 3 unopened snaps out at once; images are JPEG, compressed in the browser (≤ 1600 px, < 10 MB).
    Everything is enforced by the `account` edge function (social.ts); this file only draws and asks.
-   Light on idle: no timers while signed out; one nudge topic on the announcements socket; a slow unread poll. */
+   Light on idle: no timers while signed out; one nudge topic on the announcements socket; a slow unread poll.
+   Smooth sends: a message (or snap) shows the moment you send it and is delivered in the background, one at a
+   time in order. The line under your latest message goes Sending → Delivered → Read (the server nudges this
+   chat when they read it); a failed send stays put, marked, and retries when pressed. Loading shows the Ludo
+   mark and skeletons, and the real content fades in over them. Only new bubbles animate; rebuilds don't replay. */
 import { call, callRaw, account } from './account.js';
 import { listen } from './announce.js';
 
@@ -42,6 +46,16 @@ const when = (t) => {
 const initial = (u) => (u.display_name || u.username || '?').slice(0, 1).toUpperCase();
 const hue = (s) => [...String(s)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
 const avatar = (u) => `<span class="so-av" style="--h:${hue(u.username)}">${esc(initial(u))}</span>`;
+// The Ludo mark's two pieces (the pill and the D) hopping like counters: Social's loader
+const mark = (sm) => `<span class="lmk${sm ? ' sm' : ''}" aria-hidden="true"><i class="a"></i><i class="b"></i></span>`;
+const loading = (text) => `<div class="so-load" role="status">${mark()}<p>${esc(text)}</p></div>`;
+const skelRows = (n = 6) => `<div class="so-list so-skel" aria-hidden="true">${Array.from({ length: n }, (_, i) =>
+  `<div class="sk-row" style="--i:${i}"><span class="sk-av"></span><span class="sk-lines"><b style="width:${38 + (i * 23) % 40}%"></b><i></i></span></div>`).join('')}</div>`;
+const SK_MSGS = [['theirs', 46], ['theirs', 30], ['mine', 38], ['theirs', 56], ['mine', 28], ['mine', 44]];
+const skelMsgs = () => `<div class="so-msgs so-skel" aria-hidden="true">${SK_MSGS.map(([w, n], i) => `<span class="sk-m ${w}" style="--i:${i};width:${n}%"></span>`).join('')}</div>`;
+const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+const wait = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
+const keyOf = (m) => m.key || 'm' + m.id;
 
 export function createSocial(ctx) {
   const { el, sfx, toast, paint, dialog } = ctx;
@@ -49,11 +63,15 @@ export function createSocial(ctx) {
   const S = {
     open: false, view: 'chats', zone: 'list', top: 0,
     ov: null, loading: false, err: '',
-    li: 0, cur: null, thread: null, mi: 0, ci: 0, kb: false, kr: 0, kc: 0, shift: false, draft: '', sending: false,
+    li: 0, cur: null, thread: null, mi: 0, ci: 0, kb: false, kr: 0, kc: 0, shift: false, draft: '',
     q: '', results: [], res: 0, searching: false,
     pi: 0, reports: [], ri: 0, ai: 0,
     cam: null, view_: null,
+    fadeList: false, fadeThread: false, fadeRes: false, rloading: false,
   };
+  // what's been drawn (so only new bubbles / status changes animate), and sends not yet confirmed by the server
+  const shown = new Set(), stDrawn = new Map(), outbox = [];
+  let localN = 0, chain = Promise.resolve(), listT = 0;
   const tabs = () => [{ id: 'chats', label: 'Chats' }, { id: 'find', label: 'Find' }, { id: 'privacy', label: 'Privacy' }, ...(S.ov && S.ov.admin ? [{ id: 'reports', label: 'Reports' }] : [])];
   const convos = () => (S.ov ? S.ov.conversations : []);
   const busy = (p) => p.catch((e) => { toast(e.message || 'Something went wrong'); throw e; });
@@ -62,7 +80,7 @@ export function createSocial(ctx) {
   async function loadOverview() {
     if (!account.signedIn) return;
     S.loading = true;
-    try { S.ov = await call('social', {}, true); S.err = ''; setBadge(S.ov.conversations.reduce((n, c) => n + c.unread, 0)); }
+    try { const first = !S.ov; S.ov = await call('social', {}, true); S.err = ''; if (first) S.fadeList = true; setBadge(S.ov.conversations.reduce((n, c) => n + c.unread, 0)); }
     catch (e) { S.err = e.message; }
     S.loading = false;
   }
@@ -70,7 +88,12 @@ export function createSocial(ctx) {
     try {
       const t = await call('social-thread', { with: username }, true);
       if (S.cur !== username) return;
-      const keep = S.thread && S.thread.user.username === username && S.zone === 'msgs' ? S.thread.messages.length - S.mi : null;
+      const same = S.thread && S.thread.user.username === username;
+      const keep = same && S.zone === 'msgs' ? S.thread.messages.length - S.mi : null;
+      // sends still in flight (or just confirmed but not in this read yet) stay on screen, newest last
+      const ids = new Set(t.messages.map((x) => x.id));
+      outbox.filter((o) => o.to === username).forEach((o) => { if (o.id && ids.has(o.id)) outbox.splice(outbox.indexOf(o), 1); else t.messages.push(o); });
+      if (!same) S.fadeThread = true;
       S.thread = t;
       if (keep != null) S.mi = Math.max(0, t.messages.length - keep);
       const c = convos().find((x) => x.user.username === username); if (c && c.unread) { c.unread = 0; setBadge(convos().reduce((n, x) => n + x.unread, 0)); }
@@ -81,9 +104,9 @@ export function createSocial(ctx) {
     await loadOverview();
     if (S.view === 'chats' && S.cur) await loadThread(S.cur, true);
     if (S.view === 'reports' && S.ov && S.ov.admin) await loadReports();
-    build();
+    rebuild();
   }
-  async function loadReports() { try { S.reports = (await call('mod-reports', {}, true)).reports; } catch (e) { toast(e.message); } S.ri = Math.min(S.ri, Math.max(0, S.reports.length - 1)); }
+  async function loadReports() { S.rloading = true; try { S.reports = (await call('mod-reports', {}, true)).reports; } catch (e) { toast(e.message); } S.rloading = false; S.ri = Math.min(S.ri, Math.max(0, S.reports.length - 1)); }
 
   /* ---------- Unread badge, nudges, slow poll (only while signed in) ---------- */
   let unread = 0, stopListen = null, pollT = 0, nudgeT = 0, who = null;
@@ -104,6 +127,7 @@ export function createSocial(ctx) {
     const id = account.signedIn && account.profile.id;
     if (id === who) return;
     who = id; if (stopListen) { stopListen(); stopListen = null; }
+    outbox.length = 0; shown.clear(); stDrawn.clear();
     clearInterval(pollT); setBadge(0); S.ov = null; S.cur = null; S.thread = null;
     if (!id) return;
     stopListen = listen('ludo-dm-' + id, nudged);
@@ -132,7 +156,8 @@ export function createSocial(ctx) {
       wireCommon(); return paint();
     }
     let body = '';
-    if (!S.ov) body = `<div class="so-empty"><p>${esc(S.err || 'Loading…')}</p></div>`;
+    if (!S.ov) body = S.err ? `<div class="so-empty"><p>${esc(S.err)}</p></div>`
+      : S.view === 'chats' ? `<div class="so-wrap">${skelRows()}<div class="so-pane">${loading('Loading your chats')}</div></div>` : loading('Loading Social');
     else if (S.view === 'chats') body = chatsHtml();
     else if (S.view === 'find') body = findHtml();
     else if (S.view === 'privacy') body = privacyHtml();
@@ -146,7 +171,16 @@ export function createSocial(ctx) {
     wireOverlays();
     fixZone();
     const box = el.querySelector('.so-msgs'); if (box) box.scrollTop = box.scrollHeight;
+    S.fadeList = S.fadeThread = false;
     paint(); reveal();
+  }
+  // rebuild without knocking the caret out of the message field (nudges and deliveries land while you type)
+  function rebuild() {
+    if (!S.open) return;
+    const inp = el.querySelector('.so-field input'), had = !!inp && document.activeElement === inp, pos = had ? inp.selectionStart : 0;
+    build();
+    const n = had && el.querySelector('.so-field input');
+    if (n && !n.disabled) { n.focus({ preventScroll: true }); try { n.setSelectionRange(pos, pos); } catch (e) {} }
   }
   function wireCommon() {
     el.querySelector('[data-back]')?.addEventListener('click', () => { sfx.back(); close(); });
@@ -178,16 +212,28 @@ export function createSocial(ctx) {
         <span class="lab"><b>${esc(c.user.display_name)}</b><small>${c.last.mine ? 'You: ' : ''}${c.last.snap ? 'Snap' : esc(c.last.body)}</small></span>
         <span class="so-when">${when(c.last.at)}</span>${c.unread ? '<i class="so-dot"></i>' : ''}</div>`).join('')
       : `<div class="so-hint">No chats yet. Find players by username in <b>Find</b>.</div>`;
-    let pane = `<div class="so-pane so-none"><span class="so-big">${ICO.snap}</span><p>Pick a chat, or find someone in <b>Find</b>.</p></div>`;
+    let pane = `<div class="so-pane so-none${S.fadeList ? ' so-fade' : ''}"><span class="so-big">${ICO.snap}</span><p>Pick a chat, or find someone in <b>Find</b>.</p></div>`;
+    if (!t && S.cur) {
+      // opening a chat: its header right away, skeleton bubbles until the messages arrive
+      const u = (C.find((c) => c.user.username === S.cur) || {}).user || S.results.find((r) => r.username === S.cur) || { username: S.cur, display_name: S.cur };
+      pane = `<div class="so-pane"><div class="so-who">${avatar(u)}<span><b>${esc(u.display_name)}</b><small>@${esc(u.username)}</small></span></div>
+        ${skelMsgs()}<div class="so-compose"><span class="sr-field so-field"></span></div></div>`;
+    }
     if (t) {
-      const msgs = t.messages.map((m, i) => {
+      const M = t.messages, first = S.fadeThread;
+      let last = -1; for (let i = M.length - 1; i >= 0; i--) if (M[i].mine) { last = i; break; }
+      const msgs = M.map((m, i) => {
+        const k = keyOf(m), back = M.length - 1 - i, fresh = !shown.has(k); shown.add(k);
+        const anim = (first ? back < 10 : fresh) ? ` in" style="--d:${first ? Math.min(back, 9) * 35 : 0}ms` : '';
+        const fx = m.state === 'sending' ? ' pending' : m.state === 'failed' ? ' failed' : '';
         if (m.snap) {
-          const st = m.snap.state, lab = m.mine ? (st === 'viewed' ? 'Opened' : st === 'expired' ? 'Expired' : st === 'pending' ? 'Sending…' : 'Delivered')
+          const st = m.snap.state, lab = m.mine ? (m.state === 'failed' ? 'Not sent · Press to retry' : m.state === 'sending' || st === 'pending' ? 'Sending…'
+            : st === 'viewed' ? 'Opened' : st === 'expired' ? 'Expired' : 'Delivered')
             : (st === 'sent' ? 'Press to open' : st === 'viewed' ? 'Opened' : 'Expired');
-          return `<div class="so-m snap ${m.mine ? 'mine' : 'theirs'} ${st}" data-i="${i}">${ICO.snap}<span><b>Snap</b><small>${lab}</small></span></div>`;
+          return `<div class="so-m snap ${m.mine ? 'mine' : 'theirs'} ${st}${fx}${anim}" data-i="${i}">${ICO.snap}<span><b>Snap</b><small>${lab}</small></span></div>`;
         }
-        return `<div class="so-m ${m.mine ? 'mine' : 'theirs'}" data-i="${i}">${esc(m.body)}<small>${when(m.at)}</small></div>`;
-      }).join('') || `<div class="so-hint">Say hi to ${esc(t.user.display_name)}.</div>`;
+        return `<div class="so-m ${m.mine ? 'mine' : 'theirs'}${fx}${anim}" data-i="${i}">${esc(m.body)}<small>${when(m.at)}</small></div>` + status(m, k, i === last);
+      }).join('') || `<div class="so-hint${first ? ' so-fade' : ''}">Say hi to ${esc(t.user.display_name)}.</div>`;
       const off = S.ov.muted || (!t.can_send && t.why);
       pane = `<div class="so-pane"><div class="so-who">${avatar(t.user)}<span><b>${esc(t.user.display_name)}</b><small>@${esc(t.user.username)}</small></span></div>
         <div class="so-msgs">${msgs}</div>
@@ -197,7 +243,15 @@ export function createSocial(ctx) {
         ${S.kb ? `<div class="so-kb">${keyboard(MSG_ROWS, `<div class="sr-krow"><button class="btn key mid" data-k="shift">${S.shift ? 'abc' : 'ABC'}</button><button class="btn key" data-k="!">!</button><button class="btn key wide" data-k=" ">Space</button><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid send" data-k="send">Send</button></div>`)}</div>` : ''}
       </div>`;
     }
-    return `<div class="so-wrap"><div class="so-list">${list}</div>${pane}</div>`;
+    return `<div class="so-wrap"><div class="so-list${S.fadeList ? ' so-fade' : ''}">${list}</div>${pane}</div>`;
+  }
+  // the line under my latest message (and under any send that failed): Sending → Delivered → Read
+  function status(m, k, latest) {
+    if (!m.mine || !(latest || m.state === 'failed')) return '';
+    const s = m.state === 'failed' ? 'failed' : m.state === 'sending' ? 'sending' : m.read ? 'read' : 'delivered';
+    const fresh = stDrawn.get(k) !== s; stDrawn.set(k, s);
+    const lab = s === 'failed' ? 'Not delivered · Press to retry' : s === 'sending' ? mark(true) + 'Sending' : TICK + (s === 'read' ? 'Read' : 'Delivered');
+    return `<div class="so-st ${s}${fresh ? ' in' : ''}" role="status">${lab}</div>`;
   }
   function wireChats() {
     $$('.so-c').forEach((n) => n.addEventListener('click', () => { S.li = +n.dataset.i; openChat(convos()[S.li].user.username); }));
@@ -232,19 +286,43 @@ export function createSocial(ctx) {
     setDraft(S.draft + (S.shift && /[a-z]/.test(k) ? k.toUpperCase() : k));
     if (S.shift && /[a-z]/i.test(k)) { S.shift = false; build(); }   // one capital, like a phone keyboard
   }
-  async function send() {
+  // Show it now, deliver it in the background. Sends go one at a time so they land in the order you wrote them.
+  function send() {
     const body = S.draft.trim();
-    if (!body || S.sending || !S.thread) return sfx.bump && sfx.bump(0);
-    S.sending = true; sfx.select();
-    try {
-      const r = await busy(call('social-send', { to: S.thread.user.username, body }, true));
-      S.thread.messages.push(r.message); S.draft = ''; S.mi = S.thread.messages.length - 1;
-      loadOverview().then(build);
-      build();
-    } catch (e) {} finally { S.sending = false; }
+    if (!body || !S.thread) return sfx.bump && sfx.bump(0);
+    sfx.select();
+    post({ body, snap: null });
+    S.draft = '';
+    rebuild();
   }
+  function post(fields) {
+    const m = { key: 'l' + (++localN), mine: true, at: new Date().toISOString(), read: false, to: S.thread.user.username, ...fields };
+    S.thread.messages.push(m); S.mi = S.thread.messages.length - 1;
+    deliver(m);
+    return m;
+  }
+  function deliver(m) {
+    m.state = 'sending';
+    if (!outbox.includes(m)) outbox.push(m);
+    chain = chain.then(async () => {
+      const t0 = performance.now();
+      try {
+        const msg = m.blob ? await uploadSnap(m) : (await call('social-send', { to: m.to, body: m.body }, true)).message;
+        await wait(450 - (performance.now() - t0));   // long enough to read as "sending", never a flicker
+        Object.assign(m, msg); m.state = null; m.blob = null; delete m.key; shown.add(keyOf(m));
+      } catch (e) {
+        await wait(300 - (performance.now() - t0));
+        m.state = 'failed'; sfx.error && sfx.error(); toast(e.message || 'Couldn’t send that. Press it to try again.');
+      }
+      if (S.open && S.view === 'chats' && S.cur === m.to) rebuild();
+      clearTimeout(listT); listT = setTimeout(() => S.open && loadOverview().then(rebuild), 600);   // chat list + snap quota
+    }).catch((e) => console.error('social send', e));   // the queue keeps going whatever happens to one send
+  }
+  function retry(m) { sfx.select(); deliver(m); rebuild(); }
   function pressMsg() {
     const m = S.thread && S.thread.messages[S.mi]; if (!m) return;
+    if (m.mine && m.state === 'failed') return retry(m);
+    if (m.mine && m.state === 'sending') return;
     if (m.snap && !m.mine && m.snap.state === 'sent') return openSnap(m);
     if (m.mine) return sfx.bump && sfx.bump(0);
     sfx.select();
@@ -290,10 +368,10 @@ export function createSocial(ctx) {
 
   /* ---------- Find ---------- */
   function findHtml() {
-    const head = S.q.trim().length < 2 ? 'Type at least 2 letters of a username' : S.searching ? 'Searching…' : S.results.length ? `Players matching “${esc(S.q.trim())}”` : `No players matching “${esc(S.q.trim())}”`;
+    const head = S.q.trim().length < 2 ? 'Type at least 2 letters of a username' : S.searching ? `Searching${mark(true)}` : S.results.length ? `Players matching “${esc(S.q.trim())}”` : `No players matching “${esc(S.q.trim())}”`;
     return `<div class="sr-wrap"><div class="sr-left"><label class="sr-field">${ICO.search}<input type="text" maxlength="16" spellcheck="false" autocomplete="off" placeholder="Search usernames" aria-label="Search usernames"></label>
       ${keyboard(FIND_ROWS, '<div class="sr-krow"><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid" data-k="clear">Clear</button></div>')}</div>
-      <div class="sr-right"><h3 class="sr-head">${head}</h3><div class="sr-res">${S.results.map((r, i) => `<div class="set-item sr-item" data-i="${i}">${avatar(r)}<span class="lab"><b>${esc(r.display_name)}</b><small>@${esc(r.username)}${r.blocked ? ' · Blocked' : ''}</small></span></div>`).join('')}</div></div></div>`;
+      <div class="sr-right"><h3 class="sr-head">${head}</h3><div class="sr-res${S.fadeRes ? ' so-fade' : ''}">${S.results.map((r, i) => `<div class="set-item sr-item" data-i="${i}">${avatar(r)}<span class="lab"><b>${esc(r.display_name)}</b><small>@${esc(r.username)}${r.blocked ? ' · Blocked' : ''}</small></span></div>`).join('')}</div></div></div>`;
   }
   function wireFind() {
     const inp = el.querySelector('.sr-field input');
@@ -313,7 +391,7 @@ export function createSocial(ctx) {
     searchT = setTimeout(async () => {
       try { const r = await call('social-search', { q }, true); if (n === searchN) S.results = r.results; }
       catch (e) { if (n === searchN) { S.results = []; toast(e.message); } }
-      if (n === searchN) { S.searching = false; S.res = 0; patchFind(); }
+      if (n === searchN) { S.searching = false; S.res = 0; S.fadeRes = true; patchFind(); S.fadeRes = false; }
     }, 350);
   }
   // results only: the field and keyboard stay put while typing
@@ -371,6 +449,7 @@ export function createSocial(ctx) {
   ];
   function reportsHtml() {
     const R = S.reports, r = R[S.ri];
+    if (S.rloading && !R.length) return `<div class="so-wrap">${skelRows(4)}<div class="so-pane">${loading('Loading reports')}</div></div>`;
     const list = R.length ? R.map((x, i) => `<div class="set-item so-r${i === S.ri ? ' cur' : ''}" data-i="${i}"><span class="lab"><b>@${esc(x.target)}</b><small>${esc(REASONS.find((q) => q.id === x.reason)?.label || x.reason)} · ${when(x.at)}</small></span>${x.target_reports > 1 ? `<span class="so-val">${x.target_reports} reports</span>` : ''}</div>`).join('')
       : '<div class="so-hint">No open reports.</div>';
     const acts = r ? ACTS.filter((a) => (a.id !== 'remove' || r.message) && (a.id !== 'unmute' || r.target_muted)) : [];
@@ -455,10 +534,10 @@ export function createSocial(ctx) {
       try { c.shot = await compress(cv); } catch (e) { return toast('Couldn’t take the snap'); }
       c.shotUrl = URL.createObjectURL(c.shot); stopStream(); S.cb = 0; return build();
     }
-    if (a === 'send' && !c.sending) {
-      c.sending = true; build();
-      try { await sendSnap(c.shot); sfx.notify && sfx.notify(); toast('Snap sent'); closeCam(); }
-      catch (e) { c.sending = false; toast(e.message || 'Couldn’t send the snap'); build(); }
+    if (a === 'send' && !c.sending && S.thread) {
+      c.sending = true; sfx.select();
+      post({ body: null, snap: { state: 'pending' }, blob: c.shot });
+      closeCam();
     }
   }
   // JPEG, already ≤ 1600 px; if it's somehow over 10 MB, step quality then size down until it fits
@@ -472,22 +551,20 @@ export function createSocial(ctx) {
     }
     throw new Error('too big');
   }
-  async function sendSnap(blob) {
-    const to = S.thread.user.username;
-    const st = await call('snap-start', { to, bytes: blob.size }, true);
+  // a snap goes out like a message: its bubble shows now, the upload runs in the send queue
+  async function uploadSnap(m) {
+    const st = await call('snap-start', { to: m.to, bytes: m.blob.size }, true);
     try {
-      const r = await fetch(st.upload, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }, body: blob });
+      const r = await fetch(st.upload, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }, body: m.blob });
       if (!r.ok) throw new Error('The snap didn’t upload. Try again.');
-      const d = await call('snap-done', { id: st.id }, true);
-      if (S.thread && S.thread.user.username === to) S.thread.messages.push(d.message);
+      return (await call('snap-done', { id: st.id }, true)).message;
     } catch (e) { call('snap-cancel', { id: st.id }, true).catch(() => {}); throw e; }
-    await loadOverview();
   }
 
   /* ---------- Snap viewer: opens once ---------- */
   function viewHtml() {
     const v = S.view_; if (!v) return '';
-    return `<div class="so-view"><div class="so-shot">${v.url ? `<img src="${v.url}" alt="Snap">` : `<p>${esc(v.err || 'Opening…')}</p>`}</div>
+    return `<div class="so-view"><div class="so-shot">${v.url ? `<img class="so-fade" src="${v.url}" alt="Snap">` : v.err ? `<p>${esc(v.err)}</p>` : loading('Opening snap')}</div>
       <div class="so-cambar"><span class="so-to">From ${esc(v.from.display_name)} · this snap disappears when you close it</span>
       <div class="so-acts"><button class="btn primary" data-v="close">Close</button><button class="btn" data-v="report">Report</button></div></div></div>`;
   }
