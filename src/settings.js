@@ -3,6 +3,7 @@
    Multi-value options open a dropdown beside the row: one option under another, a check on the current one. Everything here
    is live: Update Ludo installs the new version, Storage deletes games, Sound changes the mix, and so on. */
 import * as disk from './disk.js';
+import { channel, setChannel, canSwitch } from './channel.js';
 import { account, signOut } from './account.js';
 import { haptics } from './haptics.js';
 
@@ -49,6 +50,23 @@ export function createSettings(ctx) {
       list: r.release?.notes, buttons: [{ label: 'Update', run: () => ctx.updateLudo() }, { label: 'Later' }] });
   }
 
+  // Update Channel (src/channel.js): switch, then fetch that channel's Ludo straight away. Ludo restarts into it;
+  // installed games and apps offer their own update to the new channel afterwards.
+  async function switchChannel(v) {
+    if (v === channel()) return;
+    if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to switch channels.'); }
+    const was = channel();
+    setChannel(v); ctx.applyChannel();
+    S.checking = true; render();
+    const r = await disk.check('ludo');
+    S.checking = false; render();
+    if (!r) { setChannel(was); ctx.applyChannel(); sfx.error(); return toast(v === 'beta' ? 'Couldn’t reach the beta build. Try again later.' : 'Couldn’t reach the update server'); }
+    dialog({ title: v === 'beta' ? 'Switch to Beta' : 'Back to Regular',
+      text: v === 'beta' ? `Beta ${r.version} has unreleased features that need testing, and may have bugs. Ludo will restart when it’s installed.`
+        : `Ludo ${r.version} is the version every player has. Ludo will restart when it’s installed.`,
+      buttons: [{ label: 'Install', run: () => ctx.updateLudo() }, { label: 'Not Now', run: () => { setChannel(was); ctx.applyChannel(); disk.check('ludo'); render(); } }] });
+  }
+
   // Each category: name, icon, description, then sections (name, desc, rows).
   // Row kinds: { label, sub, value() } info; + run() for an action; toggle()/set() for a switch; slider()/set() for 0..10;
   // choice()/options [[value, label], ...]/set() for a dropdown.
@@ -78,6 +96,8 @@ export function createSettings(ctx) {
       { name: 'System Software', desc: 'Ludo never updates on its own. Check for and install new versions here when you’re ready.', rows: [
         { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
         { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
+        ...(canSwitch() ? [{ label: 'Update Channel', sub: 'Beta gets unreleased features that need testing, before everyone else. Regular is the version every player has.',
+          options: [['regular', 'Regular'], ['beta', 'Beta']], choice: () => channel(), set: (v) => switchChannel(v) }] : []),
         { label: 'Installed Version', value: () => disk.installed('ludo')?.version || 'Web' },
         { label: 'What’s New', sub: 'Release notes for the version of Ludo on this computer.', value: () => disk.installed('ludo')?.release ? disk.installed('ludo').version : '', run: () => ctx.releaseNotes('ludo') },
       ] },

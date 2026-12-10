@@ -1,4 +1,5 @@
 import { moved as carried } from './migrate.js';   // first: a save carried in the link is written before anything reads storage
+import { BETA_HOST, isBeta, betaSource } from './channel.js';
 import { GAMES, APPS, GLYPHS, isApp } from './games.js';
 import { initAudio, sfx, setMuted, isMuted, setVolume, soundLevel } from './sfx.js';
 import * as disk from './disk.js';
@@ -723,6 +724,7 @@ const ctxBase = {
   settingsCatalog: () => settings.catalog(),
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
+  applyChannel: () => applyChannel(),
   releaseNotes: (id, m) => releaseNotes(id, m),
   account: () => openAccount(),
   apply: () => applyPrefs(),
@@ -955,6 +957,12 @@ async function afterBoot() {
   setTimeout(() => { updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
 }
 GAMES.forEach((g) => disk.setBase(g.id, g.url, g.mirrors));
+// Beta channel (src/channel.js): Ludo, its apps and games with a beta build come from their beta builds
+function applyChannel() {
+  disk.setBeta('ludo', isBeta() ? BETA_HOST : null);
+  GAMES.forEach((g) => { const b = betaSource(g); disk.setBeta(g.id, b?.url, b?.mirrors); });
+}
+applyChannel();
 // licenses changed (signed in or out, got a game): owners' builds come with their file list, so look again
 lic.onChange(async () => { for (const g of GAMES) if (lic.gated(g.id) && disk.online()) await disk.check(g.id); refresh(); });
 const diskReady = disk.init(GAMES.map((g) => g.id));

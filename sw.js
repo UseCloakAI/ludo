@@ -50,7 +50,9 @@ self.addEventListener('fetch', (e) => {
 
 // ?dev (testing unreleased work on the live site): Ludo's own files come from the network, not the
 // installed version, so drafts and fresh merges show without a release. The page and everything it loads.
+// Not on the Beta channel (src/channel.js): there the installed beta build is what ?dev should show.
 async function dev(url, e) {
+  if ((await meta('ludo').catch(() => null))?.channel === 'beta') return false;   // Beta channel: keep the beta build
   if (url.searchParams.has('dev')) return true;
   const c = e.clientId && await self.clients.get(e.clientId).catch(() => null);
   return !!c && new URL(c.url).searchParams.has('dev');

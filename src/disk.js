@@ -71,8 +71,11 @@ const hosts = { ludo: [SCOPE.href] };
 const PREF = 'ludo.hosts';
 const pref = (() => { try { return JSON.parse(localStorage.getItem(PREF)) || {}; } catch { return {}; } })();
 const prefer = (id, h) => { if (pref[id] === h) return; pref[id] = h; try { localStorage.setItem(PREF, JSON.stringify(pref)); } catch {} };
-const order = (id) => { if (gates[id]) return [gates[id].host]; const l = hosts[id] || []; return pref[id] && l.includes(pref[id]) ? [pref[id], ...l.filter((h) => h !== pref[id])] : l; };
+const order = (id) => { if (betas[id]) return betas[id]; if (gates[id]) return [gates[id].host]; const l = hosts[id] || []; return pref[id] && l.includes(pref[id]) ? [pref[id], ...l.filter((h) => h !== pref[id])] : l; };
 export const setBase = (id, url, mirrors = []) => { hosts[id] = [url, ...mirrors.filter((m) => m !== url)]; };
+// Beta channel (src/channel.js): this id comes from its beta build, ahead of its hosts and any license gate.
+const betas = {};
+export const setBeta = (id, url, mirrors = []) => { if (url) betas[id] = [url, ...mirrors.filter((m) => m !== url)]; else delete betas[id]; };
 export const hostNames = (id) => [...new Set(order(id).map((h) => new URL(h).hostname))];
 // Licensed games come privately from Ludo's servers instead of a public host (src/licenses.js): `manifest()`
 // gives the build (with its file list only for the account that owns it), `links(hashes)` signed links.
@@ -83,7 +86,7 @@ const checkErr = {};
 export async function check(id) {
   if (!online()) return remotes[id] || null;
   let err = null;
-  if (gates[id]) {
+  if (gates[id] && !betas[id]) {
     try { remotes[id] = await gates[id].manifest(); } catch (e) { err = e; console.warn(`Ludo: couldn't check ${id}`, e); }
     checkErr[id] = err; emit(id);
     return remotes[id] || null;
@@ -144,7 +147,7 @@ async function fetchPart(url, start, end, size, signal, take) {
 // Fetch one file with retries across hosts; resumes from the bytes already in hand. Returns a verified Blob.
 async function getFile(id, p, size, hash, jb, signal) {
   const path = p.split('/').map(encodeURIComponent).join('/') + '?h=' + hash.slice(0, 12) + '&d=2';
-  const gate = gates[id];  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
+  const gate = betas[id] ? null : gates[id];  // ?h= skips stale CDN copies; d=2: this downloader retries itself (sw.js)
   let parts = [], got = 0, type = '', last = null;
   const errs = {};                                   // per host: the player hears about the host we actually use, not a dead mirror
   const reset = () => { jb.done -= got; parts = []; got = 0; };
@@ -211,7 +214,7 @@ export async function install(id, { quiet } = {}) {
   if (jobs[id]) return;
   const m = remotes[id] || await check(id);
   if (!m) throw new Error('unavailable');
-  if (gates[id] && !m.files) throw new Error('license');
+  if (gates[id] && !betas[id] && !m.files) throw new Error('license');
   if (metas[id] && metas[id].version === m.version) return;
   if (!online()) throw new Error('offline');
   const mc = await caches.open(META);
