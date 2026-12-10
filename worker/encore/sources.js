@@ -17,7 +17,33 @@ export const words = (s) => String(s || '').toLowerCase().normalize('NFKD').repl
 // share of the target's title words found in a string (0..1)
 export const match = (target, s) => { const t = words(target.title), n = String(s || '').toLowerCase(); return t.length ? t.filter((w) => n.includes(w)).length / t.length : 0; };
 
-export async function bitmidi(env, term, limit = 6) {
+// How sure we are that a downloaded file is the target song, from what the file and its source say about
+// themselves (name, link, page, the file's own title and track names) plus its length and parts.
+//   ok: the title really matches (every title word for short titles, 75% for long ones); never return a file without it
+//   full: also long enough (≥ 55% of the real song's length when known, else ≥ 90 s) and not a one-part reduction of a band song
+//   score 0..1 for ordering. reason = why it fell short, for the logs and the ranker.
+export function verify(target, c) {
+  const ev = [c.name, c.url, c.page, c.midi.title, ...c.midi.stems.flatMap((s) => s.names)].filter(Boolean).join(' ').toLowerCase().replace(/[_\-+.%20]+/g, ' ');
+  const t = words(target.title);
+  const hit = t.length ? t.filter((w) => ev.includes(w)).length / t.length : 0;
+  const ok = hit >= (t.length <= 4 ? 1 : 0.75);
+  const a = words(target.artist);
+  const artist = a.length ? a.filter((w) => ev.includes(w)).length / a.length : 0;
+  const sec = c.midi.durationSec, want = +target.seconds > 30 ? +target.seconds : 0;
+  const long = want ? sec >= 0.55 * want : sec >= 90;
+  const parts = c.midi.stems.length, band = (target.instruments || []).length >= 3;
+  const thin = band && parts <= 1;
+  const full = ok && long && !thin;
+  const lenFit = want ? Math.max(0, 1 - Math.abs(sec - want) / want) : Math.min(1, sec / 180);
+  const score = +(0.45 * hit + 0.15 * artist + 0.2 * lenFit + 0.2 * Math.min(parts, 8) / 8 - (thin ? 0.2 : 0)).toFixed(2);
+  const reason = !ok ? 'title does not match' : !long ? `too short (${Math.round(sec)} s${want ? ` of ~${want} s` : ''})` : thin ? 'single-part reduction' : '';
+  return { ok, full, score: Math.max(0, score), reason };
+}
+
+// Popularity a source reports (plays / downloads / views / rating count), whichever it has. 0 = unknown.
+const popularity = (m) => Math.max(0, ...['plays', 'downloads', 'downloadCount', 'views', 'viewCount', 'ratingCount'].map((k) => +m[k] || 0));
+
+export async function bitmidi(env, term, limit = 10) {
   try {
     const r = await cloakRaw(env, APP, `https://bitmidi.com/api/midi/search?q=${encodeURIComponent(term)}&page=0&pageSize=${limit}`, 8000);
     if (!r.ok) return [];
@@ -25,6 +51,7 @@ export async function bitmidi(env, term, limit = 6) {
     return (j.result?.results || []).slice(0, limit).map((m) => ({
       name: m.name, source: 'bitmidi', page: m.url ? new URL(m.url, 'https://bitmidi.com').href : null,
       url: new URL(m.downloadUrl, 'https://bitmidi.com').href,
+      pop: popularity(m),
     })).filter((m) => m.url);
   } catch { return []; }
 }
