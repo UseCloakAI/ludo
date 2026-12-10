@@ -43,12 +43,13 @@ Body `{ "q": "toto africa", "limit": 5, "stream": true }` (limit 1-10; `stream` 
     "id": "74b0a9db5cafbd8b",         // stable (sha256 prefix): use for favourites / GET /api/encore/song/:id
     "title": "Africa", "artist": "Toto", "name": "Toto - Africa.mid",
     "score": 0.92, "reason": "full arrangement, 4:55 matches, marimba+synth+drums",
+    "rankedBy": "ai",                 // ai (Nemotron Ultra) | ai-fast (Super fallback) | heuristic
     "source": { "site": "bitmidi", "page": "https://bitmidi.com/…", "url": "https://bitmidi.com/uploads/….mid" },   // site: bitmidi | web | ai
     "midi": { "url": "/api/encore/midi/<sha256>.mid", "sha256": "…", "bytes": 48213, "format": 1, "ppq": 480, "bpm": 93,
               "durationSec": 295.4, "tracks": 12 },
     "stems": [{
       "id": "ch0", "channel": 0,       // stems are MIDI channels (0-15). channel 9 = drums
-      "label": "Marimba",              // track name if the file has one, else the GM instrument
+      "label": "Marimba",              // the part's own track name when it names just this stem, else the instrument (repeats numbered: "Alto Sax 2")
       "instrument": "Marimba", "program": 12, "family": "chromatic", "drums": false,
       "notes": 812, "range": [55, 84], "tracks": [3],
       "soundfont": { "bank": "FluidR3_GM", "instrument": "marimba",

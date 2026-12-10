@@ -11,7 +11,7 @@ import { blobs } from './store.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 1; // bump to invalidate cached searches when the response shape changes
+const VERSION = 2; // bump to invalidate cached searches when the response shape changes
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -25,16 +25,33 @@ function heuristic(target, cands) {
   }).sort((a, b) => b.score - a.score) };
 }
 
+// Stem label: the file's track name only when it really names this part (short, unique to the stem, not the song
+// title or credits); otherwise the instrument. Repeated instruments get numbered (Alto Sax 2).
+function labels(stems, target) {
+  const uses = new Map();
+  for (const s of stems) for (const n of new Set(s.names)) uses.set(n, (uses.get(n) || 0) + 1);
+  const title = norm(target.title);
+  const seen = new Map();
+  return stems.map((s) => {
+    const n = (s.names[0] || '').replace(/[;|].*$/, '').replace(/\s+/g, ' ').trim();
+    const good = n && uses.get(s.names[0]) === 1 && n.length <= 24 && !/[©@]|copyright|\(c\)|\(r\)|track \d+$|^untitled/i.test(n) && !(title && norm(n).includes(title));
+    const base = good ? n.replace(/\b([a-z])/g, (m) => m.toUpperCase()) : s.label;
+    const k = (seen.get(base) || 0) + 1; seen.set(base, k);
+    return k > 1 ? `${base} ${k}` : base;
+  });
+}
+
 function shape(c, r, target) {
   const banks = r.banks || {};
+  const names = labels(c.midi.stems, target);
   return {
-    id: c.id, title: target.title, artist: target.artist || null, name: c.name, score: r.score ?? 0, reason: r.reason || '',
+    id: c.id, title: target.title, artist: target.artist || null, name: c.name, score: r.score ?? 0, reason: r.reason || '', rankedBy: r.via === 'fast' ? 'ai-fast' : /heuristic|unranked/.test(r.reason || '') ? 'heuristic' : 'ai',
     source: { site: c.source, page: c.page || null, url: c.url },
     midi: { url: `/api/encore/midi/${c.sha256}.mid`, sha256: c.sha256, bytes: c.bytes, format: c.midi.format, ppq: c.midi.ppq, bpm: c.midi.bpm, durationSec: c.midi.durationSec, tracks: c.midi.tracks },
-    stems: c.midi.stems.map((s) => {
+    stems: c.midi.stems.map((s, i) => {
       const bank = BANKS[banks[s.channel]] ? banks[s.channel] : DEFAULT_BANK;
       return {
-        id: `ch${s.channel}`, channel: s.channel, label: s.names[0] || s.label, instrument: s.label, program: s.program,
+        id: `ch${s.channel}`, channel: s.channel, label: names[i], instrument: s.label, program: s.program,
         family: s.family, drums: s.drums, notes: s.notes, range: s.range, tracks: s.tracks,
         soundfont: { bank, instrument: s.gm, url: `/api/encore/sf/${bank}/${s.gm}.json?lo=${s.range[0]}&hi=${s.range[1]}` },
       };
@@ -58,10 +75,12 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
 
   emit('identify', `Looking up “${String(q).trim().slice(0, 60)}”`);
   let target, aiOk = true;
+  // only shown if the model really is slow to answer
+  const nag = setTimeout(() => emit('identify', 'Still working out which song you mean', { problem: 'slow_ai' }), 9000);
   try { target = await plan(env, q); } catch (e) {
     aiOk = false; target = { title: q, terms: [q], urls: [], _error: e.message };
     emit('identify', 'Having trouble placing that one, searching anyway', { problem: 'ai_plan' });
-  }
+  } finally { clearTimeout(nag); }
   if (!target || typeof target.title !== 'string' || !target.title.trim()) target = { ...(target || {}), title: String(q).trim() };
   target.terms = [...new Map([...(target.terms || []).slice(0, 3), target.artist ? `${target.artist} ${target.title}` : target.title]
     .filter((t) => typeof t === 'string' && t.trim()).map((t) => [norm(t), t.trim()])).values()].slice(0, 3);
@@ -112,7 +131,12 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
   let ranked;
   if (aiOk && cands.length > 1) {
     emit('prep', `Comparing ${cands.length} versions`);
-    try { ranked = await rank(env, target, cands); } catch { emit('prep', 'Picking the best version another way', { problem: 'ai_rank' }); }
+    const nag2 = setTimeout(() => emit('prep', 'Taking a closer look at each version', { problem: 'slow_ai' }), 12000);
+    try { ranked = await rank(env, target, cands); } catch {
+      emit('prep', 'Picking the best version another way', { problem: 'ai_rank' });
+      try { ranked = await rank(env, target, cands, true); ranked.ranked?.forEach((x) => { x.via = 'fast'; }); } catch {}
+    }
+    finally { clearTimeout(nag2); }
   }
   ranked ||= heuristic(target, cands);
   const byId = new Map(cands.map((c) => [c.id, c]));
