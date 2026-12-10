@@ -1,4 +1,5 @@
-/* "Powered by Cloak" intro: plays once when Encore opens, before the loading screen. Nothing loads while it plays:
+/* Opening: an input notice (no controllers; keyboard or phone), then the "Powered by Cloak" intro, as one video
+   (input notice 0-4.4 s, intro 4.4-11 s). Plays once when Encore opens, before the loading screen, with no prompt. Nothing loads while it plays:
    startup work and the loader wait for `played` (index.html, loader.js).
    Inside Ludo it starts only once Ludo has finished launching and shows the app: Ludo clicks #gate at that moment
    (the same hand-off games use), which also counts as the player's press, so it plays with sound.
@@ -19,8 +20,8 @@ export const played = new Promise((resolve) => {
   v.querySelector('source:last-of-type')?.addEventListener('error', end);   // every source failed
   addEventListener('ludo-pause', () => { if (!over) { v.pause(); clearTimeout(guard); } });
   addEventListener('ludo-resume', () => { if (!over) { v.play().catch(() => {}); arm(); } });
-  // never hold the app hostage if playback stalls: the intro is 6.6 s, allow what's left plus a margin
-  const arm = () => { clearTimeout(guard); guard = setTimeout(end, Math.max(0, (v.duration || 6.6) - v.currentTime) * 1000 + 5000); };
+  // never hold the app hostage if playback stalls: the video is 11 s, allow what's left plus a margin
+  const arm = () => { clearTimeout(guard); guard = setTimeout(end, Math.max(0, (v.duration || 11) - v.currentTime) * 1000 + 5000); };
   shown.then(() => {
     v.play().catch(() => { v.muted = true; return v.play(); }).catch(end);   // no autoplay with sound: play muted
     arm();
