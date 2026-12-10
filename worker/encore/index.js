@@ -407,6 +407,20 @@ function stream(run) {
 export async function handleEncore(req, env, ctx, url) {
   const path = url.pathname.slice('/api/encore'.length);
 
+  if (path === '/status' && req.method === 'GET') {
+    let brain = { connected: false };
+    if (env.BLINKS) {
+      try {
+        const r = await env.BLINKS.fetch('https://ludo.internal/service/encore/status', { signal: AbortSignal.timeout(8000) });
+        const j = await r.json().catch(() => null);
+        brain = r.ok && j ? { connected: true, ...j } : { connected: false, status: r.status, detail: j };
+      } catch (e) {
+        brain = { connected: false, error: e.message };
+      }
+    }
+    return send({ ok: true, version: VERSION, brain }, 200, { 'cache-control': 'no-store' });
+  }
+
   if (path === '/search') {
     if (req.method !== 'POST') throw err(405, 'method', 'POST only');
     if (!originOk(req, env)) throw err(403, 'origin', 'not allowed from this origin');

@@ -1,7 +1,21 @@
 {
   "name": "Encore",
-  "unreleased": { "notes": ["Encore now opens with a short note: play with your keyboard or phone, controllers aren't supported."] },
+  "unreleased": { "notes": [] },
   "releases": [
-    { "version": "0.1.0-alpha", "date": "2026-12-10", "title": "First look", "notes": ["Encore arrives on Ludo: search any song and play it back instrument by instrument."] }
+    {
+      "version": "0.2.0-alpha",
+      "date": "2026-12-10",
+      "title": "Real MP3 stems & neural splitting",
+      "notes": [
+        "Pulls songs directly from YouTube and splits them into Vocals, Drums, Bass, and Other stems via Cloak Brain.",
+        "New Siri-inspired search UI, right-pane pull status, sidebar library with delete confirmation, and synchronized multi-stem audio waveforms."
+      ]
+    },
+    {
+      "version": "0.1.0-alpha",
+      "date": "2026-12-10",
+      "title": "First look",
+      "notes": ["Encore arrives on Ludo: search any song and play it back instrument by instrument."]
+    }
   ]
 }
