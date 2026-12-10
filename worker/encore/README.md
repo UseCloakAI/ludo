@@ -5,7 +5,7 @@ Type a song, get the most accurate MIDI we can find, play it in the browser with
 Done: backend (this folder, on Ludo's own Worker at `/api/encore`), catalogue entry, install plumbing, placeholder page.
 Next agent: the UI + player in `apps/encore/` (build inside `#app` in `index.html`; keep the loader).
 
-State now: installed from the Store and opened in Ludo, Encore plays the Powered by Cloak intro (`apps/encore/intro.js`, `intro.webm`/`.mp4`, 720p), then the loader, then an empty `#app` (blank `#0B0A09` screen). Store art is a placeholder: `games/encore/icon.svg`, `art.svg`, `wordmark.svg` (games.js `logo`); swap them for real art. Still `draft: true` in games.js (localhost / `?dev` only) until the UI ships.
+State now: installed from the Store and opened in Ludo, Encore plays the Powered by Cloak intro (`apps/encore/intro.js`, `intro.webm`/`.mp4`, 1080p; starts only when Ludo shows the app, via its `#gate` click), then the loader, then an empty `#app` (blank `#0B0A09` screen). Ludo's quick menu works throughout via `src/bridge.js` (keep the import in `index.html`; pause anything playing on `ludo-pause`). Store art is a placeholder: `games/encore/icon.svg`, `art.svg`, `wordmark.svg` (games.js `logo`); swap them for real art. Still `draft: true` in games.js (localhost / `?dev` only) until the UI ships.
 
 ## Where things are
 | What | Where |

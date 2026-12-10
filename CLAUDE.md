@@ -25,6 +25,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
 | `worker/` | The `ludo` Worker, runs only for `/api/*` (static files skip it). `cloak.js` = Cloak gateway for every app/game (`/api/cloak`, app registry + limits; client `src/cloak.js`); `encore/` = Encore backend (`/api/encore`). See `worker/README.md`. Not in `_site` |
+| `src/bridge.js` | Ludo bridge for apps in the game frame: quick menu via ` / Home, hold Create/Share/View, mouse on the left edge; `ludo-pause`/`ludo-resume` events. Apps import `../../src/bridge.js` (games have their own, RLR `lowtide/js/ludo.js`) |
 | `apps/<id>/` | Downloadable apps built in this repo (catalogued in games.js with `kind: 'app'`); each gets its own `ludo.json` at build, versioned by `apps/<id>/releases.json` |
 
 ## Conventions

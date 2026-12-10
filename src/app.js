@@ -1314,9 +1314,10 @@ const QICO = {
 };
 const LUDO_MARK = '<svg viewBox="0 0 100 100" style="width:100%;height:100%;background:#fff;color:#111;padding:14px;box-sizing:border-box"><rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/><path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/></svg>';
 const QFULL = () => ({ label: document.fullscreenElement ? 'Exit Full Screen' : 'Full Screen', icon: 'full', run: () => { (document.fullscreenElement ? document.exitFullscreen() : (goFullscreen(), Promise.resolve())).finally(() => setTimeout(renderQuick, 150)); } });
+const frameNoun = () => { const g = GAMES.find((x) => x.id === frameFor); return g && isApp(g) ? 'App' : 'Game'; };
 const quickItems = () => inGame() ? [
-  { label: 'Return to Game', icon: 'play', run: () => closeQuick() },
-  { label: 'Close Game', icon: 'home', run: () => closeGame() },
+  { label: `Return to ${frameNoun()}`, icon: 'play', run: () => closeQuick() },
+  { label: `Close ${frameNoun()}`, icon: 'home', run: () => closeGame() },
   QFULL(),
 ] : [
   { label: 'Back', icon: 'back', run: () => closeQuick() },
@@ -1330,7 +1331,7 @@ function renderQuick() {
     : `<div class="qk-art">${LUDO_MARK}</div><div><small>Quick Menu</small><b>Ludo</b></div>`;
   quick.el.innerHTML = `<div class="qk-panel"><div class="qk-head">${head}<span class="qk-clock">${$('#clock').textContent}</span></div>
     <div class="qk-btns">${L.map((b, i) => `<button class="qk-btn${i === quick.i ? ' focus' : ''}" data-i="${i}">${QICO[b.icon]}<span>${b.label}</span></button>`).join('')}</div>
-    <p class="qk-keys"><kbd>Esc</kbd> or <kbd>B</kbd> / <kbd>○</kbd> to ${live ? 'return to the game' : 'close'}</p></div>`;
+    <p class="qk-keys"><kbd>Esc</kbd> or <kbd>B</kbd> / <kbd>○</kbd> to ${live ? `return to the ${frameNoun().toLowerCase()}` : 'close'}</p></div>`;
   quick.el.querySelectorAll('.qk-btn').forEach((n) => n.addEventListener('click', () => { quick.i = +n.dataset.i; sfx.select(); quickItems()[quick.i].run(); }));
 }
 function quickKey(k) {
