@@ -11,7 +11,7 @@ import { blobs } from './store.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 3; // bump to invalidate cached searches when the response shape changes
+const VERSION = 4; // bump to invalidate cached searches when the response shape changes
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -77,8 +77,11 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
     emit('identify', 'Having trouble placing that one, searching anyway', { problem: 'ai_plan' });
   } finally { clearTimeout(nag); }
   if (!target || typeof target.title !== 'string' || !target.title.trim()) target = { ...(target || {}), title: String(q).trim() };
-  target.terms = [...new Map([...(target.terms || []).slice(0, 3), target.artist ? `${target.artist} ${target.title}` : target.title]
-    .filter((t) => typeof t === 'string' && t.trim()).map((t) => [norm(t), t.trim()])).values()].slice(0, 3);
+  // the player's own words always go along (the model may rename a song: "roblox xbox theme song" → "Roblox Theme")
+  target.raw = String(q).replace(/\s+/g, ' ').trim().slice(0, 120);
+  target.terms = [...new Map([...(target.terms || []).slice(0, 3), target.artist ? `${target.artist} ${target.title}` : target.title, target.raw.replace(/\b(song|midi|mid)\b/gi, '').replace(/\s+/g, ' ').trim()]
+    .filter((t) => typeof t === 'string' && t.trim()).map((t) => [norm(t), t.trim()])).values()];
+  if (target.terms.length > 4) target.terms.splice(3, target.terms.length - 4);   // keep 3 best + the player's words
   const song = `${target.title}${target.artist ? ` by ${target.artist}` : ''}`;
   emit('search', `Searching for ${song}`, { title: target.title, artist: target.artist || null });
 
@@ -123,7 +126,7 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
 
   if (!cands.length) {
     emit('done', all.length ? `Couldn’t find a version of ${target.title} that’s really it` : `Couldn’t find ${target.title}. Try adding the artist.`, { found: false, problem: all.length ? 'no_match' : 'none_found' });
-    return { query: q, target: (({ _error, urls, ...p }) => p)(target), ai: aiOk, web, results: [], cached: false, at: new Date().toISOString() };
+    return { query: q, target: (({ _error, urls, raw, ...p }) => p)(target), ai: aiOk, web, results: [], cached: false, at: new Date().toISOString() };
   }
 
   emit('prep', 'Prepping song', { versions: cands.length });
@@ -157,7 +160,7 @@ async function search(req, env, ctx, q, limit, emit = () => {}) {
   const ok = await Promise.race([warm, new Promise((r) => setTimeout(() => r(null), 6000))]);
   if (ok && ok.some((x) => !x)) emit('finish', 'One instrument is filling in with a stand-in sound', { problem: 'instrument_missing' });
 
-  const { _error, urls, ...pub } = target;
+  const { _error, urls, raw, ...pub } = target;
   const out = { query: q, target: pub, ai: aiOk, web, results, model: 'smart (Nemotron 3 Ultra via Cloak)', at: new Date().toISOString() };
   ctx.waitUntil(Promise.all([
     env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
