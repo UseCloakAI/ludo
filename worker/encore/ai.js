@@ -1,9 +1,8 @@
-/* Encore's two model calls, through Ludo's Cloak gateway (role "smart" = Nemotron 3 Ultra): plan, then rank. */
+/* Encore's two model calls, through Ludo's Cloak gateway: plan (fast) then rank (smart = Nemotron 3 Ultra). */
 import { cloakChat } from '../cloak.js';
 import { BANKS } from './gm.js';
 
-const ask = async (env, system, user, maxTokens) =>
-  (await cloakChat(env, { app: 'encore', model: 'smart', system, prompt: user, maxTokens, json: true })).json;
+const ask = async (env, o) => (await cloakChat(env, { app: 'encore', json: true, ...o })).json;
 
 const PLAN_SYS = `You identify songs for a MIDI search engine. Reply with ONE JSON object only, no prose:
 {"title":str,"artist":str|null,"year":int|null,"genre":str,"key":str|null,"bpm":int|null,
@@ -12,7 +11,8 @@ const PLAN_SYS = `You identify songs for a MIDI search engine. Reply with ONE JS
  "urls":[str]}                 // direct .mid URLs you are confident exist; [] if unsure. Never invent.
 If the query is vague (mood/genre), pick the single most likely famous piece.`;
 
-export const plan = (env, q) => ask(env, PLAN_SYS, `Query: ${q.slice(0, 200)}`, 600);
+// Identifying the song is easy: the fast model, little thinking, 25 s cap (then we search with the raw query).
+export const plan = (env, q, onActivity) => ask(env, { model: 'fast', effort: 'minimal', timeoutMs: 25000, system: PLAN_SYS, prompt: `Query: ${q.slice(0, 200)}`, maxTokens: 600, onActivity });
 
 const RANK_SYS = `You rank MIDI files for how accurately they reproduce a target song, then pick SoundFont banks.
 Banks: ${Object.entries(BANKS).map(([k, v]) => `${k} (${v})`).join('; ')}.
@@ -22,10 +22,13 @@ Reply with ONE JSON object only:
   "banks":{"<channel>":"<bank>"}}]}   // bank per channel; omit channels that should use FluidR3_GM
 Include every candidate id, best first. Score below 0.3 if it is clearly a different song.`;
 
-export function rank(env, target, cands) {
+// Ranking is the hard part: the smart model (Nemotron 3 Ultra), some thinking, 40 s cap; then the fast model
+// (20 s); then a heuristic.
+export function rank(env, target, cands, fast = false) {
   const brief = cands.map((c) => ({
     id: c.id, name: c.name, from: c.page ? new URL(c.page).hostname : c.source, sec: c.midi.durationSec, bpm: c.midi.bpm, tracks: c.midi.tracks,
     stems: c.midi.stems.map((s) => `${s.channel}:${s.drums ? 'drums' : s.gm}${s.names.length ? `(${s.names[0]})` : ''}x${s.notes}`).join(' '),
   }));
-  return ask(env, RANK_SYS, JSON.stringify({ target, candidates: brief }), 1500);
+  return ask(env, fast ? { model: 'fast', effort: 'minimal', timeoutMs: 20000, system: RANK_SYS, prompt: JSON.stringify({ target, candidates: brief }), maxTokens: 1200 }
+    : { model: 'smart', effort: 'low', timeoutMs: 40000, system: RANK_SYS, prompt: JSON.stringify({ target, candidates: brief }), maxTokens: 1500 });
 }
