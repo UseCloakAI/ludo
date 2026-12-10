@@ -22,7 +22,7 @@ const CATALOGUE = [
   { id: 'encore', kind: 'app', draft: true, title: 'Encore (Alpha)', studio: 'Cloak Studios', genre: 'Music',
     blurb: 'Name any song. Encore finds the most accurate MIDI, matches real instrument sounds, and lets you solo, mute and mix every instrument.',
     hue: [330, 270], url: here('apps/encore/'),
-    icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', fade: '#0B0710', cards: [] },
+    icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },   // placeholder art
 ];
 export const GAMES = CATALOGUE.filter((g) => !g.draft || DEV);
 export const isApp = (g) => g.kind === 'app';
