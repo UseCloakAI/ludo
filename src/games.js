@@ -1,8 +1,10 @@
 // Catalogue of everything the Store sells and installs: games and downloadable apps (`kind: 'app'`), all on the
 // same download / license / update / launch path. Apps show on the Apps tab, games on the Games tab.
 // `hue` drives the ambient background; `url` is where its build (and ludo.json) is hosted; `save` is what
-// cloud saves carry (src/sync.js). `draft: true` = only on localhost or with ?dev (not ready for players).
-const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev');
+// cloud saves carry (src/sync.js). `draft: true` = only on localhost, with ?dev or on the Beta channel (not ready for players).
+import { BETA_HOST, isBeta, onBetaHost } from './channel.js';
+// `beta: { url, mirrors }` = where its beta build is hosted (src/channel.js); apps built here get one automatically.
+const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev') || isBeta() || onBetaHost();
 // Apps built in this repo (apps/<id>/) are hosted by Ludo itself, next to it.
 const here = (path) => new URL(`../${path}`, import.meta.url).href;
 const CATALOGUE = [
@@ -24,6 +26,9 @@ const CATALOGUE = [
     hue: [330, 270], url: here('apps/encore/'),
     icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },   // placeholder art
 ];
+// Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.
+const HERE = new URL('../', import.meta.url).href;
+for (const g of CATALOGUE) if (!g.beta && g.url.startsWith(HERE)) g.beta = { url: new URL(g.url.slice(HERE.length), BETA_HOST).href };
 export const GAMES = CATALOGUE.filter((g) => !g.draft || DEV);
 export const isApp = (g) => g.kind === 'app';
 

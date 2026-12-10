@@ -12,3 +12,6 @@
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
+  # Beta channel: devices on ludo.usecloak.org download the beta build's files from the beta address
+  Access-Control-Allow-Origin: *
+  Access-Control-Expose-Headers: Content-Range, Content-Length, Content-Type

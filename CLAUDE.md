@@ -18,6 +18,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/profile.js`, `src/playtime.js` | Profile page (avatar → Overview stats + recently played / Friends + online / Account options; forms open as the `account.js` card in mode `'page'`). Play time counted by the shell, reported via action `played`; server data via action `profile` (social.ts, table `playtime`, `profiles.last_seen`) |
 | `src/licenses.js` | Game licenses: which games are private (`products`), which the account owns, "Get". Server `supabase/functions/account/store.ts` (actions `catalog`/`license-get`/`deliver`/`license-grant`/`license-revoke`), tables `products`/`licenses`, private bucket `games/<id>/{ludo.json,blobs/<sha>}` filled by the game repo's CI. disk.js `setGate` swaps a game's public host for signed links |
 | `src/sync.js`, `src/savedata.js`, `src/migrate.js` | Cloud saves (slots = Ludo settings + each game's `save` keys in games.js; table `public.saves`, actions `saves`/`save`); `?migrate` save handoff, imported first by app.js |
+| `src/channel.js` | Update channels: Regular (main) and Beta (the `beta` branch, deployed by Workers Builds to its own preview address `BETA_HOST`). Switch in Settings > System > Update Channel, shown with `?dev`. Beta pulls Ludo, in-repo apps and any game with `beta: { url }` in games.js from their beta builds; drafts show. Each beta build is versioned `<release>+beta.<sha>` (tools/build.sh, manifest.py `--channel beta`) |
 | `src/disk.js`, `sw.js` | Offline installs: download a game's `ludo.json` (files + sha256), verify, switch atomically; SW serves from Cache Storage. Downloads: stall timeout, 2 MB ranged chunks, retry with backoff across hosts (`url` + `mirrors` in games.js), resume after reload (`__partial/<id>`), `describe()` turns failures into player text |
 | `src/sfx.js`, `src/ps5audio.js` | UI sounds, synthesized live (no audio files). `ps5audio.js` is a self-contained engine; rarely needs reading |
 | `tools/manifest.py` | Builds Ludo's own `ludo.json` at deploy |
@@ -30,6 +31,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 
 ## Conventions
 - Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
+- Beta first: unreleased work goes to players on the Beta channel by merging its branch into `beta`, never into `main` until it's released. A game repo with a beta build adds `beta: { url, mirrors }` to its games.js entry.
 - Updates are manual only, never automatic (Settings > System > Update Ludo; a game's Update button).
 - Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.
 - Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path `tools/build.sh` copies (`index.html sw.js src brand games apps`).
