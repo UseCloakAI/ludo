@@ -7,6 +7,8 @@
      stays the same and ?dev no longer swaps in main's files (sw.js).
    - Store apps built in this repo (apps/<id>/) come from BETA_HOST too, and any game with `beta: { url, mirrors }`
      in games.js installs that build instead (it skips the license gate: beta builds are public test builds).
+     A game with `beta: { private: true }` keeps its beta build in Ludo's private bucket (games/<id>/beta.json)
+     and comes through private delivery, for testers only (src/licenses.js).
    - Drafts (`draft: true` in games.js) show in the Store, as with ?dev.
    Every beta build has its own version (release + "+beta.<build>"), so each push shows up as an update.
    To put something on Beta: merge its branch into `beta`. Never into main until it's released. */
