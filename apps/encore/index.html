@@ -4,23 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Encore</title>
-<!-- Placeholder shell. The real UI + player replace this file (see worker/encore/README.md). -->
-<style>
-  html, body { margin: 0; height: 100%; background: #0b0710; color: #f3eefa; font: 16px/1.5 system-ui, sans-serif; }
-  main { height: 100%; display: grid; place-content: center; text-align: center; gap: 8px; }
-  h1 { margin: 0; font-size: 56px; letter-spacing: .02em; }
-  p { margin: 0; opacity: .7; }
-</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500&display=swap">
+<link rel="stylesheet" href="loader.css">
 </head>
 <body>
-<main>
-  <h1>Encore</h1>
-  <p>Coming soon.</p>
-  <p id="s"></p>
+<!-- Loading screen (loader.css / loader.js). The app lives in #app and is shown when loader.ready() has been called
+     and the status line has finished. -->
+<div class="loader" id="loader"><div class="now" role="status" aria-live="polite"><span class="now-t" id="loaderText"></span></div></div>
+
+<main id="app" hidden>
+  <!-- UI goes here (see worker/encore/README.md for the API) -->
 </main>
+
 <script type="module">
-  // Smoke test for the backend: same origin as Ludo, so /api is right there.
-  fetch('/api/health').then((r) => r.json()).then((j) => { document.getElementById('s').textContent = j.ok ? 'Backend online' : ''; }).catch(() => {});
+  import { loader } from './loader.js';
+  // Real startup work goes here. For now: make sure the backend answers, then hand over.
+  fetch('/api/health').catch(() => {}).finally(() => loader.ready());
 </script>
 </body>
 </html>
