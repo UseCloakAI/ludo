@@ -6,6 +6,7 @@
       when no server-side GPU splitter is configured or available. */
 
 import { parseMp3, detectStemRole, DEFAULT_SPLIT_STEMS } from './mp3.js';
+import { brainSplitBuffer } from './brain.js';
 import { blobs } from './store.js';
 import { cloakRaw } from '../cloak.js';
 
@@ -161,6 +162,20 @@ export async function splitMp3Stems(env, origin, audioMeta, emit = () => {}) {
   const cached = await env.KV.get(cacheKey, 'json').catch(() => null);
   if (cached && Array.isArray(cached.stems) && cached.stems.length >= 2) {
     return { mode: 'mp3-stems', split: 'server', stems: cached.stems };
+  }
+
+  // 1) Try Cloak Brain PC (home PC running Demucs htdemucs) over Service Binding first
+  if (env.BLINKS) {
+    try {
+      const obj = await blobs(env).get(`audio/${audioMeta.sha256}.mp3`);
+      if (obj?.body) {
+        const brainStems = await brainSplitBuffer(env, obj.body, emit);
+        if (brainStems && brainStems.length >= 2) {
+          await env.KV.put(cacheKey, JSON.stringify({ stems: brainStems }), { expirationTtl: 90 * 86400 }).catch(() => {});
+          return { mode: 'mp3-stems', split: 'brain', stems: brainStems };
+        }
+      }
+    } catch {}
   }
 
   const publicAudioUrl = `${origin.replace(/\/$/, '')}${audioMeta.url}`;

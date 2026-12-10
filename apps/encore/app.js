@@ -704,6 +704,7 @@ function renderTrackHeader(entry, song) {
   const count = song.stems?.length || 0;
   meta.push(`${count} stem${count === 1 ? '' : 's'}`);
   if (song.split === 'source') meta.push('Isolated MP3 stems');
+  else if (song.split === 'brain') meta.push('Neural MP3 stems');
   else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
 
   el.trackMeta.innerHTML = meta

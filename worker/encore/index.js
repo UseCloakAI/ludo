@@ -11,6 +11,7 @@ import {
   archiveStemPacks, webFindStemPacks, loadStemPack,
   archiveMp3s, webFindMp3s, loadMp3, match, artistMatch,
 } from './sources.js';
+import { brainPullAndSplit } from './brain.js';
 import { splitMp3Stems } from './split.js';
 import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
@@ -18,11 +19,29 @@ import { blobs } from './store.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 5; // v5: MP3 stems first, fallback to best-matching MP3 + stem splitting
+const VERSION = 6; // v6: Cloak Brain PC YouTube MP3 pull + Demucs stem split primary, strict web fallback
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
   .slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+
+// Strict guard for non-YouTube fallback candidates so unrelated Archive/web songs never slip through
+function isVerifiedMatch(target, cand) {
+  const hay = cand.kind === 'mp3'
+    ? `${cand.name} ${cand.audio.title || ''} ${cand.audio.artist || ''} ${cand.url || ''}`
+    : `${cand.name} ${cand.page || ''}`;
+  const titleHit = match(target, hay);
+  if (titleHit < 0.6) return false;
+  if (target.artist) {
+    const artHit = artistMatch(target, hay);
+    if (artHit < 0.5) return false;
+  }
+  const sec = cand.kind === 'stem-pack' ? cand.durationSec : cand.audio.durationSec;
+  if (target.durationSec && sec && (sec < target.durationSec * 0.35 || sec > target.durationSec * 2.4)) {
+    return false;
+  }
+  return true;
+}
 
 function heuristic(target, cands) {
   return {
@@ -152,7 +171,30 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
   const song = `${target.title}${target.artist ? ` by ${target.artist}` : ''}`;
   emit('search', `Searching for ${song}`, { title: target.title, artist: target.artist || null });
 
-  /* ---------- Pass 1: Search for pre-separated MP3 stems ---------- */
+  /* ---------- Primary Path: Direct YouTube MP3 pull + Demucs stem split via Cloak Brain PC ---------- */
+  if (env.BLINKS) {
+    const brainResult = await brainPullAndSplit(env, { rawQuery: q, target }, emit).catch(() => null);
+    if (brainResult) {
+      const { _error, urls, ...pub } = target;
+      const out = {
+        version: VERSION,
+        query: q,
+        target: pub,
+        ai: aiOk,
+        results: [brainResult],
+        model: 'smart (Nemotron 3 Ultra via Cloak) + Cloak Brain',
+        at: new Date().toISOString(),
+      };
+      ctx.waitUntil(Promise.all([
+        env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
+        env.KV.put(`encore:song:${brainResult.id}`, JSON.stringify({ ...brainResult, target: pub }), { expirationTtl: 90 * DAY }),
+      ]));
+      emit('done', 'Ready', { found: true });
+      return { ...out, cached: false };
+    }
+  }
+
+  /* ---------- Fallback (Brain PC offline/asleep): Pre-separated web MP3 stems → verified full MP3 ---------- */
   emit('search', 'Looking for isolated stems');
   const [archPacks, webPacks] = await Promise.all([
     archiveStemPacks(env, target).catch(() => []),
@@ -173,11 +215,11 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
         doneFiles++;
         emit('progress', null, { done: doneFiles, total: totalFiles });
       });
-      if (loaded) verifiedPacks.push(loaded);
+      if (loaded && isVerifiedMatch(target, loaded)) verifiedPacks.push(loaded);
     }
   }
 
-  /* ---------- Pass 2: Fallback to best matching full-mix MP3 + stem splitting ---------- */
+  /* ---------- Fallback Pass 2: Verified full-mix MP3 + stem splitting ---------- */
   const verifiedMp3s = [];
   if (!verifiedPacks.length) {
     emit('retry', 'No pre-split stems found, finding the best full track', { problem: 'no_stems' });
@@ -212,7 +254,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
           const cand = audioQueue[cursor++];
           const loaded = await loadMp3(env, cand);
           done++;
-          if (loaded && !shas.has(loaded.audio.sha256) && shas.add(loaded.audio.sha256)) {
+          if (loaded && isVerifiedMatch(target, loaded) && !shas.has(loaded.audio.sha256) && shas.add(loaded.audio.sha256)) {
             verifiedMp3s.push(loaded);
           } else if (!loaded && ++bad === Math.ceil(audioQueue.length / 2)) {
             emit('pull', 'Some sources aren’t answering, trying the rest', { done, total: audioQueue.length, problem: 'sources_failing' });
