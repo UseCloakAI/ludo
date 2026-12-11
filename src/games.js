@@ -22,7 +22,7 @@ const CATALOGUE = [
   // Encore: beta, dev only (?dev) until it's ready for everyone. Keyboard, mouse and phone; no controller support.
   // Brand: brand/encore/ (sheet + assets from tools/encore/).
   { id: 'encore', kind: 'app', draft: true, title: 'Encore (Beta)', studio: 'Cloak Studios', genre: 'Music',
-    blurb: 'Name any song and hear every part. Encore splits it into vocals, drums, bass and the rest, so you can solo, mute and mix each one. Keyboard, mouse and phone.',
+    blurb: 'Search any song and start listening in seconds. Encore finds it, plays it, and lets you pull any part forward when you want to hear more. Keyboard, mouse and phone.',
     hue: [30, 22], url: here('apps/encore/'),
     icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },
 ];

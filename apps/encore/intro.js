@@ -1,5 +1,8 @@
-/* Opening: an input notice (no controllers; keyboard or phone), the "Powered by Cloak" intro, then Encore's own title
-   sting, as one video (input notice 0-4.4 s, Cloak 4.4-11 s, Encore 11-15.4 s; rebuilt by tools/encore/build.sh). Plays once when Encore opens, before the loading screen, with no prompt. Nothing loads while it plays:
+/* Opening: one continuous piece, as one video (tools/encore/opening.py, rebuilt by tools/encore/build.sh): the input
+   notice (keyboard, mouse or phone; no controllers), a breath, Encore's title, Powered by Cloak, then a fade to the
+   loader's colour at TAIL while the last chord rings on. At TAIL the video hides and `played` resolves, so the loader's
+   status line starts under the music's tail; the video element keeps playing (sound only) until it ends.
+   Plays once when Encore opens, before the loading screen, with no prompt. Nothing loads while it plays:
    startup work and the loader wait for `played` (index.html, loader.js).
    Inside Ludo it starts only once Ludo has finished launching and shows the app: Ludo clicks #gate at that moment
    (the same hand-off games use), which also counts as the player's press, so it plays with sound.
@@ -8,22 +11,29 @@
 const v = document.querySelector('#intro');
 const gate = document.querySelector('#gate');
 const hosted = window.parent !== window;
+const TAIL = 12.6;   // s into the video: the picture is done (flat Stage) and the loader takes over; the sound runs to 14.4 s
 
 const shown = new Promise((r) => (hosted && gate ? gate.addEventListener('click', () => r(), { once: true }) : r()));
 
 export const played = new Promise((resolve) => {
   if (!v) return resolve();
-  let over = false, guard = 0;
-  const end = () => { if (over) return; over = true; clearTimeout(guard); v.classList.add('gone'); setTimeout(() => v.remove(), 400); resolve(); };
-  v.addEventListener('ended', end);
-  v.addEventListener('error', end);
-  v.querySelector('source:last-of-type')?.addEventListener('error', end);   // every source failed
-  addEventListener('ludo-pause', () => { if (!over) { v.pause(); clearTimeout(guard); } });
-  addEventListener('ludo-resume', () => { if (!over) { v.play().catch(() => {}); arm(); } });
-  // never hold the app hostage if playback stalls: the video is 15.4 s, allow what's left plus a margin
-  const arm = () => { clearTimeout(guard); guard = setTimeout(end, Math.max(0, (v.duration || 15.4) - v.currentTime) * 1000 + 5000); };
+  let over = false, gone = false, guard = 0;
+  const remove = () => { if (gone) return; gone = true; v.pause(); v.remove(); };
+  // picture done: hide the video and let the loader start; the sound tail plays on under it
+  const end = () => {
+    if (over) return; over = true; clearTimeout(guard); v.classList.add('gone'); resolve();
+    if (v.ended || v.paused || v.error) setTimeout(remove, 400);
+  };
+  v.addEventListener('timeupdate', () => { if (v.currentTime >= TAIL) end(); });
+  v.addEventListener('ended', () => { end(); setTimeout(remove, 400); });
+  v.addEventListener('error', () => { end(); remove(); });
+  v.querySelector('source:last-of-type')?.addEventListener('error', () => { end(); remove(); });   // every source failed
+  addEventListener('ludo-pause', () => { v.pause(); clearTimeout(guard); });
+  addEventListener('ludo-resume', () => { if (gone) return; v.play().catch(() => {}); if (!over) arm(); });
+  // never hold the app hostage if playback stalls: allow what's left of the picture plus a margin
+  const arm = () => { clearTimeout(guard); guard = setTimeout(() => { end(); remove(); }, Math.max(0, TAIL - v.currentTime) * 1000 + 5000); };
   shown.then(() => {
-    v.play().catch(() => { v.muted = true; return v.play(); }).catch(end);   // no autoplay with sound: play muted
+    v.play().catch(() => { v.muted = true; return v.play(); }).catch(() => { end(); remove(); });   // no autoplay with sound: play muted
     arm();
   });
 });

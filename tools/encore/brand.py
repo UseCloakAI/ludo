@@ -1,88 +1,70 @@
-"""Encore brand geometry, shared by the asset generator (assets.py) and the intro renderer (intro.py).
+"""Encore brand geometry, shared by the asset generator (assets.py) and the opening renderer (opening.py).
 
-The mark ("the split e"): a disc of r 40 on Ludo's 100 grid (Ludo's half-disc made whole) sliced into four stems --
-vocals, other, drums, bass, top to bottom. The third stem stops short with a round end, which opens a lowercase e and
-is the stem you pulled out of the song to hear on its own.
+The mark ("the find e"): a lowercase e drawn as a search lens with a play bar through it. The ring is the lens (find
+any song), the bar is the track's timeline and the Limelight dot on it is the playhead (press play). Built on Ludo's
+100 grid: the ring's outer edge is Ludo's r 40 disc, the stroke is 12.
 """
-import math, os, subprocess
+import math, os, re, subprocess
 
 # ---- palette (sRGB) ----
 STAGE = '#0B0A09'      # warm black, every Encore surface starts here
-IVORY = '#EDE8DF'      # type and the mono mark
-LIMELIGHT = '#FFC27A'  # the one lit moment per screen: the soloed stem, the playhead, the intro's spotlight
-STEMS = {              # stem tints, same as the app's FAMILY_COLORS
-    'vocals': '#EDE6DA',
-    'other': '#A3B8A0',
-    'drums': '#D69E82',
-    'bass': '#8DAAB9',
-}
-ORDER = ['vocals', 'other', 'drums', 'bass']   # top to bottom
+IVORY = '#EDE8DF'      # type and the mark
+LIMELIGHT = '#FFC27A'  # the one lit thing per screen: the playhead, what's playing now
+MUTE = '#958F84'       # secondary type
+CORAL = '#E0705A'      # "not this": unsupported input, errors. Never decorative
+CLOAK = '#D44D2A'      # Cloak's own orange, only in "Powered by Cloak"
 
-# ---- mark geometry ----
-R, CX, CY, N, GAP = 40.0, 50.0, 50.0, 4, 6.0
-H = (2 * R - (N - 1) * GAP) / N          # 15.5: each stem's thickness
-OPEN = 2                                  # the stem that stops short (drums): it opens the e
-OPEN_TO = 60.0                            # its right end (rounded)
-
-
-def _xs(y):
-    d = math.sqrt(max(0.0, R * R - (y - CY) ** 2))
-    return CX - d, CX + d
+# ---- mark geometry (100 grid) ----
+CX, CY = 50.0, 50.0
+RING = 34.0            # ring radius to the stroke centre: outer edge 40, like Ludo's disc
+STROKE = 12.0
+END = 302.0            # the ring runs anticlockwise from 3 o'clock (where it meets the bar) round to here: the e's mouth
+BAR = (CX - RING, CX + RING)   # the bar, stroke centre to stroke centre
+HEAD_X = 61.0          # playhead on the bar (a little past halfway: the song is playing)
+HEAD_R = 9.0           # playhead radius (wider than the bar so it reads as a knob)
+KNOCK = 3.0            # clear space around the playhead, cut out of the bar
 
 
-def band_cmds(i, open_to=OPEN_TO, gap=GAP):
-    """Outline of stem i as SVG-style commands: ('M', x, y) ('L', x, y) ('A', r, large, sweep, x, y) ('Z',).
-    A horizontal slice of the disc; the open stem ends in a half-round cap at open_to."""
-    h = (2 * R - (N - 1) * gap) / N
-    ya = CY - R + i * (h + gap); yb = ya + h
-    la, ra = _xs(ya); lb, rb = _xs(yb)
-    c = [('M', la, ya)]
-    if i == OPEN and open_to is not None:
-        r = h / 2
-        c += [('L', open_to - r, ya), ('A', r, 0, 1, open_to - r, yb)]
-    else:
-        c += [('L', ra, ya), ('A', R, 0, 1, rb, yb)]
-    c += [('L', lb, yb), ('A', R, 0, 1, la, ya), ('Z',)]
-    return c
+def pt(a, r=RING):
+    """point on the ring at angle a (degrees, anticlockwise from 3 o'clock, as you see it)"""
+    return CX + r * math.cos(math.radians(a)), CY - r * math.sin(math.radians(a))
 
 
-def band_d(i, **kw):
-    f = lambda v: f'{v:.2f}'.rstrip('0').rstrip('.')
-    out = []
-    for c in band_cmds(i, **kw):
-        if c[0] == 'A':
-            out.append(f'A{f(c[1])} {f(c[1])} 0 {c[2]} {c[3]} {f(c[4])} {f(c[5])}')
-        elif c[0] == 'Z':
-            out.append('Z')
-        else:
-            out.append(f'{c[0]}{f(c[1])} {f(c[2])}')
-    return ''.join(out)
+def ring_d(end=END):
+    x0, y0 = pt(0); x1, y1 = pt(end)
+    large = 1 if end > 180 else 0
+    return f'M{x0:.2f} {y0:.2f}A{RING:g} {RING:g} 0 {large} 0 {x1:.2f} {y1:.2f}'
 
 
-EXTENT = (CX - R, CY - R, CX + R, CY + R)   # visual box of the glyph
+def bar_d():
+    return f'M{BAR[0]:g} {CY:g}H{BAR[1]:g}'
+
+
+EXTENT = (CX - RING - STROKE / 2, CY - RING - STROKE / 2, CX + RING + STROKE / 2, CY + RING + STROKE / 2)
 
 # ---- type ----
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(HERE, '.fonts')   # fetched on first use, not committed
-FONT_URL = 'https://fonts.gstatic.com/s/spacegrotesk/v22/V8mDoQDjQSkFtoMM3T6r8E7mPbF4Cw.woff2'   # Space Grotesk (OFL), variable, latin
 TRACK = -0.035   # wordmark tracking, em (Ludo's "ludo" uses the same)
 WORD_WEIGHT = 600
 
 
-def font(weight=WORD_WEIGHT):
-    """Path to a static Space Grotesk TTF at this weight."""
-    path = os.path.join(FONT_DIR, f'SpaceGrotesk-{weight}.ttf')
+def gfont(family, weight):
+    """Path to a static TTF of a Google Font (OFL) at this weight, fetched once from Google Fonts."""
+    name = family.replace(' ', '')
+    path = os.path.join(FONT_DIR, f'{name}-{weight}.ttf')
     if os.path.exists(path):
         return path
     os.makedirs(FONT_DIR, exist_ok=True)
-    var = os.path.join(FONT_DIR, 'SpaceGrotesk.woff2')
-    if not os.path.exists(var):
-        subprocess.run(['curl', '-sfL', '-o', var, FONT_URL], check=True)
-    from fontTools.ttLib import TTFont
-    from fontTools.varLib import instancer
-    f = TTFont(var); f.flavor = None
-    instancer.instantiateVariableFont(f, {'wght': weight}).save(path)
+    css = subprocess.run(['curl', '-sfL', f'https://fonts.googleapis.com/css2?family={family.replace(" ", "+")}:wght@{weight}'],
+                         check=True, capture_output=True, text=True).stdout
+    url = re.search(r'url\((https://[^)]+\.ttf)\)', css).group(1)   # curl's user agent gets plain TTF, static weight
+    subprocess.run(['curl', '-sfL', '-o', path, url], check=True)
     return path
+
+
+def font(weight=WORD_WEIGHT):
+    return gfont('Space Grotesk', weight)
 
 
 def word_glyphs(text='encore', size=100.0, weight=WORD_WEIGHT, track=TRACK):
@@ -103,7 +85,7 @@ def word_glyphs(text='encore', size=100.0, weight=WORD_WEIGHT, track=TRACK):
     return out, width, os2.sxHeight * k, os2.sCapHeight * k
 
 
-# ---- lockup proportions (assets.py and intro.py share them) ----
-LOCK_MARK = 1.15   # mark height (disc diameter) = 1.15 x the word's cap height
+# ---- lockup proportions (assets.py and opening.py share them) ----
+LOCK_MARK = 1.15   # mark height (ring's outer diameter) = 1.15 x the word's cap height
 LOCK_GAP = 0.32    # gap between mark and word = 0.32 x mark height
-TAGLINE = 'Every song, in layers.'
+TAGLINE = 'Find any song. Press play.'

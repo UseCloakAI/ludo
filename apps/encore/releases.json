@@ -1,17 +1,13 @@
 {
   "name": "Encore",
-  "unreleased": { "notes": [] },
+  "unreleased": {
+    "notes": [
+      "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
+      "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen.",
+      "Encore is a beta in the Ludo Store for keyboard, mouse and phone."
+    ]
+  },
   "releases": [
-    {
-      "version": "0.3.0-beta",
-      "date": "2026-12-10",
-      "title": "New look",
-      "notes": [
-        "Encore has its own brand: the split e, a disc cut into four stems, with warm stage colours.",
-        "A new animated title plays after Powered by Cloak, with its own sound.",
-        "Encore is now a beta in the Ludo Store (dev mode) for keyboard, mouse and phone."
-      ]
-    },
     {
       "version": "0.2.1-alpha",
       "date": "2026-12-10",

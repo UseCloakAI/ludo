@@ -5,7 +5,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap">
 <style>
 /* Encore's identity sheet, a sibling of Ludo's (brand/index.html). Assets are the SVGs next to this file, made by
-   tools/encore/assets.py; the intro is tools/encore/intro.py. */
+   tools/encore/assets.py; the opening is tools/encore/opening.py. */
 :root{--stage:#0B0A09;--ivory:#EDE8DF;--lime:#FFC27A;--mute:#958F84;--line:rgba(255,249,238,.09);--panel:#13110F}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--stage);color:var(--ivory);font:16px/1.55 "Space Grotesk",system-ui,sans-serif;overflow-x:clip}
@@ -34,20 +34,22 @@ ul{margin:8px 0 0;padding-left:18px;color:#B9B2A6}li{margin:4px 0}
 .dd .yes{border-color:rgba(163,184,160,.4)}.dd .no{border-color:rgba(214,158,130,.4)}
 .dd small{display:block;color:var(--mute);font-size:12px;letter-spacing:.1em;text-transform:uppercase;margin-bottom:6px}
 code{font:13px ui-monospace,monospace;color:var(--lime)}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:10px;margin-top:18px}
+.steps div{border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:14px;color:#B9B2A6}.steps b{display:block;color:var(--ivory);font-weight:600}
 </style></head><body>
 
 <section class="band hero">
  <img class="lock" src="lockup.svg" alt="encore">
- <p>Every song, in layers.</p>
+ <p>Find any song. Press play.</p>
 </section>
 
 <section class="band">
  <h2>The mark</h2>
- <h1>The split e</h1>
- <p>A disc cut into four stems: vocals, other, drums, bass. The drums stem stops short with a round end, which opens a lowercase e and is the part you pulled out of the song to hear on its own. It is Ludo's half-disc made whole, on Ludo's 100 grid (r 40, stems 15.5 thick, 6 apart), so it sits next to the Ludo mark as family, not as a guest.</p>
+ <h1>The find e</h1>
+ <p>A lowercase e drawn as a search lens with a play bar through it. The ring is the lens: find any song. The bar is the track, and the Limelight dot on it is the playhead: press play and you're listening. It's drawn on Ludo's 100 grid (outer edge r 40, stroke 12, playhead r 9 with 3 of clear space), so it sits next to the Ludo mark as family.</p>
  <div class="grid">
-  <div class="tile"><div class="art dk"><img src="glyph-color.svg" width="150" alt=""></div><b>Colour mark</b><span>Each stem in its own tint. App icon, Store, the intro.</span></div>
-  <div class="tile"><div class="art dk"><img src="glyph.svg" width="150" alt=""></div><b>Mono mark, ivory</b><span>UI, small sizes, anywhere colour would compete.</span></div>
+  <div class="tile"><div class="art dk"><img src="glyph-color.svg" width="150" alt=""></div><b>Colour mark</b><span>Ivory e, Limelight playhead. App icon, Store, the opening.</span></div>
+  <div class="tile"><div class="art dk"><img src="glyph.svg" width="150" alt=""></div><b>Mono mark, ivory</b><span>Small sizes and anywhere colour would compete. The cut around the playhead keeps it readable in one colour.</span></div>
   <div class="tile"><div class="art lt"><img src="mark-light.svg" width="150" alt=""></div><b>Mono mark, stage</b><span>On light surfaces: docs, press.</span></div>
  </div>
 </section>
@@ -55,7 +57,7 @@ code{font:13px ui-monospace,monospace;color:var(--lime)}
 <section class="band">
  <h2>Lockups</h2>
  <div class="grid">
-  <div class="tile"><div class="art dk"><img src="lockup.svg" width="280" alt="encore"></div><b>Lockup, dark</b><span>Primary. Disc = 1.15 x cap height, centred on the x-height; gap = 0.32 x disc.</span></div>
+  <div class="tile"><div class="art dk"><img src="lockup.svg" width="280" alt="encore"></div><b>Lockup, dark</b><span>Primary. Mark = 1.15 x cap height, centred on the x-height; gap = 0.32 x mark.</span></div>
   <div class="tile"><div class="art lt"><img src="lockup-ink.svg" width="280" alt="encore"></div><b>Lockup, light</b><span>Light pages and print.</span></div>
   <div class="tile"><div class="art dk"><img src="wordmark.svg" width="260" alt="encore"></div><b>Wordmark</b><span>Lowercase, like ludo. Space Grotesk 600, tracking -0.035 em, drawn as outlines.</span></div>
   <div class="tile"><div class="art lt"><div class="icons">
@@ -67,64 +69,69 @@ code{font:13px ui-monospace,monospace;color:var(--lime)}
 <section class="band">
  <h2>Colour</h2>
  <h1>Stage first</h1>
- <p>Every Encore screen starts on warm black, like a stage before the lights. Ivory carries type and the mark. Limelight is the one lit thing per screen: the stem you soloed, the playhead, the intro's spotlight. The four stem tints are muted on purpose so a whole mix of them reads calm.</p>
+ <p>Every Encore screen starts on warm black, like a room before the music starts. Ivory carries type and the mark. Limelight is the one lit thing per screen: what's playing now, the playhead, the opening's light. Coral only ever means "not this": unsupported input and errors.</p>
  <div class="tile" style="margin-top:24px"><div class="sw">
   <div><i style="background:#0B0A09;border-bottom:1px solid var(--line)"></i><p>Stage<small>#0B0A09</small></p></div>
   <div><i style="background:#EDE8DF"></i><p>Ivory<small>#EDE8DF</small></p></div>
   <div><i style="background:#FFC27A"></i><p>Limelight<small>#FFC27A</small></p></div>
   <div><i style="background:#958F84"></i><p>Hush<small>#958F84 · secondary text</small></p></div>
-  <div><i style="background:#EDE6DA"></i><p>Vocals<small>#EDE6DA</small></p></div>
-  <div><i style="background:#A3B8A0"></i><p>Other<small>#A3B8A0</small></p></div>
-  <div><i style="background:#D69E82"></i><p>Drums<small>#D69E82</small></p></div>
-  <div><i style="background:#8DAAB9"></i><p>Bass<small>#8DAAB9</small></p></div>
+  <div><i style="background:#E0705A"></i><p>Coral<small>#E0705A · "not this"</small></p></div>
+  <div><i style="background:#D44D2A"></i><p>Cloak<small>#D44D2A · Powered by Cloak only</small></p></div>
  </div></div>
 </section>
 
 <section class="band type">
  <h2>Type</h2>
- <div class="big">Hear every part.</div>
+ <div class="big">Find it. Play it.</div>
  <div class="row" style="margin-top:18px"><span style="font-weight:600">Space Grotesk 600 · titles, wordmark</span><span style="font-weight:500">500 · UI, status lines</span><span style="font-weight:400">400 · body</span></div>
- <p style="margin-top:14px">One family, already the app's. Tight tracking on big type (-0.02 to -0.035 em), none on small. Sentence case everywhere; the wordmark is the only lowercase-only word.</p>
+ <p style="margin-top:14px">One family, already the app's. Tight tracking on big type (-0.02 to -0.035 em), none on small. Sentence case everywhere; the wordmark is the only lowercase-only word. Cloak's own wordmark keeps its own type in "Powered by Cloak".</p>
 </section>
 
 <section class="band">
  <h2>Iconography</h2>
  <div class="grid">
   <div class="tile"><div class="art dk"><svg width="220" viewBox="0 0 132 30" fill="none" stroke="#EDE8DF" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
-   <path d="M6.3 7.4c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8z" fill="#EDE8DF" stroke="none" transform="translate(0 2.5)"/>
-   <path d="M42.5 8.5H35.2a3.2 3.2 0 0 0-3.2 3.2v.8M40.5 6.5l2.2 2-2.2 2M33.5 19.5h7.3a3.2 3.2 0 0 0 3.2-3.2v-.8M35.5 21.5l-2.2-2 2.2-2"/>
-   <path d="M60 15h11M65.5 9.5v11" />
-   <path d="M88 12v6h3.2l4.3 3.5v-13L91.2 12H88zM98.5 11.5a3.5 3.5 0 0 1 0 5" />
-   <rect x="112" y="8" width="3" height="14" rx="1.5" fill="#EDE8DF" stroke="none"/><rect x="118" y="11" width="3" height="8" rx="1.5" fill="#FFC27A" stroke="none"/><rect x="124" y="6" width="3" height="18" rx="1.5" fill="#EDE8DF" stroke="none"/>
-  </svg></div><b>Line icons</b><span>20 px grid, 1.7 stroke, round caps and joins. Filled only for play and stems.</span></div>
-  <div class="tile"><div class="art dk"><svg width="220" viewBox="0 0 220 80">
-   <rect x="10" y="12" width="200" height="12" rx="6" fill="#EDE6DA"/><rect x="10" y="34" width="200" height="12" rx="6" fill="#A3B8A0" opacity=".35"/><rect x="10" y="56" width="120" height="12" rx="6" fill="#FFC27A"/>
-  </svg></div><b>Stems are pills</b><span>Any stem, lane or level is a round-ended bar. Muted stems drop to 35 %. The soloed one goes Limelight.</span></div>
+   <circle cx="10" cy="14" r="6"/><path d="M14.5 18.5 19 23"/>
+   <path d="M38.3 9.9c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8z" fill="#EDE8DF" stroke="none"/>
+   <path d="M64 15h18"/><circle cx="76" cy="15" r="3" fill="#FFC27A" stroke="none"/>
+   <path d="M98 12v6h3.2l4.3 3.5v-13L101.2 12H98zM108.5 11.5a3.5 3.5 0 0 1 0 5"/>
+   <rect x="118" y="8" width="3" height="14" rx="1.5" fill="#EDE8DF" stroke="none"/><rect x="124" y="11" width="3" height="8" rx="1.5" fill="#FFC27A" stroke="none"/>
+  </svg></div><b>Line icons</b><span>20 px grid, 1.7 stroke, round caps and joins. Search, play, the timeline, volume, levels. Filled only for play and the playhead.</span></div>
+  <div class="tile"><div class="art dk"><svg width="220" viewBox="0 0 220 60">
+   <rect x="10" y="26" width="200" height="8" rx="4" fill="#EDE8DF" opacity=".25"/><rect x="10" y="26" width="128" height="8" rx="4" fill="#EDE8DF"/><circle cx="138" cy="30" r="10" fill="#FFC27A"/>
+  </svg></div><b>The playhead is the hero</b><span>Timelines are round-ended bars: played part in ivory, the rest at 25 %. The playhead is the one Limelight dot on screen.</span></div>
  </div>
 </section>
 
 <section class="band">
  <h2>Motion</h2>
- <h1>The intro</h1>
- <p>Plays once when Encore opens, after the input notice and "Powered by Cloak". The stems fly in one by one, bass, drums, other, vocals, each landing on its own part of the music. The disc closes around them, the drums stem pulls back in Limelight to open the e, a chord blooms, and the lockup settles. Pre-rendered with its sound (<code>tools/encore/intro.py</code>), so a Chromebook and an iPhone get the same frames.</p>
- <div class="tile" style="margin-top:24px"><video src="../../apps/encore/intro.mp4#t=11" controls playsinline preload="metadata"></video>
-  <span>Timing: stems land 0.55 / 0.72 / 0.89 / 1.06 s, disc closes 1.22 s, pull 1.72 s, lockup 2.0 s, word 2.26 s, tagline 2.78 s, out 3.78 to 4.32 s. Easing: expo out for arrivals, back out (1.1 to 1.6) for anything that lands.</span></div>
+ <h1>The opening</h1>
+ <p>One continuous piece on one stage, with one score, so it plays as a single moment instead of three intros in a row. Pre-rendered with its sound (<code>tools/encore/opening.py</code>), so a Chromebook and an iPhone get the same frames.</p>
+ <div class="steps">
+  <div><b>0 to 4.2 s · The notice</b>Play with a keyboard, mouse or phone. Each icon lands on a marimba note; the controller is struck through.</div>
+  <div><b>4.2 to 5 s · A breath</b>Just the stage and the strings, while a cymbal draws in.</div>
+  <div><b>5 to 8.8 s · Encore</b>The playhead appears, the bar draws under it, the lens sweeps round on a harp run and the e blooms.</div>
+  <div><b>8.8 to 12.6 s · Powered by Cloak</b>The playhead lifts out of the lockup and lands as Cloak's face; CL and AK slide out from behind it.</div>
+  <div><b>12.6 s on · The loader</b>The picture has faded to Stage; the last chord rings on under "Loading Encore".</div>
+ </div>
+ <div class="tile" style="margin-top:20px"><video src="../../apps/encore/intro.mp4" controls playsinline preload="metadata"></video>
+  <span>Scored with real recorded instruments (marimba, vibraphone, Rhodes, piano, harp, strings, celesta) in A major. Easing: expo out for arrivals, back out for anything that lands, quint in-out for anything that travels.</span></div>
  <ul>
   <li>Things land, they don't fade in. A small overshoot, then still.</li>
-  <li>Light means sound: a stem flashes only when its part starts.</li>
-  <li>One lit moment at a time, same as the colour rule.</li>
+  <li>Every move has a note, and every note has a move.</li>
+  <li>One lit thing at a time, same as the colour rule.</li>
  </ul>
 </section>
 
 <section class="band">
  <h2>Voice</h2>
- <h1>Backstage, not the billboard</h1>
- <p>Encore talks like the friend at the sound desk: warm, plain, a little proud of the mix. Short sentences in present tense. It names the song and the part, never the technology.</p>
+ <h1>The friend who always knows the song</h1>
+ <p>Encore talks like a friend passing you the aux: warm, plain, quick. Short sentences in present tense. It names the song and the artist, never the technology.</p>
  <div class="dd" style="margin-top:20px">
-  <div class="yes"><small>Say</small>Finding the stems for "Dreams"…</div><div class="no"><small>Not</small>Running neural source separation…</div>
-  <div class="yes"><small>Say</small>Only the drums now.</div><div class="no"><small>Not</small>Solo mode enabled for track 3.</div>
+  <div class="yes"><small>Say</small>Finding "Dreams"…</div><div class="no"><small>Not</small>Querying audio sources…</div>
+  <div class="yes"><small>Say</small>Playing Dreams by Fleetwood Mac.</div><div class="no"><small>Not</small>Playback initialized.</div>
   <div class="yes"><small>Say</small>Couldn't find this one. Try the artist's name too.</div><div class="no"><small>Not</small>Error: no results (404).</div>
-  <div class="yes"><small>Say</small>Every song, in layers.</div><div class="no"><small>Not</small>The ultimate AI music experience!</div>
+  <div class="yes"><small>Say</small>Find any song. Press play.</div><div class="no"><small>Not</small>The ultimate AI music experience!</div>
  </div>
  <ul style="margin-top:18px">
   <li>Name it Encore in sentences, encore only in the wordmark.</li>
