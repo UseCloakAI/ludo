@@ -9,7 +9,8 @@ const firstArtist = (a) => fold(String(a || '').split(/\s*(?:&|,|\bx\b|\bfeat\.?
 // a release whose name says it isn't the original recording
 const NOT_ORIGINAL = /\b(covers?|karaoke|tribute|originally performed|in the style of|instrumental|live|remix|sped up|slowed|acoustic|demo|lullaby|piano version|made famous)\b/i;
 
-const titleOk = (want, got) => { const a = fold(want), b = fold(got); return Boolean(a) && (a === b || b.startsWith(`${a} `)); };
+const titleOk = (want, got) => { const a = fold(want), b = fold(got);
+  return Boolean(a) && (a === b || b.startsWith(`${a} `) || a.replace(/ /g, '') === b.replace(/ /g, '')); };
 const artistOk = (want, got) => { const a = firstArtist(want); return !a || fold(got).includes(a); };
 
 // MusicBrainz asks every client to name itself; Apple refuses some requests that carry no user agent
@@ -43,6 +44,14 @@ async function fromMusicBrainz(title, artist, asked) {
     && (asked || !NOT_ORIGINAL.test(`${r.title} ${r.disambiguation || ''}`)));
   return hit && { title: hit.title, artist: name(hit), album: hit.releases?.[0]?.title || null,
     durationSec: Math.round(hit.length / 1000), via: 'MusicBrainz' };
+}
+
+// LRCLIB lists each recording with its length: the last place to learn how long the song is
+async function fromLrclib(title, artist) {
+  const r = await getJson(`https://lrclib.net/api/search?${new URLSearchParams({ track_name: title, artist_name: firstArtist(artist) })}`);
+  const hit = (Array.isArray(r) ? r : []).find((x) => x.duration && fold(x.trackName).replace(/ /g, '') === fold(title).replace(/ /g, '')
+    && artistOk(artist, x.artistName) && !NOT_ORIGINAL.test(`${x.trackName} ${x.albumName || ''}`));
+  return hit && { title, artist, album: hit.albumName || null, durationSec: Math.round(hit.duration), via: 'LRCLIB' };
 }
 
 const songOf = (r, via = 'iTunes') => ({ title: r.trackName, artist: r.artistName, album: r.collectionName || null,
@@ -113,23 +122,36 @@ function pickTyped(q, planArtist, asked, entries) {
     if (!asked && NOT_ORIGINAL.test(`${r.title} ${r.album || ''} ${r.artist}`)) continue;
     const t = fold(r.title), a = firstArtist(r.artist), full = String(r.title).toLowerCase();
     if (!t || !a) continue;
-    const id = `${full}|${a}`;
-    if (seen.has(id)) { seen.get(id).votes += e.votes; continue; }
+    // one song however a page spaces it ("4ME4ME", "4 Me 4 Me"): its votes add up, and the spelling most pages
+    // use wins (ties go to the spaced one), so the same search names the song the same way every time
+    const id = `${full.replace(/[^a-z0-9()[\]]+/g, '')}|${a.replace(/ /g, '')}`;
+    if (seen.has(id)) {
+      const c = seen.get(id);
+      c.votes += e.votes;
+      c.spell.set(r.title, (c.spell.get(r.title) || 0) + e.votes);
+      continue;
+    }
     const version = wantVer.every((v) => `${full} ${String(r.album || '').toLowerCase()}`.includes(v));
     const level = artistLevel(words, a);
     let rest = level === 2 ? ` ${typed} `.replace(` ${a} `, ' ').trim()
       : level === 1 ? ` ${typed} `.replace(` ${a.split(' ')[0]} `, ' ').trim() : typed;
     rest = rest.split(' ').filter((w) => !verWords.has(w)).join(' ');   // "positions remix" -> "positions"
-    const exact = t === rest;                                      // the title is all they typed (besides the artist)
+    // the title is all they typed (besides the artist); spacing aside, so "4me 4me" is "4ME4ME" but never "4 Me"
+    const exact = t === rest || t.replace(/ /g, '') === rest.replace(/ /g, '');
     // the title is in what they typed, and is most of it unless they typed the artist too
     const inTyped = has(words, t) && (level > 0 || t.split(' ').length * 2 >= qLen - verWords.size);
     if (!exact && !inTyped) continue;
     const planned = Boolean(planArtist) && artistOk(planArtist, r.artist);
-    const c = { song: r, order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
+    const c = { song: r, spell: new Map([[r.title, e.votes]]), order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
     seen.set(id, c);
     cands.push(c);
   }
   if (!cands.length) return null;
+  for (const c of cands) {
+    if (c.spell.size < 2) continue;
+    const [title] = [...c.spell].sort((x, y) => y[1] - x[1] || y[0].split(' ').length - x[0].split(' ').length || (x[0] < y[0] ? -1 : 1))[0];
+    c.song = { ...c.song, title };
+  }
   cands.sort((x, y) => y.version - x.version || y.level - x.level || y.exact - x.exact
     || y.planned - x.planned || y.votes - x.votes || x.order - y.order);
   const top = cands[0];
@@ -182,7 +204,8 @@ async function fromWeb(env, q, planTitle, planArtist, asked) {
   if (!top || top.choices) return top;
   // its length: the catalogues, now asked for the exact title and artist the web named
   const listed = (await fromMusicBrainz(top.title, top.artist, true).catch(() => null))
-    || (await fromItunes(top.title, top.artist, true).catch(() => null));
+    || (await fromItunes(top.title, top.artist, true).catch(() => null))
+    || (await fromLrclib(top.title, top.artist).catch(() => null));
   return { ...top, album: listed?.album || null, durationSec: listed?.durationSec || null };
 }
 
