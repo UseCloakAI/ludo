@@ -967,7 +967,9 @@ body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touc
 }
 
 /* Apps and windowed games: the frame stays inside the safe areas (an iframe can't read the notch insets itself) */
-.gameframe.inset { top: env(safe-area-inset-top); right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left); width: auto; height: auto; }
+.gameframe.inset { top: env(safe-area-inset-top); right: env(safe-area-inset-right); bottom: env(safe-area-inset-bottom); left: env(safe-area-inset-left);
+  /* an iframe is a replaced element: width/height auto would fall back to 300x150, not stretch between the insets */
+  width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right)); height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
 
 /* ---------- Phone layout (body.phone, set in app.js for touch screens under 600 px wide or 500 px tall) ----------
    No TV layout on a phone: every menu is a plain stack that scrolls under a finger (pscroll.js steps aside),
