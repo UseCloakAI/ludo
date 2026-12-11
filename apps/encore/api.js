@@ -8,14 +8,38 @@ const CACHE_NAME = 'encore-media-v1';
  * Calls onStatus(statusEvent) for each live status/progress update.
  * Resolves with the final search result payload.
  */
-export async function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
-  const res = await fetch('/api/encore/search', {
+export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
+  return postStream('/api/encore/search', { q: query, limit, stream: true }, { signal, onStatus });
+}
+
+/**
+ * Splits a song into stems (POST /api/encore/split, SSE), only when the player's Separate button asks.
+ * Resolves { mode, split, stems }: stems with urls when the server split it, url-less ones for the browser splitter.
+ */
+export function splitSong(sha256, { signal, onStatus } = {}) {
+  return postStream('/api/encore/split', { sha256, stream: true }, { signal, onStatus });
+}
+
+/** Lyrics for a song (POST /api/encore/lyrics): { found, synced, source, duration, lines: [{ t, text, words? }] }. */
+export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
+  const res = await fetch('/api/encore/lyrics', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title, artist, durationSec }),
+    signal,
+  });
+  if (!res.ok) throw new Error(res.status === 429 ? 'Too many requests right now. Try again in a moment.' : 'Couldn’t reach Encore.');
+  return res.json();
+}
+
+async function postStream(url, body, { signal, onStatus } = {}) {
+  const res = await fetch(url, {
     method: 'POST',
     headers: {
       'content-type': 'application/json',
       accept: 'text/event-stream',
     },
-    body: JSON.stringify({ q: query, limit, stream: true }),
+    body: JSON.stringify(body),
     signal,
   });
 
