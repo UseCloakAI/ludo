@@ -5,6 +5,7 @@
       "Songs play whole first. Press Separate stems in the player to split them into vocals, drums, bass and the rest, without stopping the music.",
       "New Lyrics button: lyrics found online, shown big and timed to the song, the current line filling word by word. Tap a line to jump there.",
       "Lyrics show only for the original recording, not for multitracks, demos, remixes, live takes or music-video cuts. Ready-timed lyrics are used only when their length matches the song within 2 seconds; otherwise the lines are timed to the vocals.",
+      "Search finds the song you typed: the exact title beats a similar one, the song shows its real title and artist, and when a few songs share a name you pick which one.",
       "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
       "Uses much less memory on phones when splitting a song.",
       "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
