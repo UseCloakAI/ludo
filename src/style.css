@@ -308,9 +308,10 @@ body.mouse .pk.focus:not(:hover) { background: none; }
 .dlg-menu { position: absolute; min-width: calc(26 * var(--u)); padding: calc(.45 * var(--u)) 0; border-radius: calc(.65 * var(--u));
   background: rgba(44, 50, 62, .92); backdrop-filter: blur(26px);
   border: 1px solid rgba(255,255,255,.14); box-shadow: 0 calc(1.6 * var(--u)) calc(3.6 * var(--u)) rgba(0,0,0,.6);
-  opacity: 0; transform: translateY(calc(-.5 * var(--u))); transition: opacity .16s ease, transform .2s var(--ease); font-weight: 300; }
+  opacity: 0; transform: translateY(calc(-.6 * var(--u))) scale(.96); transition: opacity .16s ease, transform .22s var(--ease); font-weight: 300; }
+.dlg-menu.up { transform: translateY(calc(.6 * var(--u))) scale(.96); }   /* opened above the button: rises out of it */
 .lite .dlg-menu { backdrop-filter: none; background: linear-gradient(180deg, #4b5362 0%, #3a404d 100%); }
-#dialog.on .dlg-menu.in { opacity: 1; transform: none; }   /* tied to #dialog.on, so closing hides it */
+#dialog.on .dlg-menu.in, #dialog.on .dlg-menu.up.in { opacity: 1; transform: none; }   /* tied to #dialog.on, so closing hides it */
 .dlg-menu small { display: block; padding: calc(.9 * var(--u)) calc(2 * var(--u)) calc(.6 * var(--u)); color: rgba(255,255,255,.68); font-size: max(12px, calc(1.25 * var(--u))); white-space: nowrap; }
 #dialog .dlg-menu .btn.pk { display: flex; width: calc(100% - .9 * var(--u)); height: auto; min-width: 0; border-radius: calc(.45 * var(--u)); padding: calc(1.05 * var(--u)) calc(2 * var(--u)) calc(1.05 * var(--u)) calc(1.6 * var(--u));
   background: none; backdrop-filter: none; color: #fff; text-align: left; font-weight: 300; box-shadow: none; transform: none; }

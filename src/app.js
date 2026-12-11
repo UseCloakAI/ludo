@@ -787,6 +787,8 @@ function dialog({ title, text, list, buttons, anchor }) {
     const left = Math.min(r.left, innerWidth - m.offsetWidth - 16), below = r.bottom + g + m.offsetHeight < innerHeight - 16;
     m.style.left = Math.max(16, left) + 'px';
     m.style.top = (below ? r.bottom + g : Math.max(16, r.top - g - m.offsetHeight)) + 'px';
+    m.classList.toggle('up', !below);              // grows out of the button: down from under it, or up from above it
+    m.style.transformOrigin = `${Math.max(0, Math.min(m.offsetWidth, r.left + r.width / 2 - Math.max(16, left)))}px ${below ? '0' : '100%'}`;
     dlg.el.classList.add('on'); requestAnimationFrame(() => m.classList.add('in')); moved = true; paintFocus();
     return;
   }
@@ -1206,7 +1208,9 @@ const fsRetry = () => { if (fsGame?.retry && state.screen === 'game') goFullscre
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
 const FIELD_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'Escape']);   // in a text field, everything else is typing
 addEventListener('keydown', (e) => {
-  if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) setMouse(false);
+  // a key press means keys are driving, except a shortcut (Cmd/Ctrl/Alt + key, like a screenshot) or typing in a field
+  if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey
+    && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && !FIELD_KEYS.has(e.key))) setMouse(false);
   if (e.target && e.target.tagName === 'INPUT' && !FIELD_KEYS.has(e.key)) return;
   if (e.isComposing) return;
   if (e.repeat && (quick.open || state.screen === 'game') && QUICK_KEYS.has(e.key)) return e.preventDefault();   // holding ` must not toggle the quick menu
