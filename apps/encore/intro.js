@@ -16,8 +16,21 @@ const TAIL = 12.6;   // s into the video: the picture is done (flat Stage) and t
 
 const shown = new Promise((r) => (hosted && gate ? gate.addEventListener('click', () => r(), { once: true }) : r()));
 
+/* The opening plays on the first open, and again on the first open after AWAY or more without Encore.
+   Any other open skips it: the loader starts as soon as Encore is shown. */
+const SEEN_KEY = 'encore.lastOpen';
+const AWAY = 14 * 24 * 3600 * 1000;   // two weeks
+const playIntro = (() => {
+  try {
+    const last = +localStorage.getItem(SEEN_KEY) || 0;
+    localStorage.setItem(SEEN_KEY, String(Date.now()));
+    return !last || Date.now() - last >= AWAY;
+  } catch { return true; }
+})();
+
 export const played = new Promise((resolve) => {
   if (!v) return resolve();
+  if (!playIntro) { v.pause(); v.remove(); shown.then(resolve); return; }
   let over = false, gone = false, guard = 0;
   const remove = () => { if (gone) return; gone = true; v.pause(); v.remove(); };
   // picture done: hide the video and let the loader start; the sound tail plays on under it

@@ -4,10 +4,11 @@
     "notes": [
       "Songs play whole first. Press Separate stems in the player to split them into vocals, drums, bass and the rest, without stopping the music.",
       "New Lyrics button: lyrics found online, shown big and timed to the song, the current line filling word by word. Tap a line to jump there.",
+      "Lyrics show only for the original recording, not for multitracks, demos, remixes, live takes or music-video cuts.",
       "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
       "Uses much less memory on phones when splitting a song.",
       "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
-      "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen.",
+      "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen. It plays on your first open, and again after two weeks away.",
       "Encore is a beta in the Ludo Store for keyboard, mouse and phone."
     ]
   },
