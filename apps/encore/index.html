@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Encore</title>
-<meta name="description" content="Search any song and explore every instrument stem with live multi-track playback and scrubbing.">
+<meta name="description" content="Search any song and start listening in seconds.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230B0A09'/%3E%3Cg transform='translate(15.00 15.00) scale(0.7)'%3E%3Cmask id='k4' maskUnits='userSpaceOnUse' x='0' y='0' width='100' height='100'%3E%3Crect width='100' height='100' fill='%23fff'/%3E%3Ccircle cx='61' cy='50' r='12'/%3E%3C/mask%3E%3Cg mask='url(%23k4)'%3E%3Cpath fill='none' stroke='%23EDE8DF' stroke-width='12' stroke-linecap='round' d='M84.00 50.00A34 34 0 1 0 68.02 78.83'/%3E%3Cpath fill='none' stroke='%23EDE8DF' stroke-width='12' d='M16 50H84'/%3E%3C/g%3E%3Ccircle cx='61' cy='50' r='9' fill='%23FFC27A'/%3E%3C/g%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -40,7 +40,7 @@
     </div>
 
     <div class="sidebar-section">
-      <span class="sidebar-label">Pulled songs</span>
+      <span class="sidebar-label">Your songs</span>
       <span class="sidebar-count" id="libraryCount">0</span>
     </div>
 
@@ -178,7 +178,7 @@
       <div class="stems-section">
         <div class="stems-head">
           <span class="stems-heading">Stems</span>
-          <span class="stems-hint">Click or drag any lane to scrub</span>
+          <span class="stems-hint"><span class="hint-mouse">Click or drag any lane to scrub</span><span class="hint-touch">Tap or drag any lane to scrub</span></span>
         </div>
         <div class="stems-list" id="stemsList"></div>
       </div>
@@ -186,7 +186,7 @@
 
     <!-- Calm fallback when workspace is open with no active song selected -->
     <div class="stage-empty" id="stageEmpty" hidden>
-      <p class="stage-empty-text">Choose a song from the sidebar or search above.</p>
+      <p class="stage-empty-text">Pick a song from your library or search above.</p>
       <p class="stage-empty-inputs">Encore works with a keyboard, a mouse or your phone. Controllers aren’t supported.</p>
     </div>
   </section>
