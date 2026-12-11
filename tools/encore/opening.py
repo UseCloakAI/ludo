@@ -44,6 +44,8 @@ LAND = 9.45                           # the playhead lands as Cloak's face
 SPLIT = (9.52, 10.15)                 # CL and AK slide out from behind it
 POWERED = 9.9
 BLINK = 10.75
+BLINK_LVL = 0.3                             # the blink's peak over the mastered score
+BLINK2 = BLINK + 0.28                       # Cloak Studios' blink: one, then a quicker second
 HAPPY = 11.35
 FADE = (12.0, 12.6)                   # picture fades to the loader's colour (Stage)
 TAIL = 12.6                           # apps/encore/intro.js hands over to the loader here; the score rings on
@@ -124,7 +126,7 @@ SG5, SG6, SYNE = font(500), font(600), gfont('Syne', 800)
 
 # ---------------- 1. the notice ----------------
 HEAD_SIZE = 46
-HEADING = 'Play with a keyboard, mouse or phone'
+HEADING = 'Use with a keyboard, mouse or phone'
 HEAD_L, _hw = letters(HEADING, HEAD_SIZE, 0, 0, SG6, -0.01)
 HDG_X = CXs - _hw / 2; HDG_Y = CYs - 150
 HEAD_L, _ = letters(HEADING, HEAD_SIZE, HDG_X, HDG_Y, SG6, -0.01)
@@ -357,7 +359,7 @@ def draw_dot(c, t, x, y, r, rgb, glow=0.35, a=1.0):
 
 # ---------------- 3. Powered by Cloak ----------------
 CL_SIZE = 210
-O_R = cap_h(SYNE, CL_SIZE) * 0.62          # the face: a touch taller than the caps, like the Cloak wordmark
+O_R = cap_h(SYNE, CL_SIZE) * 0.565         # the face with its ivory outline stands a touch taller than the caps, like the Cloak Studios lockup
 _cl_w = text_w('CL', CL_SIZE, SYNE, -0.01); _ak_w = text_w('AK', CL_SIZE, SYNE, -0.01)
 O_GAP = CL_SIZE * 0.05
 _total = _cl_w + O_GAP + 2 * O_R + O_GAP + _ak_w
@@ -399,6 +401,19 @@ def dot_flight(t):
     return x, y, r, smooth(lin(t, C0 + 0.3, LAND - 0.05))
 
 
+def lids(t, s, dur):
+    """Vela Keys intro.js blink(): scaleY 1 -> .1 (35%) -> .1 (50%) -> 1, ease-in-out per segment"""
+    q = (t - s) / dur
+    if q <= 0 or q >= 1:
+        return 1.0
+    io = lambda u: u * u * (3 - 2 * u)
+    if q < 0.35:
+        return 1 - 0.9 * io(q / 0.35)
+    if q < 0.5:
+        return 0.1
+    return 0.1 + 0.9 * io((q - 0.5) / 0.5)
+
+
 def draw_cloak(c, t):
     if t < C0:
         return
@@ -438,21 +453,20 @@ def draw_cloak(c, t):
         c.drawCircle(0, 0, r, skia.Paint(AntiAlias=True, Color4f=col(rgb, a * (1 - morph))))
     if morph > 0:
         c.drawPath(blob(r), skia.Paint(AntiAlias=True, Color4f=col(rgb, a * morph)))
-    # eyes: open on landing, blink, then smile (^ ^)
+    # the outline from the Cloak Studios lockup: ivory, 3.6 on the 40 grid
+    if morph > 0:
+        c.drawPath(blob(r), skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=3.6 * r / 16.5,
+                                       StrokeJoin=skia.Paint.kRound_Join, Color4f=col(C_IVORY, a * morph)))
+    # eyes: open on landing, then the Cloak Studios blink (lids to 10% at 35%, held to 50%, ease-in-out), twice
     eo = back_out(lin(t, LAND + 0.08, LAND + 0.4), 2)
     if eo > 0:
         ek = r / 16.5
-        blink = 1 - 0.9 * max(0.0, 1 - abs(t - BLINK - 0.07) / 0.07)
-        hp = smooth(lin(t, HAPPY, HAPPY + 0.18))
+        lid = min(lids(t, BLINK, 0.19), lids(t, BLINK2, 0.15))
         ink = skia.Paint(AntiAlias=True, Color4f=col(C_INK, a))
+        c.save(); c.translate(0, -1 * ek); c.scale(1, max(0.01, eo * lid))
         for ex in (-5.8, 5.8):
-            if hp < 1:
-                c.save(); c.translate(ex * ek, -1 * ek); c.scale(1, max(0.01, eo * blink * (1 - hp)))
-                c.drawOval(skia.Rect(-2.5 * ek, -3.6 * ek, 2.5 * ek, 3.6 * ek), ink); c.restore()
-            if hp > 0:
-                arc = skia.Path(); arc.moveTo((ex - 2.9) * ek, 0.2 * ek); arc.quadTo(ex * ek, -4.6 * ek, (ex + 2.9) * ek, 0.2 * ek)
-                c.drawPath(arc, skia.Paint(AntiAlias=True, Style=skia.Paint.kStroke_Style, StrokeWidth=2.3 * ek,
-                                           StrokeCap=skia.Paint.kRound_Cap, Color4f=col(C_INK, a * hp)))
+            c.drawOval(skia.Rect((ex - 2.5) * ek, -3.6 * ek, (ex + 2.5) * ek, 3.6 * ek), ink)
+        c.restore()
     c.restore()
 
 
@@ -522,7 +536,7 @@ def frame_rgb(t, n=1, shutter=0.5 / FPS, grain_seed=0):
 def busy(t):
     """motion-blur subframes: more where things move fast"""
     fast = any(i - 0.25 < t < i + 0.45 for i in ICON) or STRIKE < t < STRIKE + 0.4 or DOT - 0.05 < t < SLIDE + 0.6 \
-        or LETTER0 < t < LETTER0 + 0.6 or C0 < t < SPLIT[1] or BLINK < t < BLINK + 0.2
+        or LETTER0 < t < LETTER0 + 0.6 or C0 < t < SPLIT[1] or BLINK < t < BLINK2 + 0.2
     if t > FADE[1]:
         return 1
     return 8 if fast else 2
@@ -591,8 +605,7 @@ def score():
     add(LAND, 9, None, 36, 80, 0.3)
     add(LAND + 0.06, 2, MARIMBA, 76, 66, 0.6); add(LAND + 0.2, 2, MARIMBA, 81, 72, 0.8)    # the face says hi
     add(SPLIT[0] + 0.02, 9, None, 82, 40, 0.3)                # shaker as the letters slide
-    add(BLINK, 9, None, 76, 34, 0.2)                          # wood block tick on the blink
-    add(HAPPY, 8, CELESTA, 85, 52, 1.6); add(HAPPY + 0.12, 8, CELESTA, 88, 56, 1.8)
+    # the blink itself is the Vela Keys sound, ported from its audio.js (blink_sfx), not MIDI
     for note in (57, 64, 69, 73):                             # the last chord, left to ring under the loader
         add(HAPPY + 0.5, 4, EP, note, 44, 2.6)
     return n
@@ -658,6 +671,75 @@ def rev_cymbal():
     return a, pk / SR
 
 
+# ---------------- the blink, as Vela Keys plays it ----------------
+# A straight port of red-light-riviera lowtide/js/audio.js sfx.blink and its "glass" space:
+# a soft felt tick as the lids close, and a water-drop note as they open, D6 then A6.
+def _perc(n, at, a, peak, d):
+    """WebAudio perc(): exponential ramp 0.0001 -> peak over a, then -> 0.0001 over d"""
+    t = np.arange(n) / SR - at
+    up = 0.0001 * (peak / 0.0001) ** np.clip(t / a, 0, 1)
+    dn = peak * (0.0001 / peak) ** np.clip((t - a) / d, 0, 1)
+    e = np.where(t < a, up, dn)
+    e[t < 0] = 0
+    e[t > a + d] = 0
+    return e.astype(np.float32)
+
+
+def _glass_ir(sec=3.0, shape=2.6, pre=0.014, damp=9500):
+    """audio.js impulse(): damped noise with a falling cutoff, plus nine early reflections"""
+    rng = np.random.default_rng(31)
+    n = int(SR * sec); p0 = int(SR * pre); ir = np.zeros((n, 2), np.float32)
+    for ch in range(2):
+        x = np.arange(n - p0) / (n - p0)
+        fc = damp * (1 - 0.88 * x); al = np.exp(-2 * np.pi * fc / SR)
+        src = (rng.uniform(-1, 1, n - p0) * (1 - x) ** shape) * (1 - al)
+        lp = 0.0; out = np.empty(n - p0, np.float32)
+        for i in range(n - p0):
+            lp = src[i] + al[i] * lp; out[i] = lp
+        ir[p0:, ch] = out
+        for e in range(9):
+            at = int(SR * (pre + 0.003 + rng.uniform() * 0.045))
+            ir[at, ch] += (1 if rng.uniform() < 0.5 else -1) * (0.6 - e * 0.05)
+    return ir / np.sqrt((ir ** 2).sum() / 2)        # the convolver's own normalization, roughly
+
+
+def blink_sfx(n, t, ms, note, v):
+    """dry, wet: mono dry voices (centre) and the bus sent into glass"""
+    from scipy.signal import butter, sosfilt
+    shut, opn = t + ms * 0.0003, t + ms * 0.0006
+    T = np.arange(n) / SR
+    rng = np.random.default_rng(int(note))
+    kg = _perc(n, shut, 0.0008, 0.09 * v, 0.02)
+    k = sosfilt(butter(1, [1500 / 1.4 ** 0.5 / 1.2, 1500 * 1.4 ** 0.5 * 1.2], 'bp', fs=SR, output='sos'),
+                rng.uniform(-1, 1, n).astype(np.float32)) * kg
+    # sine 430 -> 300 Hz over 30 ms (exponential), from the shut
+    tt = np.clip(T - shut, 0, None)
+    f1 = 430 * (300 / 430) ** np.clip(tt / 0.03, 0, 1)
+    ph1 = 2 * np.pi * np.cumsum(f1) / SR
+    kt = np.sin(ph1) * _perc(n, shut, 0.001, 0.05 * v, 0.03)
+    # the drop: sine from 0.7 f up to f in 28 ms, and a faint 2.01 f partial
+    f = 440 * 2 ** ((note - 69) / 12)
+    to = np.clip(T - opn, 0, None)
+    fo = f * 0.7 * (1 / 0.7) ** np.clip(to / 0.028, 0, 1)
+    o = np.sin(2 * np.pi * np.cumsum(fo) / SR) * _perc(n, opn, 0.001, 0.095 * v, 0.17)
+    o2 = np.sin(2 * np.pi * f * 2.01 * to) * _perc(n, opn, 0.001, 0.016 * v, 0.05)
+    dry = (k + kt + o + o2).astype(np.float32)
+    wet = (k * 0.2 + o * 0.55).astype(np.float32)
+    return dry, wet
+
+
+def blink_track(n):
+    from scipy.signal import fftconvolve
+    dry = np.zeros(n, np.float32); wet = np.zeros(n, np.float32)
+    for t, ms, note, v in ((BLINK, 190, 86, 1.0), (BLINK2, 150, 93, 0.8)):   # D6, then A6, as in Vela Keys
+        d, w = blink_sfx(n, t, ms, note, v); dry += d; wet += w
+    ir = _glass_ir()
+    out = np.repeat(dry[:, None], 2, 1)
+    for ch in range(2):
+        out[:, ch] += 0.55 * fftconvolve(wet, ir[:, ch])[:n]
+    return out
+
+
 def opening_audio():
     from scipy.signal import butter, sosfilt
     n = int(DUR * SR)
@@ -677,6 +759,10 @@ def opening_audio():
     tail = np.arange(n) / SR
     buf *= np.clip((DUR - tail) / 1.2, 0, 1)[:, None] ** 2   # the last chord fades out under the loader
     buf *= 10 ** (-3 / 20) / max(1e-6, np.abs(buf).max())
+    # the Cloak Studios blink on top of the mastered score, at the level it has against the Vela intro
+    bl = blink_track(n)
+    buf += bl * (BLINK_LVL / max(1e-6, np.abs(bl).max()))
+    buf *= min(1.0, 10 ** (-1 / 20) / max(1e-6, np.abs(buf).max()))
     return buf
 
 

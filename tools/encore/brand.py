@@ -12,7 +12,7 @@ IVORY = '#EDE8DF'      # type and the mark
 LIMELIGHT = '#FFC27A'  # the one lit thing per screen: the playhead, what's playing now
 MUTE = '#958F84'       # secondary type
 CORAL = '#E0705A'      # "not this": unsupported input, errors. Never decorative
-CLOAK = '#D44D2A'      # Cloak's own orange, only in "Powered by Cloak"
+CLOAK = '#E5603E'      # Cloak's orb orange (the Cloak Studios lockup), only in "Powered by Cloak"
 
 # ---- mark geometry (100 grid) ----
 CX, CY = 50.0, 50.0
