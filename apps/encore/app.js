@@ -971,8 +971,8 @@ async function showLyricsFor(entry) {
       lyrics.set(timed);
       lyrics.update(player.getCurrentTime(), { instant: true });
     }
-  } catch {
-    if (still()) { lyricsFor = null; lyrics.message('Couldn’t load lyrics right now.'); }
+  } catch (e) {
+    if (still()) { lyricsFor = null; lyrics.message('Couldn’t load lyrics right now. Tap Lyrics to try again.', false, e?.detail || e?.message || ''); }
   }
 }
 
