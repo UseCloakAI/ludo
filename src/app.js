@@ -737,6 +737,7 @@ const ctxBase = {
   settingsCatalog: () => settings.catalog(),
   fullscreen: (v) => v ? goFullscreen() : document.fullscreenElement && document.exitFullscreen(),
   updateLudo: () => updateLudo(),
+  autoUpdate: () => autoUpdate({ check: true }),
   applyChannel: () => applyChannel(),
   releaseNotes: (id, m) => releaseNotes(id, m),
   account: () => openAccount(),
@@ -874,7 +875,7 @@ function lightboxKey(k) {
   return true;
 }
 
-async function download(g) {
+async function download(g, { auto } = {}) {   // auto: a background update, which fails quietly and tries again later
   if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to download.'); }
   if (lic.gated(g.id) && !lic.owns(g.id)) return getGame(g);
   const upd = !!disk.installed(g.id);
@@ -887,6 +888,7 @@ async function download(g) {
   }
   catch (e) {
     if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
+    else if (auto) console.warn(`Ludo: automatic update of ${g.id}`, e);
     else {   // say which file failed and why, never just hang or shrug
       sfx.error(); console.warn(e);
       const d = disk.describe(g.id, e);
@@ -955,7 +957,8 @@ function applyPrefs() {
 applyPrefs();
 
 // After the boot animation: make sure Ludo itself is on this computer (first visit), then look for updates.
-// Looking never installs anything; it only lights the Settings badge and the Update buttons.
+// With Automatic Updates on they install in the background (autoUpdate); off, looking only lights the Settings
+// badge and the Update buttons.
 async function afterBoot() {
   lastRow = items().map((x) => x.id).join();
   await diskReady;
@@ -971,8 +974,38 @@ async function afterBoot() {
   await lic.load();                                  // which games need a license, and which this account has
   await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check));
   refresh();
-  // Updates waiting: a notice for each, a press away from installing (Ludo: Settings › System › Update Ludo)
-  setTimeout(() => { updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
+  // Updates waiting: installed in the background, or with Automatic Updates off a notice for each, a press away
+  // from installing (Ludo: Settings › System › Update Ludo)
+  setTimeout(() => { if (autoOn()) return autoUpdate(); updateReady('ludo'); GAMES.forEach((g) => updateReady(g.id)); }, fresh ? 2600 : 0);
+  autoTimer ||= setInterval(() => autoUpdate({ check: true }), AUTO_EVERY);
+}
+/* ---------- Automatic updates ----------
+   On by default (Settings › System › Automatic Updates). Ludo checks at start and every 30 minutes and installs
+   what it finds in the background: games and apps that aren't open (the tile shows Updating, then the release
+   notes notice), and Ludo itself, which switches in on the next start, or now from the notice's Restart.
+   Nothing downloads while a game or app is up, so play stays smooth; it waits for the player to come home. */
+const AUTO_EVERY = 30 * 60e3;
+const autoOn = () => prefs.autoUpdate !== false;
+let autoBusy = false, autoTimer = 0, ludoNoted = null;
+async function autoUpdate({ check } = {}) {
+  if (!autoOn() || autoBusy || !disk.supported || !disk.online() || state.screen === 'game') return;
+  autoBusy = true;
+  try {
+    if (check) { await Promise.all(['ludo', ...GAMES.map((g) => g.id)].map(disk.check)); refresh(); }
+    for (const g of GAMES) {
+      if (state.screen === 'game' || !autoOn()) return;
+      if (disk.hasUpdate(g.id) && !disk.job(g.id) && frameFor !== g.id && !(lic.gated(g.id) && !lic.owns(g.id))) await download(g, { auto: true });
+    }
+    if (state.screen === 'game' || !autoOn() || !disk.hasUpdate('ludo') || disk.job('ludo')) return;
+    const v = disk.remote('ludo').version;
+    try { await disk.install('ludo', { quiet: true }); }
+    catch (e) { return console.warn('Ludo: automatic update', e); }   // tried again on the next check
+    refresh();
+    if (ludoNoted !== v) {
+      ludoNoted = v;
+      notify({ title: 'System update installed', icon: 'update', text: `Ludo ${v} starts next time you open Ludo`, action: 'to restart now', open: () => { if (dlg.open) closeDialog(); restart(); } });
+    }
+  } finally { autoBusy = false; }
 }
 GAMES.forEach((g) => disk.setBase(g.id, g.url, g.mirrors));
 // Beta channel (src/channel.js): Ludo, its apps and games with a beta build come from their beta builds
@@ -1499,6 +1532,7 @@ function closeGame() {
     if (document.pointerLockElement) document.exitPointerLock();
     state.screen = 'home'; screens.home.classList.add('on'); wake();
     lastRow = ''; refresh(); select(state.sel, true); paintFocus();
+    setTimeout(() => autoUpdate(), 4000);   // updates that waited for the game to close
     window.focus();
     setTimeout(() => f.classList.remove('on'), 150);
   }, 700);

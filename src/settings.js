@@ -93,9 +93,10 @@ export function createSettings(ctx) {
         { label: 'Offline Play', sub: 'Ludo and every installed game run with no connection. You need one to download games and updates.', value: () => disk.installed('ludo') ? 'Ready' : 'Not Ready' },
       ] }] },
     { name: 'System', icon: 'system', desc: 'System software, date and time, Ludo information', sections: [
-      { name: 'System Software', desc: 'Ludo never updates on its own. Check for and install new versions here when you’re ready.', rows: [
+      { name: 'System Software', desc: 'Ludo, games and apps update on their own in the background. Turn that off to install new versions yourself.', rows: [
         { label: 'Update Ludo', sub: 'Download and install the latest version of Ludo.', value: ludoStatus, run: updateLudo, hot: () => disk.hasUpdate('ludo') },
-        { label: 'Check for Updates', sub: 'Updates are never installed on their own. You choose when.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
+        { label: 'Automatic Updates', sub: 'Download and install updates for Ludo, games and apps in the background, never while you’re playing.', toggle: () => prefs.autoUpdate !== false, set: (v) => { prefs.autoUpdate = v; if (v) ctx.autoUpdate?.(); } },
+        { label: 'Check for Updates', sub: 'Look for new versions of Ludo, games and apps now.', value: () => '', run: async () => { S.checking = true; render(); await Promise.all(['ludo', ...games.map((g) => g.id)].map(disk.check)); S.checking = false; render(); ctx.refresh(); toast(disk.hasUpdate('ludo') || games.some((g) => disk.hasUpdate(g.id)) ? 'Updates are available' : 'Everything is up to date'); } },
         ...(canSwitch() ? [{ label: 'Update Channel', sub: 'Beta gets unreleased features that need testing, before everyone else. Regular is the version every player has.',
           options: [['regular', 'Regular'], ['beta', 'Beta']], choice: () => channel(), set: (v) => switchChannel(v) }] : []),
         { label: 'Installed Version', value: () => disk.installed('ludo')?.version || 'Web' },
