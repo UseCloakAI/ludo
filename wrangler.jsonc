@@ -11,7 +11,17 @@
     "services": [
       { "binding": "CLOAK", "service": "cloak-api" },
       { "binding": "BLINKS", "service": "cloak-blinks-api" }
-    ]
+    ],
+    // Same public values as production (vars below). Ludo Live needs LUDO_SUPABASE_* to check a player's account.
+    "vars": {
+      "CLOAK_API_BASE": "https://api.usecloak.org/v1",
+      "EXTRA_ORIGINS": "https://usecloakai.github.io,https://ludo.usecloak.org",
+      "SF_BASE": "https://gleitz.github.io/midi-js-soundfonts",
+      "LUDO_SUPABASE_URL": "https://ueveeulategzpqgluvam.supabase.co",
+      "LUDO_SUPABASE_KEY": "sb_publishable_xnjptYKJu0rBW3cgoACOUw_c78IGA27"
+    },
+    // Encore's cache, shared with production (keys prefixed by app).
+    "kv_namespaces": [{ "binding": "KV", "id": "15abca57ceec420682a0acc1ae2de987" }]
   },
   "observability": { "enabled": true },
   "vars": {
