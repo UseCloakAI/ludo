@@ -15,9 +15,12 @@
     // ludo.usecloak.org is here for the Beta channel: beta apps installed there call the beta build's /api.
     "EXTRA_ORIGINS": "https://usecloakai.github.io,https://ludo.usecloak.org",
     // Encore's SoundFont source (pulled through Cloak's /v1/raw like every other Encore download)
-    "SF_BASE": "https://gleitz.github.io/midi-js-soundfonts"
+    "SF_BASE": "https://gleitz.github.io/midi-js-soundfonts",
+    // Ludo's own Supabase (publishable values): Ludo Live checks a player's account with them (worker/live.js)
+    "LUDO_SUPABASE_URL": "https://ueveeulategzpqgluvam.supabase.co",
+    "LUDO_SUPABASE_KEY": "sb_publishable_xnjptYKJu0rBW3cgoACOUw_c78IGA27"
   },
-  // Same-account service bindings: no public hop, zero secrets in repo.
+  // Same-account service bindings: no public hop, zero secrets in repo. BLINKS also carries Ludo Live to Cloak Brain.
   "services": [
     { "binding": "CLOAK", "service": "cloak-api" },
     { "binding": "BLINKS", "service": "cloak-blinks-api" }

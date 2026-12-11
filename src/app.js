@@ -1501,6 +1501,12 @@ addEventListener('message', (e) => {
   if (!gframe || e.source !== gframe.contentWindow || !e.data) return;
   if (e.data.ludo === 'quick') openQuick();
   else if (e.data.ludo === 'quit') closeGame();
+  // Ludo Live (src/live.js) asks for the player's session to open its socket. Same-origin frames only.
+  else if (e.data.ludo === 'live-token' && e.origin === location.origin) {
+    const reply = (token) => { try { gframe && gframe.contentWindow.postMessage({ ludo: 'live-token', id: e.data.id, token }, location.origin); } catch (x) {} };
+    if (!account.signedIn) reply(null);
+    else account.accessToken().then(reply, () => reply(null));
+  }
 });
 
 /* ---------- Straight to the home screen ----------
