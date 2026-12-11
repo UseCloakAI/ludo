@@ -2086,19 +2086,24 @@ button, input {
   );
   -webkit-background-clip: text;
   background-clip: text;
-  filter: drop-shadow(0 0 calc(16px * var(--lyr-glow, 0.28)) rgba(255, 248, 236, calc(0.32 * var(--lyr-glow, 0.28))));
+  -webkit-text-stroke: var(--lyr-stroke-w, 0px) var(--lyr-stroke-color, transparent);
+  paint-order: stroke fill;
+  filter: var(--lyr-filter-shadow, none);
 }
 
 /* Line-by-line granularity in Long List: crisp full-line highlight */
 .lyr-stage[data-granularity="line"] .lyr-line.is-on {
   color: var(--lyr-color, #F2EDE4);
-  text-shadow: 0 2px calc(24px * var(--lyr-glow, 0.28)) rgba(255, 248, 236, calc(0.38 * var(--lyr-glow, 0.28)));
+  -webkit-text-stroke: var(--lyr-stroke-w, 0px) var(--lyr-stroke-color, transparent);
+  paint-order: stroke fill;
+  text-shadow: var(--lyr-text-shadow, none);
 }
 .lyr-stage[data-granularity="line"] .lyr-line.is-on .lyr-w {
   color: var(--lyr-color, #F2EDE4);
   background: none;
   -webkit-background-clip: border-box;
   background-clip: border-box;
+  -webkit-text-stroke: 0;
   filter: none;
 }
 
@@ -2143,6 +2148,9 @@ button, input {
   cursor: default;
   color: rgba(242, 237, 228, 0.68);
   transform: none;
+  -webkit-text-stroke: var(--lyr-stroke-w, 0px) var(--lyr-stroke-color, transparent);
+  paint-order: stroke fill;
+  text-shadow: var(--lyr-text-shadow, none);
 }
 .lyr-line.is-static.is-blank { height: 0.8em; }
 @media (hover: hover) {
@@ -2179,9 +2187,10 @@ button, input {
   color: var(--lyr-color, #F2EDE4);
   font-weight: var(--lyr-weight, 700);
   line-height: 1.12;
-  text-shadow:
-    0 2px 18px rgba(0, 0, 0, 0.36),
-    0 0 calc(26px * var(--lyr-glow, 0.28)) rgba(255, 248, 236, calc(0.42 * var(--lyr-glow, 0.28)));
+  -webkit-text-stroke: var(--lyr-stroke-w, 0px) var(--lyr-stroke-color, transparent);
+  paint-order: stroke fill;
+  text-shadow: var(--lyr-text-shadow, none);
+  filter: drop-shadow(0 0 calc(20px * var(--lyr-glow, 0.28) * var(--lyr-vocal, 0)) rgba(255, 248, 236, calc(0.45 * var(--lyr-glow, 0.28) * var(--lyr-vocal, 0))));
 }
 
 /* Shared transition system for dynamic kinetic items */
@@ -2306,6 +2315,8 @@ button, input {
 .lyr-ticker-w {
   display: inline-block;
   color: var(--lyr-color, #F2EDE4);
+  -webkit-text-stroke: var(--lyr-stroke-w, 0px) var(--lyr-stroke-color, transparent);
+  paint-order: stroke fill;
   opacity: 0.16;
   transform: translateY(10px) scale(0.95);
   transition: opacity 260ms ease, transform 320ms var(--ease-out-expo), filter 260ms ease;
@@ -2315,7 +2326,7 @@ button, input {
 .lyr-ticker-w.is-now {
   opacity: 1;
   transform: translateY(-2px) scale(1.06);
-  text-shadow: 0 0 calc(24px * var(--lyr-glow, 0.28)) rgba(255, 248, 236, calc(0.45 * var(--lyr-glow, 0.28)));
+  text-shadow: var(--lyr-text-shadow, none);
 }
 .lyr-ticker-w.is-past { opacity: 0.36; }
 
@@ -2789,13 +2800,13 @@ button, input {
 }
 .viz-notch {
   position: absolute;
-  left: 36.84%; /* exact 100% mark inside [65..160] */
+  left: 31.71%; /* exact 100% mark inside [35..240] */
   top: 50%;
   width: 2px;
   height: 9px;
   transform: translate(-50%, -50%);
   border-radius: 1px;
-  background: rgba(255, 250, 242, 0.34);
+  background: rgba(255, 250, 242, 0.36);
   pointer-events: none;
 }
 .viz-scale-ends {
@@ -2804,6 +2815,39 @@ button, input {
   font-size: 0.66rem;
   color: rgba(242, 237, 228, 0.36);
   margin-top: -2px;
+}
+
+/* Live Bass / Vocals / Highs micro-meter */
+.viz-band-meter {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+  margin-top: 2px;
+}
+.viz-band-pill {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.64rem;
+  color: rgba(242, 237, 228, 0.44);
+  letter-spacing: 0.02em;
+}
+.viz-band-bar {
+  display: block;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 250, 242, 0.09);
+  overflow: hidden;
+}
+.viz-band-bar b {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: rgba(242, 237, 228, 0.78);
+  transform-origin: left center;
+  transform: scaleX(0);
+  will-change: transform;
 }
 
 /* Text color swatch row */
@@ -2841,42 +2885,62 @@ button, input {
   pointer-events: none;
 }
 
-/* iOS / macOS Pill Toggle Switch */
-.viz-toggle-row {
+/* Grouped Typography Subsections (Drop Shadow & Stroke) */
+.viz-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 11px 11px;
+  border-radius: 12px;
+  background: rgba(255, 250, 242, 0.032);
+  border: 1px solid rgba(255, 250, 242, 0.07);
+}
+.viz-group-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-top: 2px;
+  gap: 8px;
 }
-.viz-switch {
+.viz-group-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: rgba(242, 237, 228, 0.84);
+  letter-spacing: 0.01em;
+}
+.viz-mini-color {
   position: relative;
-  width: 38px;
-  height: 22px;
-  padding: 0;
-  border: 1px solid rgba(255, 250, 242, 0.12);
-  border-radius: 999px;
-  background: rgba(255, 250, 242, 0.10);
-  cursor: pointer;
-  transition: background 200ms ease, border-color 200ms ease;
-}
-.viz-switch-knob {
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
-  background: #F2EDE4;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.viz-mini-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 250, 242, 0.30);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition: transform 240ms cubic-bezier(0.22, 1.12, 0.36, 1);
+  transition: transform 150ms var(--ease-out-expo);
 }
-.viz-switch.is-on {
-  background: rgba(242, 237, 228, 0.86);
-  border-color: rgba(255, 255, 255, 0.35);
+.viz-mini-color:hover .viz-mini-swatch {
+  transform: scale(1.1);
 }
-.viz-switch.is-on .viz-switch-knob {
-  background: #14120F;
-  transform: translateX(16px);
+.viz-shadow-details {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: opacity 180ms ease;
+}
+.viz-shadow-details.is-muted {
+  opacity: 0.36;
+  pointer-events: none;
+}
+.viz-xy-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
 }
 
 /* Sticky Menu Footer */

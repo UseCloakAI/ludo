@@ -4,14 +4,14 @@ const STORE_KEY = 'encore_viz_v1';
 
 export const DEFAULT_VIZ_CONFIG = Object.freeze({
   // Background
-  bgStyle: 'orbs',          // 'orbs' | 'bars' | 'gradient' | 'aura' | 'wave' | 'rings' | 'mesh' | 'solid'
+  bgStyle: 'orbs',          // 'orbs' | 'spectrogram' | 'bars' | 'gradient' | 'aura' | 'wave' | 'rings' | 'mesh' | 'solid'
   colorMode: 'album',       // 'album' | 'preset' | 'custom'
   colorPreset: 'amber',     // key in COLOR_PALETTES
   colors: ['#C26D4A', '#3B5683', '#7E4773'],
   bgMotion: 1.0,            // 0 .. 2
-  bgReactivity: 0.75,       // 0 .. 1.5
+  bgReactivity: 0.85,       // 0 .. 1.5
   bgDim: 0.24,              // 0 .. 0.72
-  bgGrain: true,
+  bgNoise: 0.28,            // 0 .. 1 (analog film noise intensity)
 
   // Lyrics layout & motion
   layout: 'list',           // 'list' | 'scattered' | 'falling' | 'spotlight' | 'ticker' | 'echo'
@@ -21,22 +21,34 @@ export const DEFAULT_VIZ_CONFIG = Object.freeze({
 
   // Typography
   font: 'space-grotesk',
-  stretch: 1.0,             // 0.65 .. 1.60 (single compress ↔ stretch slider)
+  stretch: 1.0,             // 0.35 .. 2.40 (wide compress ↔ stretch range!)
   fontSize: 1.0,            // 0.75 .. 1.45
   letterSpacing: 0,         // -0.04 .. 0.14 (em)
   textCase: 'normal',       // 'normal' | 'upper' | 'lower'
   textColor: '#F2EDE4',
   textGlow: 0.28,           // 0 .. 1
+
+  // Drop shadow
+  shadowOpacity: 0.42,      // 0 .. 1
+  shadowBlur: 16,           // 0 .. 48 (px)
+  shadowX: 0,               // -24 .. 24 (px)
+  shadowY: 4,               // -24 .. 24 (px)
+  shadowColor: '#000000',
+
+  // Stroke (outline)
+  strokeWidth: 0,           // 0 .. 5 (px)
+  strokeColor: '#0B0A09',
 });
 
 export const BG_STYLES = [
-  { id: 'orbs', label: 'Glowing Orbs', desc: 'Fluid Apple Music-style ambient mesh' },
-  { id: 'aura', label: 'Album Aura', desc: 'Softly drifting blurred cover art' },
-  { id: 'bars', label: 'Audio Bars', desc: 'Live frequency spectrum bars' },
-  { id: 'gradient', label: 'Shifting Gradient', desc: 'Slow chromatic drift' },
-  { id: 'wave', label: 'Silk Ribbon', desc: 'Flowing soundwave ribbons' },
-  { id: 'rings', label: 'Sonic Ripples', desc: 'Beat-reactive expanding rings' },
-  { id: 'mesh', label: 'Aurora Veil', desc: 'Luminous vertical light curtains' },
+  { id: 'orbs', label: 'Glowing Orbs', desc: 'Apple Music orbs split by bass, vocals & highs' },
+  { id: 'spectrogram', label: 'Spectrogram', desc: 'Live frequency waterfall split by bass, vocals & highs' },
+  { id: 'aura', label: 'Album Aura', desc: 'Softly drifting cover art reactive to bass & vocals' },
+  { id: 'bars', label: 'Audio Bars', desc: '64-band log spectrogram analyzer' },
+  { id: 'gradient', label: 'Shifting Gradient', desc: 'Chromatic drift pulsing with bass & vocals' },
+  { id: 'wave', label: 'Silk Ribbon', desc: 'Separate bass, vocal & treble ribbons' },
+  { id: 'rings', label: 'Sonic Ripples', desc: 'Kick rings, vocal core glow & hi-hat shimmer' },
+  { id: 'mesh', label: 'Aurora Veil', desc: 'Three band-driven vertical light curtains' },
   { id: 'solid', label: 'Solid Color', desc: 'Clean studio backdrop' },
 ];
 
@@ -97,45 +109,60 @@ export const QUICK_PRESETS = [
     id: 'apple',
     label: 'Apple Music',
     patch: {
-      bgStyle: 'orbs', colorMode: 'album', bgMotion: 1.0, bgReactivity: 0.75, bgDim: 0.24, bgGrain: true,
+      bgStyle: 'orbs', colorMode: 'album', bgMotion: 1.0, bgReactivity: 0.85, bgDim: 0.24, bgNoise: 0.28,
       layout: 'list', granularity: 'word', transition: 'fade', align: 'left',
       font: 'space-grotesk', stretch: 1.0, fontSize: 1.0, letterSpacing: 0, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.28,
+      shadowOpacity: 0.42, shadowBlur: 16, shadowX: 0, shadowY: 4, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
+    },
+  },
+  {
+    id: 'spec',
+    label: 'Spectrogram',
+    patch: {
+      bgStyle: 'spectrogram', colorMode: 'album', bgMotion: 1.0, bgReactivity: 1.1, bgDim: 0.22, bgNoise: 0.24,
+      layout: 'list', granularity: 'word', transition: 'fade', align: 'left',
+      font: 'space-grotesk', stretch: 1.0, fontSize: 1.0, letterSpacing: 0, textCase: 'normal', textColor: '#FFFFFF', textGlow: 0.34,
+      shadowOpacity: 0.55, shadowBlur: 18, shadowX: 0, shadowY: 4, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
     },
   },
   {
     id: 'poster',
     label: 'Kinetic Poster',
     patch: {
-      bgStyle: 'gradient', colorMode: 'album', bgMotion: 1.15, bgReactivity: 0.85, bgDim: 0.26, bgGrain: true,
+      bgStyle: 'gradient', colorMode: 'album', bgMotion: 1.15, bgReactivity: 0.95, bgDim: 0.26, bgNoise: 0.42,
       layout: 'scattered', granularity: 'word', transition: 'slide-up', align: 'center',
-      font: 'bebas', stretch: 0.92, fontSize: 1.22, letterSpacing: 0.04, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.2,
+      font: 'bebas', stretch: 0.72, fontSize: 1.24, letterSpacing: 0.04, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.16,
+      shadowOpacity: 0.65, shadowBlur: 0, shadowX: 5, shadowY: 6, shadowColor: '#000000', strokeWidth: 1.5, strokeColor: '#0A0908',
     },
   },
   {
     id: 'club',
     label: 'Spectrum',
     patch: {
-      bgStyle: 'bars', colorMode: 'album', bgMotion: 1.1, bgReactivity: 1.25, bgDim: 0.30, bgGrain: false,
+      bgStyle: 'bars', colorMode: 'album', bgMotion: 1.1, bgReactivity: 1.25, bgDim: 0.30, bgNoise: 0.12,
       layout: 'spotlight', granularity: 'word', transition: 'cut', align: 'center',
-      font: 'arial', stretch: 1.24, fontSize: 1.15, letterSpacing: -0.02, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.42,
+      font: 'arial', stretch: 1.65, fontSize: 1.12, letterSpacing: -0.02, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.42,
+      shadowOpacity: 0.5, shadowBlur: 20, shadowX: 0, shadowY: 6, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
     },
   },
   {
     id: 'rain',
     label: 'Falling',
     patch: {
-      bgStyle: 'aura', colorMode: 'album', bgMotion: 0.85, bgReactivity: 0.5, bgDim: 0.34, bgGrain: true,
+      bgStyle: 'aura', colorMode: 'album', bgMotion: 0.85, bgReactivity: 0.7, bgDim: 0.34, bgNoise: 0.34,
       layout: 'falling', granularity: 'word', transition: 'blur', align: 'center',
       font: 'playfair', stretch: 1.0, fontSize: 1.05, letterSpacing: 0.01, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.35,
+      shadowOpacity: 0.48, shadowBlur: 18, shadowX: 0, shadowY: 5, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
     },
   },
   {
     id: 'minimal',
     label: 'Editorial',
     patch: {
-      bgStyle: 'solid', colorMode: 'preset', colorPreset: 'mono', bgMotion: 0.5, bgReactivity: 0.0, bgDim: 0.15, bgGrain: true,
+      bgStyle: 'solid', colorMode: 'preset', colorPreset: 'mono', bgMotion: 0.5, bgReactivity: 0.0, bgDim: 0.15, bgNoise: 0.30,
       layout: 'list', granularity: 'line', transition: 'fade', align: 'left',
       font: 'georgia', stretch: 1.0, fontSize: 0.98, letterSpacing: 0, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.0,
+      shadowOpacity: 0, shadowBlur: 0, shadowX: 0, shadowY: 0, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
     },
   },
 ];
@@ -170,6 +197,7 @@ const validHex = (s, fb) => (/^#[0-9a-f]{6}$/i.test(String(s || '')) ? String(s)
 export function normalizeVizConfig(raw = {}) {
   const d = DEFAULT_VIZ_CONFIG;
   const inColors = Array.isArray(raw.colors) ? raw.colors : d.colors;
+  const legacyNoise = typeof raw.bgGrain === 'boolean' ? (raw.bgGrain ? d.bgNoise : 0) : d.bgNoise;
   return {
     bgStyle: BG_STYLES.some((x) => x.id === raw.bgStyle) ? raw.bgStyle : d.bgStyle,
     colorMode: ['album', 'preset', 'custom'].includes(raw.colorMode) ? raw.colorMode : d.colorMode,
@@ -182,7 +210,7 @@ export function normalizeVizConfig(raw = {}) {
     bgMotion: clamp(raw.bgMotion, 0, 2, d.bgMotion),
     bgReactivity: clamp(raw.bgReactivity, 0, 1.5, d.bgReactivity),
     bgDim: clamp(raw.bgDim, 0, 0.72, d.bgDim),
-    bgGrain: typeof raw.bgGrain === 'boolean' ? raw.bgGrain : d.bgGrain,
+    bgNoise: raw.bgNoise !== undefined ? clamp(raw.bgNoise, 0, 1, d.bgNoise) : legacyNoise,
 
     layout: LAYOUT_STYLES.some((x) => x.id === raw.layout) ? raw.layout : d.layout,
     granularity: ['word', 'line'].includes(raw.granularity) ? raw.granularity : d.granularity,
@@ -190,12 +218,21 @@ export function normalizeVizConfig(raw = {}) {
     align: ['left', 'center', 'right'].includes(raw.align) ? raw.align : d.align,
 
     font: FONT_OPTIONS.some((x) => x.id === raw.font) ? raw.font : d.font,
-    stretch: clamp(raw.stretch, 0.65, 1.6, d.stretch),
+    stretch: clamp(raw.stretch, 0.35, 2.4, d.stretch),
     fontSize: clamp(raw.fontSize, 0.75, 1.45, d.fontSize),
     letterSpacing: clamp(raw.letterSpacing, -0.04, 0.14, d.letterSpacing),
     textCase: ['normal', 'upper', 'lower'].includes(raw.textCase) ? raw.textCase : d.textCase,
     textColor: validHex(raw.textColor, d.textColor),
     textGlow: clamp(raw.textGlow, 0, 1, d.textGlow),
+
+    shadowOpacity: clamp(raw.shadowOpacity, 0, 1, d.shadowOpacity),
+    shadowBlur: clamp(raw.shadowBlur, 0, 48, d.shadowBlur),
+    shadowX: clamp(raw.shadowX, -24, 24, d.shadowX),
+    shadowY: clamp(raw.shadowY, -24, 24, d.shadowY),
+    shadowColor: validHex(raw.shadowColor, d.shadowColor),
+
+    strokeWidth: clamp(raw.strokeWidth, 0, 5, d.strokeWidth),
+    strokeColor: validHex(raw.strokeColor, d.strokeColor),
   };
 }
 

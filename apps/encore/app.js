@@ -394,6 +394,8 @@ function startVizLoop() {
     }
     const audio = player.playing ? player.getVisualizerData() : null;
     vizBg.render(ts, audio, player.playing);
+    lyrics.setAudioLevel(audio);
+    vizControls.updateMeter(audio);
     vizRafId = requestAnimationFrame(tick);
   };
   vizRafId = requestAnimationFrame(tick);

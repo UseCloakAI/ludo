@@ -1,7 +1,8 @@
 /* Encore Lyrics Visualizer Customization Menu.
    Top-right frosted glass pencil button inside .lyrics-view that opens and closes an Apple / Siri-inspired
    translucent obsidian control surface with spring motion, 3 sliding tabs (Backdrop, Motion, Type),
-   curated presets, custom dropdowns, hairline sliders, color wells, and per-song / per-album save actions. */
+   curated presets, multi-band spectrogram micro-meter, noise control, wide stretch/compress slider,
+   drop shadow (opacity, blur, X/Y distance, color), text stroke (width & color), and song/album persistence. */
 
 import {
   BG_STYLES,
@@ -29,6 +30,23 @@ function setSliderFill(input) {
   input.style.setProperty('--val', `${pct.toFixed(1)}%`);
 }
 
+// Slider mapping: DOM input value <-> config numeric property
+const SLIDER_SPECS = {
+  bgMotion:      { scale: 100, def: 100 },
+  bgReactivity:  { scale: 100, def: 85 },
+  bgDim:         { scale: 100, def: 24 },
+  bgNoise:       { scale: 100, def: 28 },
+  stretch:       { scale: 100, def: 100 },
+  fontSize:      { scale: 100, def: 100 },
+  letterSpacing: { scale: 100, def: 0 },
+  textGlow:      { scale: 100, def: 28 },
+  shadowOpacity: { scale: 100, def: 42 },
+  shadowBlur:    { scale: 1,   def: 16 },
+  shadowX:       { scale: 1,   def: 0 },
+  shadowY:       { scale: 1,   def: 4 },
+  strokeWidth:   { scale: 100, def: 0 }, // 0..500 => 0..5.00px
+};
+
 export class VisualizerControls {
   constructor(root, { onChange, onApplyAlbum, onReset } = {}) {
     this.root = root;
@@ -49,7 +67,6 @@ export class VisualizerControls {
   }
 
   _buildDom() {
-    // Floating top-right edit / close button inside .lyrics-view
     this.btn = document.createElement('button');
     this.btn.type = 'button';
     this.btn.className = 'viz-edit-btn';
@@ -66,7 +83,6 @@ export class VisualizerControls {
       </svg>
     `;
 
-    // Floating Siri / Apple frosted obsidian popover menu
     this.menu = document.createElement('div');
     this.menu.className = 'viz-menu';
     this.menu.setAttribute('role', 'dialog');
@@ -96,6 +112,7 @@ export class VisualizerControls {
                 ${BG_STYLES.map((b) => `<option value="${b.id}">${esc(b.label)}</option>`).join('')}
               </select>
             </div>
+            <p class="viz-hint" data-bg-desc></p>
           </div>
 
           <div class="viz-field">
@@ -132,20 +149,33 @@ export class VisualizerControls {
           <div class="viz-color-block" data-color-panel="custom" hidden>
             <div class="viz-custom-colors">
               <label class="viz-color-well" data-cidx="0">
-                <input type="color" class="viz-color-input" data-color-idx="0" aria-label="Primary color">
+                <input type="color" class="viz-color-input" data-color-idx="0" aria-label="Bass / Primary color">
                 <span class="viz-color-swatch"></span>
-                <span class="viz-color-cap">Primary</span>
+                <span class="viz-color-cap">Bass</span>
               </label>
               <label class="viz-color-well" data-cidx="1">
-                <input type="color" class="viz-color-input" data-color-idx="1" aria-label="Secondary color">
+                <input type="color" class="viz-color-input" data-color-idx="1" aria-label="Vocals / Secondary color">
                 <span class="viz-color-swatch"></span>
-                <span class="viz-color-cap">Secondary</span>
+                <span class="viz-color-cap">Vocals</span>
               </label>
               <label class="viz-color-well" data-cidx="2">
-                <input type="color" class="viz-color-input" data-color-idx="2" aria-label="Accent color">
+                <input type="color" class="viz-color-input" data-color-idx="2" aria-label="Highs / Accent color">
                 <span class="viz-color-swatch"></span>
-                <span class="viz-color-cap">Accent</span>
+                <span class="viz-color-cap">Highs</span>
               </label>
+            </div>
+          </div>
+
+          <div class="viz-field viz-slider-field">
+            <div class="viz-row-top">
+              <label class="viz-label" for="vizBgReact">Audio reactivity</label>
+              <span class="viz-val" data-val-for="bgReactivity">85%</span>
+            </div>
+            <input id="vizBgReact" type="range" class="range-slider viz-slider" min="0" max="150" step="5" value="85" data-slider="bgReactivity">
+            <div class="viz-band-meter" aria-hidden="true">
+              <span class="viz-band-pill"><span>Bass</span><i class="viz-band-bar"><b data-meter="bass"></b></i></span>
+              <span class="viz-band-pill"><span>Vocals</span><i class="viz-band-bar"><b data-meter="vocals"></b></i></span>
+              <span class="viz-band-pill"><span>Highs</span><i class="viz-band-bar"><b data-meter="treble"></b></i></span>
             </div>
           </div>
 
@@ -159,10 +189,10 @@ export class VisualizerControls {
 
           <div class="viz-field viz-slider-field">
             <div class="viz-row-top">
-              <label class="viz-label" for="vizBgReact">Audio reactivity</label>
-              <span class="viz-val" data-val-for="bgReactivity">75%</span>
+              <label class="viz-label" for="vizBgNoise">Noise / Film grain</label>
+              <span class="viz-val" data-val-for="bgNoise">28%</span>
             </div>
-            <input id="vizBgReact" type="range" class="range-slider viz-slider" min="0" max="150" step="5" value="75" data-slider="bgReactivity">
+            <input id="vizBgNoise" type="range" class="range-slider viz-slider" min="0" max="100" step="2" value="28" data-slider="bgNoise" title="Double-click to reset">
           </div>
 
           <div class="viz-field viz-slider-field">
@@ -171,13 +201,6 @@ export class VisualizerControls {
               <span class="viz-val" data-val-for="bgDim">24%</span>
             </div>
             <input id="vizBgDim" type="range" class="range-slider viz-slider" min="0" max="72" step="2" value="24" data-slider="bgDim">
-          </div>
-
-          <div class="viz-toggle-row">
-            <span class="viz-label">Film grain</span>
-            <button type="button" class="viz-switch" role="switch" aria-checked="true" data-toggle="bgGrain" aria-label="Toggle film grain">
-              <span class="viz-switch-knob"></span>
-            </button>
           </div>
         </div>
 
@@ -239,9 +262,9 @@ export class VisualizerControls {
             </div>
             <div class="viz-slider-notched">
               <span class="viz-notch" aria-hidden="true"></span>
-              <input id="vizStretch" type="range" class="range-slider viz-slider" min="65" max="160" step="1" value="100" data-slider="stretch" title="Double-click to reset to 100%">
+              <input id="vizStretch" type="range" class="range-slider viz-slider" min="35" max="240" step="1" value="100" data-slider="stretch" title="Double-click to reset to 100%">
             </div>
-            <div class="viz-scale-ends"><span>Compressed</span><span>Normal</span><span>Stretched</span></div>
+            <div class="viz-scale-ends"><span>35%</span><span>Normal</span><span>240%</span></div>
           </div>
 
           <div class="viz-field viz-slider-field">
@@ -255,7 +278,7 @@ export class VisualizerControls {
           <div class="viz-field viz-slider-field">
             <div class="viz-row-top">
               <label class="viz-label" for="vizTracking">Letter spacing</label>
-              <span class="viz-val" data-val-for="letterSpacing">0.00</span>
+              <span class="viz-val" data-val-for="letterSpacing">0.00em</span>
             </div>
             <input id="vizTracking" type="range" class="range-slider viz-slider" min="-4" max="14" step="1" value="0" data-slider="letterSpacing" title="Double-click to reset">
           </div>
@@ -289,6 +312,67 @@ export class VisualizerControls {
             </div>
             <input id="vizGlow" type="range" class="range-slider viz-slider" min="0" max="100" step="2" value="28" data-slider="textGlow">
           </div>
+
+          <!-- Drop Shadow Group -->
+          <div class="viz-group">
+            <div class="viz-group-head">
+              <span class="viz-group-title">Drop shadow</span>
+              <label class="viz-mini-color" title="Shadow color">
+                <input type="color" class="viz-color-input" data-single-color="shadowColor" aria-label="Drop shadow color">
+                <span class="viz-mini-swatch" data-swatch-for="shadowColor"></span>
+              </label>
+            </div>
+            <div class="viz-field viz-slider-field">
+              <div class="viz-row-top">
+                <label class="viz-label" for="vizShadowOp">Opacity</label>
+                <span class="viz-val" data-val-for="shadowOpacity">42%</span>
+              </div>
+              <input id="vizShadowOp" type="range" class="range-slider viz-slider" min="0" max="100" step="2" value="42" data-slider="shadowOpacity" title="Double-click to reset">
+            </div>
+            <div class="viz-shadow-details" data-shadow-details>
+              <div class="viz-field viz-slider-field">
+                <div class="viz-row-top">
+                  <label class="viz-label" for="vizShadowBlur">Blur</label>
+                  <span class="viz-val" data-val-for="shadowBlur">16px</span>
+                </div>
+                <input id="vizShadowBlur" type="range" class="range-slider viz-slider" min="0" max="48" step="1" value="16" data-slider="shadowBlur" title="Double-click to reset">
+              </div>
+              <div class="viz-xy-grid">
+                <div class="viz-field viz-slider-field">
+                  <div class="viz-row-top">
+                    <label class="viz-label" for="vizShadowX">Distance X</label>
+                    <span class="viz-val" data-val-for="shadowX">0px</span>
+                  </div>
+                  <input id="vizShadowX" type="range" class="range-slider viz-slider" min="-24" max="24" step="1" value="0" data-slider="shadowX" title="Double-click to reset to 0">
+                </div>
+                <div class="viz-field viz-slider-field">
+                  <div class="viz-row-top">
+                    <label class="viz-label" for="vizShadowY">Distance Y</label>
+                    <span class="viz-val" data-val-for="shadowY">4px</span>
+                  </div>
+                  <input id="vizShadowY" type="range" class="range-slider viz-slider" min="-24" max="24" step="1" value="4" data-slider="shadowY" title="Double-click to reset">
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Text Stroke Group -->
+          <div class="viz-group">
+            <div class="viz-group-head">
+              <span class="viz-group-title">Stroke</span>
+              <label class="viz-mini-color" title="Stroke color">
+                <input type="color" class="viz-color-input" data-single-color="strokeColor" aria-label="Text stroke color">
+                <span class="viz-mini-swatch" data-swatch-for="strokeColor"></span>
+              </label>
+            </div>
+            <div class="viz-field viz-slider-field">
+              <div class="viz-row-top">
+                <label class="viz-label" for="vizStrokeW">Width</label>
+                <span class="viz-val" data-val-for="strokeWidth">Off</span>
+              </div>
+              <input id="vizStrokeW" type="range" class="range-slider viz-slider" min="0" max="500" step="25" value="0" data-slider="strokeWidth" title="Double-click to turn off">
+            </div>
+          </div>
         </div>
       </div>
 
@@ -302,43 +386,41 @@ export class VisualizerControls {
     `;
 
     this.root.append(this.btn, this.menu);
+    this._meterEls = {
+      bass: this.menu.querySelector('[data-meter="bass"]'),
+      vocals: this.menu.querySelector('[data-meter="vocals"]'),
+      treble: this.menu.querySelector('[data-meter="treble"]'),
+    };
   }
 
   _bindEvents() {
-    // Toggle open / close with the same top-right edit button
     this.btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.setOpen(!this.open);
     });
 
-    // Prevent clicks inside menu from bubbling to lyrics seek/dismiss
     this.menu.addEventListener('click', (e) => e.stopPropagation());
     this.menu.addEventListener('wheel', (e) => e.stopPropagation());
     this.menu.addEventListener('touchstart', (e) => e.stopPropagation(), { passive: true });
     this.menu.addEventListener('touchmove', (e) => e.stopPropagation(), { passive: true });
 
-    // Tabs
     this.menu.querySelectorAll('.viz-tab').forEach((t, idx) => {
       t.addEventListener('click', () => this._setTab(t.dataset.tab, idx));
     });
 
-    // Quick presets
     this.menu.querySelectorAll('.viz-chip').forEach((chip) => {
       chip.addEventListener('click', () => {
         const preset = QUICK_PRESETS.find((p) => p.id === chip.dataset.preset);
-        if (!preset) return;
-        this._patch(preset.patch);
+        if (preset) this._patch(preset.patch);
       });
     });
 
-    // Select dropdowns
     this.menu.querySelectorAll('.viz-select').forEach((sel) => {
       sel.addEventListener('change', () => {
         this._patch({ [sel.dataset.key]: sel.value });
       });
     });
 
-    // Segmented controls
     this.menu.querySelectorAll('.viz-seg').forEach((seg) => {
       const key = seg.dataset.seg;
       seg.querySelectorAll('.viz-seg-btn').forEach((b) => {
@@ -346,14 +428,12 @@ export class VisualizerControls {
       });
     });
 
-    // Palette buttons
     this.menu.querySelectorAll('.viz-pal-btn').forEach((b) => {
       b.addEventListener('click', () => {
         this._patch({ colorMode: 'preset', colorPreset: b.dataset.palette });
       });
     });
 
-    // Custom 3-color inputs
     this.menu.querySelectorAll('[data-color-idx]').forEach((inp) => {
       const idx = Number(inp.dataset.colorIdx);
       inp.addEventListener('input', () => {
@@ -363,7 +443,12 @@ export class VisualizerControls {
       });
     });
 
-    // Text color swatches & custom picker
+    // Single-property color pickers (shadowColor, strokeColor)
+    this.menu.querySelectorAll('[data-single-color]').forEach((inp) => {
+      const key = inp.dataset.singleColor;
+      inp.addEventListener('input', () => this._patch({ [key]: inp.value }));
+    });
+
     this.menu.querySelectorAll('[data-text-color]').forEach((b) => {
       b.addEventListener('click', () => this._patch({ textColor: b.dataset.textColor }));
     });
@@ -372,34 +457,22 @@ export class VisualizerControls {
       this._patch({ textColor: textColorInput.value });
     });
 
-    // Sliders (live input + double-click reset to neutral)
+    // All sliders (live input + double-click reset)
     this.menu.querySelectorAll('[data-slider]').forEach((inp) => {
       const key = inp.dataset.slider;
+      const spec = SLIDER_SPECS[key] || { scale: 100, def: 100 };
       const emit = () => {
         setSliderFill(inp);
         const raw = Number(inp.value);
-        if (key === 'letterSpacing') this._patch({ [key]: raw / 100 });
-        else this._patch({ [key]: raw / 100 });
+        this._patch({ [key]: raw / spec.scale });
       };
       inp.addEventListener('input', emit);
       inp.addEventListener('dblclick', () => {
-        const defaults = { bgMotion: 100, bgReactivity: 75, bgDim: 24, stretch: 100, fontSize: 100, letterSpacing: 0, textGlow: 28 };
-        if (Object.prototype.hasOwnProperty.call(defaults, key)) {
-          inp.value = String(defaults[key]);
-          emit();
-        }
+        inp.value = String(spec.def);
+        emit();
       });
     });
 
-    // Switches
-    this.menu.querySelectorAll('[data-toggle]').forEach((sw) => {
-      const key = sw.dataset.toggle;
-      sw.addEventListener('click', () => {
-        this._patch({ [key]: !this.config[key] });
-      });
-    });
-
-    // Footer actions
     this.menu.querySelector('[data-action="reset"]')?.addEventListener('click', () => {
       this.onReset?.();
     });
@@ -432,6 +505,17 @@ export class VisualizerControls {
     this.scope = 'song';
     this.syncUI();
     this.onChange?.(this.config);
+  }
+
+  updateMeter(audio) {
+    if (!this.open || this.tab !== 'backdrop') return;
+    const react = this.config.bgReactivity ?? 0.85;
+    const b = audio ? Math.min(1, (audio.bass || 0) * react) : 0;
+    const v = audio ? Math.min(1, (audio.vocals || 0) * react) : 0;
+    const t = audio ? Math.min(1, (audio.treble || 0) * react) : 0;
+    if (this._meterEls.bass) this._meterEls.bass.style.transform = `scaleX(${b.toFixed(3)})`;
+    if (this._meterEls.vocals) this._meterEls.vocals.style.transform = `scaleX(${v.toFixed(3)})`;
+    if (this._meterEls.treble) this._meterEls.treble.style.transform = `scaleX(${t.toFixed(3)})`;
   }
 
   setOpen(open) {
@@ -508,13 +592,11 @@ export class VisualizerControls {
   syncUI() {
     const c = this.config;
 
-    // Selects
     this.menu.querySelectorAll('.viz-select').forEach((sel) => {
       const k = sel.dataset.key;
       if (c[k] !== undefined) sel.value = String(c[k]);
     });
 
-    // Segmented controls
     this.menu.querySelectorAll('.viz-seg').forEach((seg) => {
       const k = seg.dataset.seg;
       seg.querySelectorAll('.viz-seg-btn').forEach((b) => {
@@ -524,12 +606,14 @@ export class VisualizerControls {
       });
     });
 
-    // Color panels
     this.menu.querySelectorAll('[data-color-panel]').forEach((p) => {
       p.hidden = p.dataset.colorPanel !== c.colorMode;
     });
 
-    // Album dots preview
+    const bgMeta = BG_STYLES.find((x) => x.id === c.bgStyle);
+    const bgDesc = this.menu.querySelector('[data-bg-desc]');
+    if (bgDesc) bgDesc.textContent = bgMeta?.desc || '';
+
     const pal = resolveActivePalette({ ...c, colorMode: 'album' }, this.albumInfo?.palette);
     const dots = this.menu.querySelectorAll('[data-album-dots] i');
     dots.forEach((d, i) => { d.style.background = pal[i] || pal[0]; });
@@ -540,12 +624,10 @@ export class VisualizerControls {
         : 'No artwork found · using studio tones';
     }
 
-    // Palette active highlight
     this.menu.querySelectorAll('.viz-pal-btn').forEach((b) => {
       b.classList.toggle('is-active', c.colorMode === 'preset' && b.dataset.palette === c.colorPreset);
     });
 
-    // Custom color wells (solid uses 1 well; multi-color styles use all 3)
     const isSolid = c.bgStyle === 'solid';
     this.menu.querySelectorAll('.viz-color-well').forEach((well) => {
       const idx = Number(well.dataset.cidx);
@@ -557,7 +639,15 @@ export class VisualizerControls {
       if (sw) sw.style.background = col;
     });
 
-    // Sliders & readouts
+    // Single color wells (shadowColor, strokeColor)
+    for (const key of ['shadowColor', 'strokeColor']) {
+      const inp = this.menu.querySelector(`[data-single-color="${key}"]`);
+      const sw = this.menu.querySelector(`[data-swatch-for="${key}"]`);
+      const col = c[key] || '#000000';
+      if (inp && inp.value.toLowerCase() !== col.toLowerCase()) inp.value = col;
+      if (sw) sw.style.background = col;
+    }
+
     const setSl = (key, raw, label) => {
       const inp = this.menu.querySelector(`[data-slider="${key}"]`);
       const out = this.menu.querySelector(`[data-val-for="${key}"]`);
@@ -569,6 +659,8 @@ export class VisualizerControls {
     setSl('bgMotion', motionPct, motionPct === 0 ? 'Still' : `${motionPct}%`);
     setSl('bgReactivity', Math.round(c.bgReactivity * 100), c.bgReactivity === 0 ? 'Off' : `${Math.round(c.bgReactivity * 100)}%`);
     setSl('bgDim', Math.round(c.bgDim * 100), `${Math.round(c.bgDim * 100)}%`);
+    const noisePct = Math.round((c.bgNoise ?? 0) * 100);
+    setSl('bgNoise', noisePct, noisePct === 0 ? 'Off' : `${noisePct}%`);
 
     const stretchPct = Math.round(c.stretch * 100);
     const stretchTag = stretchPct < 96 ? `${stretchPct}% · Narrow` : stretchPct > 104 ? `${stretchPct}% · Wide` : '100%';
@@ -577,14 +669,18 @@ export class VisualizerControls {
     setSl('letterSpacing', Math.round(c.letterSpacing * 100), `${c.letterSpacing >= 0 ? '+' : ''}${c.letterSpacing.toFixed(2)}em`);
     setSl('textGlow', Math.round(c.textGlow * 100), c.textGlow === 0 ? 'Off' : `${Math.round(c.textGlow * 100)}%`);
 
-    // Grain switch
-    const grainBtn = this.menu.querySelector('[data-toggle="bgGrain"]');
-    if (grainBtn) {
-      grainBtn.classList.toggle('is-on', !!c.bgGrain);
-      grainBtn.setAttribute('aria-checked', String(!!c.bgGrain));
-    }
+    const shOp = Math.round((c.shadowOpacity ?? 0) * 100);
+    setSl('shadowOpacity', shOp, shOp === 0 ? 'Off' : `${shOp}%`);
+    setSl('shadowBlur', c.shadowBlur ?? 16, `${Math.round(c.shadowBlur ?? 16)}px`);
+    setSl('shadowX', c.shadowX ?? 0, `${c.shadowX > 0 ? '+' : ''}${Math.round(c.shadowX ?? 0)}px`);
+    setSl('shadowY', c.shadowY ?? 4, `${c.shadowY > 0 ? '+' : ''}${Math.round(c.shadowY ?? 4)}px`);
 
-    // Layout hint & conditional alignment / transition notes
+    const shadowDetails = this.menu.querySelector('[data-shadow-details]');
+    if (shadowDetails) shadowDetails.classList.toggle('is-muted', shOp === 0);
+
+    const sw = c.strokeWidth ?? 0;
+    setSl('strokeWidth', Math.round(sw * 100), sw <= 0.01 ? 'Off' : `${sw.toFixed(2).replace(/\.00$/, '')}px`);
+
     const layoutMeta = LAYOUT_STYLES.find((x) => x.id === c.layout);
     const lDesc = this.menu.querySelector('[data-layout-desc]');
     if (lDesc) lDesc.textContent = layoutMeta?.desc || '';
@@ -599,14 +695,12 @@ export class VisualizerControls {
         : 'Controls how each word or line enters and exits.';
     }
 
-    // Text color swatches
     this.menu.querySelectorAll('[data-text-color]').forEach((b) => {
       b.classList.toggle('is-active', b.dataset.textColor.toLowerCase() === c.textColor.toLowerCase());
     });
     const tci = this.menu.querySelector('[data-text-color-input]');
     if (tci) tci.value = c.textColor;
 
-    // Quick preset chip highlight
     this.menu.querySelectorAll('.viz-chip').forEach((chip) => {
       const p = QUICK_PRESETS.find((x) => x.id === chip.dataset.preset);
       const match = p && p.patch.bgStyle === c.bgStyle && p.patch.layout === c.layout && p.patch.granularity === c.granularity && p.patch.font === c.font;

@@ -352,10 +352,38 @@ export class LyricsView {
     s.setProperty('--lyr-align', this.config.align);
     s.setProperty('--lyr-origin', this.config.align === 'center' ? 'center center' : this.config.align === 'right' ? 'right center' : 'left center');
 
+    // Drop shadow (composed cleanly for both solid text-shadow and gradient-clipped filter: drop-shadow)
+    const shA = this.config.shadowOpacity ?? 0;
+    const shCol = this.config.shadowColor || '#000000';
+    const hm = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(shCol);
+    const shRgba = hm
+      ? `rgba(${parseInt(hm[1], 16)},${parseInt(hm[2], 16)},${parseInt(hm[3], 16)},${shA.toFixed(3)})`
+      : `rgba(0,0,0,${shA.toFixed(3)})`;
+    const sx = `${(this.config.shadowX ?? 0).toFixed(1)}px`;
+    const sy = `${(this.config.shadowY ?? 0).toFixed(1)}px`;
+    const sb = `${(this.config.shadowBlur ?? 0).toFixed(1)}px`;
+    const glow = this.config.textGlow ?? 0;
+
+    const textShadows = [];
+    if (shA > 0.005) textShadows.push(`${sx} ${sy} ${sb} ${shRgba}`);
+    if (glow > 0.005) textShadows.push(`0 0 ${(26 * glow).toFixed(1)}px rgba(255,248,236,${(0.42 * glow).toFixed(3)})`);
+    s.setProperty('--lyr-text-shadow', textShadows.length ? textShadows.join(', ') : 'none');
+
+    const filters = [];
+    if (shA > 0.005) filters.push(`drop-shadow(${sx} ${sy} ${sb} ${shRgba})`);
+    if (glow > 0.005) filters.push(`drop-shadow(0 0 ${(16 * glow).toFixed(1)}px rgba(255,248,236,${(0.34 * glow).toFixed(3)}))`);
+    s.setProperty('--lyr-filter-shadow', filters.length ? filters.join(' ') : 'none');
+
+    // Outer text stroke (uses paint-order: stroke fill in CSS so glyphs stay crisp!)
+    const sw = this.config.strokeWidth ?? 0;
+    s.setProperty('--lyr-stroke-w', sw > 0.01 ? `${sw.toFixed(2)}px` : '0px');
+    s.setProperty('--lyr-stroke-color', sw > 0.01 ? (this.config.strokeColor || '#0B0A09') : 'transparent');
+
     this.stage.dataset.layout = this.config.layout;
     this.stage.dataset.granularity = this.config.granularity;
     this.stage.dataset.transition = this.config.transition;
     this.stage.dataset.align = this.config.align;
+    this.stage.classList.toggle('has-stroke', sw > 0.01);
 
     const layoutChanged = prevLayout !== this.config.layout || prevGran !== this.config.granularity;
     if (layoutChanged) {
@@ -370,6 +398,18 @@ export class LyricsView {
       }
     } else if (this.lines.length && prevStretch !== this.config.stretch && this.config.layout === 'list') {
       this.relayout();
+    }
+  }
+
+  // Subtle live vocal bloom on active lyrics (throttled write only when value moves meaningfully)
+  setAudioLevel(audio) {
+    const react = this.config.bgReactivity ?? 0.85;
+    const raw = audio && react > 0 ? Math.min(1, (audio.vocals || 0) * react) : 0;
+    this._sVocal = (this._sVocal || 0) + (raw - (this._sVocal || 0)) * 0.18;
+    const q = Math.round(this._sVocal * 40) / 40;
+    if (q !== this._lastVocalProp) {
+      this._lastVocalProp = q;
+      this.stage.style.setProperty('--lyr-vocal', q.toFixed(3));
     }
   }
 

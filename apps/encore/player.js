@@ -87,8 +87,28 @@ export class EncorePlayer {
     this.compressor = null;
     this.analyser = null;
     this._freqRaw = null;
-    this._vizBins = new Float32Array(44);
-    this._vizOut = { bass: 0, mid: 0, treble: 0, energy: 0, bins: this._vizBins };
+    this._freqPrev = null;
+    this._timeRaw = null;
+    this._vizBins = new Float32Array(64);
+    this._vizWave = new Float32Array(64);
+    this._bandCeil = { sub: 0.35, bass: 0.38, lowMid: 0.32, vocals: 0.30, presence: 0.24, treble: 0.20 };
+    this._vizOut = {
+      subBass: 0,
+      bass: 0,
+      lowMid: 0,
+      mid: 0,
+      vocals: 0,
+      presence: 0,
+      treble: 0,
+      drums: 0,
+      energy: 0,
+      kickFlux: 0,
+      vocalFlux: 0,
+      hihatFlux: 0,
+      hasSeparatedStems: false,
+      bins: this._vizBins,
+      waveform: this._vizWave,
+    };
 
     this.song = null;
     this.kind = 'audio'; // 'audio' | 'midi'
@@ -145,12 +165,17 @@ export class EncorePlayer {
     this.masterGain.connect(this.compressor);
     this.compressor.connect(this.ctx.destination);
 
-    // Side-tap analyser for reactive lyrics backgrounds (never sits inline with destination)
+    // Side-tap 2048-point FFT analyser for real spectrogram & multi-band musical reactions
+    // (never sits inline with destination so audio output is completely unaffected).
     try {
       this.analyser = this.ctx.createAnalyser();
-      this.analyser.fftSize = 256;
-      this.analyser.smoothingTimeConstant = 0.8;
+      this.analyser.fftSize = 2048;
+      this.analyser.smoothingTimeConstant = 0.66;
+      this.analyser.minDecibels = -88;
+      this.analyser.maxDecibels = -12;
       this._freqRaw = new Uint8Array(this.analyser.frequencyBinCount);
+      this._freqPrev = new Uint8Array(this.analyser.frequencyBinCount);
+      this._timeRaw = new Uint8Array(this.analyser.fftSize);
       this.compressor.connect(this.analyser);
     } catch {
       this.analyser = null;
@@ -158,38 +183,165 @@ export class EncorePlayer {
     return this.ctx;
   }
 
+  _sampleStemRms(rolePredicate, curTime) {
+    let sum = 0;
+    let found = false;
+    for (const [id, st] of this.stems) {
+      if (!st.buffer || !rolePredicate(st.role, id)) continue;
+      found = true;
+      if (!this.isStemAudible(id)) continue;
+      const buf = st.buffer;
+      const idx = Math.floor(curTime * buf.sampleRate);
+      if (idx < 0 || idx >= buf.length) continue;
+      const ch = buf.getChannelData(0);
+      const start = Math.max(0, idx - 128);
+      const end = Math.min(buf.length, start + 256);
+      let sq = 0;
+      for (let i = start; i < end; i += 2) {
+        const s = ch[i];
+        sq += s * s;
+      }
+      const n = Math.max(1, (end - start) >> 1);
+      const rms = Math.sqrt(sq / n) * st.volume;
+      // Musical loudness curve (~0.25 RMS maps near 1.0)
+      sum = Math.max(sum, Math.min(1, Math.pow(rms * 3.8, 0.78)));
+    }
+    return found ? sum : -1;
+  }
+
   getVisualizerData() {
     const out = this._vizOut;
-    if (!this.playing || !this.analyser || !this._freqRaw) {
-      out.bass = 0; out.mid = 0; out.treble = 0; out.energy = 0;
+    if (!this.playing || !this.analyser || !this._freqRaw || !this.ctx) {
+      out.subBass = 0; out.bass = 0; out.lowMid = 0; out.mid = 0;
+      out.vocals = 0; out.presence = 0; out.treble = 0; out.drums = 0;
+      out.energy = 0; out.kickFlux = 0; out.vocalFlux = 0; out.hihatFlux = 0;
+      out.hasSeparatedStems = false;
       this._vizBins.fill(0);
+      this._vizWave.fill(0);
       return out;
     }
-    this.analyser.getByteFrequencyData(this._freqRaw);
-    const raw = this._freqRaw;
-    const len = raw.length; // 128 bins
-    let bSum = 0, mSum = 0, tSum = 0;
-    for (let i = 1; i <= 7; i++) bSum += raw[i];
-    for (let i = 8; i <= 32; i++) mSum += raw[i];
-    for (let i = 33; i <= 88; i++) tSum += raw[i];
-    out.bass = bSum / (7 * 255);
-    out.mid = mSum / (25 * 255);
-    out.treble = tSum / (56 * 255);
-    out.energy = out.bass * 0.48 + out.mid * 0.36 + out.treble * 0.16;
 
-    // Log-spaced 44 spectrum bins across audible musical range (bins 1..96)
-    const n = this._vizBins.length;
-    const minBin = 1, maxBin = Math.min(len - 1, 96);
-    const ratio = maxBin / minBin;
-    for (let i = 0; i < n; i++) {
-      const f0 = minBin * Math.pow(ratio, i / n);
-      const f1 = minBin * Math.pow(ratio, (i + 1) / n);
-      const a = Math.max(0, Math.floor(f0));
-      const b = Math.min(len - 1, Math.max(a + 1, Math.ceil(f1)));
+    const raw = this._freqRaw;
+    const prev = this._freqPrev;
+    const len = raw.length; // 1024 bins
+    prev.set(raw);
+    this.analyser.getByteFrequencyData(raw);
+    this.analyser.getByteTimeDomainData(this._timeRaw);
+
+    const sr = this.ctx.sampleRate || 44100;
+    const binHz = sr / this.analyser.fftSize; // ~21.5 Hz per bin
+    const toBin = (hz) => Math.max(1, Math.min(len - 1, Math.round(hz / binHz)));
+
+    // Compute normalized energy & positive spectral flux inside an exact Hz window
+    const bandStats = (loHz, hiHz) => {
+      const a = toBin(loHz);
+      const b = Math.max(a + 1, toBin(hiHz));
+      let eSum = 0;
       let peak = 0;
-      for (let k = a; k < b; k++) if (raw[k] > peak) peak = raw[k];
-      this._vizBins[i] = peak / 255;
+      let flux = 0;
+      for (let i = a; i <= b; i++) {
+        const v = raw[i] / 255;
+        const p = prev[i] / 255;
+        eSum += v * v;
+        if (v > peak) peak = v;
+        if (v > p) flux += (v - p);
+      }
+      const n = b - a + 1;
+      const rms = Math.sqrt(eSum / n);
+      // Blend RMS + peak so sustained notes and crisp harmonics both register cleanly
+      return {
+        level: rms * 0.72 + peak * 0.28,
+        flux: Math.min(1, (flux / Math.sqrt(n)) * 3.4),
+      };
+    };
+
+    const subS = bandStats(24, 85);
+    const bassS = bandStats(60, 220);
+    const lowMidS = bandStats(220, 520);
+    // Vocal formant band: core intelligibility (700-2600 Hz) + chest/fundamental (320-700 Hz)
+    const vocLow = bandStats(320, 720);
+    const vocCore = bandStats(720, 2650);
+    const vocLevel = vocCore.level * 0.68 + vocLow.level * 0.32;
+    const vocFlux = Math.min(1, vocCore.flux * 0.75 + vocLow.flux * 0.25);
+    const presS = bandStats(2650, 6200);
+    const trebS = bandStats(6200, Math.min(16500, sr * 0.45));
+
+    // Gentle adaptive per-band ceiling so both quiet ballads and loud pop tracks stay expressive
+    const adapt = (key, val, floor) => {
+      let c = this._bandCeil[key];
+      if (val > c) c = c + (val - c) * 0.22;
+      else c = Math.max(floor, c - 0.0008);
+      this._bandCeil[key] = c;
+      return Math.min(1, Math.pow(val / Math.max(floor, c), 1.12));
+    };
+
+    let subBass = adapt('sub', subS.level, 0.26);
+    let bass = adapt('bass', bassS.level, 0.28);
+    const lowMid = adapt('lowMid', lowMidS.level, 0.24);
+    let vocals = adapt('vocals', vocLevel, 0.22);
+    const presence = adapt('presence', presS.level, 0.18);
+    const treble = adapt('treble', trebS.level, 0.14);
+
+    const kickFlux = Math.min(1, (subS.flux * 0.65 + bassS.flux * 0.45) * 1.25);
+    let drums = Math.min(1, kickFlux * 0.72 + presS.flux * 0.35 + subBass * 0.25);
+
+    // Stem-aware upgrade: when separated stems or studio multitracks are active, fuse exact stem RMS!
+    let hasSep = false;
+    if (this.kind === 'audio' && this.separated && this.stems.size > 1) {
+      const cur = this.getCurrentTime();
+      const vRms = this._sampleStemRms((r, id) => /vocal|vox|voice|lead|choir|sing/i.test(`${r} ${id}`), cur);
+      const bRms = this._sampleStemRms((r, id) => /bass|sub/i.test(`${r} ${id}`), cur);
+      const dRms = this._sampleStemRms((r, id) => /drum|perc|kick|snare|hat/i.test(`${r} ${id}`), cur);
+      if (vRms >= 0) { hasSep = true; vocals = vRms * 0.82 + vocals * 0.18; }
+      if (bRms >= 0) { hasSep = true; bass = bRms * 0.78 + bass * 0.22; subBass = Math.max(subBass * 0.5, bRms * 0.9); }
+      if (dRms >= 0) { hasSep = true; drums = Math.min(1, dRms * 0.85 + kickFlux * 0.35); }
     }
+
+    out.subBass = subBass;
+    out.bass = bass;
+    out.lowMid = lowMid;
+    out.vocals = vocals;
+    out.presence = presence;
+    out.treble = treble;
+    out.mid = vocals * 0.65 + lowMid * 0.35;
+    out.drums = drums;
+    out.kickFlux = kickFlux;
+    out.vocalFlux = vocFlux;
+    out.hihatFlux = Math.min(1, trebS.flux * 0.75 + presS.flux * 0.45);
+    out.hasSeparatedStems = hasSep;
+    out.energy = Math.min(1, bass * 0.34 + vocals * 0.32 + drums * 0.20 + treble * 0.14);
+
+    // 64 log-spaced perceptual spectrogram bins (30 Hz -> 16 kHz) with pink-noise tilt compensation
+    const n = this._vizBins.length;
+    const minHz = 30;
+    const maxHz = Math.min(16000, sr * 0.46);
+    const ratio = maxHz / minHz;
+    for (let i = 0; i < n; i++) {
+      const f0 = minHz * Math.pow(ratio, i / n);
+      const f1 = minHz * Math.pow(ratio, (i + 1) / n);
+      const a = toBin(f0);
+      const b = Math.max(a, toBin(f1));
+      let peak = 0;
+      let sum = 0;
+      for (let k = a; k <= b; k++) {
+        const v = raw[k];
+        if (v > peak) peak = v;
+        sum += v;
+      }
+      const avg = sum / (b - a + 1);
+      // Natural music rolls off ~3 dB/octave; gently lift highs so vocal/air bins shine cleanly
+      const tilt = 0.86 + (i / (n - 1)) * 0.46;
+      const val = ((peak * 0.65 + avg * 0.35) / 255) * tilt;
+      this._vizBins[i] = Math.min(1, Math.pow(val, 1.15));
+    }
+
+    // 64-point time-domain waveform slice (-1..+1)
+    const wn = this._vizWave.length;
+    const step = Math.floor(this._timeRaw.length / wn);
+    for (let i = 0; i < wn; i++) {
+      this._vizWave[i] = (this._timeRaw[i * step] - 128) / 128;
+    }
+
     return out;
   }
 
