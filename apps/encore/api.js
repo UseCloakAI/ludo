@@ -106,6 +106,16 @@ async function fromLrclibRemix({ title, artist, durationSec }) {
     lines: plainLines(plain.plainLyrics || String(plain.syncedLyrics || '').replace(STAMP, '')) };
 }
 
+/* The song's own title from a stored label: "WASHED | ELEVATION RHYTHM" -> "WASHED" (an upload's title can carry
+   the artist after a bar or a long dash). */
+function songTitle(title, artist) {
+  const t = String(title || '').trim();
+  const who = [loose(artist), loose(firstArtist(artist))].filter(Boolean);
+  const parts = t.split(/\s*[|｜•]\s*|\s+[–—]\s+/).map((x) => x.trim()).filter(Boolean);
+  if (parts.length < 2) return t;
+  return parts.find((x) => !who.includes(loose(x))) || t;
+}
+
 async function fromLrclib({ title, artist, durationSec }) {
   const name = fold(title) || String(title).trim();
   const who = firstArtist(artist);
@@ -124,8 +134,14 @@ async function fromLrclib({ title, artist, durationSec }) {
     }
   }
   const wantArtist = fold(who).split(' ')[0];
-  const pool = list.filter((x) => !x.instrumental && fold(x.trackName).includes(name)
+  let pool = list.filter((x) => !x.instrumental && fold(x.trackName).includes(name)
     && (!wantArtist || fold(x.artistName).includes(wantArtist)) && !REMIX.test(x.trackName || ''));
+  if (!pool.length && durationSec) {
+    // the artist name may be spelled another way: the title alone, kept only when its length matches this song
+    const byTitle = await lrclib(`search?${new URLSearchParams({ track_name: name })}`).catch(() => []);
+    pool = (Array.isArray(byTitle) ? byTitle : []).filter((x) => !x.instrumental && fold(x.trackName) === name
+      && !REMIX.test(x.trackName || '') && x.duration && Math.abs(x.duration - durationSec) <= MATCH_SEC);
+  }
   if (!pool.length) return { found: false };
   const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : Infinity);
   const synced = pool.filter((x) => x.syncedLyrics).sort((a, b) => off(a) - off(b))[0];
@@ -161,6 +177,7 @@ async function fromBackend(payload, signal) {
 
 /** Lyrics for a song: { found, synced, source, duration, lines: [{ t, text, words? }] }. */
 export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
+  title = songTitle(title, artist);
   if (REMIX.test(String(title || ''))) {
     const remix = await fromLrclibRemix({ title, artist, durationSec }).catch(() => null);
     if (remix?.found) return remix;
