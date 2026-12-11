@@ -58,7 +58,7 @@ const STAGE_TEXT = {
   search: 'Finding your song',
   pull: 'Getting the audio',
   prep: 'Picking the best version',
-  split: 'Getting it ready to play',
+  split: 'Separating the instruments',
   retry: 'Checking a few more places',
   finish: 'Almost ready',
 };
@@ -679,12 +679,14 @@ function showPull(p) {
   pullStatus.reset();
   if (p.text) pullStatus.push(p.text, { problem: p.problem, immediate: true });
   setPullProgress(p.done || 0, p.total || 0);
+  renderPullSteps(p);
   renderPullActions(p);
   renderLibrary();
 }
 
 function renderPullActions(p) {
   if (viewingPull !== p.id) return;
+  renderPullSteps(p);
   if (p.stemAsk) setStemChoice((pick) => pickStems(p, pick), () => cancelPull(p.id));
   else if (p.state === 'choose') setPullChoices(p.choices || [], p);
   else setPullErrorActions(p.state === 'error', p);
@@ -738,7 +740,7 @@ function setPullStatus(p, text, { problem = false, immediate = false } = {}) {
 function setPullDone(p, done, total) {
   p.done = done;
   p.total = total;
-  if (viewingPull === p.id) setPullProgress(done, total);
+  if (viewingPull === p.id) { setPullProgress(done, total); renderPullSteps(p); }
   updatePullRow(p);
 }
 
@@ -771,6 +773,46 @@ function pickStems(p, pick) {
   }
 }
 
+/* Named steps with real progress for a song that's loading: which step, how far, how long so far. */
+const PULL_STEPS = ['Finding the song', 'Getting the audio', 'Separating the instruments', 'Almost ready'];
+const STEP_OF = { identify: 0, search: 0, pull: 1, retry: 1, split: 2, prep: 3, finish: 3, done: 3 };
+const STALL_MS = 180_000;  // no word from the server this long: stop and offer Try again
+
+function setPullStep(p, step, frac = null) {
+  if (step != null && step >= 0 && step !== p.step) { p.step = step; p.frac = null; }
+  if (frac != null && Number.isFinite(frac)) p.frac = Math.max(0, Math.min(1, frac));
+  const overall = ((p.step || 0) + (p.frac ?? 0.12)) / PULL_STEPS.length;
+  setPullDone(p, Math.round(overall * 1000), 1000);
+}
+
+function pullClock(ms) {
+  const sec = Math.max(0, Math.floor(ms / 1000));
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
+}
+
+function renderPullSteps(p) {
+  let box = el.stagePull.querySelector('.pull-steps');
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'pull-steps';
+    box.setAttribute('aria-live', 'polite');
+    box.innerHTML = `<ol class="pull-step-dots">${PULL_STEPS.map((n) => `<li title="${escapeHtml(n)}"></li>`).join('')}</ol><div class="pull-step-line"></div>`;
+    el.pullProgress.after(box);
+  }
+  const show = p && viewingPull === p.id && p.state === 'pulling';
+  box.hidden = !show;
+  if (!show) return;
+  const dots = box.querySelectorAll('li');
+  dots.forEach((d, i) => { d.classList.toggle('is-done', i < p.step); d.classList.toggle('is-now', i === p.step); });
+  const now = performance.now();
+  const bits = [`Step ${p.step + 1} of ${PULL_STEPS.length}`, PULL_STEPS[p.step]];
+  if (p.frac != null && p.frac > 0) bits.push(`${Math.round(p.frac * 100)}%`);
+  bits.push(pullClock(now - p.startedAt));
+  const quiet = now - p.lastEventAt;
+  if (quiet > 45_000) bits.push(`waiting on Cloak Brain ${pullClock(quiet)}`);
+  box.querySelector('.pull-step-line').textContent = bits.join(' · ');
+}
+
 async function runPull(p) {
   const q = p.query;
   p.state = 'pulling';
@@ -781,13 +823,24 @@ async function runPull(p) {
   const current = () => p.abortCtl === abort && pulls.includes(p);
 
   if (viewingPull === p.id) pullStatus.reset();
-  setPullDone(p, 0, 0);
+  p.startedAt = p.lastEventAt = performance.now();
+  p.step = 0;
+  p.frac = null;
+  setPullStep(p, 0);
   renderPullActions(p);
   setPullStatus(p, p.skipStems && p.text === 'Getting the original audio' ? p.text : `Looking up “${q.slice(0, 56)}”`, { immediate: true });
 
   // Never spin forever: give up once the search runs past SEARCH_MAX_MS.
   let timedOut = false;
+  let stalled = false;
   const cap = setTimeout(() => { timedOut = true; abort.abort(); }, SEARCH_MAX_MS);
+  // Once a second: the step line's clock, and a stop when the server has gone quiet for too long.
+  const ticker = setInterval(() => {
+    if (!current()) { clearInterval(ticker); return; }
+    renderPullSteps(p);
+    if (performance.now() - p.lastEventAt > STALL_MS) { stalled = true; abort.abort(); }
+  }, 1000);
+  const stopTimers = () => { clearTimeout(cap); clearInterval(ticker); };
 
   try {
     const data = await searchSongs(q, {
@@ -796,6 +849,10 @@ async function runPull(p) {
       skipStems: p.skipStems,
       onStatus(ev) {
         if (!current()) return;
+        p.lastEventAt = performance.now();
+        const pct = typeof ev.pct === 'number' ? (ev.pct > 1 ? ev.pct / 100 : ev.pct) : null;
+        const counted = (ev.stage === 'progress' || ev.stage === 'pull') && ev.total > 0 ? (ev.done || 0) / ev.total : null;
+        setPullStep(p, STEP_OF[ev.stage], pct ?? counted);
         // Studio stem recordings found: ask now, while the song is pulled, whether to play those or the original audio.
         if (!p.skipStems && !p.stemAsked && ev.canSkip && ev.packs) {
           p.stemAsked = true;
@@ -803,19 +860,13 @@ async function runPull(p) {
           setPullStatus(p, 'Studio stem recordings found. Original audio or studio stems?');
           renderPullActions(p);
         }
-        if (ev.stage === 'progress') {
-          setPullDone(p, ev.done || 0, ev.total || 0);
-          return;
-        }
-        if (ev.stage === 'pull' && typeof ev.total === 'number') {
-          setPullDone(p, ev.done || 0, ev.total);
-        }
+        if (ev.stage === 'progress') return;
         if (ev.text) setPullStatus(p, friendlyStatus(ev), { problem: Boolean(ev.problem) });
       },
     });
-    clearTimeout(cap);
+    stopTimers();
     if (!current()) return;
-    if (timedOut) throw new Error('timeout');
+    if (timedOut || stalled) throw new Error('timeout');
     p.abortCtl = null;
 
     const results = Array.isArray(data?.results) ? data.results : [];
@@ -851,13 +902,14 @@ async function runPull(p) {
     }
     await finishPull(p, data);
   } catch (err) {
-    clearTimeout(cap);
+    stopTimers();
     if (!current()) return;
-    if (!timedOut && err.name === 'AbortError') return;
+    if (!timedOut && !stalled && err.name === 'AbortError') return;
     p.abortCtl = null;
     p.state = 'error';
     setPullDone(p, 0, 0);
-    if (timedOut) setPullStatus(p, 'This song is taking too long to get ready. Try again in a moment.', { problem: true });
+    if (stalled) setPullStatus(p, 'Cloak Brain stopped answering, so this one was stopped. Try again in a minute.', { problem: true });
+    else if (timedOut) setPullStatus(p, 'This song is taking too long to get ready. Try again in a moment.', { problem: true });
     else setPullStatus(p, err.message || 'Something went wrong finding that song.', { problem: true });
     renderPullActions(p);
     pumpPulls();
@@ -900,6 +952,7 @@ function pullRowText(p) {
     return ahead <= 1 ? 'Up next' : `Queued · ${ahead} ahead`;
   }
   if (p.state === 'choose') return 'Pick which song you mean';
+  if (p.state === 'pulling' && p.step != null) return `${PULL_STEPS[p.step]}${p.frac > 0 ? ` · ${Math.round(p.frac * 100)}%` : ''}`;
   return p.text || 'Loading…';
 }
 
@@ -959,7 +1012,7 @@ function renderPullRows() {
 /* ---------- Sidebar Library & Inline "Are you sure?" Delete ---------- */
 
 function renderLibrary(newlyAddedId = null) {
-  el.libraryCount.textContent = String(library.length);
+  el.libraryCount.textContent = String(library.length + pulls.length);
   el.songList.innerHTML = '';
   renderPullRows();
 
