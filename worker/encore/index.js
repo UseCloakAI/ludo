@@ -16,6 +16,7 @@ import {
   archiveMp3s, webFindMp3s, loadMp3, match, artistMatch, MAX_MP3_BYTES,
 } from './sources.js';
 import { brainPullAndSplit } from './brain.js';
+import { officialTrack, LENGTH_SLACK } from './official.js';
 import { splitMp3Stems } from './split.js';
 import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
@@ -24,7 +25,7 @@ import { cloakRaw } from '../cloak.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 7; // v7: Real Archive.org + web multitracks FIRST, then Cloak Brain YouTube + Demucs
+const VERSION = 9; // v9: official track (iTunes / MusicBrainz) picks the version; v7: multitracks first, then Cloak Brain
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -45,6 +46,8 @@ function isVerifiedMatch(target, cand) {
   if (target.durationSec && sec && (sec < target.durationSec * 0.35 || sec > target.durationSec * 2.4)) {
     return false;
   }
+  // the original recording's exact length is known: a cover, live take or other cut runs a different length
+  if (target.official && sec && Math.abs(sec - target.durationSec) > LENGTH_SLACK) return false;
   return true;
 }
 
@@ -172,6 +175,13 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
     target = { ...(target || {}), title: String(q).trim() };
   }
 
+  // The original release (iTunes, then MusicBrainz): exact artist, title and length steer every source below.
+  const official = await officialTrack(target, q);
+  if (official) {
+    target = { ...target, title: official.title, artist: official.artist, album: official.album,
+      durationSec: official.durationSec, official: official.via };
+  }
+
   const song = `${target.title}${target.artist ? ` by ${target.artist}` : ''}`;
   emit('search', `Searching for ${song}`, { title: target.title, artist: target.artist || null });
 
@@ -184,7 +194,8 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
     emit('pull', `Verifying ${rawPacks[0].files.length} isolated stems`);
     for (const pk of rawPacks.slice(0, 2)) {
       const prepared = await prepareVerifiedStemPack(env, pk).catch(() => null);
-      if (prepared) verifiedPacks.push(prepared);
+      if (prepared && !(target.official && prepared.durationSec
+        && Math.abs(prepared.durationSec - target.durationSec) > LENGTH_SLACK)) verifiedPacks.push(prepared);
     }
   }
 
@@ -224,6 +235,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
   }
 
   /* ---------- Pass 2: No real multitracks found → Cloak Brain PC YouTube MP3 + Neural Demucs Split ---------- */
+  const brainTried = Boolean(env.BLINKS);
   if (env.BLINKS) {
     emit('retry', 'No pre-split stems found, pulling song to split into stems');
     const brainResult = await brainPullAndSplit(env, { rawQuery: q, target }, emit).catch(() => null);
@@ -314,7 +326,8 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
     const r = kept[i];
     const cand = byId.get(r.id);
     if (i === 0) {
-      const splitInfo = await splitMp3Stems(env, origin, cand.audio, emit);
+      // Cloak Brain already had its turn in Pass 2: don't split a second time (that was the status loop)
+      const splitInfo = await splitMp3Stems(env, origin, cand.audio, emit, { brain: !brainTried });
       results.push(shapeSplitTrack(cand, r, target, splitInfo));
     } else {
       results.push(shapeSplitTrack(cand, r, target, defaultClientSplitInfo(cand.audio)));

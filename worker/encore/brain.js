@@ -7,8 +7,10 @@
 
 import { parseMp3, DEFAULT_SPLIT_STEMS } from './mp3.js';
 import { blobs } from './store.js';
+import { LENGTH_SLACK } from './official.js';
 
-const MAX_BYTES = 10 * 1024 * 1024;
+// KV holds values up to 25 MB; 10 MB dropped long or high-bitrate songs after Brain had pulled and split them
+const MAX_BYTES = 24 * 1024 * 1024;
 
 async function sha256(buf) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))]
@@ -75,6 +77,13 @@ async function pullBrainFileToStore(env, brainSha, fileName) {
   };
 }
 
+// The upload Brain picked runs a different length than the original recording: a cover, live take or other cut.
+function wrongLength(target, sec, emit) {
+  if (!target.official || !sec || Math.abs(sec - target.durationSec) <= LENGTH_SLACK) return false;
+  emit('retry', 'That upload wasn’t the original recording, checking other sources');
+  return true;
+}
+
 /**
  * Searches YouTube, downloads exact matching MP3, and splits stems with Demucs on Cloak Brain PC.
  * Returns null if the Brain PC is offline/asleep or unavailable so caller can fall back cleanly.
@@ -88,10 +97,14 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
-        rawQuery,
+        // with the original release known, ask YouTube for exactly that (artist - title), not the player's words
+        rawQuery: target.official && target.artist ? `${target.artist} - ${target.title}` : rawQuery,
         title: target.title,
         artist: target.artist || null,
         durationSec: target.durationSec || null,
+        // the original recording, for Brain's pick of upload (official channel / Topic, same length, no covers)
+        official: target.official ? { title: target.title, artist: target.artist, album: target.album || null,
+          durationSec: target.durationSec, slackSec: LENGTH_SLACK, source: target.official } : null,
       }),
       signal: AbortSignal.timeout(250_000),
     });
@@ -126,7 +139,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
         });
       }
     }
-    if (storedStems.length >= 2) {
+    if (storedStems.length >= 2 && !wrongLength(target, Math.max(...storedStems.map((s) => s.durationSec)), emit)) {
       const maxDur = Math.max(...storedStems.map((s) => s.durationSec));
       const totalBytes = storedStems.reduce((a, s) => a + s.bytes, 0);
       const first = storedStems[0];
@@ -157,7 +170,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
 
   // Case 2: Brain PC pulled the exact YouTube MP3, Demucs still installing → return verified MP3 for instant browser split!
   const sourceSaved = await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null);
-  if (!sourceSaved) return null;
+  if (!sourceSaved || wrongLength(target, sourceSaved.durationSec, emit)) return null;
 
   return {
     id: sourceSaved.sha256.slice(0, 16),
