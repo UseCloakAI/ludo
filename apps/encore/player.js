@@ -85,6 +85,10 @@ export class EncorePlayer {
     this.ctx = null;
     this.masterGain = null;
     this.compressor = null;
+    this.analyser = null;
+    this._freqRaw = null;
+    this._vizBins = new Float32Array(44);
+    this._vizOut = { bass: 0, mid: 0, treble: 0, energy: 0, bins: this._vizBins };
 
     this.song = null;
     this.kind = 'audio'; // 'audio' | 'midi'
@@ -140,7 +144,53 @@ export class EncorePlayer {
 
     this.masterGain.connect(this.compressor);
     this.compressor.connect(this.ctx.destination);
+
+    // Side-tap analyser for reactive lyrics backgrounds (never sits inline with destination)
+    try {
+      this.analyser = this.ctx.createAnalyser();
+      this.analyser.fftSize = 256;
+      this.analyser.smoothingTimeConstant = 0.8;
+      this._freqRaw = new Uint8Array(this.analyser.frequencyBinCount);
+      this.compressor.connect(this.analyser);
+    } catch {
+      this.analyser = null;
+    }
     return this.ctx;
+  }
+
+  getVisualizerData() {
+    const out = this._vizOut;
+    if (!this.playing || !this.analyser || !this._freqRaw) {
+      out.bass = 0; out.mid = 0; out.treble = 0; out.energy = 0;
+      this._vizBins.fill(0);
+      return out;
+    }
+    this.analyser.getByteFrequencyData(this._freqRaw);
+    const raw = this._freqRaw;
+    const len = raw.length; // 128 bins
+    let bSum = 0, mSum = 0, tSum = 0;
+    for (let i = 1; i <= 7; i++) bSum += raw[i];
+    for (let i = 8; i <= 32; i++) mSum += raw[i];
+    for (let i = 33; i <= 88; i++) tSum += raw[i];
+    out.bass = bSum / (7 * 255);
+    out.mid = mSum / (25 * 255);
+    out.treble = tSum / (56 * 255);
+    out.energy = out.bass * 0.48 + out.mid * 0.36 + out.treble * 0.16;
+
+    // Log-spaced 44 spectrum bins across audible musical range (bins 1..96)
+    const n = this._vizBins.length;
+    const minBin = 1, maxBin = Math.min(len - 1, 96);
+    const ratio = maxBin / minBin;
+    for (let i = 0; i < n; i++) {
+      const f0 = minBin * Math.pow(ratio, i / n);
+      const f1 = minBin * Math.pow(ratio, (i + 1) / n);
+      const a = Math.max(0, Math.floor(f0));
+      const b = Math.min(len - 1, Math.max(a + 1, Math.ceil(f1)));
+      let peak = 0;
+      for (let k = a; k < b; k++) if (raw[k] > peak) peak = raw[k];
+      this._vizBins[i] = peak / 255;
+    }
+    return out;
   }
 
   // iOS parks the context as 'suspended' before a tap and 'interrupted' after a call, Siri or a

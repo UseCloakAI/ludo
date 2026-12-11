@@ -9,6 +9,17 @@ import { loader } from './loader.js';
 import { played } from './intro.js';
 import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary } from './api.js';
 import { LyricsView, timeLyrics, syncedMatches } from './lyrics.js';
+import { fetchSongArtwork, loadCorsImage } from './artwork.js';
+import { VisualizerBackground } from './visualizer-bg.js';
+import { VisualizerControls } from './visualizer-ui.js';
+import {
+  loadVizConfig,
+  saveSongVizConfig,
+  resetSongVizConfig,
+  applyAlbumVizConfig,
+  albumVizKey,
+  songVizKey,
+} from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 
@@ -120,6 +131,7 @@ const el = {
   pullCancelBtn: $('#pullCancelBtn'),
 
   stagePlayer: $('#stagePlayer'),
+  trackArt: $('#trackArt'),
   trackTitle: $('#trackTitle'),
   trackMeta: $('#trackMeta'),
   resetMixBtn: $('#resetMixBtn'),
@@ -144,6 +156,7 @@ const el = {
   separateStatus: $('#separateStatus'),
   lyricsBtn: $('#lyricsBtn'),
   lyricsView: $('#lyricsView'),
+  vizBgCanvas: $('#vizBgCanvas'),
 
   stageEmpty: $('#stageEmpty'),
 };
@@ -325,11 +338,73 @@ const player = new EncorePlayer({
 });
 
 const lyrics = new LyricsView(el.lyricsView, { onSeek: (t) => { if (player.ready) player.seek(t); } });
+const vizBg = new VisualizerBackground(el.vizBgCanvas);
 let lyricsOn = false;
-let lyricsFor = null;        // entry id whose lyrics are showing (or loading)
+let lyricsFor = null;          // entry id whose lyrics are showing (or loading)
 const lyricsCache = new Map(); // entry id -> timed lyrics (null = none found)
+const artCache = new Map();    // entry id -> artInfo | null
 const splitAhead = new Map();  // song sha -> server split result fetched for lyric timing (makes Separate instant)
 let separating = null;         // entry id being separated
+let activeArt = null;          // artInfo for currently selected entry
+let activeVizConfig = null;
+let vizRafId = null;
+
+function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
+  activeVizConfig = cfg;
+  lyrics.setConfig(cfg);
+  vizBg.setConfig(cfg);
+  const entry = library.find((x) => x.id === activeEntryId);
+  if (save && entry) saveSongVizConfig(entry, cfg);
+  if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
+}
+
+const vizControls = new VisualizerControls(el.lyricsView, {
+  onChange(nextCfg) {
+    applyVisualizerConfig(nextCfg, { save: true });
+    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: true });
+  },
+  onApplyAlbum() {
+    const entry = library.find((x) => x.id === activeEntryId);
+    if (!entry || !activeArt) return false;
+    const ak = albumVizKey(activeArt, entry);
+    if (!ak) return false;
+    // Clear song-specific overrides for any other library entries belonging to this same album
+    const matchingKeys = [];
+    for (const item of library) {
+      const otherArt = artCache.get(item.id) || item.artwork || null;
+      if (albumVizKey(otherArt, item) === ak) matchingKeys.push(songVizKey(item));
+    }
+    return applyAlbumVizConfig(activeArt, entry, activeVizConfig, matchingKeys);
+  },
+  onReset() {
+    const entry = library.find((x) => x.id === activeEntryId);
+    if (!entry) return;
+    const { config, scope } = resetSongVizConfig(entry, activeArt);
+    applyVisualizerConfig(config, { save: false, scope });
+    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: true });
+  },
+});
+
+function startVizLoop() {
+  if (vizRafId !== null) return;
+  const tick = (ts) => {
+    if (!lyricsOn || el.stagePlayer.hidden || document.hidden) {
+      vizRafId = null;
+      return;
+    }
+    const audio = player.playing ? player.getVisualizerData() : null;
+    vizBg.render(ts, audio, player.playing);
+    vizRafId = requestAnimationFrame(tick);
+  };
+  vizRafId = requestAnimationFrame(tick);
+}
+
+function stopVizLoop() {
+  if (vizRafId !== null) {
+    cancelAnimationFrame(vizRafId);
+    vizRafId = null;
+  }
+}
 
 /* ---------- Mode & FLIP Transitions ---------- */
 
@@ -340,9 +415,12 @@ function setStageView(view) {
   if (view !== 'player') {
     el.versionWrap.hidden = true;
     closeVersionMenu();
+    vizControls.setOpen(false);
+    stopVizLoop();
   } else {
     const entry = library.find((x) => x.id === activeEntryId);
     el.versionWrap.hidden = !(entry && (entry.versions?.length || 0) > 1);
+    if (lyricsOn) startVizLoop();
   }
 }
 
@@ -847,6 +925,7 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   renderVersionSelector(entry);
   buildStemRows(separated || !song.audio?.url ? song : fullSongView(song));
   renderSeparateCta(song);
+  syncArtworkAndVisualizer(entry, song);
 
   el.timeCurrent.textContent = '0:00';
   el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
@@ -868,10 +947,87 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   }
 }
 
+function showHeaderArtwork(artInfo, songTitle) {
+  if (!artInfo?.url) {
+    el.trackArt.hidden = true;
+    el.trackArt.removeAttribute('src');
+    el.trackArt.classList.remove('is-loaded');
+    return;
+  }
+  const url = artInfo.url;
+  el.trackArt.alt = artInfo.album ? `${artInfo.album} cover art` : `${songTitle || 'Song'} cover art`;
+  if (el.trackArt.getAttribute('src') === url && !el.trackArt.hidden) return;
+  el.trackArt.classList.remove('is-loaded');
+  el.trackArt.onload = () => {
+    if (el.trackArt.getAttribute('src') !== url) return;
+    el.trackArt.hidden = false;
+    requestAnimationFrame(() => el.trackArt.classList.add('is-loaded'));
+  };
+  el.trackArt.onerror = () => {
+    if (el.trackArt.getAttribute('src') !== url) return;
+    el.trackArt.hidden = true;
+    el.trackArt.removeAttribute('src');
+    el.trackArt.classList.remove('is-loaded');
+  };
+  el.trackArt.src = url;
+}
+
+async function syncArtworkAndVisualizer(entry, song) {
+  const entryId = entry.id;
+  const cached = artCache.has(entryId) ? artCache.get(entryId) : (entry.artwork || null);
+  activeArt = cached;
+
+  // Apply immediately with whatever we already know (song override > album override > default)
+  const initial = loadVizConfig(entry, cached);
+  applyVisualizerConfig(initial.config, { save: false, scope: initial.scope });
+  showHeaderArtwork(cached, song.title || entry.query);
+  vizBg.setAlbumArt(cached, null);
+
+  let art = cached;
+  if (!artCache.has(entryId)) {
+    art = await fetchSongArtwork({
+      title: song.title || entry.query,
+      artist: song.artist || entry.target?.artist || '',
+      durationSec: song.audio?.durationSec || 0,
+    }).catch(() => null);
+    artCache.set(entryId, art);
+    if (art) {
+      entry.artwork = {
+        url: art.url,
+        thumbUrl: art.thumbUrl,
+        album: art.album,
+        albumId: art.albumId,
+        artist: art.artist,
+        palette: art.palette,
+      };
+      saveLibrary(library);
+    }
+  }
+
+  if (activeEntryId !== entryId) return;
+  activeArt = art;
+  showHeaderArtwork(art, song.title || entry.query);
+
+  // Re-resolve config now that album identity is known (picks up album-wide style if song has no override)
+  const resolved = loadVizConfig(entry, art);
+  applyVisualizerConfig(resolved.config, { save: false, scope: resolved.scope });
+  renderTrackHeader(entry, song);
+
+  // Load CORS-safe thumbnail image for fluid Apple Music orb/aura canvas blending
+  let imgEl = null;
+  if (art?.thumbUrl) {
+    imgEl = await loadCorsImage(art.thumbUrl).catch(() => null);
+  }
+  if (activeEntryId !== entryId) return;
+  vizBg.setAlbumArt(art, imgEl);
+}
+
 function renderTrackHeader(entry, song) {
   el.trackTitle.textContent = song.title || entry.query;
   const meta = [];
   if (song.artist) meta.push(song.artist);
+  const album = activeArt?.album || entry.artwork?.album;
+  if (album && album.toLowerCase() !== String(song.title || '').toLowerCase()) meta.push(album);
   if (entry.target?.year) meta.push(String(entry.target.year));
   const bpm = song.midi?.bpm || entry.target?.bpm;
   if (bpm) meta.push(`${bpm} BPM`);
@@ -1063,8 +1219,18 @@ function setLyricsOn(on) {
   el.stemsSection.hidden = on;
   el.stagePlayer.classList.toggle('is-lyrics', on);
   const entry = library.find((x) => x.id === activeEntryId);
-  if (on && entry) showLyricsFor(entry);
-  if (!on) resizeAndDrawAllCanvases();
+  if (on) {
+    if (entry) showLyricsFor(entry);
+    requestAnimationFrame(() => {
+      vizBg.resize();
+      lyrics.relayout();
+      startVizLoop();
+    });
+  } else {
+    vizControls.setOpen(false);
+    stopVizLoop();
+    resizeAndDrawAllCanvases();
+  }
 }
 
 async function showLyricsFor(entry) {
@@ -1574,12 +1740,15 @@ function bindEvents() {
       el.searchInput.focus();
       caret.sync(true);
     }
-    // Dismiss open delete confirmation or version menu when clicking elsewhere
+    // Dismiss open delete confirmation, version menu, or visualizer menu when clicking elsewhere
     if (confirmDeleteId && !e.target.closest('.song-item')) {
       setConfirmDelete(null);
     }
     if (!el.versionMenu.hidden && !e.target.closest('.version-wrap')) {
       closeVersionMenu();
+    }
+    if (vizControls.open && !e.target.closest('.viz-menu') && !e.target.closest('.viz-edit-btn')) {
+      vizControls.setOpen(false);
     }
   });
 
@@ -1647,15 +1816,25 @@ function bindEvents() {
   // Resize observer for crisp canvas scaling
   const ro = new ResizeObserver(() => {
     if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
-    if (lyricsOn) lyrics.relayout();
+    if (lyricsOn) {
+      vizBg.resize();
+      lyrics.relayout();
+    }
     caret.sync(true);
   });
   ro.observe(el.stagePlayer);
   ro.observe(el.searchForm);
 
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) stopVizLoop();
+    else if (lyricsOn && !el.stagePlayer.hidden) startVizLoop();
+  });
+
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
-    const inInput = document.activeElement === el.searchInput;
+    const active = document.activeElement;
+    const inInput = active === el.searchInput;
+    const inFormControl = active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName);
 
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
       e.preventDefault();
@@ -1666,6 +1845,7 @@ function bindEvents() {
     }
 
     if (e.key === 'Escape') {
+      if (vizControls.open) { vizControls.setOpen(false); return; }
       if (confirmDeleteId) { setConfirmDelete(null); return; }
       if (!el.versionMenu.hidden) { closeVersionMenu(); return; }
       if (el.app.classList.contains('is-sidebar-open')) { el.app.classList.remove('is-sidebar-open'); return; }
@@ -1673,7 +1853,7 @@ function bindEvents() {
       return;
     }
 
-    if (inInput) return;
+    if (inInput || inFormControl) return;
 
     if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
       e.preventDefault();
@@ -1683,6 +1863,7 @@ function bindEvents() {
     }
 
     if (e.code === 'Space' && !el.stagePlayer.hidden && player.ready) {
+      if (active && active.tagName === 'BUTTON' && active.closest('.viz-menu')) return;
       e.preventDefault();
       player.togglePlay();
     } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.ready) {

@@ -1,4 +1,4 @@
-/* Encore lyrics: timing + the Apple Music-style view.
+/* Encore lyrics: timing + customizable multi-layout visualizer view.
 
    timeLyrics(data, { duration, vocals, mix }) turns what /api/encore/lyrics found into timed lines:
    - synced lyrics (LRC) are used as they are, nudged by a single offset when the isolated vocals clearly line up better;
@@ -7,9 +7,11 @@
      snapped to where a phrase starts; with no audio at all it spreads them evenly (last resort).
    Words fill left to right inside the active line: from word stamps when the LRC has them, else by syllables.
 
-   LyricsView renders them: big lines, the current one lit and filling word by word, the rest dimmed, the track
-   gliding so the current line sits about a third of the way down. Scroll or swipe to look around (follow resumes
-   after 3 s), tap a line to jump there. All per-frame work is one binary search and a few style writes. */
+   LyricsView renders timed lyrics inside .lyr-stage across 6 layouts (Long List, Random Places, Falling Text,
+   Center Stage, Editorial Strip, Depth Echo), Word-by-Word or Line-by-Line granularity, selectable enter/exit
+   transitions, fonts, and single-slider stretch/compress. */
+
+import { DEFAULT_VIZ_CONFIG, ensureFontLoaded, fontSpec } from './visualizer-store.js';
 
 const HOP = 0.05;            // envelope frame, seconds
 const GAP_DOTS = 6;          // seconds of silence that earn the three dots
@@ -26,6 +28,13 @@ function syllables(word) {
 
 function splitWords(text) {
   return String(text).split(/\s+/).filter(Boolean);
+}
+
+function seededRand(seed) {
+  let x = (seed ^ 0x9e3779b9) >>> 0;
+  x = Math.imul(x ^ (x >>> 16), 0x85ebca6b) >>> 0;
+  x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35) >>> 0;
+  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
 /* ---------- Vocal envelope ---------- */
@@ -255,8 +264,6 @@ export async function timeLyrics(data, { duration, vocals = null, mix = null } =
     return env;
   };
   const source = data.source || 'the web';
-  // Line timings are only trusted when the lyrics' track length matches this audio within MATCH_SEC; any other
-  // cut drifts. Otherwise the same lines are timed against the vocals (or the song) like plain lyrics.
   if (syncedMatches(data, duration)) {
     let lines = data.lines.map((l) => ({ ...l }));
     if (vocals) {
@@ -282,25 +289,120 @@ export class LyricsView {
   constructor(root, { onSeek } = {}) {
     this.root = root;
     this.onSeek = onSeek;
+
+    // Dedicated lyrics stage inside .lyrics-view so background canvas & edit popover stay unmasked
+    this.stage = document.createElement('div');
+    this.stage.className = 'lyr-stage';
+    root.append(this.stage);
+
     this.track = document.createElement('div');
     this.track.className = 'lyr-track';
+    this.stage.append(this.track);
+
+    this.dynLayer = document.createElement('div');
+    this.dynLayer.className = 'lyr-dyn';
+    this.stage.append(this.dynLayer);
+
     this.foot = document.createElement('p');
     this.foot.className = 'lyr-note';
-    root.append(this.track);
+
+    this.config = { ...DEFAULT_VIZ_CONFIG };
+    this.timed = null;
     this.lines = [];
+    this.flatTokens = [];      // flattened words for word-by-word dynamic modes
     this.els = [];
     this.active = -2;
+    this.activeTokenKey = '';
     this.y = 0;
+    this.lastTime = 0;
     this.manualUntil = 0;
-    this.reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Scattered / dynamic mode state
+    this._scatterCurrent = null; // { key, el, rect: { x, y, w, h } }
+    this._scatterLastRect = null;
+    this._fallingNodes = new Map(); // tokenKey -> { el, col, drift }
+    this._spotlightCurrent = null;  // { key, el }
+    this._spotlightNextEl = null;
+    this._tickerLineIdx = -2;
+    this._echoKey = '';
+
     this._bindScroll();
+    this.setConfig(this.config);
+  }
+
+  setConfig(nextConfig) {
+    const prevLayout = this.config.layout;
+    const prevGran = this.config.granularity;
+    const prevStretch = this.config.stretch;
+    this.config = { ...DEFAULT_VIZ_CONFIG, ...nextConfig };
+
+    const f = fontSpec(this.config.font);
+    ensureFontLoaded(f.id);
+
+    const s = this.stage.style;
+    s.setProperty('--lyr-font', f.stack);
+    s.setProperty('--lyr-weight', String(f.weight));
+    s.setProperty('--lyr-stretch', this.config.stretch.toFixed(3));
+    s.setProperty('--lyr-scale', this.config.fontSize.toFixed(3));
+    s.setProperty('--lyr-tracking', `${this.config.letterSpacing.toFixed(3)}em`);
+    s.setProperty('--lyr-color', this.config.textColor);
+    s.setProperty('--lyr-glow', this.config.textGlow.toFixed(2));
+    s.setProperty('--lyr-case', this.config.textCase === 'upper' ? 'uppercase' : this.config.textCase === 'lower' ? 'lowercase' : 'none');
+    s.setProperty('--lyr-align', this.config.align);
+    s.setProperty('--lyr-origin', this.config.align === 'center' ? 'center center' : this.config.align === 'right' ? 'right center' : 'left center');
+
+    this.stage.dataset.layout = this.config.layout;
+    this.stage.dataset.granularity = this.config.granularity;
+    this.stage.dataset.transition = this.config.transition;
+    this.stage.dataset.align = this.config.align;
+
+    const layoutChanged = prevLayout !== this.config.layout || prevGran !== this.config.granularity;
+    if (layoutChanged) {
+      this._resetDynamicState();
+      this._syncModeVisibility();
+      if (this.lines.length) {
+        if (this.config.layout === 'list') {
+          this.active = -2;
+          this._follow(this._index(this.lastTime + LEAD), true);
+        }
+        this.update(this.lastTime, { instant: true });
+      }
+    } else if (this.lines.length && prevStretch !== this.config.stretch && this.config.layout === 'list') {
+      this.relayout();
+    }
+  }
+
+  _syncModeVisibility() {
+    const isList = this.static || this.config.layout === 'list' || !this.lines.length;
+    this.track.hidden = !isList;
+    this.dynLayer.hidden = isList;
+    this.stage.classList.toggle('is-list-mode', isList && (this.lines.length > 0 || this.static));
+  }
+
+  _resetDynamicState() {
+    this.dynLayer.innerHTML = '';
+    this._scatterCurrent = null;
+    this._scatterLastRect = null;
+    this._fallingNodes.clear();
+    this._spotlightCurrent = null;
+    this._spotlightNextEl = null;
+    this._tickerLineIdx = -2;
+    this._echoKey = '';
+    this.activeTokenKey = '';
   }
 
   message(text, busy = false, detail = '') {
     this.static = false;
+    this.timed = null;
     this.lines = [];
+    this.flatTokens = [];
     this.els = [];
     this.active = -2;
+    this._resetDynamicState();
+    this.track.hidden = false;
+    this.dynLayer.hidden = true;
+    this.stage.classList.remove('is-list-mode');
     this.track.innerHTML = '';
     this.track.style.transform = '';
     const p = document.createElement('p');
@@ -317,7 +419,34 @@ export class LyricsView {
 
   set(timed) {
     this.static = false;
-    this.lines = timed.lines;
+    this.timed = timed;
+    this.lines = timed.lines || [];
+    this._resetDynamicState();
+
+    // Pre-flatten word tokens for instant binary lookup in word-by-word dynamic layouts
+    this.flatTokens = [];
+    for (let i = 0; i < this.lines.length; i++) {
+      const l = this.lines[i];
+      if (l.gap) {
+        this.flatTokens.push({ key: `g:${i}`, lineIdx: i, wordIdx: -1, text: '', t: l.t, end: l.end, gap: true });
+        continue;
+      }
+      const words = l.words || [];
+      for (let k = 0; k < words.length; k++) {
+        const w = words[k];
+        this.flatTokens.push({
+          key: `w:${i}:${k}`,
+          lineIdx: i,
+          wordIdx: k,
+          text: w.text,
+          t: w.t,
+          end: w.end,
+          gap: false,
+        });
+      }
+    }
+
+    // Build Long List DOM
     this.track.innerHTML = '';
     this.els = this.lines.map((l, i) => {
       const div = document.createElement('div');
@@ -326,12 +455,15 @@ export class LyricsView {
         div.innerHTML = '<span></span><span></span><span></span>';
       } else {
         div.className = 'lyr-line';
+        const inner = document.createElement('span');
+        inner.className = 'lyr-stretch';
         for (const w of l.words) {
           const s = document.createElement('span');
           s.className = 'lyr-w';
           s.textContent = w.text;
-          div.append(s, ' ');
+          inner.append(s, ' ');
         }
+        div.append(inner);
         div.addEventListener('click', () => this.onSeek?.(Math.max(0, l.t - 0.05)));
       }
       div.dataset.i = String(i);
@@ -340,17 +472,22 @@ export class LyricsView {
     });
     this.foot.textContent = timed.note || '';
     this.track.append(this.foot);
+
     this.active = -2;
     this.y = 0;
     this.track.style.transform = 'translate3d(0,0,0)';
+    this._syncModeVisibility();
   }
 
   // Words only, no timing: a banner on top says why, nothing follows the song, the list scrolls by hand.
   setUntimed({ lines, banner, note }) {
     this.static = true;
+    this.timed = null;
     this.lines = [];
+    this.flatTokens = [];
     this.els = [];
     this.active = -2;
+    this._resetDynamicState();
     this.track.innerHTML = '';
     const top = document.createElement('p');
     top.className = 'lyr-banner';
@@ -359,8 +496,14 @@ export class LyricsView {
     for (const l of lines) {
       const div = document.createElement('div');
       div.className = 'lyr-line is-static';
-      div.textContent = l.text;
-      if (!l.text) div.classList.add('is-blank');
+      if (l.text) {
+        const inner = document.createElement('span');
+        inner.className = 'lyr-stretch';
+        inner.textContent = l.text;
+        div.append(inner);
+      } else {
+        div.classList.add('is-blank');
+      }
       this.track.append(div);
     }
     this.foot.textContent = note || '';
@@ -368,6 +511,7 @@ export class LyricsView {
     this.y = 0;
     this.track.classList.add('is-instant');
     this.track.style.transform = 'translate3d(0,0,0)';
+    this._syncModeVisibility();
   }
 
   _index(t) {
@@ -380,32 +524,68 @@ export class LyricsView {
     return ans;
   }
 
+  _tokenIndex(t) {
+    const T = this.flatTokens;
+    let lo = 0, hi = T.length - 1, ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (T[mid].t <= t) { ans = mid; lo = mid + 1; } else hi = mid - 1;
+    }
+    return ans;
+  }
+
   _follow(i, instant = false) {
     const el = this.els[Math.max(0, i)];
     if (!el) return;
-    const target = -(el.offsetTop - this.root.clientHeight * 0.32);
+    const target = -(el.offsetTop - this.stage.clientHeight * 0.34);
     this.y = Math.min(0, target);
     this.track.classList.toggle('is-instant', instant || this.reduce);
     this.track.style.transform = `translate3d(0, ${this.y.toFixed(1)}px, 0)`;
   }
 
-  // Called every frame while playing, and once after a seek or pause.
+  // Called every frame while playing, and once after a seek, pause, or customization edit.
   update(time, { instant = false } = {}) {
+    this.lastTime = time;
     if (!this.lines.length) return;
     const t = time + LEAD;
+    const layout = this.config.layout;
+
+    if (layout === 'list') {
+      this._updateList(time, t, instant);
+    } else if (layout === 'scattered') {
+      this._updateScattered(time, t, instant);
+    } else if (layout === 'falling') {
+      this._updateFalling(time, t);
+    } else if (layout === 'spotlight') {
+      this._updateSpotlight(time, t, instant);
+    } else if (layout === 'ticker') {
+      this._updateTicker(time, t);
+    } else if (layout === 'echo') {
+      this._updateEcho(time, t, instant);
+    }
+  }
+
+  /* ---------- Mode 1: Long List ---------- */
+  _updateList(time, t, instant) {
     const i = this._index(t);
     if (i !== this.active) {
       const prev = this.els[this.active];
       if (prev) {
         prev.classList.remove('is-on');
-        for (const w of prev.querySelectorAll('.lyr-w')) w.style.removeProperty('--p');
+        for (const w of prev.querySelectorAll('.lyr-w')) {
+          w.style.removeProperty('--p');
+          w.classList.remove('is-word-now');
+        }
       }
       this.els.forEach((el, k) => el.classList.toggle('is-past', k < i));
       const cur = this.els[i];
-      if (cur) cur.classList.add('is-on');
+      if (cur) {
+        cur.classList.add('is-on');
+      }
       this.active = i;
       if (performance.now() > this.manualUntil) this._follow(i, instant);
     }
+
     const line = this.lines[i];
     const el = this.els[i];
     if (!line || !el) return;
@@ -415,19 +595,439 @@ export class LyricsView {
       el.classList.toggle('is-ending', line.end - time < 0.6);
       return;
     }
-    const spans = el.children;
+
+    const inner = el.firstElementChild;
+    const spans = inner ? inner.children : el.children;
+    const wordMode = this.config.granularity === 'word';
     for (let k = 0; k < line.words.length; k++) {
-      const w = line.words[k];
-      const p = t <= w.t ? 0 : t >= w.end ? 1 : (t - w.t) / (w.end - w.t);
-      spans[k]?.style.setProperty('--p', p.toFixed(3));
+      const sp = spans[k];
+      if (!sp) continue;
+      if (!wordMode) {
+        sp.style.setProperty('--p', '1');
+        sp.classList.remove('is-word-now');
+      } else {
+        const w = line.words[k];
+        const p = t <= w.t ? 0 : t >= w.end ? 1 : (t - w.t) / Math.max(0.02, w.end - w.t);
+        sp.style.setProperty('--p', p.toFixed(3));
+        sp.classList.toggle('is-word-now', p > 0.02 && p < 0.99);
+      }
     }
   }
 
+  /* ---------- Mode 2: Random Places (Safe Boundaries & Proportions) ---------- */
+  _activeUnit(t) {
+    if (this.config.granularity === 'word') {
+      const idx = this._tokenIndex(t);
+      if (idx < 0) return null;
+      const tok = this.flatTokens[idx];
+      if (tok.gap) return { key: tok.key, gap: true, t: tok.t, end: tok.end, seed: idx * 73 + 17 };
+      // Hide after a long silence past word end (e.g., before next verse)
+      if (t > tok.end + 1.6) return null;
+      return { key: tok.key, text: tok.text, gap: false, t: tok.t, end: tok.end, seed: tok.lineIdx * 131 + tok.wordIdx * 37 + 19, lineIdx: tok.lineIdx };
+    }
+    const i = this._index(t);
+    if (i < 0) return null;
+    const l = this.lines[i];
+    if (l.gap) return { key: `lg:${i}`, gap: true, t: l.t, end: l.end, seed: i * 97 + 11 };
+    if (t > l.end + 1.2) return null;
+    return { key: `l:${i}`, text: l.text, gap: false, t: l.t, end: l.end, seed: i * 97 + 23, lineIdx: i };
+  }
+
+  _dismissNode(el, instant = false) {
+    if (!el || !el.isConnected) return;
+    if (instant || this.config.transition === 'cut' || this.reduce) {
+      el.remove();
+      return;
+    }
+    el.classList.remove('is-shown');
+    el.classList.add('is-leaving');
+    setTimeout(() => el.remove(), 420);
+  }
+
+  _pickSafeScatterPos(boxW, boxH, seed) {
+    const W = Math.max(240, this.stage.clientWidth);
+    const H = Math.max(200, this.stage.clientHeight);
+    const padL = Math.max(22, W * 0.07);
+    const padR = Math.max(26, W * 0.08);
+    const padT = Math.max(62, H * 0.12); // clears top-right pencil button row cleanly
+    const padB = Math.max(28, H * 0.12);
+
+    const maxX = Math.max(padL, W - padR - boxW);
+    const maxY = Math.max(padT, H - padB - boxH);
+    const spanX = Math.max(1, maxX - padL);
+    const spanY = Math.max(1, maxY - padT);
+
+    // Top-right edit button keep-out zone
+    const btnZone = { x: W - 82, y: 0, w: 82, h: 72 };
+    const overlaps = (a, b, m = 18) =>
+      !(a.x + a.w + m <= b.x || b.x + b.w + m <= a.x || a.y + a.h + m <= b.y || b.y + b.h + m <= a.y);
+
+    const prev = this._scatterLastRect;
+    const diag = Math.hypot(W, H);
+    const idealMin = diag * 0.22;
+    const idealMax = diag * 0.56;
+
+    let best = null;
+    let bestScore = -Infinity;
+
+    for (let k = 0; k < 20; k++) {
+      const rx = seededRand(seed + k * 41);
+      const ry = seededRand(seed + k * 67 + 13);
+      const x = padL + rx * spanX;
+      const y = padT + ry * spanY;
+      const cand = { x, y, w: boxW, h: boxH };
+
+      let score = 0;
+      if (overlaps(cand, btnZone, 10)) score -= 500;
+      if (prev) {
+        if (overlaps(cand, prev, Math.max(20, Math.min(W, H) * 0.045))) score -= 240;
+        const dx = (cand.x + cand.w * 0.5) - (prev.x + prev.w * 0.5);
+        const dy = (cand.y + cand.h * 0.5) - (prev.y + prev.h * 0.5);
+        const dist = Math.hypot(dx, dy);
+        if (dist >= idealMin && dist <= idealMax) score += 120;
+        else if (dist < idealMin) score -= (idealMin - dist) * 0.9;
+        else score -= (dist - idealMax) * 0.35;
+      } else {
+        // First lyric sits cleanly near balanced upper-center
+        const distCenter = Math.hypot((x + boxW * 0.5) - W * 0.5, (y + boxH * 0.5) - H * 0.45);
+        score -= distCenter * 0.2;
+      }
+
+      // Gentle preference away from extreme corners
+      const nx = (x + boxW * 0.5) / W - 0.5;
+      const ny = (y + boxH * 0.5) / H - 0.5;
+      score -= (nx * nx + ny * ny) * 28;
+
+      if (score > bestScore) {
+        bestScore = score;
+        best = cand;
+      }
+    }
+
+    return best || { x: padL, y: padT, w: boxW, h: boxH };
+  }
+
+  _updateScattered(time, t, instant) {
+    const unit = this._activeUnit(t);
+    const nextKey = unit ? unit.key : '';
+    if (nextKey === this.activeTokenKey) {
+      if (unit?.gap && this._scatterCurrent?.el) {
+        this._scatterCurrent.el.classList.toggle('is-ending', unit.end - time < 0.6);
+      }
+      return;
+    }
+
+    // Dismiss previous box as the next one enters (word mode: immediate handoff; line mode: brief graceful handoff)
+    const prev = this._scatterCurrent;
+    if (prev?.el) {
+      const delay = this.config.granularity === 'word' || instant || this.config.transition === 'cut' ? 0 : 120;
+      const oldEl = prev.el;
+      if (delay > 0) setTimeout(() => this._dismissNode(oldEl, false), delay);
+      else this._dismissNode(oldEl, instant);
+    }
+
+    this.activeTokenKey = nextKey;
+    this._scatterCurrent = null;
+    if (!unit) return;
+
+    const item = document.createElement('div');
+    item.className = 'lyr-dyn-item lyr-scatter-item' + (unit.gap ? ' is-gap' : '');
+    if (unit.gap) {
+      item.innerHTML = '<div class="lyr-gap is-on"><span></span><span></span><span></span></div>';
+      item.style.left = '50%';
+      item.style.top = '50%';
+      item.style.transform = 'translate(-50%, -50%)';
+      this.dynLayer.append(item);
+      requestAnimationFrame(() => item.classList.add('is-shown'));
+      this._scatterCurrent = { key: nextKey, el: item, rect: null };
+      return;
+    }
+
+    const span = document.createElement('span');
+    span.className = 'lyr-stretch lyr-dyn-text';
+    span.textContent = unit.text;
+    item.append(span);
+
+    // Measure actual stretched bounding box before placing so safe boundaries are exact
+    item.style.visibility = 'hidden';
+    item.style.left = '0px';
+    item.style.top = '0px';
+    this.dynLayer.append(item);
+    const rect = item.getBoundingClientRect();
+    const boxW = Math.min(this.stage.clientWidth * 0.84, Math.max(40, rect.width));
+    const boxH = Math.max(28, rect.height);
+
+    const pos = this._pickSafeScatterPos(boxW, boxH, unit.seed);
+    item.style.left = `${pos.x.toFixed(1)}px`;
+    item.style.top = `${pos.y.toFixed(1)}px`;
+    item.style.visibility = '';
+
+    if (instant || this.config.transition === 'cut' || this.reduce) {
+      item.classList.add('is-shown');
+    } else {
+      void item.offsetWidth;
+      item.classList.add('is-shown');
+    }
+
+    this._scatterLastRect = pos;
+    this._scatterCurrent = { key: nextKey, el: item, rect: pos };
+  }
+
+  /* ---------- Mode 3: Falling Text (Deterministic Time-Synced Cascade) ---------- */
+  _updateFalling(time, t) {
+    const W = Math.max(240, this.stage.clientWidth);
+    const H = Math.max(200, this.stage.clientHeight);
+    const wordMode = this.config.granularity === 'word';
+    const source = wordMode ? this.flatTokens : this.lines;
+    const fallLife = wordMode ? 3.2 : 4.6;
+
+    // Collect items within the visible falling window [t - fallLife, t]
+    const visible = new Map();
+    const curIdx = wordMode ? this._tokenIndex(t) : this._index(t);
+    for (let idx = Math.max(0, curIdx - 14); idx <= curIdx && idx < source.length; idx++) {
+      const it = source[idx];
+      if (!it || it.gap) continue;
+      const age = t - it.t;
+      if (age < 0 || age > fallLife) continue;
+      const key = wordMode ? it.key : `fl:${idx}`;
+      visible.set(key, { it, idx, age, frac: age / fallLife });
+    }
+
+    // Prune nodes no longer in window
+    for (const [k, node] of this._fallingNodes) {
+      if (!visible.has(k)) {
+        node.el.remove();
+        this._fallingNodes.delete(k);
+      }
+    }
+
+    const cols = wordMode ? 5 : 3;
+    const padX = Math.max(28, W * 0.12);
+    const usableW = Math.max(80, W - padX * 2);
+
+    for (const [key, info] of visible) {
+      let node = this._fallingNodes.get(key);
+      if (!node) {
+        const el = document.createElement('div');
+        el.className = 'lyr-fall-item';
+        const span = document.createElement('span');
+        span.className = 'lyr-stretch lyr-dyn-text';
+        span.textContent = info.it.text;
+        el.append(span);
+        this.dynLayer.append(el);
+
+        // Spread columns evenly without consecutive overlaps
+        const slot = (info.idx * 2 + Math.floor(seededRand(info.idx * 53) * 2)) % cols;
+        const jitter = (seededRand(info.idx * 89 + 7) - 0.5) * (usableW / cols) * 0.45;
+        const cx = padX + ((slot + 0.5) / cols) * usableW + jitter;
+        const drift = (seededRand(info.idx * 31 + 3) - 0.5) * 34;
+        const tilt = (seededRand(info.idx * 19 + 5) - 0.5) * 5;
+        node = { el, cx, drift, tilt };
+        this._fallingNodes.set(key, node);
+      }
+
+      // Smooth S-curve fall: glides briskly in, lingers gently in the reading sweet spot, accelerates out
+      const p = info.frac;
+      const easedY = p < 0.5
+        ? 0.08 + 0.42 * (1 - Math.pow(1 - p * 2, 1.8))
+        : 0.50 + 0.46 * Math.pow((p - 0.5) * 2, 1.7);
+
+      const x = Math.max(padX, Math.min(W - padX, node.cx + node.drift * p));
+      const y = easedY * H;
+
+      // Apply chosen transition feel to entrance & exit envelope
+      const tr = this.config.transition;
+      const inP = tr === 'cut' ? 1 : Math.min(1, p / 0.12);
+      const outP = tr === 'cut' ? (p > 0.94 ? 0 : 1) : Math.min(1, (1 - p) / 0.24);
+      const vis = Math.min(inP, outP);
+
+      const isCurrent = info.idx === curIdx;
+      const scale = tr === 'scale'
+        ? (0.82 + 0.22 * vis)
+        : (isCurrent ? 1.04 : 0.95);
+      const blur = tr === 'blur' ? (1 - vis) * 12 : (isCurrent ? 0 : Math.max(0, (p - 0.45) * 3));
+      const rot = tr === 'tilt' ? (1 - vis) * 14 + node.tilt * p : node.tilt * p;
+      const extraY = tr === 'slide-up' ? (1 - inP) * 24 : 0;
+
+      node.el.classList.toggle('is-current', isCurrent);
+      node.el.style.opacity = vis.toFixed(3);
+      node.el.style.filter = blur > 0.2 ? `blur(${blur.toFixed(1)}px)` : '';
+      node.el.style.transform = `translate3d(${x.toFixed(1)}px, ${(y + extraY).toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${rot.toFixed(2)}deg)`;
+    }
+  }
+
+  /* ---------- Mode 4: Center Stage (Spotlight) ---------- */
+  _updateSpotlight(time, t, instant) {
+    const unit = this._activeUnit(t);
+    const nextKey = unit ? unit.key : '';
+    if (nextKey === this.activeTokenKey) {
+      if (unit?.gap && this._spotlightCurrent?.el) {
+        this._spotlightCurrent.el.classList.toggle('is-ending', unit.end - time < 0.6);
+      }
+      return;
+    }
+
+    if (this._spotlightCurrent?.el) {
+      this._dismissNode(this._spotlightCurrent.el, instant);
+    }
+    this.activeTokenKey = nextKey;
+    this._spotlightCurrent = null;
+
+    if (!this._spotlightNextEl) {
+      this._spotlightNextEl = document.createElement('div');
+      this._spotlightNextEl.className = 'lyr-spot-next';
+      this.dynLayer.append(this._spotlightNextEl);
+    }
+
+    if (!unit) {
+      this._spotlightNextEl.textContent = '';
+      return;
+    }
+
+    const item = document.createElement('div');
+    item.className = 'lyr-dyn-item lyr-spot-item' + (unit.gap ? ' is-gap' : '');
+    if (unit.gap) {
+      item.innerHTML = '<div class="lyr-gap is-on"><span></span><span></span><span></span></div>';
+    } else {
+      const span = document.createElement('span');
+      span.className = 'lyr-stretch lyr-dyn-text';
+      span.textContent = unit.text;
+      item.append(span);
+    }
+    this.dynLayer.append(item);
+    if (instant || this.config.transition === 'cut' || this.reduce) {
+      item.classList.add('is-shown');
+    } else {
+      void item.offsetWidth;
+      item.classList.add('is-shown');
+    }
+    this._spotlightCurrent = { key: nextKey, el: item };
+
+    // Show subtle next-line cue in line mode
+    if (this.config.granularity === 'line' && !unit.gap && typeof unit.lineIdx === 'number') {
+      const upcoming = this.lines.slice(unit.lineIdx + 1).find((l) => !l.gap && l.text);
+      this._spotlightNextEl.textContent = upcoming ? upcoming.text : '';
+    } else {
+      this._spotlightNextEl.textContent = '';
+    }
+  }
+
+  /* ---------- Mode 5: Editorial Strip (Horizontal Kinetic Stream) ---------- */
+  _updateTicker(time, t) {
+    const i = this._index(t);
+    const line = this.lines[i];
+    if (i !== this._tickerLineIdx) {
+      this._tickerLineIdx = i;
+      this.dynLayer.innerHTML = '';
+      if (!line) return;
+      const strip = document.createElement('div');
+      strip.className = 'lyr-ticker-strip';
+      if (line.gap) {
+        strip.innerHTML = '<div class="lyr-gap is-on"><span></span><span></span><span></span></div>';
+      } else if (this.config.granularity === 'word') {
+        for (const w of line.words) {
+          const item = document.createElement('span');
+          item.className = 'lyr-ticker-w';
+          const st = document.createElement('span');
+          st.className = 'lyr-stretch';
+          st.textContent = w.text;
+          item.append(st);
+          strip.append(item);
+        }
+      } else {
+        const item = document.createElement('span');
+        item.className = 'lyr-ticker-w is-shown is-now';
+        const st = document.createElement('span');
+        st.className = 'lyr-stretch';
+        st.textContent = line.text;
+        item.append(st);
+        strip.append(item);
+      }
+      this.dynLayer.append(strip);
+      this._tickerStrip = strip;
+    }
+
+    if (!line || line.gap || !this._tickerStrip) return;
+    if (this.config.granularity === 'word') {
+      const children = this._tickerStrip.children;
+      let activeIdx = -1;
+      for (let k = 0; k < line.words.length; k++) {
+        const w = line.words[k];
+        const reached = t >= w.t;
+        const isNow = t >= w.t && t < w.end;
+        if (reached) activeIdx = k;
+        const node = children[k];
+        if (!node) continue;
+        node.classList.toggle('is-shown', reached);
+        node.classList.toggle('is-now', isNow);
+        node.classList.toggle('is-past', t >= w.end);
+      }
+      // Smoothly center the active word horizontally inside the viewport
+      const activeNode = children[Math.max(0, activeIdx)];
+      if (activeNode) {
+        const stageW = this.stage.clientWidth;
+        const centerOffset = activeNode.offsetLeft + activeNode.offsetWidth * 0.5;
+        const shift = stageW * 0.5 - centerOffset;
+        this._tickerStrip.style.transform = `translate3d(${shift.toFixed(1)}px, -50%, 0)`;
+      }
+    } else {
+      const frac = Math.max(0, Math.min(1, (t - line.t) / Math.max(0.5, line.end - line.t)));
+      const drift = (0.5 - frac) * 44;
+      this._tickerStrip.style.transform = `translate3d(calc(50% + ${drift.toFixed(1)}px - 50%), -50%, 0)`;
+    }
+  }
+
+  /* ---------- Mode 6: Depth Echo Stack ---------- */
+  _updateEcho(time, t, instant) {
+    const wordMode = this.config.granularity === 'word';
+    const idx = wordMode ? this._tokenIndex(t) : this._index(t);
+    const key = `${wordMode ? 'w' : 'l'}:${idx}`;
+    if (key === this._echoKey) return;
+    this._echoKey = key;
+
+    this.dynLayer.innerHTML = '';
+    if (idx < 0) return;
+
+    const src = wordMode ? this.flatTokens : this.lines;
+    const stack = document.createElement('div');
+    stack.className = 'lyr-echo-stack';
+
+    // Collect active + up to 2 recent non-gap predecessors
+    const items = [];
+    for (let k = idx; k >= 0 && items.length < 3; k--) {
+      const it = src[k];
+      if (!it || (it.gap && items.length > 0)) continue;
+      items.push({ it, depth: items.length });
+      if (it.gap) break;
+    }
+
+    for (const entry of items.reverse()) {
+      const row = document.createElement('div');
+      row.className = `lyr-echo-row lyr-dyn-item is-depth-${entry.depth}`;
+      if (entry.it.gap) {
+        row.innerHTML = '<div class="lyr-gap is-on"><span></span><span></span><span></span></div>';
+      } else {
+        const span = document.createElement('span');
+        span.className = 'lyr-stretch lyr-dyn-text';
+        span.textContent = entry.it.text;
+        row.append(span);
+      }
+      stack.append(row);
+      if (entry.depth > 0 || instant || this.config.transition === 'cut' || this.reduce) {
+        row.classList.add('is-shown');
+      } else {
+        requestAnimationFrame(() => row.classList.add('is-shown'));
+      }
+    }
+    this.dynLayer.append(stack);
+  }
+
   _bindScroll() {
+    const canScroll = () => this.static || (this.lines.length > 0 && this.config.layout === 'list');
     const nudge = (dy) => {
-      if (!this.lines.length && !this.static) return;
+      if (!canScroll()) return;
       this.manualUntil = performance.now() + 3000;
-      const min = -(this.track.scrollHeight - this.root.clientHeight * 0.5);
+      const min = -(this.track.scrollHeight - this.stage.clientHeight * 0.5);
       this.y = Math.max(min, Math.min(0, this.y - dy));
       this.track.classList.add('is-instant');
       this.track.style.transform = `translate3d(0, ${this.y.toFixed(1)}px, 0)`;
@@ -437,20 +1037,29 @@ export class LyricsView {
         if (!this.static) this._follow(this.active);
       }, 3000);
     };
-    this.root.addEventListener('wheel', (e) => { e.preventDefault(); nudge(e.deltaY); }, { passive: false });
+    this.stage.addEventListener('wheel', (e) => {
+      if (!canScroll()) return;
+      e.preventDefault();
+      nudge(e.deltaY);
+    }, { passive: false });
     let lastY = null;
-    this.root.addEventListener('touchstart', (e) => { lastY = e.touches[0].clientY; }, { passive: true });
-    this.root.addEventListener('touchmove', (e) => {
-      if (lastY === null) return;
+    this.stage.addEventListener('touchstart', (e) => {
+      if (!canScroll()) return;
+      lastY = e.touches[0].clientY;
+    }, { passive: true });
+    this.stage.addEventListener('touchmove', (e) => {
+      if (lastY === null || !canScroll()) return;
       const y = e.touches[0].clientY;
       nudge(lastY - y);
       lastY = y;
       e.preventDefault();
     }, { passive: false });
-    this.root.addEventListener('touchend', () => { lastY = null; }, { passive: true });
+    this.stage.addEventListener('touchend', () => { lastY = null; }, { passive: true });
   }
 
   relayout() {
-    if (this.active >= -1 && performance.now() > this.manualUntil) this._follow(this.active, true);
+    if (this.config.layout === 'list' && this.active >= -1 && performance.now() > this.manualUntil) {
+      this._follow(this.active, true);
+    }
   }
 }

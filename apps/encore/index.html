@@ -115,9 +115,12 @@
     <!-- Stem Viewer & Audio Scrubber -->
     <div class="stage-player" id="stagePlayer" hidden>
       <div class="track-header">
-        <div class="track-info">
-          <h1 class="track-title" id="trackTitle">—</h1>
-          <div class="track-meta" id="trackMeta"></div>
+        <div class="track-identity">
+          <img class="track-art" id="trackArt" alt="" hidden decoding="async">
+          <div class="track-info">
+            <h1 class="track-title" id="trackTitle">—</h1>
+            <div class="track-meta" id="trackMeta"></div>
+          </div>
         </div>
         <div class="track-tools">
           <button type="button" class="subtle-pill" id="resetMixBtn" hidden>Reset mix</button>
@@ -194,8 +197,10 @@
         <div class="stems-list" id="stemsList"></div>
       </div>
 
-      <!-- Lyrics (Apple Music style), shown in place of the stems -->
-      <div class="lyrics-view" id="lyricsView" hidden aria-live="off"></div>
+      <!-- Lyrics (Apple Music style + customizable visualizer), shown in place of the stems -->
+      <div class="lyrics-view" id="lyricsView" hidden aria-live="off">
+        <canvas class="viz-bg-canvas" id="vizBgCanvas" aria-hidden="true"></canvas>
+      </div>
     </div>
 
     <!-- Calm fallback when workspace is open with no active song selected -->
