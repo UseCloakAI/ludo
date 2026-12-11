@@ -22,6 +22,7 @@ import {
 } from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
+import { onLite, isLite, isAuto, reportSlow } from './quality.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -398,17 +399,33 @@ const vizControls = new VisualizerControls(el.lyricsView, {
   },
 });
 
+/* Light mode (Ludo Performance Mode, quality.js): the background paints at ~30 fps. In Automatic, frames that
+   keep running long (about 3 s averaging under ~30 fps) switch Encore to light mode for the rest of the session. */
+onLite((on) => { vizBg.setLite(on); lyrics.setLite(on); });
+let vizLastPaint = 0;
+let vizSlowFor = 0;
+let vizPrevTs = 0;
 function startVizLoop() {
   if (vizRafId !== null) return;
+  vizPrevTs = 0;
   const tick = (ts) => {
     if (!lyricsOn || el.stagePlayer.hidden || document.hidden) {
       vizRafId = null;
       return;
     }
-    const audio = player.playing ? player.getVisualizerData() : null;
-    vizBg.render(ts, audio, player.playing);
-    lyrics.setAudioLevel(audio);
-    vizControls.updateMeter(audio);
+    const dt = vizPrevTs ? ts - vizPrevTs : 16;
+    vizPrevTs = ts;
+    if (!isLite() && isAuto() && player.playing) {
+      vizSlowFor = dt > 34 && dt < 250 ? vizSlowFor + dt : Math.max(0, vizSlowFor - dt * 2);
+      if (vizSlowFor > 3000) reportSlow();
+    }
+    if (!isLite() || ts - vizLastPaint >= 31) {
+      vizLastPaint = ts;
+      const audio = player.playing ? player.getVisualizerData() : null;
+      vizBg.render(ts, audio, player.playing);
+      lyrics.setAudioLevel(audio);
+      vizControls.updateMeter(audio);
+    }
     vizRafId = requestAnimationFrame(tick);
   };
   vizRafId = requestAnimationFrame(tick);
@@ -1897,6 +1914,7 @@ function updatePlayheadPositions() {
 }
 
 let lastCanvasPaint = 0;
+let lastLitePaint = 0;
 function updatePlayheadsAndCanvases(forceCanvases = true) {
   updatePlayheadPositions();
   if (forceCanvases) {
@@ -1912,6 +1930,8 @@ function startFrameLoop() {
       rafId = null;
       return;
     }
+    if (isLite() && ts - lastLitePaint < 31) { rafId = requestAnimationFrame(step); return; } // light mode: ~30 fps
+    lastLitePaint = ts;
     updatePlayheadPositions();
     if (lyricsOn) lyrics.update(player.getCurrentTime());
     // Repaint played/unplayed fill on canvases at ~18fps (super light on Chromebooks; playhead stays 60fps!)

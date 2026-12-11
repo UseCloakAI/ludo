@@ -3322,3 +3322,28 @@ button, input {
   .lyr-track, .lyr-line, .lyr-dyn-item, .lyr-fall-item.is-manual-fall, .viz-menu, .viz-tab-thumb { transition: none; }
   .lyr-gap.is-on span { animation: none; }
 }
+
+/* ---------- Light mode ----------
+   html.lite is set by quality.js from Ludo's Settings > Performance Mode (Lite, or Automatic on a Chromebook or
+   slow machine). Same layout and colours: frosted glass becomes a near-solid fill, blur fades become plain fades. */
+html.lite .search-pill,
+html.lite .stage-top,
+html.lite .version-menu,
+html.lite .viz-edit-btn,
+html.lite .viz-menu,
+html.lite .viz-manual-bar,
+html.lite .intro-sound {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+html.lite .stage-top { background: rgba(11, 10, 9, 0.95); }
+html.lite .viz-edit-btn { background: rgba(18, 17, 15, 0.9); }
+html.lite .viz-menu { background: rgba(18, 17, 15, 0.97); }
+html.lite .viz-manual-bar { background: rgba(18, 17, 15, 0.92); }
+html.lite .intro-sound { background: rgba(21, 20, 18, 0.94); }
+html.lite .siri-caret::after { filter: none; }
+html.lite .lyr-stage[data-transition="blur"] .lyr-line:not(.is-on),
+html.lite .lyr-stage[data-transition="blur"] .lyr-dyn-item,
+html.lite .lyr-stage[data-transition="blur"] .lyr-dyn-item.is-shown,
+html.lite .lyr-stage[data-transition="blur"] .lyr-dyn-item.is-leaving { filter: none; }
+html.lite .lyr-dyn-item { will-change: transform, opacity; }

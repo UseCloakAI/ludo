@@ -108,6 +108,13 @@ export class VisualizerBackground {
     this._scratchAlpha = 0;
 
     this.reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    this.lite = false; // Ludo Performance Mode lite: lower resolution, fewer blur taps (see quality.js)
+  }
+
+  setLite(on) {
+    if (this.lite === Boolean(on)) return;
+    this.lite = Boolean(on);
+    this.resize();
   }
 
   setConfig(config) {
@@ -153,7 +160,7 @@ export class VisualizerBackground {
     const rect = this.canvas.getBoundingClientRect();
     if (rect.width < 2 || rect.height < 2) return false;
     const soft = !this.config || SOFT_STYLES.has(this.config.bgStyle);
-    const maxDpr = soft ? 0.85 : Math.min(window.devicePixelRatio || 1, 1.75);
+    const maxDpr = this.lite ? (soft ? 0.5 : 0.7) : (soft ? 0.85 : Math.min(window.devicePixelRatio || 1, 1.75));
     const w = Math.max(2, Math.round(rect.width * maxDpr));
     const h = Math.max(2, Math.round(rect.height * maxDpr));
     if (this.canvas.width !== w || this.canvas.height !== h) {
@@ -1046,9 +1053,9 @@ export class VisualizerBackground {
     this._radialCtx.drawImage(this.canvas, 0, 0, this.canvas.width, this.canvas.height, 0, 0, sw, sh);
 
     // Stamp 8 concentric zoom-expanded taps radiating outward from center (W/2, H/2)
-    const taps = 8;
+    const taps = this.lite ? 3 : 8;
     const maxZoom = 0.04 + intensity * 0.24; // up to 28% radial streak at 100% intensity
-    const baseAlpha = 0.14 + intensity * 0.24;
+    const baseAlpha = (0.14 + intensity * 0.24) * (this.lite ? 1.6 : 1);
 
     ctx.save();
     ctx.imageSmoothingEnabled = true;

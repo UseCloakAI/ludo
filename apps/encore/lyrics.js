@@ -332,8 +332,15 @@ export class LyricsView {
     this._tickerLineIdx = -2;
     this._echoKey = '';
 
+    this.lite = false; // Ludo Performance Mode lite (quality.js): no per-word blur, one drop-shadow at most
     this._bindScroll();
     this._bindManualClick();
+    this.setConfig(this.config);
+  }
+
+  setLite(on) {
+    if (this.lite === Boolean(on)) return;
+    this.lite = Boolean(on);
     this.setConfig(this.config);
   }
 
@@ -378,12 +385,12 @@ export class LyricsView {
 
     const filters = [];
     if (shA > 0.005) filters.push(`drop-shadow(${sx} ${sy} ${sb} ${shRgba})`);
-    if (glow > 0.005) filters.push(`drop-shadow(0 0 ${(16 * glow).toFixed(1)}px rgba(255,248,236,${(0.34 * glow).toFixed(3)}))`);
+    if (glow > 0.005 && !this.lite) filters.push(`drop-shadow(0 0 ${(16 * glow).toFixed(1)}px rgba(255,248,236,${(0.34 * glow).toFixed(3)}))`);
 
     // Outer text stroke (native paint-order: stroke fill on solid text, crisp outer drop-shadow ring behind background-clip:text words)
     const sw = this.config.strokeWidth ?? 0;
     const stCol = this.config.strokeColor || '#0B0A09';
-    if (sw > 0.01) {
+    if (sw > 0.01 && !this.lite) {
       const r = sw.toFixed(2);
       filters.unshift(
         `drop-shadow(${r}px 0 0 ${stCol})`,
@@ -400,7 +407,7 @@ export class LyricsView {
     const rbT = this.config.radialBlurTarget;
     const textRb = (rbT === 'text' || rbT === 'both') ? (this.config.radialBlurIntensity ?? 0) : 0;
     s.setProperty('--lyr-rb', textRb.toFixed(3));
-    this.stage.dataset.radialText = textRb > 0.01 ? '1' : '0';
+    this.stage.dataset.radialText = textRb > 0.01 && !this.lite ? '1' : '0';
 
     this.stage.dataset.bg = this.config.bgStyle;
     this.root.dataset.bg = this.config.bgStyle;
@@ -838,7 +845,7 @@ export class LyricsView {
       const vis = info.isCurrent ? 1 : Math.max(0.22, 1 - p * 0.85);
       const scale = info.isCurrent ? 1.06 : 0.94;
       const rd = Math.min(1, Math.hypot((x - W * 0.5) / (W * 0.5), (y - H * 0.5) / (H * 0.5)));
-      const rbBlur = textRb > 0.01 ? (0.4 + rd * 8.5) * textRb : 0;
+      const rbBlur = textRb > 0.01 && !this.lite ? (0.4 + rd * 8.5) * textRb : 0;
       node.el.classList.toggle('is-current', info.isCurrent);
       node.el.style.opacity = vis.toFixed(3);
       node.el.style.filter = rbBlur > 0.2 ? `blur(${rbBlur.toFixed(1)}px)` : '';
@@ -1197,8 +1204,8 @@ export class LyricsView {
         ? (0.82 + 0.22 * vis)
         : (isCurrent ? 1.04 : 0.95);
       const rd = Math.min(1, Math.hypot((x - W * 0.5) / (W * 0.5), (y - H * 0.5) / (H * 0.5)));
-      const rbBlur = textRb > 0.01 ? (0.4 + rd * 8.5) * textRb : 0;
-      const blur = (tr === 'blur' ? (1 - vis) * 12 : (isCurrent ? 0 : Math.max(0, (p - 0.45) * 3))) + rbBlur;
+      const rbBlur = textRb > 0.01 && !this.lite ? (0.4 + rd * 8.5) * textRb : 0;
+      const blur = this.lite ? 0 : (tr === 'blur' ? (1 - vis) * 12 : (isCurrent ? 0 : Math.max(0, (p - 0.45) * 3))) + rbBlur;
       const rot = tr === 'tilt' ? (1 - vis) * 14 + node.tilt * p : node.tilt * p;
       const extraY = tr === 'slide-up' ? (1 - inP) * 24 : 0;
 
