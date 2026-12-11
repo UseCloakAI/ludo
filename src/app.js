@@ -1208,9 +1208,8 @@ const fsRetry = () => { if (fsGame?.retry && state.screen === 'game') goFullscre
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
 const FIELD_KEYS = new Set(['ArrowUp', 'ArrowDown', 'Enter', 'Escape']);   // in a text field, everything else is typing
 addEventListener('keydown', (e) => {
-  // a key press means keys are driving, except a shortcut (Cmd/Ctrl/Alt + key, like a screenshot) or typing in a field
-  if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey
-    && !(e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && !FIELD_KEYS.has(e.key))) setMouse(false);
+  // a key press means keys are driving, except a shortcut (Cmd/Ctrl/Alt + key, like a screenshot)
+  if (!/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key) && !e.metaKey && !e.ctrlKey && !e.altKey) setMouse(false);
   if (e.target && e.target.tagName === 'INPUT' && !FIELD_KEYS.has(e.key)) return;
   if (e.isComposing) return;
   if (e.repeat && (quick.open || state.screen === 'game') && QUICK_KEYS.has(e.key)) return e.preventDefault();   // holding ` must not toggle the quick menu
