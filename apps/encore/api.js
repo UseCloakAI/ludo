@@ -1,6 +1,13 @@
 /* Encore API client, streaming SSE search reader, and local library persistence. */
 
+import { isBeta, BETA_HOST } from '../../src/channel.js';
+
 const STORAGE_KEY = 'encore_library_v1';
+
+/* On Ludo's Beta channel the beta Encore is installed onto Ludo's regular address, whose /api runs main's Worker.
+   Send Encore's API calls to the beta build's own Worker then, so beta features (lyrics, split on demand) work.
+   Audio and stem files stay on this address: both Workers share the same storage. */
+const API = isBeta() ? BETA_HOST.replace(/\/$/, '') : '';
 const CACHE_NAME = 'encore-media-v1';
 
 /**
@@ -9,7 +16,7 @@ const CACHE_NAME = 'encore-media-v1';
  * Resolves with the final search result payload.
  */
 export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
-  return postStream('/api/encore/search', { q: query, limit, stream: true }, { signal, onStatus });
+  return postStream(`${API}/api/encore/search`, { q: query, limit, stream: true }, { signal, onStatus });
 }
 
 /**
@@ -17,19 +24,26 @@ export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
  * Resolves { mode, split, stems }: stems with urls when the server split it, url-less ones for the browser splitter.
  */
 export function splitSong(sha256, { signal, onStatus } = {}) {
-  return postStream('/api/encore/split', { sha256, stream: true }, { signal, onStatus });
+  return postStream(`${API}/api/encore/split`, { sha256, stream: true }, { signal, onStatus });
 }
 
 /** Lyrics for a song (POST /api/encore/lyrics): { found, synced, source, duration, lines: [{ t, text, words? }] }. */
 export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
-  const res = await fetch('/api/encore/lyrics', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ title, artist, durationSec }),
-    signal,
-  });
-  if (!res.ok) throw new Error(res.status === 429 ? 'Too many requests right now. Try again in a moment.' : 'Couldn’t reach Encore.');
-  return res.json();
+  const body = JSON.stringify({ title, artist, durationSec });
+  let last = null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
+    try {
+      const res = await fetch(`${API}/api/encore/lyrics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal });
+      if (res.ok) return await res.json();
+      last = new Error(res.status === 429 ? 'Too many requests right now. Try again in a moment.' : `lyrics ${res.status}`);
+      if (res.status === 404 || res.status === 403) break;
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      last = e;
+    }
+  }
+  throw last || new Error('Couldn’t reach Encore.');
 }
 
 async function postStream(url, body, { signal, onStatus } = {}) {

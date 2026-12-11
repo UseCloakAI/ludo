@@ -53,21 +53,22 @@ const plainLines = (text) => String(text || '').split(/\r?\n/).map((s) => s.trim
   .map((s) => ({ t: null, text: s }));
 
 /* ---------- 1. LRCLIB ---------- */
-async function lrclibGet(env, path) {
+async function lrclibGet(env, path, t) {
   const url = `https://lrclib.net/api/${path}`;
   let r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal: AbortSignal.timeout(9000) }).catch(() => null);
   if (!r || (!r.ok && r.status !== 404)) r = await cloakRaw(env, APP, url, 10000).catch(() => null);
-  if (!r || !r.ok) return null;
+  if (!r || (!r.ok && r.status !== 404)) { t.down = true; return null; }
+  if (!r.ok) return null;
   return r.json().catch(() => null);
 }
 
 async function fromLrclib(env, t) {
   const q = new URLSearchParams({ track_name: t.title, ...(t.artist ? { artist_name: t.artist } : {}) });
   if (t.durationSec) {
-    const hit = await lrclibGet(env, `get?${q}&duration=${Math.round(t.durationSec)}`);
+    const hit = await lrclibGet(env, `get?${q}&duration=${Math.round(t.durationSec)}`, t);
     if (hit?.syncedLyrics) return { synced: true, source: 'lrclib', lrc: hit.syncedLyrics, duration: hit.duration, plain: hit.plainLyrics };
   }
-  const list = await lrclibGet(env, `search?${q}`);
+  const list = await lrclibGet(env, `search?${q}`, t);
   if (!Array.isArray(list) || !list.length) return null;
   const want = fold(t.title), wantArtist = fold(t.artist);
   const ok = list.filter((x) => !x.instrumental && fold(x.trackName).includes(want) && (!wantArtist || fold(x.artistName).includes(wantArtist.split(' ')[0])));
@@ -133,7 +134,7 @@ export async function findLyrics(env, body) {
   if (cached) return { ...cached, cached: true };
 
   let out = null;
-  const lib = await fromLrclib(env, t).catch(() => null);
+  const lib = await fromLrclib(env, t).catch(() => { t.down = true; return null; });
   if (lib?.synced) out = { found: true, synced: true, source: 'lrclib', duration: lib.duration || null, lines: parseLrc(lib.lrc) };
   if (!out) {
     const web = await fromWebLrc(env, t).catch(() => null);
@@ -146,6 +147,7 @@ export async function findLyrics(env, body) {
   }
   out ||= { found: false };
   if (out.found && !out.lines.some((l) => l.text)) out = { found: false };
-  await env.KV.put(k, JSON.stringify(out), { expirationTtl: (out.found ? 30 : 1) * DAY }).catch(() => {});
+  // a miss is only remembered (6 h) when every source actually answered
+  if (out.found || !t.down) await env.KV.put(k, JSON.stringify(out), { expirationTtl: out.found ? 30 * DAY : DAY / 4 }).catch(() => {});
   return out;
 }
