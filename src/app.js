@@ -773,6 +773,7 @@ gear.addEventListener('click', () => { if (!page()) { sfx.open(); settings.open(
 
 // Dialog: a small card over everything with a title, a line of text and a row of buttons.
 const dlg = { open: false, i: 0, el: $('#dialog'), buttons: [] };
+let ptrT = 0; addEventListener('pointerdown', () => { ptrT = performance.now(); }, true);
 /* With an anchor (the ••• button), the same choices open as a PS5 options stack instead: one under another,
    dropped from the button. Up / down move, A picks, B or a click anywhere off the stack closes it. */
 function dialog({ title, text, list, buttons, anchor }) {
@@ -783,6 +784,7 @@ function dialog({ title, text, list, buttons, anchor }) {
     dlg.buttons = buttons;
     dlg.el.innerHTML = `<div class="dlg-menu" role="menu">${text ? `<small>${esc(text)}</small>` : ''}${buttons.map((b, i) => `<button class="btn pk" role="menuitem" data-i="${i}">${esc(b.label)}</button>`).join('')}</div>`;
     dlg.el.querySelectorAll('.btn').forEach((b) => b.addEventListener('click', (e) => { e.stopPropagation(); dlg.i = +b.dataset.i; pickDialog(); }));
+    dlg.el.classList.toggle('ptr', performance.now() - ptrT < 800);   // opened by a click: no item lit until hovered or a key / pad press
     const m = dlg.el.firstElementChild, r = anchor.getBoundingClientRect(), g = .8 * vw();
     const left = Math.min(r.left, innerWidth - m.offsetWidth - 16), below = r.bottom + g + m.offsetHeight < innerHeight - 16;
     m.style.left = Math.max(16, left) + 'px';
@@ -804,6 +806,7 @@ dlg.el.addEventListener('click', (e) => { if (dlg.open && dlg.menu && !e.target.
 function closeDialog() { dlg.el.querySelector('.dlg-menu')?.classList.remove('in'); dlg.open = false; dlg.el.classList.remove('on'); moved = true; paintFocus(); }
 function pickDialog() { const b = dlg.buttons[dlg.i]; pressFx(); closeDialog(); b && b.run && b.run(); }
 function dialogKey(k) {
+  dlg.el.classList.remove('ptr');
   const n = dlg.buttons.length;
   if (dlg.menu) {
     if (k === 'ArrowDown' || k === 'ArrowUp') {

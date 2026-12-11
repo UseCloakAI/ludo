@@ -318,6 +318,7 @@ body.mouse .pk.focus:not(:hover) { background: none; }
 #dialog .dlg-menu .btn.pk.focus { background: rgba(255,255,255,.18); color: #fff; font-weight: 400; }
 body.mouse #dialog .dlg-menu .btn.pk:hover { background: rgba(255,255,255,.18); color: #fff; transform: none; box-shadow: none; }
 body.mouse #dialog .dlg-menu .btn.pk.focus:not(:hover) { background: none; }
+#dialog.ptr .dlg-menu .btn.pk.focus:not(:hover) { background: none; }   /* opened by a click: only hover lights an item */
 .dlg-card { width: min(92vw, calc(52 * var(--u))); min-width: min(92vw, 340px); padding: calc(3 * var(--u)) calc(3.2 * var(--u)) calc(2.6 * var(--u)); border-radius: calc(1.4 * var(--u));
   background: rgba(24,27,36,.92); backdrop-filter: blur(28px);
   border: 1px solid rgba(255,255,255,.12); box-shadow: 0 32px 84px rgba(0,0,0,.68), inset 0 1px 0 rgba(255,255,255,.1);
