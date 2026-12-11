@@ -77,6 +77,8 @@ export const account = {
   // re-read the profile in the background (signs out if the session is gone)
   async refresh() { if (session) try { await call('me', {}, true); } catch (e) {} },
   initial() { return profile ? (profile.display_name || profile.username).slice(0, 1).toUpperCase() : ''; },
+  // a fresh access token (refreshed here, the one place that refreshes), e.g. for a game's Ludo Live socket
+  accessToken: () => token(),
 };
 
 /* ---------- a password reset link from the email lands here: #access_token=…&type=recovery ---------- */
