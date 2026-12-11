@@ -12,8 +12,10 @@ const NOT_ORIGINAL = /\b(covers?|karaoke|tribute|originally performed|in the sty
 const titleOk = (want, got) => { const a = fold(want), b = fold(got); return Boolean(a) && (a === b || b.startsWith(`${a} `)); };
 const artistOk = (want, got) => { const a = firstArtist(want); return !a || fold(got).includes(a); };
 
+// MusicBrainz asks every client to name itself; Apple refuses some requests that carry no user agent
+const UA = { 'user-agent': 'Encore/1.0 ( https://ludo.usecloak.org )' };
 async function getJson(url, headers = {}) {
-  const res = await fetch(url, { headers, signal: AbortSignal.timeout(6000) });
+  const res = await fetch(url, { headers: { ...UA, ...headers }, signal: AbortSignal.timeout(6000) });
   if (!res.ok) return null;
   return res.json().catch(() => null);
 }
@@ -34,7 +36,7 @@ async function fromItunes(title, artist, asked) {
 async function fromMusicBrainz(title, artist, asked) {
   const query = `recording:"${title.replace(/"/g, '')}"${artist ? ` AND artist:"${firstArtist(artist).replace(/"/g, '')}"` : ''}`;
   const data = await getJson(`https://musicbrainz.org/ws/2/recording?${new URLSearchParams({ query, fmt: 'json', limit: '15' })}`,
-    { 'user-agent': 'Encore/1.0', accept: 'application/json' });
+    { accept: 'application/json' });
   const list = Array.isArray(data?.recordings) ? data.recordings : [];
   const name = (r) => (r['artist-credit'] || []).map((c) => `${c.name}${c.joinphrase || ''}`).join('');
   const hit = list.find((r) => r.length && titleOk(title, r.title) && artistOk(artist, name(r))
@@ -51,7 +53,7 @@ const has = (words, phrase) => Boolean(phrase) && words.includes(` ${phrase} `);
     fit several releases about equally, or null when no source is sure. Never throws.
     What the player typed decides: a release whose exact title they typed beats one the planner guessed
     (the planner can name the wrong artist), and an artist they typed beats one they didn't. */
-export async function officialTrack(target, rawQuery) {
+export async function officialTrack(target, rawQuery, env = null) {
   const title = String(target?.title || '').trim();
   const q = String(rawQuery || '').trim();
   if (!title && !q) return null;
@@ -61,6 +63,9 @@ export async function officialTrack(target, rawQuery) {
 
   const picked = await fromTyped(q, title, artist, asked).catch(() => null);
   if (picked) return picked;
+  // the catalogues had nothing that fits what they typed: ask the web which song it is, then get its length
+  const web = env ? await fromWeb(env, q, title, artist, asked).catch(() => null) : null;
+  if (web) return web;
   if (!title) return null;
   const hit = (await fromItunes(title, artist, asked).catch(() => null))
     || (await fromMusicBrainz(title, artist, asked).catch(() => null));
@@ -76,40 +81,109 @@ async function fromTyped(q, planTitle, planArtist, asked) {
   const terms = [...new Set([q, `${planTitle} ${planArtist || ''}`.trim()].filter(Boolean))];
   const lists = await Promise.all(terms.map((term) =>
     getJson(`https://itunes.apple.com/search?${new URLSearchParams({ term, entity: 'song', limit: '25' })}`).catch(() => null)));
+  const entries = [];
+  lists.forEach((data, li) => (Array.isArray(data?.results) ? data.results : []).forEach((r, i) => {
+    if (r.kind !== 'song' || !r.trackTimeMillis) return;
+    entries.push({ song: { ...songOf(r), artwork: r.artworkUrl100 || null }, order: li * 100 + i, votes: 1 });
+  }));
+  const top = pickTyped(q, planArtist, asked, entries);
+  if (!top || top.choices) return top;
+  const { artwork, ...song } = top;
+  return song;
+}
+
+/* Which artist the player typed: 2 = the whole name ("elevation rhythm"), 1 = only its first word ("elevation",
+   which several artists can share), 0 = none. */
+function artistLevel(words, a) {
+  if (has(words, a)) return 2;
+  const first = a.split(' ')[0];
+  return a.includes(' ') && first.length >= 4 && has(words, first) ? 1 : 0;
+}
+
+/* The release that fits what they typed, among { song: {title, artist, album, durationSec, via}, order, votes }.
+   { choices } when the best ones are about equal between artists. */
+function pickTyped(q, planArtist, asked, entries) {
   const typed = fold(q), words = ` ${typed} `, qLen = typed.split(' ').length;
   // version words they typed (remix, live, acoustic…): the release must carry them, e.g. "positions (Remix) [feat. …]"
   const wantVer = [...new Set((q.toLowerCase().match(new RegExp(NOT_ORIGINAL.source, 'gi')) || []))];
   const verWords = new Set(wantVer.flatMap((v) => fold(v).split(' ')));
-  const seen = new Set(), cands = [];
-  lists.forEach((data, li) => (Array.isArray(data?.results) ? data.results : []).forEach((r, i) => {
-    if (r.kind !== 'song' || !r.trackTimeMillis) return;
-    if (!asked && NOT_ORIGINAL.test(`${r.trackName} ${r.collectionName || ''} ${r.artistName}`)) return;
-    const t = fold(r.trackName), a = firstArtist(r.artistName), full = r.trackName.toLowerCase();
-    if (!t || seen.has(`${full}|${a}`)) return;
-    seen.add(`${full}|${a}`);
-    const version = wantVer.every((v) => `${full} ${String(r.collectionName || '').toLowerCase()}`.includes(v));
-    const artistTyped = has(words, a);
-    let rest = artistTyped ? ` ${typed} `.replace(` ${a} `, ' ').trim() : typed;
-    rest = rest.split(' ').filter((w) => !verWords.has(w)).join(' ');   // "positions remix" -> "positions" 
+  const seen = new Map(), cands = [];
+  for (const e of entries) {
+    const r = e.song;
+    if (!asked && NOT_ORIGINAL.test(`${r.title} ${r.album || ''} ${r.artist}`)) continue;
+    const t = fold(r.title), a = firstArtist(r.artist), full = String(r.title).toLowerCase();
+    if (!t || !a) continue;
+    const id = `${full}|${a}`;
+    if (seen.has(id)) { seen.get(id).votes += e.votes; continue; }
+    const version = wantVer.every((v) => `${full} ${String(r.album || '').toLowerCase()}`.includes(v));
+    const level = artistLevel(words, a);
+    let rest = level === 2 ? ` ${typed} `.replace(` ${a} `, ' ').trim()
+      : level === 1 ? ` ${typed} `.replace(` ${a.split(' ')[0]} `, ' ').trim() : typed;
+    rest = rest.split(' ').filter((w) => !verWords.has(w)).join(' ');   // "positions remix" -> "positions"
     const exact = t === rest;                                      // the title is all they typed (besides the artist)
     // the title is in what they typed, and is most of it unless they typed the artist too
-    const inTyped = has(words, t) && (artistTyped || t.split(' ').length * 2 >= qLen - verWords.size);
-    if (!exact && !inTyped) return;
-    const planned = Boolean(planArtist) && artistOk(planArtist, r.artistName);
-    cands.push({ r, order: li * 100 + i, rank: [version ? 1 : 0, artistTyped ? 1 : 0, exact ? 1 : 0, planned ? 1 : 0] });
-  }));
-  if (!cands.length) return null;
-  cands.sort((x, y) => y.rank[0] - x.rank[0] || y.rank[1] - x.rank[1] || y.rank[2] - x.rank[2]
-    || y.rank[3] - x.rank[3] || x.order - y.order);
-  const top = cands[0];
-  if (wantVer.length && !top.rank[0]) return null;   // they asked for a version no release here carries
-  // a tie: same standing, another artist, and nothing (an artist they typed, or the planner's guess) to tell them apart
-  const tied = cands.filter((c) => c.rank[0] === top.rank[0] && c.rank[1] === top.rank[1] && c.rank[2] === top.rank[2]
-    && firstArtist(c.r.artistName) !== firstArtist(top.r.artistName));
-  if (tied.length && !top.rank[1] && !top.rank[3]) {
-    return { choices: [top, ...tied].slice(0, 4).map((c) => ({ ...songOf(c.r), artwork: c.r.artworkUrl100 || null })) };
+    const inTyped = has(words, t) && (level > 0 || t.split(' ').length * 2 >= qLen - verWords.size);
+    if (!exact && !inTyped) continue;
+    const planned = Boolean(planArtist) && artistOk(planArtist, r.artist);
+    const c = { song: r, order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
+    seen.set(id, c);
+    cands.push(c);
   }
-  return songOf(top.r);
+  if (!cands.length) return null;
+  cands.sort((x, y) => y.version - x.version || y.level - x.level || y.exact - x.exact
+    || y.planned - x.planned || y.votes - x.votes || x.order - y.order);
+  const top = cands[0];
+  if (wantVer.length && !top.version) return null;   // they asked for a version no release here carries
+  // a tie: same standing, another artist, and nothing to tell them apart (a whole artist name they typed, or the
+  // planner's guess when they typed no artist at all; a shared first word like "elevation" settles nothing)
+  const tied = cands.filter((c) => c.version === top.version && c.level === top.level && c.exact === top.exact
+    && firstArtist(c.song.artist) !== firstArtist(top.song.artist));
+  if (tied.length && (top.level === 1 || (top.level === 0 && !top.planned))) {
+    const seenA = new Set();
+    const choices = [top, ...tied].filter((c) => { const a = firstArtist(c.song.artist); if (seenA.has(a)) return false; seenA.add(a); return true; });
+    return { choices: choices.slice(0, 4).map((c) => ({ ...c.song, artwork: c.song.artwork || null })) };
+  }
+  return top.song;
+}
+
+/* Song pages the web search can name: [host path, page title pattern, which group is the title]. Only song pages
+   (not albums or artists), and only sites whose page titles say "title by artist" in a fixed shape. */
+const WEB_PAGES = [
+  [/open\.spotify\.com\/track\//i, /^(.+?)\s+[-–]\s+song(?: and lyrics)? by\s+(.+?)\s*\|\s*Spotify/i, 'ta'],
+  [/music\.apple\.com\/.*\/song\//i, /^(.+?)\s+[-–]\s+Song by\s+(.+?)\s+[-–]\s+Apple Music/i, 'ta'],
+  [/shazam\.com\/song\//i, /^(.+?)\s+[-–]\s+(.+?):\s+Song Lyrics/i, 'ta'],
+  [/genius\.com\/[^/]+-lyrics/i, /^(.+?)\s+[–-]\s+(.+?)\s+Lyrics\s*\|\s*Genius/i, 'at'],
+  [/deezer\.com\/.*track\//i, /^(.+?)\s+[-–]\s+(.+?)\s+[-–]\s+Deezer/i, 'ta'],
+];
+
+/** The song the web agrees on for what they typed (Cloak web search; results are only read for title and artist),
+    with its length from MusicBrainz or iTunes when they list it. */
+async function fromWeb(env, q, planTitle, planArtist, asked) {
+  const { cloakSearch } = await import('../cloak.js');
+  const queries = [...new Set([`${q} song`, `${q} lyrics`])];
+  const lists = await Promise.all(queries.map((query) =>
+    cloakSearch(env, { app: 'encore', query }).then((r) => r.items || []).catch(() => [])));
+  const entries = [];
+  lists.forEach((items, li) => items.forEach((it, i) => {
+    const url = String(it.link || it.url || '');
+    const name = String(it.title || '').replace(/[\u200e\u200f]/g, '').trim();
+    for (const [host, re, order] of WEB_PAGES) {
+      if (!host.test(url)) continue;
+      // the page title, or Spotify's own snippet: "Listen to WASHED on Spotify. Song · ELEVATION RHYTHM · 2023"
+      const m = name.match(re) || String(it.snippet || '').match(/Listen to (.+?) on Spotify\.?\s+Song\s+·\s+(.+?)\s+·/);
+      if (!m) break;
+      const [title, artist] = order === 'ta' ? [m[1], m[2]] : [m[2], m[1]];
+      entries.push({ song: { title: title.trim(), artist: artist.trim(), album: null, durationSec: null, via: 'web' },
+        order: li * 100 + i, votes: 1 });
+      break;
+    }
+  }));
+  const top = pickTyped(q, planArtist, asked, entries);
+  if (!top || top.choices) return top;
+  // its length: the catalogues, now asked for the exact title and artist the web named
+  const listed = (await fromMusicBrainz(top.title, top.artist, true).catch(() => null))
+    || (await fromItunes(top.title, top.artist, true).catch(() => null));
+  return { ...top, album: listed?.album || null, durationSec: listed?.durationSec || null };
 }
 
 /** Seconds a source may differ from the original recording's length and still count as that recording. */

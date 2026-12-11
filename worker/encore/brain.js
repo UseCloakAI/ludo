@@ -84,14 +84,23 @@ function labelOf(target, video, rawQuery) {
   if (target.official) return { title: target.title, artist: target.artist || null };
   const channel = video.channel?.replace(/\s-\sTopic$/i, '').trim() || null;
   const clean = String(video.title || '').replace(/\s*[([](official|lyric|audio|video|visuali[sz]er|hd|4k)[^)\]]*[)\]]/gi, '').trim();
-  const dash = clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  if (dash) return { title: dash[2].trim(), artist: dash[1].trim() };
-  if (clean) return { title: clean, artist: channel };
+  // never the upload's raw title: split "WASHED | ELEVATION RHYTHM" or "Artist - Title" into its parts
+  const key = (x) => String(x || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const parts = clean.split(/\s*[|｜•]\s*|\s+[-–—]\s+/).map((x) => x.trim())
+    .filter((x) => x && !/^(official|lyrics?|audio|video|music video|visuali[sz]er|hd|4k)\b/i.test(x));
+  if (parts.length >= 2) {
+    const notChannel = parts.filter((x) => !channel || key(x) !== key(channel));
+    if (notChannel.length < parts.length && notChannel.length) return { title: notChannel[0], artist: channel };
+    const planned = parts.find((x) => key(x) === key(target.title));
+    if (planned) return { title: planned, artist: parts.find((x) => x !== planned) || channel };
+    return { title: parts[1], artist: parts[0] };
+  }
+  if (parts.length === 1) return { title: parts[0], artist: channel };
   return { title: target.title || rawQuery, artist: target.artist || channel };
 }
 
 function wrongLength(target, sec, emit) {
-  if (!target.official || !sec || Math.abs(sec - target.durationSec) <= LENGTH_SLACK) return false;
+  if (!target.official || !sec || !target.durationSec || Math.abs(sec - target.durationSec) <= LENGTH_SLACK) return false;
   emit('retry', 'That upload wasn’t the original recording, checking other sources');
   return true;
 }
@@ -115,7 +124,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
         artist: target.artist || null,
         durationSec: target.durationSec || null,
         // the original recording, for Brain's pick of upload (official channel / Topic, same length, no covers)
-        official: target.official ? { title: target.title, artist: target.artist, album: target.album || null,
+        official: target.official && target.durationSec ? { title: target.title, artist: target.artist, album: target.album || null,
           durationSec: target.durationSec, slackSec: LENGTH_SLACK, source: target.official } : null,
       }),
       signal: AbortSignal.timeout(250_000),

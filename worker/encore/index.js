@@ -25,7 +25,7 @@ import { cloakRaw } from '../cloak.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 10; // v10: what the player typed picks the release, ties offer choices; v9: official track (iTunes / MusicBrainz) picks the version; v7: multitracks first, then Cloak Brain
+const VERSION = 11; // v11: web search confirms the song when the catalogues fall short, upload titles are cleaned; v10: what the player typed picks the release, ties offer choices; v9: official track (iTunes / MusicBrainz) picks the version; v7: multitracks first, then Cloak Brain
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -47,7 +47,7 @@ function isVerifiedMatch(target, cand) {
     return false;
   }
   // the original recording's exact length is known: a cover, live take or other cut runs a different length
-  if (target.official && sec && Math.abs(sec - target.durationSec) > LENGTH_SLACK) return false;
+  if (target.official && target.durationSec && sec && Math.abs(sec - target.durationSec) > LENGTH_SLACK) return false;
   return true;
 }
 
@@ -180,7 +180,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   }
 
   // The original release (iTunes, then MusicBrainz): exact artist, title and length steer every source below.
-  const official = await officialTrack(target, q);
+  const official = await officialTrack(target, q, env);
   if (official?.choices) {
     // several releases fit what they typed about equally: let the player pick instead of guessing (not cached)
     emit('done', 'Which one do you mean?', { choices: true });
@@ -205,7 +205,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
     emit('pull', `Verifying ${rawPacks[0].files.length} isolated stems`, { packs: rawPacks.length, canSkip: true });
     for (const pk of rawPacks.slice(0, 2)) {
       const prepared = await prepareVerifiedStemPack(env, pk).catch(() => null);
-      if (prepared && !(target.official && prepared.durationSec
+      if (prepared && !(target.official && target.durationSec && prepared.durationSec
         && Math.abs(prepared.durationSec - target.durationSec) > LENGTH_SLACK)) verifiedPacks.push(prepared);
     }
   }
