@@ -91,8 +91,10 @@ function main(ax) {
 const apply = (t, d) => t.kind === 'top' ? -move(t, -d) : move(t, d);
 
 /* ---------- Wheel ---------- */
+// phones (body.phone): every list is a plain native scroller, so the finger and the browser own scrolling
+const phone = () => document.body.classList.contains('phone');
 function onWheel(e) {
-  if (!opts.live() || e.ctrlKey) return;
+  if (!opts.live() || e.ctrlKey || phone()) return;
   const k = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight * .8 : 1;
   let dx = e.deltaX * k, dy = e.deltaY * k;
   if (e.shiftKey && !dx) { dx = dy; dy = 0; }
@@ -127,7 +129,7 @@ function stopFling() { cancelAnimationFrame(fling); fling = 0; }
 function stopGlide() { cancelAnimationFrame(glide.raf); glide.raf = 0; glide.rem = 0; }
 function onStart(e) {
   stopFling(); stopGlide();
-  if (!opts.live() || e.touches.length !== 1) { drag = null; return; }
+  if (!opts.live() || e.touches.length !== 1 || phone()) { drag = null; return; }
   const p = e.touches[0];
   drag = { x: p.clientX, y: p.clientY, lx: p.clientX, ly: p.clientY, target: e.target, t: null, ax: null, v: 0, lt: e.timeStamp, moved: false };
 }

@@ -8,7 +8,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 |---|---|
 | `index.html` | All screens' markup (power, setup, boot, home, launch, dialogs) |
 | `src/app.js` | Shell controller. Sections marked `/* ---------- Name ---------- */`: Ambient background, Rendering, Selector cursor, Actions, Launch, Power + boot, Pages/dialogs/installs, Mouse, Keyboard, Controller. Grep the banner, then read that range |
-| `src/style.css` | All styles (one file, ~40 KB): grep the selector, don't read whole |
+| `src/style.css` | All styles (one file, ~40 KB): grep the selector, don't read whole. Phones get their own stacked layout under `body.phone` (block at the end; app.js sets the class, pscroll.js steps aside) |
 | `src/games.js` | Catalogue (`GAMES` = everything the Store installs: games + apps with `kind: 'app'`; `APPS` = built-in apps; `GLYPHS`). `draft: true` = localhost/`?dev` only. `fullscreen: true` = goes full screen while it runs (Ludo is windowed by default; only The Vela Keys has it) |
 | `src/shop.js` | Store (hero + rows), game page, Game Library grid, Search (on-screen keyboard); one page with stacked views |
 | `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |

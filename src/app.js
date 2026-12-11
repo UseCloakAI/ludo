@@ -151,7 +151,8 @@ loop(frame);
 const LIBRARY = { id: 'library', title: 'Game Library', genre: 'All installed games', blurb: 'Everything on Ludo, in one place.', hue: [215, 230], glyph: 'library', tileDark: true };
 GLYPHS.library = '<g fill="#fff">' + [0,1,2].flatMap(r => [0,1,2].map(c => `<rect x="${24 + c*19}" y="${24 + r*19}" width="14" height="14" rx="2"/>`)).join('') + '</g>';
 const STORE = { id: 'store', title: 'Store', genre: 'Games for Ludo', blurb: 'Browse and download games. Everything you download runs from this computer, even offline.', hue: [205, 250], glyph: 'store' };
-GLYPHS.store = '<path d="M26 38 H74 L70 78 H30Z" fill="#fff"/><path d="M39 40 V32 a11 11 0 0 1 22 0 V40" stroke="#fff" stroke-width="5" fill="none"/><path d="M42 56 L50 64 L58 56" stroke="#2a4d8f" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+// Store: a shopping bag with a download chevron knocked out of it; 100 grid, one 5.5 stroke for handle and chevron (brand/store-icon.svg)
+GLYPHS.store = '<path d="M24.64 41.6A4 4 0 0 1 28.62 38L71.38 38A4 4 0 0 1 75.36 41.6L78.01 68.1A9 9 0 0 1 69.06 78L30.94 78A9 9 0 0 1 21.99 68.1ZM41.94 50.06A2.75 2.75 0 0 0 38.06 53.94L48.06 63.94A2.75 2.75 0 0 0 51.94 63.94L61.94 53.94A2.75 2.75 0 0 0 58.06 50.06L50 58.11Z" fill="#fff" fill-rule="evenodd"/><path d="M37 42V38A13 13 0 0 1 63 38V42" fill="none" stroke="#fff" stroke-width="5.5" stroke-linecap="round"/>';
 // Games row, as on PS5: the Store first, then the games installed on Ludo, then the Library.
 STORE.cards = GAMES.map((g) => ({ cap: g.title, img: g.image, game: g }));
 LIBRARY.cards = [];
@@ -190,6 +191,9 @@ function renderRow() {
     const i = +el.dataset.i;
     if (i === state.sel && state.zone === 'row') return activate();
     state.zone = 'row'; select(i);
+    if (document.body.classList.contains('phone')) {        // bring the picked item's details up if they're below the fold
+      const r = hero.getBoundingClientRect(); if (r.bottom > innerHeight - 80) hero.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
   }));
 }
 
@@ -487,6 +491,7 @@ function preload(it) {
   if (dsCtl || dsBusy) dsRelease();   // the game opens the DualSense itself
   gframe = Object.assign(document.createElement('iframe'), { src, title: it.title, className: 'gameframe' });
   gframe.dataset.src = src;
+  if (!it.fullscreen) gframe.classList.add('inset');   // apps and windowed games stay clear of the notch and home bar
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
   muzzle();
@@ -994,6 +999,11 @@ function setMouse(on, touch = false) {
   else { hoverEl = null; ringDirty = true; paintFocus(); }
 }
 const live = () => state.screen === 'home' && !state.launching;
+// Phones: a touch-only layout (body.phone in style.css): menus stack and scroll natively, settings and social sit in
+// a bottom dock. Same test as a phone's screen, so a touch laptop or tablet keeps the TV layout.
+const PHONE = matchMedia('(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 500px)');
+const phoneMode = () => document.body.classList.toggle('phone', PHONE.matches);
+PHONE.addEventListener?.('change', phoneMode); phoneMode();
 addEventListener('pointermove', (e) => {
   if (!live()) return;
   if (e.pointerType === 'touch') return setMouse(true, true);
