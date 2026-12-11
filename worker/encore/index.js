@@ -3,7 +3,9 @@
    POST /api/encore/search                     AI search → Pass 1: Real studio multitracks / MP3 stems (Archive.org + web),
                                                            Pass 2: Cloak Brain PC YouTube MP3 + Demucs neural split,
                                                            Pass 3: Strictly verified web MP3 fallback
-   POST /api/encore/split                      Split a cached MP3 by sha256 into stems
+   POST /api/encore/split                      Split a cached MP3 by sha256 into stems (only when the player's Separate button
+                                               asks; searches return the full song). { stream: true } streams status like search
+   POST /api/encore/lyrics                     Lyrics for a song, synced where a source has timings (lyrics.js)
    GET  /api/encore/song/:id                   One stored result
    GET  /api/encore/audio/:sha.mp3             Verified MP3 bytes with Range support (immutable)
    GET  /api/encore/stem/:pack/:stem.mp3       Lazy-cached multitrack stem MP3 with Range support (immutable)
@@ -17,6 +19,7 @@ import {
 } from './sources.js';
 import { brainPullAndSplit } from './brain.js';
 import { splitMp3Stems } from './split.js';
+import { findLyrics } from './lyrics.js';
 import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
 import { blobs } from './store.js';
@@ -24,7 +27,7 @@ import { cloakRaw } from '../cloak.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 7; // v7: Real Archive.org + web multitracks FIRST, then Cloak Brain YouTube + Demucs
+const VERSION = 8; // v8: searches return the full song; stems split only when the player asks (POST /split)
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -225,8 +228,8 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
 
   /* ---------- Pass 2: No real multitracks found → Cloak Brain PC YouTube MP3 + Neural Demucs Split ---------- */
   if (env.BLINKS) {
-    emit('retry', 'No pre-split stems found, pulling song to split into stems');
-    const brainResult = await brainPullAndSplit(env, { rawQuery: q, target }, emit).catch(() => null);
+    emit('retry', 'Pulling the song');
+    const brainResult = await brainPullAndSplit(env, { rawQuery: q, target, split: false }, emit).catch(() => null);
     if (brainResult) {
       const { _error, urls, ...pub } = target;
       const out = {
@@ -313,12 +316,8 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
   for (let i = 0; i < kept.length; i++) {
     const r = kept[i];
     const cand = byId.get(r.id);
-    if (i === 0) {
-      const splitInfo = await splitMp3Stems(env, origin, cand.audio, emit);
-      results.push(shapeSplitTrack(cand, r, target, splitInfo));
-    } else {
-      results.push(shapeSplitTrack(cand, r, target, defaultClientSplitInfo(cand.audio)));
-    }
+    // the full song only: stems are split later, when the player's Separate button asks (POST /split)
+    results.push(shapeSplitTrack(cand, r, target, defaultClientSplitInfo(cand.audio)));
   }
 
   emit('finish', 'Adding finishing touches');
@@ -439,15 +438,26 @@ export async function handleEncore(req, env, ctx, url) {
     const b = await req.json().catch(() => ({}));
     const sha = String(b.sha256 || '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha)) throw err(400, 'bad_sha', 'valid sha256 required');
-    const obj = await blobs(env).get(`audio/${sha}.mp3`);
-    if (!obj) return send({ error: 'not_found' }, 404);
-    const meta = parseMp3(obj.body);
-    const splitInfo = await splitMp3Stems(env, url.origin, {
-      url: `/api/encore/audio/${sha}.mp3`,
-      sha256: sha,
-      ...meta,
-    });
-    return send(splitInfo, 200, { 'cache-control': 'no-store' });
+    const run = async (emit = () => {}) => {
+      const obj = await blobs(env).get(`audio/${sha}.mp3`);
+      if (!obj) throw err(404, 'not_found', 'that song is no longer cached');
+      const meta = parseMp3(typeof obj.arrayBuffer === 'function' ? await obj.arrayBuffer() : obj.body);
+      return splitMp3Stems(env, url.origin, { url: `/api/encore/audio/${sha}.mp3`, sha256: sha, ...meta }, emit);
+    };
+    if (b.stream || (req.headers.get('accept') || '').includes('text/event-stream')) {
+      const { readable, done } = stream(run);
+      ctx.waitUntil(done);
+      return new Response(readable, {
+        headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' },
+      });
+    }
+    return send(await run(), 200, { 'cache-control': 'no-store' });
+  }
+
+  if (path === '/lyrics') {
+    if (req.method !== 'POST') throw err(405, 'method', 'POST only');
+    if (!originOk(req, env)) throw err(403, 'origin', 'not allowed from this origin');
+    return send(await findLyrics(env, await req.json().catch(() => ({}))), 200, { 'cache-control': 'no-store' });
   }
 
   // Lazy-cached multitrack stem proxy (allows 22+ stem packs without hitting Worker search subrequest cap)

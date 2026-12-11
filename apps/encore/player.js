@@ -317,7 +317,10 @@ export class EncorePlayer {
     return decoded;
   }
 
-  async load(songResult) {
+  /* separated: false plays the full song as one lane ('mix') when the song has a full-mix MP3. Stems come later,
+     when the player's Separate button asks (buildSeparated + adopt, without stopping playback). Songs that only
+     exist as stems (a multitrack pack) load their stems either way and play them summed. */
+  async load(songResult, { separated = true } = {}) {
     const seq = ++this.loadSeq;
     this.stop(true);
     this._teardownStemNodes();
@@ -336,6 +339,25 @@ export class EncorePlayer {
     if (isLegacyMidi) {
       return this._loadLegacyMidi(songResult, seq);
     }
+
+    if (!separated && songResult.audio?.url) {
+      this.separated = false;
+      const st = this._stemState({ id: 'mix', role: 'mix', label: 'Full song' });
+      this.stems.set('mix', st);
+      this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+      this.cb.onMixChange?.();
+      const buf = await this._decodeAudioUrl(songResult.audio.url);
+      if (seq !== this.loadSeq) return null;
+      st.buffer = buf;
+      st.peaks = computePeaks(buf, PEAK_BINS);
+      st.status = 'ready';
+      this.duration = buf.duration || this.duration;
+      this.ready = true;
+      this.cb.onTrackLoaded?.({ kind: 'audio', duration: this.duration, binsCount: PEAK_BINS });
+      this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+      return { duration: this.duration };
+    }
+    this.separated = true;
 
     const stemsList = songResult.stems || [];
     for (const s of stemsList) {
@@ -437,6 +459,88 @@ export class EncorePlayer {
     this.cb.onTrackLoaded?.({ kind: 'audio', duration: this.duration, binsCount: PEAK_BINS });
     this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
     return { duration: this.duration };
+  }
+
+  _stemState(meta) {
+    const id = meta.id || meta.role;
+    return { id, meta, role: meta.role || id, volume: 1.0, muted: Boolean(meta.defaultMuted), solo: false, buffer: null, peaks: null, status: 'loading', stemGain: null };
+  }
+
+  // The four browser-split stems for a song with a full-mix MP3 (cached per song).
+  async _clientSplit(song) {
+    const sha = song.audio.sha256 || song.audio.url;
+    let parts = this.splitCache.get(sha);
+    if (parts) return parts;
+    const full = this.stems.get('mix')?.buffer || await this._decodeAudioUrl(song.audio.url);
+    await new Promise((r) => setTimeout(r, 20));
+    parts = await splitAudioBuffer(this._ensureDecodeContext(), full);
+    lru(this.splitCache, sha, parts, CACHE_SONGS);
+    return parts;
+  }
+
+  /* Separate button: build the stems for `song` while the full song keeps playing. Returns a stems Map for adopt(),
+     or null if another song was loaded meanwhile. onStem(id, status) reports each stem as it lands. */
+  async buildSeparated(song, onStem = () => {}) {
+    const seq = this.loadSeq;
+    const list = song.stems || [];
+    const map = new Map(list.map((s) => { const st = this._stemState(s); return [st.id, st]; }));
+    const isClient = song.mode === 'mp3-split-client' || song.split === 'client' || list.every((s) => !s.url);
+    if (isClient) {
+      if (!song.audio?.url) throw new Error('Missing source audio URL');
+      const parts = await this._clientSplit(song);
+      if (seq !== this.loadSeq) return null;
+      for (const st of map.values()) {
+        const buf = parts[st.role] || parts.other;
+        if (buf) { st.buffer = buf; st.peaks = computePeaks(buf, PEAK_BINS); st.status = 'ready'; onStem(st.id, 'ready'); }
+      }
+    } else {
+      let cursor = 0;
+      const items = [...map.values()];
+      const work = async () => {
+        while (cursor < items.length) {
+          const st = items[cursor++];
+          if (!st.meta.url) continue;
+          try {
+            const buf = await this._decodeAudioUrl(st.meta.url);
+            if (seq !== this.loadSeq) return;
+            st.buffer = buf; st.peaks = computePeaks(buf, PEAK_BINS); st.status = 'ready'; onStem(st.id, 'ready');
+          } catch { st.status = 'error'; onStem(st.id, 'error'); }
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(3, items.length) }, work));
+      if (seq !== this.loadSeq) return null;
+    }
+    if (![...map.values()].some((st) => st.buffer)) throw new Error('Could not build the stems');
+    return map;
+  }
+
+  // Swap in the stems from buildSeparated() at the current position, without a gap in playback.
+  adopt(song, map) {
+    const t = this.getCurrentTime();
+    const was = this.playing;
+    if (was) this._stopAudioSources();
+    this._teardownStemNodes();
+    this.song = song;
+    this.stems = map;
+    this.separated = true;
+    let maxDur = 0;
+    for (const st of map.values()) if (st.buffer && st.buffer.duration > maxDur) maxDur = st.buffer.duration;
+    this.duration = maxDur || this.duration;
+    this.songTime = Math.min(t, this.duration);
+    if (was) this._startAudioSourcesAt(this.songTime);
+    this.cb.onMixChange?.();
+  }
+
+  // For lyric timing: the isolated vocals if the song is already separated, else null.
+  vocalsBuffer() {
+    for (const st of this.stems.values()) if (st.role === 'vocals' && st.buffer) return st.buffer;
+    const sha = this.song?.audio?.sha256 || this.song?.audio?.url;
+    return (sha && this.splitCache.get(sha)?.vocals) || null;
+  }
+
+  // The full song's decoded audio, when there is one.
+  mixBuffer() {
+    return this.stems.get('mix')?.buffer || (this.song?.audio?.url && this.audioBufferCache.get(this.song.audio.url)) || null;
   }
 
   /* ---------- Synchronized Multi-Stem MP3 Playback ---------- */

@@ -79,7 +79,7 @@ async function pullBrainFileToStore(env, brainSha, fileName) {
  * Searches YouTube, downloads exact matching MP3, and splits stems with Demucs on Cloak Brain PC.
  * Returns null if the Brain PC is offline/asleep or unavailable so caller can fall back cleanly.
  */
-export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => {}) {
+export async function brainPullAndSplit(env, { rawQuery, target, split = true }, emit = () => {}) {
   if (!env.BLINKS) return null;
 
   let res;
@@ -92,6 +92,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
         title: target.title,
         artist: target.artist || null,
         durationSec: target.durationSec || null,
+        split,   // false: just pull the song; the player's Separate button splits it later (POST /api/encore/split)
       }),
       signal: AbortSignal.timeout(250_000),
     });
@@ -110,6 +111,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
   const brainSha = finalObj.sha256;
   const video = finalObj.video || {};
 
+  let source = null;
   // Case 1: Brain PC split into 4 real neural Demucs MP3 stems!
   if (finalObj.split === 'brain' && Array.isArray(finalObj.stems) && finalObj.stems.length >= 2) {
     emit('finish', 'Saving stems');
@@ -126,7 +128,12 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
         });
       }
     }
-    if (storedStems.length >= 2) {
+    // Encore plays the full song until Separate is pressed: keep the source too, and park the stems in the split
+    // cache so the button gets them at once. Without a source file, return the stems (the player sums them).
+    source = !split && storedStems.length >= 2 ? await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null) : null;
+    if (source) {
+      await env.KV.put(`encore:split:v1:${source.sha256}`, JSON.stringify({ stems: storedStems }), { expirationTtl: 90 * 86400 }).catch(() => {});
+    } else if (storedStems.length >= 2) {
       const maxDur = Math.max(...storedStems.map((s) => s.durationSec));
       const totalBytes = storedStems.reduce((a, s) => a + s.bytes, 0);
       const first = storedStems[0];
@@ -156,7 +163,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
   }
 
   // Case 2: Brain PC pulled the exact YouTube MP3, Demucs still installing → return verified MP3 for instant browser split!
-  const sourceSaved = await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null);
+  const sourceSaved = source || await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null);
   if (!sourceSaved) return null;
 
   return {

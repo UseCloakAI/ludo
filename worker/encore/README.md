@@ -14,7 +14,8 @@ Everything is pulled **server-side through Cloak's server** (`cloak-api` `/v1/ra
 3. **Pass 2 — Best matching full-mix MP3 fallback + Stem splitting**:
    - When no verified pre-separated MP3 stem pack is found, searches **Internet Archive** (`mediatype:audio`) and **Cloak web search** + page crawling for the best matching full-song MP3 (≤ 10 MB, verified via `parseMp3()`).
    - **Nemotron 3 Ultra** (`rank()`) ranks candidates against the requested song (title/artist/ID3 match, duration closeness to the original, bitrate/channels, penalizing 30s previews).
-   - **Stem Splitting (`worker/encore/split.js`)**:
+   - Since v8, search never splits: a full-mix result comes back as `mode: "mp3-split-client"` and plays as the full song. Stems are made only when the player's **Separate stems** button calls `/split` (below).
+   - **Stem Splitting (`worker/encore/split.js`, on demand)**:
      - If `STEM_SPLITTER_URL` (custom Demucs / Cloak Brain HTTP splitter, optional `STEM_SPLITTER_TOKEN`) or `REPLICATE_API_TOKEN` (Replicate HTDemucs) is configured in Worker secrets/vars, splits the MP3 server-side into 4 cached MP3 stems (`mode: "mp3-stems"`, `split: "server"`, cached 90 days in KV at `encore:split:v1:<sha256>`).
      - Otherwise returns `mode: "mp3-split-client"` (`split: "client"`) with the verified MP3 URL so Encore's browser splitter (`apps/encore/splitter.js`) splits it immediately into 4 phase-coherent complementary `AudioBuffer` stems (`Vocals`, `Drums`, `Bass`, `Other`) with zero external keys required.
 4. **Caching & Limits**:
@@ -74,7 +75,10 @@ When `stream: true` (or `Accept: text/event-stream`), streams SSE `event: status
 Verified `audio/mpeg` bytes with HTTP `Range` (`206 Partial Content`), `Accept-Ranges: bytes`, `Cache-Control: public, max-age=31536000, immutable`, CORS `*`.
 
 ### `POST /api/encore/split`
-Body `{ "sha256": "<64-hex>" }` → runs `splitMp3Stems` on a cached MP3 and returns `{ mode, split, stems }`.
+Body `{ "sha256": "<64-hex>", "stream"?: true }` → runs `splitMp3Stems` on a cached MP3 and returns `{ mode, split, stems }`. With `stream: true` (or `Accept: text/event-stream`) it sends SSE `status` events, then `result`. Called by the player's Separate button, and in the background by Lyrics to get isolated vocals for timing.
+
+### `POST /api/encore/lyrics`
+Body `{ "title", "artist", "durationSec" }` → `{ found, synced, source, duration, lines: [{ t, text, words? }] }` (`worker/encore/lyrics.js`). Order: LRCLIB synced (closest duration), synced LRC found by web search, LRCLIB plain, plain lyrics read from the web and cleaned by the fast model. Cached in KV `encore:lyr:v1:*` (30 days, 1 day for misses). Unsynced lyrics are timed in the browser (`apps/encore/lyrics.js`) against the vocals.
 
 ### `GET /api/encore/song/:id`
 Returns one stored result (90-day TTL).

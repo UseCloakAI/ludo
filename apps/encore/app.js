@@ -7,7 +7,8 @@
 
 import { loader } from './loader.js';
 import { played } from './intro.js';
-import { searchSongs, loadLibrary, saveLibrary } from './api.js';
+import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary } from './api.js';
+import { LyricsView, timeLyrics } from './lyrics.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 
@@ -60,6 +61,7 @@ function friendlyStatus(ev) {
 const RATES = [0.75, 1.0, 1.25];
 
 const FAMILY_COLORS = {
+  mix: '#E9E1D4',
   vocals: '#EDE6DA',
   drums: '#D69E82',
   bass: '#8DAAB9',
@@ -134,6 +136,13 @@ const el = {
   scrubberTip: $('#scrubberTip'),
   masterPlayhead: $('#masterPlayhead'),
   stemsList: $('#stemsList'),
+  stemsSection: $('#stemsSection'),
+  separateCta: $('#separateCta'),
+  separateBtn: $('#separateBtn'),
+  separateLabel: $('#separateLabel'),
+  separateStatus: $('#separateStatus'),
+  lyricsBtn: $('#lyricsBtn'),
+  lyricsView: $('#lyricsView'),
 
   stageEmpty: $('#stageEmpty'),
 };
@@ -281,6 +290,7 @@ const player = new EncorePlayer({
     else {
       stopFrameLoop();
       updatePlayheadsAndCanvases();
+      if (lyricsOn) lyrics.update(player.getCurrentTime());
     }
   },
   onTrackLoaded({ duration }) {
@@ -309,8 +319,16 @@ const player = new EncorePlayer({
   },
   onSeek() {
     updatePlayheadsAndCanvases();
+    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: !player.playing });
   },
 });
+
+const lyrics = new LyricsView(el.lyricsView, { onSeek: (t) => { if (player.ready) player.seek(t); } });
+let lyricsOn = false;
+let lyricsFor = null;        // entry id whose lyrics are showing (or loading)
+const lyricsCache = new Map(); // entry id -> timed lyrics (null = none found)
+const splitAhead = new Map();  // song sha -> server split result fetched for lyric timing (makes Separate instant)
+let separating = null;         // entry id being separated
 
 /* ---------- Mode & FLIP Transitions ---------- */
 
@@ -725,16 +743,19 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
     el.stagePlayer.classList.add('is-revealing');
   }
 
+  const separated = isSeparated(song);
   renderTrackHeader(entry, song);
   renderVersionSelector(entry);
-  buildStemRows(song);
+  buildStemRows(separated || !song.audio?.url ? song : fullSongView(song));
+  renderSeparateCta(song);
 
   el.timeCurrent.textContent = '0:00';
   el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
   el.resetMixBtn.hidden = true;
+  if (lyricsOn) showLyricsFor(entry);
 
   try {
-    await player.load(song);
+    await player.load(song, { separated });
   } catch (err) {
     if (activeEntryId !== entry.id) return;
     setStageView('pull');
@@ -754,10 +775,14 @@ function renderTrackHeader(entry, song) {
   if (bpm) meta.push(`${bpm} BPM`);
   if (entry.target?.key) meta.push(entry.target.key);
   const count = song.stems?.length || 0;
-  meta.push(`${count} stem${count === 1 ? '' : 's'}`);
-  if (song.split === 'source') meta.push('Isolated MP3 stems');
-  else if (song.split === 'brain') meta.push('Neural MP3 stems');
-  else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
+  if (isSeparated(song)) {
+    meta.push(`${count} stem${count === 1 ? '' : 's'}`);
+    if (song.split === 'source') meta.push('Isolated MP3 stems');
+    else if (song.split === 'brain') meta.push('Neural MP3 stems');
+    else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
+  } else {
+    meta.push('Full song');
+  }
 
   el.trackMeta.innerHTML = meta
     .map((part) => `<span>${escapeHtml(part)}</span>`)
@@ -816,6 +841,148 @@ function closeVersionMenu() {
   el.versionBtn.setAttribute('aria-expanded', 'false');
 }
 
+/* ---------- Separate on demand ---------- */
+
+// A song is separated once the player's button was pressed (older library entries and MIDI songs count as not / n/a).
+function isSeparated(song) {
+  return Boolean(song?.separated) || (!song?.audio && Boolean(song?.midi));
+}
+
+// While not separated, the stem list shows one lane: the full song.
+function fullSongView(song) {
+  return { ...song, stems: [{ id: 'mix', role: 'mix', label: 'Full song' }] };
+}
+
+function renderSeparateCta(song) {
+  const show = !isSeparated(song) && song.mode !== 'midi' && Boolean(song.audio || song.stems?.length);
+  el.separateCta.hidden = !show;
+  el.stemsList.hidden = show && !song.audio?.url; // stem-pack songs play their stems summed until revealed
+  el.separateBtn.disabled = separating === activeEntryId;
+  el.separateLabel.textContent = separating === activeEntryId ? 'Separating…' : 'Separate stems';
+  if (separating !== activeEntryId) el.separateStatus.textContent = 'Vocals, drums, bass and the rest, each on its own lane.';
+}
+
+async function separateActive() {
+  const entry = library.find((x) => x.id === activeEntryId);
+  if (!entry || separating || !player.ready) return;
+  const song = entry.active;
+  separating = entry.id;
+  renderSeparateCta(song);
+  const say = (text) => { if (activeEntryId === entry.id) el.separateStatus.textContent = text; };
+  say('Pulling the stems apart. The song keeps playing.');
+  try {
+    let next = { ...song, separated: true };
+    const needsSplit = song.audio?.url && !(song.stems || []).some((s) => s.url);
+    if (needsSplit && song.audio.sha256) {
+      let res = splitAhead.get(song.audio.sha256);
+      if (!res) {
+        res = await splitSong(song.audio.sha256, { onStatus: (ev) => say(friendlyStatus(ev)) }).catch(() => null);
+      }
+      if (res?.stems?.length) next = { ...next, mode: res.mode, split: res.split, stems: res.stems };
+    }
+    if (next.mode === 'mp3-split-client' || next.split === 'client') say('Separating on this device. This can take a few seconds.');
+    const map = await player.buildSeparated(next);
+    if (!map || activeEntryId !== entry.id) return;
+    const idx = entry.activeIndex || 0;
+    if (entry.versions?.[idx] === song) entry.versions[idx] = next;
+    entry.active = next;
+    saveLibrary(library);
+    buildStemRows(next);
+    player.adopt(next, map);
+    for (const [id, st] of map) player.cb.onStemStatus?.(id, st.status);
+    renderTrackHeader(entry, next);
+    renderSeparateCta(next);
+    el.stemsList.hidden = false;
+    el.stemsList.classList.remove('is-revealing');
+    void el.stemsList.offsetWidth;
+    el.stemsList.classList.add('is-revealing');
+    resizeAndDrawAllCanvases();
+    syncStemMixerUI();
+  } catch {
+    say('Couldn’t separate this one. Try again in a moment.');
+  } finally {
+    if (separating === entry.id) separating = null;
+    if (activeEntryId === entry.id && !isSeparated(entry.active)) {
+      el.separateBtn.disabled = false;
+      el.separateLabel.textContent = 'Separate stems';
+    }
+  }
+}
+
+/* ---------- Lyrics ---------- */
+
+function setLyricsOn(on) {
+  lyricsOn = on;
+  el.lyricsBtn.setAttribute('aria-pressed', String(on));
+  el.lyricsBtn.classList.toggle('is-on', on);
+  el.lyricsView.hidden = !on;
+  el.stemsSection.hidden = on;
+  el.stagePlayer.classList.toggle('is-lyrics', on);
+  const entry = library.find((x) => x.id === activeEntryId);
+  if (on && entry) showLyricsFor(entry);
+  if (!on) resizeAndDrawAllCanvases();
+}
+
+async function showLyricsFor(entry) {
+  if (lyricsFor === entry.id && lyricsCache.has(entry.id)) {
+    const timed = lyricsCache.get(entry.id);
+    if (timed) lyrics.set(timed); else lyrics.message('No lyrics found for this song.');
+    lyrics.update(player.getCurrentTime(), { instant: true });
+    return;
+  }
+  lyricsFor = entry.id;
+  const song = entry.active;
+  if (lyricsCache.has(entry.id)) return showLyricsFor(entry);
+  lyrics.message('Finding the lyrics…', true);
+  const still = () => lyricsFor === entry.id && activeEntryId === entry.id;
+  try {
+    const data = await fetchLyrics({
+      title: song.title || entry.query,
+      artist: song.artist || '',
+      durationSec: song.audio?.durationSec || player.getDuration() || 0,
+    });
+    if (!still()) return;
+    if (!data?.found) {
+      lyricsCache.set(entry.id, null);
+      lyrics.message('No lyrics found for this song.');
+      return;
+    }
+    if (!data.synced) lyrics.message('Timing the lyrics to the vocals…', true);
+    await waitReady(entry);
+    if (!still()) return;
+    let timed = await timeLyrics(data, { duration: player.getDuration(), vocals: player.vocalsBuffer(), mix: player.mixBuffer() });
+    if (!still()) return;
+    if (!timed) { lyricsCache.set(entry.id, null); lyrics.message('No lyrics found for this song.'); return; }
+    lyricsCache.set(entry.id, timed);
+    lyrics.set(timed);
+    lyrics.update(player.getCurrentTime(), { instant: true });
+    // Unsynced: pull the real vocals in the background and re-time on them (stems stay hidden).
+    if (!data.synced && !player.vocalsBuffer() && song.audio?.sha256) {
+      const res = await splitSong(song.audio.sha256).catch(() => null);
+      const v = res?.stems?.find((s) => s.role === 'vocals' && s.url);
+      if (!v) return;
+      splitAhead.set(song.audio.sha256, res);
+      const buf = await player._decodeAudioUrl(v.url).catch(() => null);
+      if (!buf || !still()) return;
+      timed = await timeLyrics(data, { duration: player.getDuration(), vocals: buf });
+      if (!timed || !still()) return;
+      lyricsCache.set(entry.id, timed);
+      lyrics.set(timed);
+      lyrics.update(player.getCurrentTime(), { instant: true });
+    }
+  } catch {
+    if (still()) { lyricsFor = null; lyrics.message('Couldn’t load lyrics right now.'); }
+  }
+}
+
+// Lyric timing needs the song decoded; wait for the player to finish loading this entry.
+function waitReady(entry) {
+  return new Promise((resolve) => {
+    const tick = () => (player.ready || activeEntryId !== entry.id ? resolve() : setTimeout(tick, 150));
+    tick();
+  });
+}
+
 /* ---------- Stem Rows & Mixer Controls ---------- */
 
 function buildStemRows(song) {
@@ -832,7 +999,7 @@ function buildStemRows(song) {
     row.style.setProperty('--stem-color', color);
     row.dataset.stemId = String(stemId);
 
-    const readyLabel = isAudioSong
+    const readyLabel = s.role === 'mix' ? 'Full song' : isAudioSong
       ? (s.url && s.bitrateKbps ? `${s.bitrateKbps} kbps` : (song.split === 'source' ? 'MP3 stem' : 'Split stem'))
       : `${s.notes || 0} notes`;
 
@@ -1160,6 +1327,7 @@ function startFrameLoop() {
       return;
     }
     updatePlayheadPositions();
+    if (lyricsOn) lyrics.update(player.getCurrentTime());
     // Repaint played/unplayed fill on canvases at ~18fps (super light on Chromebooks; playhead stays 60fps!)
     if (ts - lastCanvasPaint >= 55) {
       lastCanvasPaint = ts;
@@ -1306,6 +1474,8 @@ function bindEvents() {
   });
 
   el.resetMixBtn.addEventListener('click', () => player.resetMix());
+  el.separateBtn.addEventListener('click', () => separateActive());
+  el.lyricsBtn.addEventListener('click', () => setLyricsOn(!lyricsOn));
 
   updateSliderFill(el.masterVolSlider);
   el.masterVolSlider.addEventListener('input', () => {
@@ -1319,6 +1489,7 @@ function bindEvents() {
   // Resize observer for crisp canvas scaling
   const ro = new ResizeObserver(() => {
     if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+    if (lyricsOn) lyrics.relayout();
     caret.sync(true);
   });
   ro.observe(el.stagePlayer);
