@@ -16,8 +16,8 @@ const CACHE_NAME = 'encore-media-v1';
  * Calls onStatus(statusEvent) for each live status/progress update.
  * Resolves with the final search result payload.
  */
-export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
-  return postStream('/api/encore/search', { q: query, limit, stream: true }, { signal, onStatus });
+export function searchSongs(query, { limit = 5, signal, onStatus, skipStems = false } = {}) {
+  return postStream('/api/encore/search', { q: query, limit, stream: true, ...(skipStems ? { skipStems: true } : {}) }, { signal, onStatus });
 }
 
 /**
@@ -164,9 +164,9 @@ export async function fetchLyrics({ title, artist, durationSec }, { signal } = {
   if (REMIX.test(String(title || ''))) {
     const remix = await fromLrclibRemix({ title, artist, durationSec }).catch(() => null);
     if (remix?.found) return remix;
-    // no lyrics listed for this remix: the original's words, timed to the remix's own vocals (never its timings)
+    // no lyrics listed for this remix: the original's words, shown untimed and marked as the original's
     const orig = await fetchLyrics({ title: String(title).replace(/\s*[([][^)\]]*\b(remix|rmx)\b[^)\]]*[)\]]|\s+-\s+.*\b(remix|rmx)\b.*$/gi, ''), artist, durationSec: 0 }, { signal });
-    return orig?.found ? { ...orig, synced: false, duration: null, lines: orig.lines.map(({ text }) => ({ t: null, text })) } : orig;
+    return orig?.found ? { ...orig, synced: false, duration: null, forOriginal: true, lines: orig.lines.map(({ text }) => ({ t: null, text })) } : orig;
   }
   const errors = [];
   const direct = await fromLrclib({ title, artist, durationSec }).catch((e) => { errors.push(`LRCLIB: ${e.message}`); return null; });

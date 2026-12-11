@@ -455,6 +455,26 @@ function setPullErrorActions(showRetry) {
   }
 }
 
+// Studio stem recordings were found while pulling: the player picks them or the song's original audio.
+function setStemChoice(onPick) {
+  el.pullActions.innerHTML = '';
+  el.pullActions.classList.add('has-choices');
+  for (const [pick, label] of [['audio', 'Original audio'], ['studio', 'Studio stem recordings']]) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost-btn' + (pick === 'audio' ? ' is-primary' : '');
+    btn.textContent = label;
+    btn.addEventListener('click', () => onPick(pick), { once: true });
+    el.pullActions.appendChild(btn);
+  }
+  const cancelBtn = document.createElement('button');
+  cancelBtn.type = 'button';
+  cancelBtn.className = 'ghost-btn';
+  cancelBtn.textContent = 'Cancel';
+  cancelBtn.addEventListener('click', cancelCurrentPull);
+  el.pullActions.appendChild(cancelBtn);
+}
+
 // Several releases fit the search about equally: one button per release, which searches that exact song.
 function setPullChoices(choices) {
   el.pullActions.innerHTML = '';
@@ -505,7 +525,7 @@ function cancelCurrentPull() {
   }
 }
 
-async function runSongSearch(rawQuery) {
+async function runSongSearch(rawQuery, { skipStems = false } = {}) {
   const q = rawQuery.trim();
   if (q.length < 2) return;
 
@@ -547,12 +567,29 @@ async function runSongSearch(rawQuery) {
   const cap = setTimeout(() => { timedOut = true; abort.abort(); }, SEARCH_MAX_MS);
   const stopTimers = () => clearTimeout(cap);
 
+  // Studio stem recordings found: ask now, while the song is pulled, whether to play those or the original audio.
+  let stemPick = null;
+  const askStems = () => {
+    let resolve;
+    stemPick = { done: false, promise: new Promise((r) => { resolve = r; }) };
+    abort.signal.addEventListener('abort', () => resolve('cancel'), { once: true });
+    pullStatus.push('Studio stem recordings found. Original audio or studio stems?');
+    setStemChoice((pick) => {
+      stemPick.done = true;
+      resolve(pick);
+      if (pick === 'audio') runSongSearch(q, { skipStems: true });   // aborts this search and starts the original's
+      else setPullErrorActions(false);
+    });
+  };
+
   try {
     const data = await searchSongs(q, {
       limit: 5,
       signal: abort.signal,
+      skipStems,
       onStatus(ev) {
         if (abort.signal.aborted) return;
+        if (!skipStems && !stemPick && ev.canSkip && ev.packs) askStems();
         if (ev.stage === 'progress') {
           setPullProgress(ev.done || 0, ev.total || 0);
           return;
@@ -569,6 +606,11 @@ async function runSongSearch(rawQuery) {
     if (timedOut) throw new Error('timeout');
 
     if (abort.signal.aborted) return;
+    if (stemPick && !stemPick.done) {
+      pullStatus.push('Pick one to keep going');
+      const pick = await stemPick.promise;
+      if (pick === 'audio' || abort.signal.aborted) return;
+    }
     currentAbort = null;
     isPulling = false;
 
@@ -985,17 +1027,33 @@ function versionTags(text, dashFrom) {
   return tags;
 }
 
-function lyricsAllowed(song) {
-  if (!song) return false;
-  if (song.split === 'source' || song.mode === 'midi' || (!song.audio && song.midi)) return false;
+// Which lyrics a song gets: 'original' (timed), 'remix' (its own lyrics timed, else the original's untimed),
+// 'version' (demo, live, video cut…: the original's words, untimed), 'studio' (multitracks: untimed), or null (MIDI).
+const REMIX_RE = /\b(remix|rmx)\b/i;
+function lyricsKind(song) {
+  if (!song || song.mode === 'midi' || (!song.audio && song.midi)) return null;
+  if (song.split === 'source') return 'studio';
   const texts = [song.title, song.name];
-  if (texts.some((t) => NOT_ORIGINAL_ANY.test(String(t || '')))) return false;
+  if (texts.some((t) => REMIX_RE.test(String(t || '')))) return 'remix';
+  if (texts.some((t) => NOT_ORIGINAL_ANY.test(String(t || '')))) return 'version';
   const tags = [...versionTags(song.title, 1), ...versionTags(song.name, 2)];
-  return !tags.some((tag) => {
+  return tags.some((tag) => {
     const m = tag.match(NOT_ORIGINAL_TAG);
     return m && !(/video/i.test(m[1]) && OK_VIDEO.test(tag));
-  });
+  }) ? 'version' : 'original';
 }
+function lyricsAllowed(song) { return lyricsKind(song) !== null; }
+
+// The title without its version tags ("Washed (Live)" -> "Washed"), to look up the original's lyrics.
+function originalTitle(title) {
+  const t = String(title || '');
+  const bare = t.replace(/\s*[([]([^)\]]{1,60})[)\]]/g, (m, tag) => (NOT_ORIGINAL_TAG.test(tag) || REMIX_RE.test(tag) ? '' : m))
+    .replace(/\s+[-–—|]\s+[^-–—|]*\b(demo|live|remix|acoustic|unplugged|version|edit|video)\b[^-–—|]*$/i, '');
+  return bare.trim() || t;
+}
+
+const UNTIMED_STUDIO = 'Lyric timing is unavailable for this song';
+const UNTIMED_ORIGINAL = 'Untimed lyrics for the original version';
 
 function setLyricsOn(on) {
   lyricsOn = on;
@@ -1012,7 +1070,8 @@ function setLyricsOn(on) {
 async function showLyricsFor(entry) {
   if (lyricsFor === entry.id && lyricsCache.has(entry.id)) {
     const timed = lyricsCache.get(entry.id);
-    if (timed) lyrics.set(timed); else lyrics.message('No lyrics found for this song.');
+    if (timed?.untimed) lyrics.setUntimed(timed);
+    else if (timed) lyrics.set(timed); else lyrics.message('No lyrics found for this song.');
     lyrics.update(player.getCurrentTime(), { instant: true });
     return;
   }
@@ -1022,15 +1081,27 @@ async function showLyricsFor(entry) {
   lyrics.message('Finding the lyrics…', true);
   const still = () => lyricsFor === entry.id && activeEntryId === entry.id;
   try {
+    const kind = lyricsKind(song);
+    const title = song.title || entry.query;
     const data = await fetchLyrics({
-      title: song.title || entry.query,
+      // a demo, live take or video cut has no lyrics of its own here: look up the original's
+      title: kind === 'version' ? originalTitle(title) : title,
       artist: song.artist || '',
-      durationSec: song.audio?.durationSec || player.getDuration() || 0,
+      durationSec: kind === 'original' || kind === 'remix' ? (song.audio?.durationSec || player.getDuration() || 0) : 0,
     });
     if (!still()) return;
     if (!data?.found) {
       lyricsCache.set(entry.id, null);
       lyrics.message('No lyrics found for this song.');
+      return;
+    }
+    // Studio stems, and the original's words on another version: shown, never synced to this audio.
+    const banner = kind === 'studio' ? UNTIMED_STUDIO
+      : kind === 'version' || (kind === 'remix' && data.forOriginal) ? UNTIMED_ORIGINAL : null;
+    if (banner) {
+      const untimed = { untimed: true, banner, lines: data.lines.map(({ text }) => ({ text })), note: `Lyrics from ${data.source || 'the web'}` };
+      lyricsCache.set(entry.id, untimed);
+      lyrics.setUntimed(untimed);
       return;
     }
     if (!syncedMatches(data, player.getDuration())) lyrics.message('Timing the lyrics to the vocals…', true);

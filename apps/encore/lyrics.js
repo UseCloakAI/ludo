@@ -297,6 +297,7 @@ export class LyricsView {
   }
 
   message(text, busy = false, detail = '') {
+    this.static = false;
     this.lines = [];
     this.els = [];
     this.active = -2;
@@ -315,6 +316,7 @@ export class LyricsView {
   }
 
   set(timed) {
+    this.static = false;
     this.lines = timed.lines;
     this.track.innerHTML = '';
     this.els = this.lines.map((l, i) => {
@@ -340,6 +342,31 @@ export class LyricsView {
     this.track.append(this.foot);
     this.active = -2;
     this.y = 0;
+    this.track.style.transform = 'translate3d(0,0,0)';
+  }
+
+  // Words only, no timing: a banner on top says why, nothing follows the song, the list scrolls by hand.
+  setUntimed({ lines, banner, note }) {
+    this.static = true;
+    this.lines = [];
+    this.els = [];
+    this.active = -2;
+    this.track.innerHTML = '';
+    const top = document.createElement('p');
+    top.className = 'lyr-banner';
+    top.textContent = banner;
+    this.track.append(top);
+    for (const l of lines) {
+      const div = document.createElement('div');
+      div.className = 'lyr-line is-static';
+      div.textContent = l.text;
+      if (!l.text) div.classList.add('is-blank');
+      this.track.append(div);
+    }
+    this.foot.textContent = note || '';
+    this.track.append(this.foot);
+    this.y = 0;
+    this.track.classList.add('is-instant');
     this.track.style.transform = 'translate3d(0,0,0)';
   }
 
@@ -398,7 +425,7 @@ export class LyricsView {
 
   _bindScroll() {
     const nudge = (dy) => {
-      if (!this.lines.length) return;
+      if (!this.lines.length && !this.static) return;
       this.manualUntil = performance.now() + 3000;
       const min = -(this.track.scrollHeight - this.root.clientHeight * 0.5);
       this.y = Math.max(min, Math.min(0, this.y - dy));
@@ -407,7 +434,7 @@ export class LyricsView {
       clearTimeout(this._back);
       this._back = setTimeout(() => {
         this.manualUntil = 0;
-        this._follow(this.active);
+        if (!this.static) this._follow(this.active);
       }, 3000);
     };
     this.root.addEventListener('wheel', (e) => { e.preventDefault(); nudge(e.deltaY); }, { passive: false });
