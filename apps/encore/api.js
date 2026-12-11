@@ -75,6 +75,37 @@ async function lrclib(path, signal) {
   return res.json();
 }
 
+// A remix has its own lyrics (an added verse, a featured artist's part): only a release named as that remix counts.
+const REMIX = /\b(remix|rmx)\b/i;
+const loose = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+const featured = (title) => [...String(title || '').matchAll(/\b(?:feat|ft|with)\.?\s+([^)\]]+)/gi)]
+  .flatMap((m) => m[1].split(/\s*(?:&|,|\band\b)\s*/i)).map(loose).filter(Boolean);
+
+async function fromLrclibRemix({ title, artist, durationSec }) {
+  const base = fold(title), who = firstArtist(artist), feats = featured(title);
+  const isRemix = (x) => REMIX.test(x.trackName || '') && fold(x.trackName).includes(base)
+    && (!who || fold(x.artistName).includes(fold(who).split(' ')[0]))
+    && feats.every((f) => loose(`${x.trackName} ${x.artistName}`).includes(f));
+  let list = [];
+  if (durationSec) {
+    const exact = await lrclib(`get?${new URLSearchParams({ track_name: title, ...(who ? { artist_name: who } : {}) })}&duration=${Math.round(durationSec)}`).catch(() => null);
+    if (exact) list.push(exact);
+  }
+  const found = await lrclib(`search?${new URLSearchParams({ q: `${base} remix ${feats.join(' ')} ${who}`.replace(/\s+/g, ' ').trim() })}`).catch(() => []);
+  if (Array.isArray(found)) list = list.concat(found);
+  const pool = list.filter((x) => !x.instrumental && isRemix(x));
+  if (!pool.length) return { found: false };
+  const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : Infinity);
+  const synced = pool.filter((x) => x.syncedLyrics).sort((a, b) => off(a) - off(b))[0];
+  if (synced && off(synced) <= MATCH_SEC) {
+    return { found: true, synced: true, source: 'LRCLIB', duration: synced.duration || null, lines: parseLrc(synced.syncedLyrics) };
+  }
+  const plain = pool.find((x) => x.plainLyrics) || synced;
+  return { found: true, synced: false, source: 'LRCLIB', duration: null,
+    lines: plainLines(plain.plainLyrics || String(plain.syncedLyrics || '').replace(STAMP, '')) };
+}
+
 async function fromLrclib({ title, artist, durationSec }) {
   const name = fold(title) || String(title).trim();
   const who = firstArtist(artist);
@@ -94,7 +125,7 @@ async function fromLrclib({ title, artist, durationSec }) {
   }
   const wantArtist = fold(who).split(' ')[0];
   const pool = list.filter((x) => !x.instrumental && fold(x.trackName).includes(name)
-    && (!wantArtist || fold(x.artistName).includes(wantArtist)));
+    && (!wantArtist || fold(x.artistName).includes(wantArtist)) && !REMIX.test(x.trackName || ''));
   if (!pool.length) return { found: false };
   const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : Infinity);
   const synced = pool.filter((x) => x.syncedLyrics).sort((a, b) => off(a) - off(b))[0];
@@ -130,6 +161,13 @@ async function fromBackend(payload, signal) {
 
 /** Lyrics for a song: { found, synced, source, duration, lines: [{ t, text, words? }] }. */
 export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
+  if (REMIX.test(String(title || ''))) {
+    const remix = await fromLrclibRemix({ title, artist, durationSec }).catch(() => null);
+    if (remix?.found) return remix;
+    // no lyrics listed for this remix: the original's words, timed to the remix's own vocals (never its timings)
+    const orig = await fetchLyrics({ title: String(title).replace(/\s*[([][^)\]]*\b(remix|rmx)\b[^)\]]*[)\]]|\s+-\s+.*\b(remix|rmx)\b.*$/gi, ''), artist, durationSec: 0 }, { signal });
+    return orig?.found ? { ...orig, synced: false, duration: null, lines: orig.lines.map(({ text }) => ({ t: null, text })) } : orig;
+  }
   const errors = [];
   const direct = await fromLrclib({ title, artist, durationSec }).catch((e) => { errors.push(`LRCLIB: ${e.message}`); return null; });
   if (direct?.found && direct.synced) return direct;

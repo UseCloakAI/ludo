@@ -971,10 +971,10 @@ async function separateActive() {
 
 /* ---------- Lyrics ---------- */
 
-/* Lyrics only for the original recording: not for public multitracks or MIDI, and not for demos, remixes, live
+/* Lyrics for the original recording and remixes (a remix gets its own lyrics, see api.js): not for public multitracks or MIDI, and not for demos, live
    takes, covers, sped-up/slowed edits or music-video cuts, whose timing won't match the record's lyrics. */
-const NOT_ORIGINAL_TAG = /\b(demo|remix|rmx|live|cover|acoustic|unplugged|instrumental|karaoke|sped[\s-]*up|slowed|reverb|nightcore|8d|mashup|bootleg|extended|mv|m\/v|music video|official video|video)\b/i;
-const NOT_ORIGINAL_ANY = /\b(remix|music video|official video|sped[\s-]*up|slowed (?:\+|and|&) reverb|nightcore|karaoke|8d audio)\b/i;
+const NOT_ORIGINAL_TAG = /\b(demo|live|cover|acoustic|unplugged|instrumental|karaoke|sped[\s-]*up|slowed|reverb|nightcore|8d|mashup|bootleg|extended|mv|m\/v|music video|official video|video)\b/i;
+const NOT_ORIGINAL_ANY = /\b(music video|official video|sped[\s-]*up|slowed (?:\+|and|&) reverb|nightcore|karaoke|8d audio)\b/i;
 const OK_VIDEO = /lyric|visuali[sz]er|audio/i;
 
 function versionTags(text, dashFrom) {
