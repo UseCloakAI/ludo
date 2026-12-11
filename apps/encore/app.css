@@ -1625,6 +1625,18 @@ button, input {
   padding: 0 4px;
 }
 
+/* Reset mix lives in the stems header. The row keeps the button's height reserved, so it appears and
+   disappears without moving anything. */
+.stems-head { min-height: 26px; }
+.stems-head-l { display: inline-flex; align-items: center; gap: 10px; }
+.stems-head .stems-hint { min-width: 0; margin-left: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.stems-head-l { flex: 0 0 auto; }
+.subtle-pill.reset-mix-btn { height: 24px; padding: 0 10px; font-size: 0.72rem; }
+@media (pointer: coarse) {
+  .stems-head { min-height: 30px; }
+  .subtle-pill.reset-mix-btn { height: 30px; }
+}
+
 .stems-heading {
   font-size: 0.74rem;
   font-weight: 500;

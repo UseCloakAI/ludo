@@ -123,7 +123,6 @@
           </div>
         </div>
         <div class="track-tools">
-          <button type="button" class="subtle-pill" id="resetMixBtn" hidden>Reset mix</button>
           <!-- Lyrics | Stems: one pill, tap a side or drag the thumb across (app.js "View switch") -->
           <div class="view-switch" id="viewSwitch" role="radiogroup" aria-label="View" style="--pos:1">
             <span class="view-switch-thumb" aria-hidden="true"></span>
@@ -192,7 +191,11 @@
       <!-- Per-Stem Viewer & Mixer -->
       <div class="stems-section" id="stemsSection">
         <div class="stems-head">
-          <span class="stems-heading">Stems</span>
+          <!-- Reset mix sits here, beside the heading, so showing it never pushes the player or lanes down -->
+          <span class="stems-head-l">
+            <span class="stems-heading">Stems</span>
+            <button type="button" class="subtle-pill reset-mix-btn" id="resetMixBtn" hidden>Reset mix</button>
+          </span>
           <span class="stems-hint"><span class="hint-mouse">Click or drag any lane to scrub</span><span class="hint-touch">Tap or drag any lane to scrub</span></span>
         </div>
         <div class="separate-cta" id="separateCta" hidden>
