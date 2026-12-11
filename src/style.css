@@ -742,6 +742,9 @@ body.calm .ac-osk, .lite .ac-osk { animation: none; }
 .so-prv-wrap { width: min(calc(100% - 12 * var(--u)), calc(78 * var(--u))); margin: calc(2.4 * var(--u)) auto 0; display: grid; gap: calc(.5 * var(--u)); overflow: auto; scrollbar-width: none; min-height: 0; }
 .so-prv-wrap .lab { flex: 1; }
 .so-sub { margin: calc(1.6 * var(--u)) 0 calc(.4 * var(--u)) calc(2 * var(--u)); font-weight: 400; font-size: max(13px, calc(1.3 * var(--u))); color: rgba(255,255,255,.55); }
+.so-tabn { display: inline-grid; place-items: center; min-width: 1.35em; height: 1.35em; margin-left: .35em; padding: 0 .35em; border-radius: 999px; background: #3b8cff; color: #fff; font: 600 .62em/1 Inter, sans-serif; font-style: normal; vertical-align: .18em; }
+.so-on { display: inline-block; width: .55em; height: .55em; margin-right: .45em; border-radius: 50%; background: #3ddc84; box-shadow: 0 0 6px rgba(61,220,132,.6); }
+.so-fr .so-val { color: rgba(255,255,255,.7); }
 .so-rd { overflow: auto; gap: calc(.8 * var(--u)); }
 .so-rd h3 { font-weight: 500; font-size: max(16px, calc(1.8 * var(--u))); }
 .so-rd blockquote { margin: 0; padding: calc(1 * var(--u)) calc(1.4 * var(--u)); border-left: 3px solid rgba(255,255,255,.3); background: rgba(255,255,255,.06); border-radius: calc(.5 * var(--u)); overflow-wrap: anywhere; user-select: text; }

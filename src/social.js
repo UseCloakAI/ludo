@@ -59,6 +59,7 @@ const skelMsgs = () => `<div class="so-msgs so-skel" aria-hidden="true">${SK_MSG
 const TICK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 const wait = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const keyOf = (m) => m.key || 'm' + m.id;
+const FRIEND_TAG = { friends: ' · Friends', requested: ' · Request sent', incoming: ' · Wants to be friends' };
 
 export function createSocial(ctx) {
   const { el, sfx, toast, paint, dialog } = ctx;
@@ -69,13 +70,17 @@ export function createSocial(ctx) {
     li: 0, cur: null, thread: null, mi: 0, ci: 0, kb: false, kr: 0, kc: 0, shift: false, draft: '',
     q: '', results: [], res: 0, searching: false,
     pi: 0, reports: [], ri: 0, ai: 0,
+    fr: null, fi: 0, frLoading: false, fadeFr: false,
     cam: null, view_: null,
     fadeList: false, fadeThread: false, fadeRes: false, rloading: false,
   };
   // what's been drawn (so only new bubbles / status changes animate), and sends not yet confirmed by the server
   const shown = new Set(), stDrawn = new Map(), outbox = [];
   let localN = 0, chain = Promise.resolve(), listT = 0;
-  const tabs = () => [{ id: 'chats', label: 'Chats' }, { id: 'find', label: 'Find' }, { id: 'privacy', label: 'Privacy' }, ...(S.ov && S.ov.admin ? [{ id: 'reports', label: 'Reports' }] : [])];
+  const reqCount = () => (S.ov ? S.ov.requests || 0 : 0);
+  // friend requests need the server that knows them (it adds `requests` to the overview); until then, no Friends tab
+  const friendsOn = () => !!S.ov && S.ov.requests != null;
+  const tabs = () => [{ id: 'chats', label: 'Chats' }, ...(friendsOn() ? [{ id: 'friends', label: 'Friends' + (reqCount() ? ` <i class="so-tabn">${reqCount()}</i>` : '') }] : []), { id: 'find', label: 'Find' }, { id: 'privacy', label: 'Privacy' }, ...(S.ov && S.ov.admin ? [{ id: 'reports', label: 'Reports' }] : [])];
   const convos = () => (S.ov ? S.ov.conversations : []);
   const busy = (p) => p.catch((e) => { toast(e.message || 'Something went wrong'); throw e; });
 
@@ -83,7 +88,7 @@ export function createSocial(ctx) {
   async function loadOverview() {
     if (!account.signedIn) return;
     S.loading = true;
-    try { const first = !S.ov; S.ov = await call('social', {}, true); S.err = ''; if (first) S.fadeList = true; setBadge(S.ov.conversations.reduce((n, c) => n + c.unread, 0)); }
+    try { const first = !S.ov; S.ov = await call('social', {}, true); S.err = ''; if (first) S.fadeList = true; setReqs(S.ov.requests || 0); setBadge(S.ov.conversations.reduce((n, c) => n + c.unread, 0)); }
     catch (e) { S.err = e.message; }
     S.loading = false;
   }
@@ -102,9 +107,15 @@ export function createSocial(ctx) {
       const c = convos().find((x) => x.user.username === username); if (c && c.unread) { c.unread = 0; setBadge(convos().reduce((n, x) => n + x.unread, 0)); }
     } catch (e) { if (!quiet) toast(e.message); }
   }
+  async function loadFriends() {
+    S.frLoading = true;
+    try { const first = !S.fr; S.fr = await call('friends', {}, true); if (first) S.fadeFr = true; if (S.ov) S.ov.requests = S.fr.incoming.length; setReqs(S.fr.incoming.length); } catch (e) { if (!S.fr) toast(e.message); }
+    S.frLoading = false;
+  }
   async function refresh() {
     if (!S.open) return;
     await loadOverview();
+    if (S.view === 'friends') await loadFriends();
     if (S.view === 'chats' && S.cur) await loadThread(S.cur, true);
     if (S.view === 'reports' && S.ov && S.ov.admin) await loadReports();
     rebuild();
@@ -112,14 +123,17 @@ export function createSocial(ctx) {
   async function loadReports() { S.rloading = true; try { S.reports = (await call('mod-reports', {}, true)).reports; } catch (e) { toast(e.message); } S.rloading = false; S.ri = Math.min(S.ri, Math.max(0, S.reports.length - 1)); }
 
   /* ---------- Unread badge, nudges, slow poll (only while signed in) ---------- */
-  let unread = 0, stopListen = null, pollT = 0, nudgeT = 0, who = null;
-  function setBadge(n) { unread = n; ctx.badge && ctx.badge(n); }
+  let unread = 0, reqN = 0, stopListen = null, pollT = 0, nudgeT = 0, who = null;
+  // the Social badge counts unread messages and friend requests waiting for an answer
+  function setBadge(n) { unread = n; ctx.badge && ctx.badge(unread + reqN); }
+  function setReqs(n) { reqN = n; ctx.badge && ctx.badge(unread + reqN); }
   async function checkUnread(notifyNew) {
     if (!account.signedIn || document.hidden || !navigator.onLine) return;
     try {
       const r = await call('social-unread', {}, true);
       if (notifyNew && r.unread > unread && r.from && !S.open) ctx.notify && ctx.notify({ title: `Message from ${r.from}`, text: 'Open Social to read it.', open: () => open('chats'), action: 'to open Social' });
-      setBadge(r.unread);
+      else if (notifyNew && (r.requests || 0) > reqN && r.request_from && !S.open) ctx.notify && ctx.notify({ title: `Friend request from ${r.request_from}`, text: 'Open Social to accept or decline it.', open: () => open('friends'), action: 'to open Social' });
+      setReqs(r.requests || 0); setBadge(r.unread);
     } catch (e) {}
   }
   function nudged(ev) {
@@ -131,7 +145,7 @@ export function createSocial(ctx) {
     if (id === who) return;
     who = id; if (stopListen) { stopListen(); stopListen = null; }
     outbox.length = 0; shown.clear(); stDrawn.clear();
-    clearInterval(pollT); setBadge(0); S.ov = null; S.cur = null; S.thread = null;
+    clearInterval(pollT); reqN = 0; setBadge(0); S.ov = null; S.fr = null; S.cur = null; S.thread = null;
     if (!id) return;
     stopListen = listen('ludo-dm-' + id, nudged);
     pollT = setInterval(() => checkUnread(true), 3 * 60e3);
@@ -162,19 +176,21 @@ export function createSocial(ctx) {
     if (!S.ov) body = S.err ? `<div class="so-empty"><p>${esc(S.err)}</p></div>`
       : S.view === 'chats' ? `<div class="so-wrap">${skelRows()}<div class="so-pane">${loading('Loading your chats')}</div></div>` : loading('Loading Social');
     else if (S.view === 'chats') body = chatsHtml();
+    else if (S.view === 'friends') body = friendsHtml();
     else if (S.view === 'find') body = findHtml();
     else if (S.view === 'privacy') body = privacyHtml();
     else if (S.view === 'reports') body = reportsHtml();
     el.innerHTML = head() + body + camHtml() + viewHtml();
     wireCommon();
     if (S.view === 'chats') wireChats();
+    else if (S.view === 'friends') wireFriends();
     else if (S.view === 'find') wireFind();
     else if (S.view === 'privacy') wirePrivacy();
     else if (S.view === 'reports') wireReports();
     wireOverlays();
     fixZone();
     const box = el.querySelector('.so-msgs'); if (box) box.scrollTop = box.scrollHeight;
-    S.fadeList = S.fadeThread = false;
+    S.fadeList = S.fadeThread = S.fadeFr = false;
     paint(); reveal();
   }
   // rebuild without knocking the caret out of the message field (nudges and deliveries land while you type)
@@ -205,6 +221,10 @@ export function createSocial(ctx) {
     } else if (S.view === 'find') {
       if (!['top', 'field', 'keys', 'results'].includes(S.zone)) S.zone = 'keys';
       if (S.zone === 'results' && !S.results.length) S.zone = 'keys';
+    } else if (S.view === 'friends') {
+      const n = $$('.so-fr').length;
+      if (S.zone !== 'top') S.zone = n ? 'fr' : 'top';
+      S.fi = Math.min(S.fi, Math.max(0, n - 1));
     } else if (S.view === 'privacy') { S.zone = S.zone === 'top' ? 'top' : 'prv'; S.pi = Math.min(S.pi, $$('.so-prv').length - 1); }
     else if (S.view === 'reports') { if (!S.reports.length) S.zone = 'top'; else if (S.zone !== 'top' && S.zone !== 'ract') S.zone = 'rlist'; }
   }
@@ -339,6 +359,7 @@ export function createSocial(ctx) {
     const u = S.thread && S.thread.user; if (!u) return;
     sfx.select();
     dialog({ anchor: el.querySelector('.so-more'), text: '@' + u.username, buttons: [
+      ...(S.thread.blocked || !friendsOn() ? [] : friendButtons(u, S.thread.friend).filter((b) => b.label !== 'Message')),
       { label: S.thread.blocked ? `Unblock ${u.display_name}` : `Block ${u.display_name}`, run: () => block(u, !S.thread.blocked) },
       { label: `Report ${u.display_name}`, run: () => report(u) },
     ] });
@@ -354,7 +375,7 @@ export function createSocial(ctx) {
     try { await busy(call('social-block', { user: u.username, on }, true)); } catch (e) { return; }
     toast(on ? `Blocked ${u.display_name}` : `Unblocked ${u.display_name}`);
     if (on && S.cur === u.username) { S.cur = null; S.thread = null; S.zone = 'list'; }
-    S.results.forEach((r) => { if (r.username === u.username) r.blocked = on; });
+    S.results.forEach((r) => { if (r.username === u.username) { r.blocked = on; if (on) r.friend = null; } });   // blocking ends a friendship
     refresh();
   }
   function report(u, m) {
@@ -373,12 +394,62 @@ export function createSocial(ctx) {
     if (andBlock) { if (S.view_) closeView(); doBlock(u, true); }
   }
 
+  /* ---------- Friends: requests you send, which the other player accepts or declines ---------- */
+  const ago = (t) => { const m = (Date.now() - new Date(t)) / 60e3; return m < 2 ? 'just now' : m < 60 ? `${Math.floor(m)} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : when(t); };
+  function friendsHtml() {
+    const F = S.fr;
+    if (!F) return `<div class="so-prv-wrap">${skelRows(5)}</div>`;
+    const row = (u, k, sub, val) => `<div class="set-item so-fr" data-k="${k}" data-u="${esc(u.username)}">${avatar(u)}<span class="lab"><b>${esc(u.display_name)}</b><small>${sub}</small></span>${val ? `<span class="so-val">${val}</span>` : ''}</div>`;
+    const seen = (u) => u.online ? '<i class="so-on"></i>Online' : u.last_seen ? `Seen ${ago(u.last_seen)}` : `@${esc(u.username)}`;
+    return `<div class="so-prv-wrap${S.fadeFr ? ' so-fade' : ''}">
+      ${F.incoming.length ? `<h3 class="so-sub">Friend requests</h3>${F.incoming.map((u) => row(u, 'in', `@${esc(u.username)} · ${ago(u.at)}`, 'Accept or decline')).join('')}` : ''}
+      <h3 class="so-sub">Friends</h3>
+      ${F.friends.length ? F.friends.map((u) => row(u, 'friend', seen(u), '')).join('')
+        : '<div class="so-hint">No friends yet. Find players in <b>Find</b> and send a friend request. You’re friends once they accept.</div>'}
+      ${F.outgoing.length ? `<h3 class="so-sub">Sent requests</h3>${F.outgoing.map((u) => row(u, 'out', `@${esc(u.username)} · ${ago(u.at)}`, 'Requested')).join('')}` : ''}</div>`;
+  }
+  function wireFriends() { $$('.so-fr').forEach((n, i) => n.addEventListener('click', () => { S.zone = 'fr'; S.fi = i; pressFr(); })); }
+  function pressFr() {
+    const n = $$('.so-fr')[S.fi]; if (!n || !S.fr) return;
+    const k = n.dataset.k, list = k === 'in' ? S.fr.incoming : k === 'out' ? S.fr.outgoing : S.fr.friends;
+    const u = list.find((x) => x.username === n.dataset.u); if (!u) return;
+    sfx.select();
+    friendMenu(u, k === 'in' ? 'incoming' : k === 'out' ? 'requested' : 'friends', n.querySelector('.so-val') || n);
+  }
+  // what you can do about a player, by where the two of you stand
+  function friendButtons(u, state) {
+    if (state === 'friends') return [{ label: 'Message', run: () => openChat(u.username) }, { label: 'Remove Friend', run: () => unfriend(u) }];
+    if (state === 'requested') return [{ label: 'Cancel Request', run: () => friendAct('friend-remove', u, {}, `Request to ${u.display_name} cancelled`) }];
+    if (state === 'incoming') return [
+      { label: 'Accept', run: () => friendAct('friend-respond', u, { accept: true }, `You and ${u.display_name} are friends`) },
+      { label: 'Decline', run: () => friendAct('friend-respond', u, { accept: false }, 'Request declined') },
+    ];
+    return [{ label: 'Add Friend', run: () => friendAct('friend-request', u, {}, null) }];
+  }
+  function friendMenu(u, state, anchor) {
+    const text = state === 'incoming' ? `${u.display_name} wants to be friends` : '@' + u.username;
+    dialog({ anchor, text, buttons: [...friendButtons(u, state), ...(state === 'incoming' ? [{ label: 'Block', run: () => block(u, true) }] : [])] });
+  }
+  function unfriend(u) {
+    dialog({ title: `Remove ${u.display_name} as a friend?`, text: 'They aren’t told. You can still chat if your settings allow it, and either of you can send a new request.',
+      buttons: [{ label: 'Remove', run: () => friendAct('friend-remove', u, {}, `Removed ${u.display_name}`) }, { label: 'Cancel' }] });
+  }
+  async function friendAct(action, u, extra, done) {
+    let r; try { r = await busy(call(action, { user: u.username, ...extra }, true)); } catch (e) { return; }
+    const st = r.state || null;
+    toast(done || (st === 'friends' ? `You and ${u.display_name} are friends` : `Friend request sent to ${u.display_name}`));
+    S.results.forEach((x) => { if (x.username === u.username) x.friend = st; });
+    if (S.thread && S.thread.user.username === u.username) S.thread.friend = st;
+    await loadFriends();
+    if (S.view === 'find') patchFind(); else build();
+  }
+
   /* ---------- Find ---------- */
   function findHtml() {
     const head = S.q.trim().length < 2 ? 'Type at least 2 letters of a username' : S.searching ? `Searching${mark(true)}` : S.results.length ? `Players matching “${esc(S.q.trim())}”` : `No players matching “${esc(S.q.trim())}”`;
     return `<div class="sr-wrap"><div class="sr-left"><label class="sr-field">${ICO.search}<input type="text" maxlength="16" spellcheck="false" autocomplete="off" placeholder="Search usernames" aria-label="Search usernames"></label>
       ${keyboard(FIND_ROWS, '<div class="sr-krow"><button class="btn key mid" data-k="del">Delete</button><button class="btn key mid" data-k="clear">Clear</button></div>')}</div>
-      <div class="sr-right"><h3 class="sr-head">${head}</h3><div class="sr-res${S.fadeRes ? ' so-fade' : ''}">${S.results.map((r, i) => `<div class="set-item sr-item" data-i="${i}">${avatar(r)}<span class="lab"><b>${esc(r.display_name)}</b><small>@${esc(r.username)}${r.blocked ? ' · Blocked' : ''}</small></span></div>`).join('')}</div></div></div>`;
+      <div class="sr-right"><h3 class="sr-head">${head}</h3><div class="sr-res${S.fadeRes ? ' so-fade' : ''}">${S.results.map((r, i) => `<div class="set-item sr-item" data-i="${i}">${avatar(r)}<span class="lab"><b>${esc(r.display_name)}</b><small>@${esc(r.username)}${r.blocked ? ' · Blocked' : FRIEND_TAG[r.friend] || ''}</small></span></div>`).join('')}</div></div></div>`;
   }
   function wireFind() {
     const inp = el.querySelector('.sr-field input');
@@ -420,6 +491,7 @@ export function createSocial(ctx) {
     sfx.select();
     dialog({ anchor: $$('.sr-item')[S.res], text: '@' + r.username, buttons: [
       ...(r.blocked ? [] : [{ label: 'Message', run: () => openChat(r.username) }]),
+      ...(r.blocked || !friendsOn() ? [] : friendButtons(r, r.friend).filter((b) => b.label !== 'Message')),
       { label: r.blocked ? 'Unblock' : 'Block', run: () => block(r, !r.blocked) },
       { label: 'Report', run: () => report(r) },
     ] });
@@ -611,6 +683,7 @@ export function createSocial(ctx) {
       case 'field': return el.querySelector('.sr-field');
       case 'results': return $$('.sr-item')[S.res];
       case 'prv': return $$('.so-prv')[S.pi];
+      case 'fr': return $$('.so-fr')[S.fi];
       case 'rlist': return $$('.so-r')[S.ri];
       case 'ract': return $$('.so-acts .btn')[S.ai];
       case 'cam': return $$('[data-c]')[S.cb];
@@ -618,7 +691,7 @@ export function createSocial(ctx) {
     }
     return null;
   }
-  function reveal() { const f = focused(); if (f && (S.zone === 'msgs' || S.zone === 'list' || S.zone === 'rlist' || S.zone === 'prv' || S.zone === 'results')) f.scrollIntoView({ block: 'nearest' }); }
+  function reveal() { const f = focused(); if (f && (S.zone === 'msgs' || S.zone === 'list' || S.zone === 'rlist' || S.zone === 'prv' || S.zone === 'fr' || S.zone === 'results')) f.scrollIntoView({ block: 'nearest' }); }
   function nearKey(ri) {
     const cur = focused(), row = $$('.sr-krow')[ri]; if (!row) return 0;
     const cx = cur ? cur.offsetLeft + cur.offsetWidth / 2 : 0;
@@ -629,9 +702,10 @@ export function createSocial(ctx) {
   function switchTab(id) {
     if (id === S.view) return;
     sfx.tab(); S.view = id; S.top = tabs().findIndex((t) => t.id === id);
-    S.zone = id === 'find' ? 'keys' : id === 'privacy' ? 'prv' : id === 'reports' ? 'rlist' : (convos().length ? 'list' : 'top');
-    S.kr = 1; S.kc = 0; S.pi = 0;
+    S.zone = id === 'find' ? 'keys' : id === 'privacy' ? 'prv' : id === 'reports' ? 'rlist' : id === 'friends' ? 'fr' : (convos().length ? 'list' : 'top');
+    S.kr = 1; S.kc = 0; S.pi = 0; S.fi = 0;
     if (id === 'reports') { loadReports().then(build); }
+    if (id === 'friends') { loadFriends().then(() => S.view === 'friends' && build()); }
     build();
   }
 
@@ -684,6 +758,7 @@ export function createSocial(ctx) {
         if (S.view === 'chats') { if (convos().length) S.zone = 'list'; else if (S.thread) S.zone = 'compose'; else return mv.bump(0, 1); }
         else if (S.view === 'find') S.zone = 'field';
         else if (S.view === 'privacy') S.zone = 'prv';
+        else if (S.view === 'friends') { if (!$$('.so-fr').length) return mv.bump(0, 1); S.zone = 'fr'; }
         else if (S.view === 'reports') { if (!S.reports.length) return mv.bump(0, 1); S.zone = 'rlist'; }
         return moved(0, 1, true);
       }
@@ -755,6 +830,13 @@ export function createSocial(ctx) {
       }
     }
 
+    if (S.view === 'friends' && S.zone === 'fr') {
+      const n = $$('.so-fr').length;
+      if (enter) { pressFr(); return true; }
+      if (dy) { const j = S.fi + dy; if (j < 0) return toTop(); if (j >= n) return mv.bump(0, dy); S.fi = j; return moved(0, dy); }
+      return mv.bump(dx, 0);
+    }
+
     if (S.view === 'privacy' && S.zone === 'prv') {
       const n = $$('.so-prv').length;
       if (enter) { pressPrv(); return true; }
@@ -794,6 +876,8 @@ export function createSocial(ctx) {
       if (S.view === 'chats') S.zone = convos().length ? 'list' : 'top';
       S.top = Math.max(0, tabs().findIndex((t) => t.id === S.view));
       build();
+      if (S.view === 'friends' && !friendsOn()) { S.view = 'chats'; S.zone = convos().length ? 'list' : 'top'; build(); }
+      if (S.view === 'friends') { S.zone = 'fr'; loadFriends().then(() => S.open && S.view === 'friends' && build()); }
       if (chat) openChat(chat);
     });
   }

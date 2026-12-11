@@ -117,7 +117,7 @@ export function createProfile(ctx) {
           <span class="pf-fav"><span>${esc(initial(f))}</span><i></i></span>
           <span class="lab"><b>${esc(f.display_name)}</b><small>${f.online ? 'Online' : f.last_seen ? `Last online ${esc(ago(f.last_seen))}` : `@${esc(f.username)}`}</small></span></div>`).join('')}
         <div class="pf-item pf-friend pf-add" data-find style="--i:${d.friends.length}"><span class="pf-fav">${ICO.find}</span><span class="lab"><b>Find players</b><small>Search by username in Social</small></span></div></div>
-      ${d.friends.length ? '' : '<div class="pf-hint">Friends are players you’ve chatted with: message someone and once they reply, they show up here.</div>'}`;
+      ${d.friends.length ? '' : '<div class="pf-hint">No friends yet. Find a player in Social and send them a friend request: once they accept, they show up here.</div>'}`;
   }
   const row = (id, ico, label, sub, val, cls = '') => `<div class="pf-item set-item pf-opt${cls}" data-o="${id}"><span class="si">${ICO[ico]}</span><span class="lab"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span><span class="pf-val">${val}</span></div>`;
   function accountHtml() {

@@ -14,7 +14,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `src/settings.js` | Settings pages; prefs in `localStorage['ludo.settings']` |
 | `src/setup.js`, `src/dualsense.js` | Controller setup flow; DualSense WebHID extras |
 | `src/account.js` | Accounts client → Supabase edge fn `supabase/functions/account/index.ts`; schema in `supabase/migrations/` |
-| `src/social.js` | Social page (Chats / Find / Privacy / admin Reports, camera snaps). Server side: `supabase/functions/account/social.ts` (all limits, blocks, mutes enforced there); tables `dm_messages`, `snaps`, `social_*`, bucket `snaps` |
+| `src/social.js` | Social page (Chats / Friends / Find / Privacy / admin Reports, camera snaps; friend requests: table `social_friends`). Server side: `supabase/functions/account/social.ts` (all limits, blocks, mutes enforced there); tables `dm_messages`, `snaps`, `social_*`, bucket `snaps` |
 | `src/profile.js`, `src/playtime.js` | Profile page (avatar → Overview stats + recently played / Friends + online / Account options; forms open as the `account.js` card in mode `'page'`). Play time counted by the shell, reported via action `played`; server data via action `profile` (social.ts, table `playtime`, `profiles.last_seen`) |
 | `src/licenses.js` | Game licenses: which games are private (`products`), which the account owns, "Get". Server `supabase/functions/account/store.ts` (actions `catalog`/`license-get`/`deliver`/`license-grant`/`license-revoke`), tables `products`/`licenses`, private bucket `games/<id>/{ludo.json,blobs/<sha>}` filled by the game repo's CI. disk.js `setGate` swaps a game's public host for signed links |
 | `src/sync.js`, `src/savedata.js`, `src/migrate.js` | Cloud saves (slots = Ludo settings + each game's `save` keys in games.js; table `public.saves`, actions `saves`/`save`); `?migrate` save handoff, imported first by app.js |
@@ -26,6 +26,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `games/<id>/` | Store art only (jpg/svg). Don't open images unless the task is about art |
 | `brand/` | Brand sheet + mark |
 | `worker/` | The `ludo` Worker, runs only for `/api/*` (static files skip it). `cloak.js` = Cloak gateway for every app/game (`/api/cloak`, app registry + limits; client `src/cloak.js`); `encore/` = Encore backend (`/api/encore`). Encore is keyboard, mouse and phone only: no controller support, on purpose. See `worker/README.md`. Not in `_site` |
+| `src/pscroll.js` | Wheel, trackpad and touch scrolling for every menu (moves the transform sliders by pixels; owners leave a `data-free` node alone until a key or pad press calls `reset()`) |
 | `src/bridge.js` | Ludo bridge for apps in the game frame: quick menu via ` / Home, hold Create/Share/View, mouse on the left edge; `ludo-pause`/`ludo-resume` events. Apps import `../../src/bridge.js` (games have their own, RLR `lowtide/js/ludo.js`) |
 | `apps/<id>/` | Downloadable apps built in this repo (catalogued in games.js with `kind: 'app'`); each gets its own `ludo.json` at build, versioned by `apps/<id>/releases.json` |
 

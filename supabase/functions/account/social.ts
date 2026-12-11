@@ -1,4 +1,4 @@
-// Social: username search, direct messages, disappearing snaps, block / report, and admin moderation.
+// Social: username search, friend requests, direct messages, disappearing snaps, block / report, and admin moderation.
 // Every rule is enforced here (service role), never in the client: blocks, privacy, mutes, rate limits, the
 // 3-unopened-snaps cap (ludo_snap_reserve) and the 10 MB size cap (also the bucket's own limit).
 // People are named by username on the wire; account ids never reach other players.
@@ -14,8 +14,9 @@ const DM = ["everyone", "known", "nobody"];
 const LIMITS: Record<string, [number, number]> = {
   "msg-min": [15, 60], "msg-day": [400, 86400], "new-day": [20, 86400],
   "snap-day": [30, 86400], "search-min": [30, 60], "report-day": [10, 86400], "block-min": [20, 60],
-  "play-min": [6, 60],
+  "play-min": [6, 60], "friend-day": [30, 86400],
 };
+const DECLINE_DAYS = 7;                // after a decline, the same player can't ask again for this long
 const ONLINE_MS = 5 * 60e3;            // seen this recently = online (the client polls every 3 minutes)
 const PLAY_MAX = 360;                  // seconds one play-time report can add (the client reports every 5 minutes)
 
@@ -117,6 +118,37 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
         body: JSON.stringify({ messages: [{ topic: "ludo-dm-" + uid, event, payload: {} }] }) });
     } catch (e) { console.error("dm nudge", e); }
   };
+  // ---- friends: one social_friends row per pair (lo < hi) ----
+  const pair = (a: string, z: string) => a < z ? { lo: a, hi: z } : { lo: z, hi: a };
+  const friendRow = async (other: string) => {
+    const p = pair(me, other);
+    const { data } = await admin.from("social_friends").select("lo, hi, requester, status, created_at, responded_at").eq("lo", p.lo).eq("hi", p.hi).maybeSingle();
+    return data;
+  };
+  // my side of a pair: friends, requested (I asked), incoming (they asked), or null
+  const fstate = (r: any) => !r ? null : r.status === "accepted" ? "friends" : r.status === "pending" ? (r.requester === me ? "requested" : "incoming") : null;
+  const myFriendRows = async () => {
+    const { data } = await admin.from("social_friends").select("lo, hi, requester, status, created_at, responded_at").or(`lo.eq.${me},hi.eq.${me}`).in("status", ["pending", "accepted"]).limit(1000);
+    return (data || []).map((r) => ({ ...r, other: r.lo === me ? r.hi : r.lo }));
+  };
+  // May `me` send `to` a friend request? (blocks either way, their "who can message you" setting)
+  const canFriend = async (to: any): Promise<string | null> => {
+    if (!to) return "There’s no Ludo player with that username.";
+    if (to.id === me) return "You can’t add yourself.";
+    const { data: bl } = await admin.from("social_blocks").select("blocker").or(`and(blocker.eq.${me},blocked.eq.${to.id}),and(blocker.eq.${to.id},blocked.eq.${me})`).limit(1);
+    if (bl && bl.length) return bl[0].blocker === me ? "You’ve blocked this player. Unblock them first." : "You can’t add this player.";
+    if (to.social_dm === "nobody") return "This player isn’t taking friend requests.";
+    if (to.social_dm === "known") {
+      const { count } = await admin.from("dm_messages").select("id", { count: "exact", head: true }).eq("sender", to.id).eq("recipient", me);
+      if (!count) return "This player only takes friend requests from people they’ve messaged.";
+    }
+    return null;
+  };
+  const incoming = async (mine: Set<string>, theirs: Set<string>) => {
+    const { data } = await admin.from("social_friends").select("requester, created_at").or(`lo.eq.${me},hi.eq.${me}`).eq("status", "pending").neq("requester", me).order("created_at", { ascending: false }).limit(200);
+    return (data || []).filter((r) => !mine.has(r.requester) && !theirs.has(r.requester));
+  };
+
   // what a player sees of a snap: sent (waiting to be opened), viewed, or expired
   const snapView = (s: any) => s && ({
     id: s.id, expires_at: s.expires_at,
@@ -145,7 +177,9 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       const { count: active } = await admin.from("snaps").select("id", { count: "exact", head: true }).eq("sender", me).gt("expires_at", new Date().toISOString())
         .or(`state.eq.sent,and(state.eq.pending,created_at.gt.${new Date(Date.now() - 15 * 60e3).toISOString()})`);
       const m = await muted();
+      const reqs = await incoming(mine, theirs);
       return json({
+        requests: reqs.length,
         conversations: list.filter((x) => nm.has(x.other)).map((x) => ({ user: nm.get(x.other), last: x.last, unread: x.unread })),
         blocked: [...mine].filter((id) => nm.has(id)).map((id) => nm.get(id)),
         prefs: { find: p?.social_find ?? true, dm: p?.social_dm ?? "everyone", online: p?.social_online ?? true },
@@ -160,8 +194,11 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       const { mine, theirs } = await blocks();
       const { data } = await admin.from("dm_messages").select("sender").eq("recipient", me).is("read_at", null).eq("removed", false).order("id", { ascending: false }).limit(200);
       const ok = (data || []).filter((r) => !mine.has(r.sender) && !theirs.has(r.sender));
-      const from = ok.length ? (await names([ok[0].sender])).get(ok[0].sender) : null;
-      return json({ unread: ok.length, from: from ? from.display_name || from.username : null });
+      const reqs = await incoming(mine, theirs);
+      const nm = await names([ok[0]?.sender, reqs[0]?.requester].filter(Boolean) as string[]);
+      const from = ok.length ? nm.get(ok[0].sender) : null, rf = reqs.length ? nm.get(reqs[0].requester) : null;
+      return json({ unread: ok.length, from: from ? from.display_name || from.username : null,
+        requests: reqs.length, request_from: rf ? rf.display_name || rf.username : null });
     }
 
     case "social-search": {
@@ -170,7 +207,9 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       if (!(await rate("search-min"))) return slow();
       const { mine, theirs } = await blocks();
       const { data } = await admin.from("profiles").select("id, username, display_name").eq("social_find", true).like("username", q.replace(/_/g, "\\_") + "%").neq("id", me).order("username").limit(25);
-      return json({ results: (data || []).filter((p) => !theirs.has(p.id)).slice(0, 20).map((p) => ({ username: p.username, display_name: p.display_name, blocked: mine.has(p.id) })) });
+      const found = (data || []).filter((p) => !theirs.has(p.id)).slice(0, 20);
+      const fr = new Map((await myFriendRows()).map((r) => [r.other, fstate(r)]));
+      return json({ results: found.map((p) => ({ username: p.username, display_name: p.display_name, blocked: mine.has(p.id), friend: fr.get(p.id) || null })) });
     }
 
     case "social-thread": {
@@ -200,7 +239,7 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       const why = mine.has(other.id) ? "You’ve blocked this player." : await canSend(other);
       return json({
         user: { username: other.username, display_name: other.display_name },
-        blocked: mine.has(other.id), can_send: !why, why,
+        blocked: mine.has(other.id), can_send: !why, why, friend: fstate(await friendRow(other.id)),
         messages: (msgs || []).reverse().map((m) => ({ id: m.id, mine: m.sender === me, body: m.body, at: m.created_at, read: !!m.read_at,
           snap: m.snap_id ? (snapView(snaps.get(m.snap_id)) || { id: m.snap_id, state: "expired" }) : (m.body == null ? { state: "expired" } : null) })),
       });
@@ -284,6 +323,8 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
         await admin.from("social_blocks").delete().eq("blocker", me).eq("blocked", other.id);
       } else {
         await admin.from("social_blocks").upsert({ blocker: me, blocked: other.id });
+        const fp = pair(me, other.id);   // blocking ends a friendship and any request between you
+        await admin.from("social_friends").delete().eq("lo", fp.lo).eq("hi", fp.hi);
         // their unopened snaps to me can never be delivered now: drop them
         const { data: ss } = await admin.from("snaps").select("id").eq("sender", other.id).eq("recipient", me).in("state", ["pending", "sent"]);
         const ids = (ss || []).map((s) => s.id);
@@ -325,7 +366,76 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
       return json({ prefs: { find: p!.social_find, dm: p!.social_dm, online: p!.social_online } });
     }
 
-    // ---- profile: stats, play time, friends (players you've messaged both ways) and who's online ----
+    // ---- friends: requests you send, which the other player accepts or declines ----
+    case "friends": {
+      const { mine, theirs } = await blocks();
+      const rows = (await myFriendRows()).filter((r) => !mine.has(r.other) && !theirs.has(r.other));
+      const { data: ps } = rows.length ? await admin.from("profiles").select("id, username, display_name, last_seen, social_online").in("id", rows.map((r) => r.other)) : { data: [] };
+      const P = new Map((ps || []).map((p) => [p.id, p])), now = Date.now();
+      // online only for friends; a request shows who and when, nothing more
+      const user = (r: any, live: boolean) => {
+        const p = P.get(r.other); if (!p) return null;
+        const u: Record<string, unknown> = { username: p.username, display_name: p.display_name, at: r.responded_at || r.created_at };
+        if (live) { const seen = p.social_online && p.last_seen ? p.last_seen : null; u.online = !!seen && now - Date.parse(seen) < ONLINE_MS; u.last_seen = seen; }
+        return u;
+      };
+      const pick = (f: (r: any) => boolean, live = false) => rows.filter(f).map((r) => user(r, live)).filter(Boolean) as any[];
+      const friends = pick((r) => r.status === "accepted", true)
+        .sort((a, z) => (+z.online - +a.online) || String(z.last_seen || "").localeCompare(String(a.last_seen || "")) || a.username.localeCompare(z.username));
+      const byNew = (a: any, z: any) => String(z.at).localeCompare(String(a.at));
+      return json({ friends, incoming: pick((r) => r.status === "pending" && r.requester !== me).sort(byNew), outgoing: pick((r) => r.status === "pending" && r.requester === me).sort(byNew) });
+    }
+
+    case "friend-request": {
+      const other = await byName(b.user);
+      if (!other || other.id === me) return fail(other ? "You can’t add yourself." : "There’s no Ludo player with that username.", other ? 400 : 404);
+      const r = await friendRow(other.id), p = pair(me, other.id), now = new Date().toISOString();
+      if (r?.status === "accepted") return json({ state: "friends" });
+      if (r?.status === "pending" && r.requester === me) return json({ state: "requested" });
+      const why = await canFriend(other);
+      if (r?.status === "pending") {   // they already asked: asking back accepts it (a block in between ends it)
+        if (why && why !== "This player isn’t taking friend requests." && !why.startsWith("This player only")) return fail(why, 403);
+        await admin.from("social_friends").update({ status: "accepted", responded_at: now }).eq("lo", p.lo).eq("hi", p.hi).eq("status", "pending");
+        await nudge(other.id, "friend");
+        return json({ state: "friends" });
+      }
+      if (why) return fail(why, 403);
+      const m = await muted(); if (m) return fail(mutedMsg(m), 403);
+      if (r?.status === "declined" && r.requester === me && Date.now() - Date.parse(r.responded_at || r.created_at) < DECLINE_DAYS * 864e5)
+        return fail("You can’t send this player another request yet.", 429);
+      if (!(await rate("friend-day"))) return fail("You’ve sent a lot of friend requests today. Try again tomorrow.", 429);
+      const { error } = await admin.from("social_friends").upsert({ ...p, requester: me, status: "pending", created_at: now, responded_at: null });
+      if (error) throw error;
+      await nudge(other.id, "friend");
+      return json({ state: "requested" });
+    }
+
+    case "friend-respond": {
+      const other = await byName(b.user);
+      if (!other || other.id === me) return fail("There’s no Ludo player with that username.", 404);
+      const r = await friendRow(other.id), p = pair(me, other.id);
+      if (!r || r.status !== "pending" || r.requester !== other.id) return fail("That request isn’t waiting anymore.", 409);
+      const accept = b.accept === true;
+      if (accept) {
+        const { mine, theirs } = await blocks();
+        if (mine.has(other.id) || theirs.has(other.id)) return fail("You can’t add this player.", 403);
+      }
+      await admin.from("social_friends").update({ status: accept ? "accepted" : "declined", responded_at: new Date().toISOString() }).eq("lo", p.lo).eq("hi", p.hi).eq("status", "pending");
+      if (accept) await nudge(other.id, "friend");   // a decline isn't announced
+      return json({ state: accept ? "friends" : null });
+    }
+
+    // remove a friend, or take back a request you sent (a request you received is declined)
+    case "friend-remove": {
+      const other = await byName(b.user);
+      if (!other || other.id === me) return fail("There’s no Ludo player with that username.", 404);
+      const r = await friendRow(other.id), p = pair(me, other.id);
+      if (r && (r.status === "accepted" || (r.status === "pending" && r.requester === me))) await admin.from("social_friends").delete().eq("lo", p.lo).eq("hi", p.hi);
+      else if (r && r.status === "pending") await admin.from("social_friends").update({ status: "declined", responded_at: new Date().toISOString() }).eq("lo", p.lo).eq("hi", p.hi);
+      return json({ state: null });
+    }
+
+    // ---- profile: stats, play time, friends (accepted friend requests) and who's online ----
     case "profile": {
       const now = new Date();
       await admin.from("profiles").update({ last_seen: now.toISOString() }).eq("id", me);
@@ -340,7 +450,7 @@ export async function social(action: string, b: Record<string, any>, c: Ctx): Pr
         admin.from("profiles").select("created_at, social_online").eq("id", me).single(),
       ]);
       const to = new Set((out || []).map((r) => r.recipient)), from = new Set((inn || []).map((r) => r.sender));
-      const ids = [...to].filter((id) => from.has(id) && !mine.has(id) && !theirs.has(id)).slice(0, 100);
+      const ids = (await myFriendRows()).filter((r) => r.status === "accepted" && !mine.has(r.other) && !theirs.has(r.other)).map((r) => r.other).slice(0, 100);
       const { data: fr } = ids.length ? await admin.from("profiles").select("username, display_name, last_seen, social_online").in("id", ids) : { data: [] };
       const friends = (fr || []).map((f) => {
         const seen = f.social_online && f.last_seen ? f.last_seen : null;
