@@ -5,8 +5,8 @@ import { isBeta, BETA_HOST } from '../../src/channel.js';
 const STORAGE_KEY = 'encore_library_v1';
 
 /* On Ludo's Beta channel the beta Encore is installed onto Ludo's regular address, whose /api runs main's Worker.
-   Send Encore's API calls to the beta build's own Worker then, so beta features (lyrics, split on demand) work.
-   Audio and stem files stay on this address: both Workers share the same storage. */
+   Only the lyrics fallback tries the beta build's own Worker (then this address). Search and split stay on this
+   address, as they always have: the beta Worker can't be reached from the browser there. */
 const API = isBeta() ? BETA_HOST.replace(/\/$/, '') : '';
 const CACHE_NAME = 'encore-media-v1';
 
@@ -16,7 +16,7 @@ const CACHE_NAME = 'encore-media-v1';
  * Resolves with the final search result payload.
  */
 export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
-  return postStream(`${API}/api/encore/search`, { q: query, limit, stream: true }, { signal, onStatus });
+  return postStream('/api/encore/search', { q: query, limit, stream: true }, { signal, onStatus });
 }
 
 /**
@@ -24,7 +24,7 @@ export function searchSongs(query, { limit = 5, signal, onStatus } = {}) {
  * Resolves { mode, split, stems }: stems with urls when the server split it, url-less ones for the browser splitter.
  */
 export function splitSong(sha256, { signal, onStatus } = {}) {
-  return postStream(`${API}/api/encore/split`, { sha256, stream: true }, { signal, onStatus });
+  return postStream('/api/encore/split', { sha256, stream: true }, { signal, onStatus });
 }
 
 /* ---------- Lyrics ----------
