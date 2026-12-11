@@ -419,6 +419,7 @@ function setPullProgress(done, total) {
 
 function setPullErrorActions(showRetry) {
   el.pullActions.innerHTML = '';
+  el.pullActions.classList.remove('has-choices');
   if (showRetry) {
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
@@ -452,6 +453,39 @@ function setPullErrorActions(showRetry) {
     cancelBtn.addEventListener('click', cancelCurrentPull);
     el.pullActions.appendChild(cancelBtn);
   }
+}
+
+// Several releases fit the search about equally: one button per release, which searches that exact song.
+function setPullChoices(choices) {
+  el.pullActions.innerHTML = '';
+  el.pullActions.classList.add('has-choices');
+  const time = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '');
+  for (const c of choices.slice(0, 4)) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'ghost-btn choice-btn';
+    const name = document.createElement('span');
+    name.className = 'choice-name';
+    name.textContent = c.title;
+    const meta = document.createElement('span');
+    meta.className = 'choice-meta';
+    meta.textContent = [c.artist, time(c.durationSec)].filter(Boolean).join(' · ');
+    btn.append(name, meta);
+    btn.addEventListener('click', () => runSongSearch(`${c.title} ${c.artist || ''}`.trim()));
+    el.pullActions.appendChild(btn);
+  }
+  const edit = document.createElement('button');
+  edit.type = 'button';
+  edit.className = 'ghost-btn';
+  edit.textContent = 'Edit search';
+  edit.addEventListener('click', () => {
+    el.searchInput.value = lastSearchQuery;
+    syncSearchPillState();
+    el.searchInput.focus();
+    el.searchInput.select();
+    caret.sync(true);
+  });
+  el.pullActions.appendChild(edit);
 }
 
 function cancelCurrentPull() {
@@ -539,6 +573,12 @@ async function runSongSearch(rawQuery) {
     isPulling = false;
 
     const results = Array.isArray(data?.results) ? data.results : [];
+    if (!results.length && Array.isArray(data?.choices) && data.choices.length) {
+      setPullProgress(0, 0);
+      pullStatus.push('A few songs match that. Which one do you mean?');
+      setPullChoices(data.choices);
+      return;
+    }
     if (!results.length) {
       setPullProgress(0, 0);
       const title = data?.target?.title || q;

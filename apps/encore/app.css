@@ -1015,6 +1015,27 @@ button, input {
   min-height: 32px;
 }
 
+.pull-actions.has-choices {
+  flex-wrap: wrap;
+}
+
+.choice-btn {
+  height: auto;
+  min-height: 32px;
+  padding: 6px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  text-align: left;
+  color: var(--ink);
+}
+
+.choice-meta {
+  font-size: 0.72rem;
+  color: var(--ink-3);
+}
+
 .ghost-btn {
   height: 32px;
   padding: 0 14px;
@@ -1856,6 +1877,7 @@ button, input {
   .play-btn { width: 52px; height: 52px; }
   .ms-btn { width: 40px; height: 34px; font-size: 0.78rem; }
   .version-btn, .ghost-btn { height: 40px; }
+  .ghost-btn.choice-btn { height: auto; min-height: 40px; }
   .subtle-pill, .master-vol { height: 36px; }
   .confirm-yes, .confirm-cancel { min-height: 36px; padding-inline: 14px; }
   .version-opt { padding-block: 12px; }
