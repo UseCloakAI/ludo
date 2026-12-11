@@ -59,6 +59,7 @@ function friendlyStatus(ev) {
   return t;
 }
 const RATES = [0.75, 1.0, 1.25];
+const SEARCH_MAX_MS = 6 * 60_000;  // the backend's slowest path (Cloak Brain pull + split, up to ~4 min, then a fallback) ends before this
 
 const FAMILY_COLORS = {
   mix: '#E9E1D4',
@@ -507,6 +508,11 @@ async function runSongSearch(rawQuery) {
   const abort = new AbortController();
   currentAbort = abort;
 
+  // Never spin forever: give up once the search runs past SEARCH_MAX_MS.
+  let timedOut = false;
+  const cap = setTimeout(() => { timedOut = true; abort.abort(); }, SEARCH_MAX_MS);
+  const stopTimers = () => clearTimeout(cap);
+
   try {
     const data = await searchSongs(q, {
       limit: 5,
@@ -525,6 +531,8 @@ async function runSongSearch(rawQuery) {
         }
       },
     });
+    stopTimers();
+    if (timedOut) throw new Error('timeout');
 
     if (abort.signal.aborted) return;
     currentAbort = null;
@@ -561,6 +569,15 @@ async function runSongSearch(rawQuery) {
     renderLibrary(entry.id);
     await selectLibraryEntry(entry.id, { reveal: true });
   } catch (err) {
+    stopTimers();
+    if (timedOut && currentAbort === abort) {
+      currentAbort = null;
+      isPulling = false;
+      setPullProgress(0, 0);
+      pullStatus.push('This song is taking too long to get ready. Try again in a moment.', { problem: true });
+      setPullErrorActions(true);
+      return;
+    }
     if (abort.signal.aborted || err.name === 'AbortError') return;
     currentAbort = null;
     isPulling = false;
