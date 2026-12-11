@@ -752,7 +752,10 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   el.timeCurrent.textContent = '0:00';
   el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
   el.resetMixBtn.hidden = true;
-  if (lyricsOn) showLyricsFor(entry);
+  const canLyrics = lyricsAllowed(song);
+  el.lyricsBtn.hidden = !canLyrics;
+  if (!canLyrics && lyricsOn) setLyricsOn(false);
+  else if (lyricsOn) showLyricsFor(entry);
 
   try {
     await player.load(song, { separated });
@@ -910,6 +913,32 @@ async function separateActive() {
 }
 
 /* ---------- Lyrics ---------- */
+
+/* Lyrics only for the original recording: not for public multitracks or MIDI, and not for demos, remixes, live
+   takes, covers, sped-up/slowed edits or music-video cuts, whose timing won't match the record's lyrics. */
+const NOT_ORIGINAL_TAG = /\b(demo|remix|rmx|live|cover|acoustic|unplugged|instrumental|karaoke|sped[\s-]*up|slowed|reverb|nightcore|8d|mashup|bootleg|extended|mv|m\/v|music video|official video|video)\b/i;
+const NOT_ORIGINAL_ANY = /\b(remix|music video|official video|sped[\s-]*up|slowed (?:\+|and|&) reverb|nightcore|karaoke|8d audio)\b/i;
+const OK_VIDEO = /lyric|visuali[sz]er|audio/i;
+
+function versionTags(text, dashFrom) {
+  const t = String(text || '');
+  const tags = [...t.matchAll(/[([]([^)\]]{1,60})[)\]]/g)].map((m) => m[1]);
+  const parts = t.replace(/[([][^)\]]*[)\]]/g, '').split(/\s[-–—|]\s/);
+  if (parts.length > dashFrom) { const last = parts[parts.length - 1].trim(); if (last.split(/\s+/).length <= 4) tags.push(last); }
+  return tags;
+}
+
+function lyricsAllowed(song) {
+  if (!song) return false;
+  if (song.split === 'source' || song.mode === 'midi' || (!song.audio && song.midi)) return false;
+  const texts = [song.title, song.name];
+  if (texts.some((t) => NOT_ORIGINAL_ANY.test(String(t || '')))) return false;
+  const tags = [...versionTags(song.title, 1), ...versionTags(song.name, 2)];
+  return !tags.some((tag) => {
+    const m = tag.match(NOT_ORIGINAL_TAG);
+    return m && !(/video/i.test(m[1]) && OK_VIDEO.test(tag));
+  });
+}
 
 function setLyricsOn(on) {
   lyricsOn = on;
