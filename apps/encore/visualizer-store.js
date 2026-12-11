@@ -16,6 +16,7 @@ export const DEFAULT_VIZ_CONFIG = Object.freeze({
   // Lyrics layout & motion
   layout: 'list',           // 'list' | 'scattered' | 'falling' | 'spotlight' | 'ticker' | 'echo'
   granularity: 'word',      // 'word' | 'line'
+  advanceMode: 'auto',      // 'auto' | 'manual'
   transition: 'fade',       // 'fade' | 'cut' | 'blur' | 'slide-up' | 'scale' | 'slide-x' | 'tilt'
   align: 'left',            // 'left' | 'center' | 'right'
 
@@ -214,6 +215,7 @@ export function normalizeVizConfig(raw = {}) {
 
     layout: LAYOUT_STYLES.some((x) => x.id === raw.layout) ? raw.layout : d.layout,
     granularity: ['word', 'line'].includes(raw.granularity) ? raw.granularity : d.granularity,
+    advanceMode: ['auto', 'manual'].includes(raw.advanceMode) ? raw.advanceMode : d.advanceMode,
     transition: TRANSITION_STYLES.some((x) => x.id === raw.transition) ? raw.transition : d.transition,
     align: ['left', 'center', 'right'].includes(raw.align) ? raw.align : d.align,
 

@@ -286,9 +286,10 @@ export async function timeLyrics(data, { duration, vocals = null, mix = null } =
 /* ---------- View ---------- */
 
 export class LyricsView {
-  constructor(root, { onSeek } = {}) {
+  constructor(root, { onSeek, onManualChange } = {}) {
     this.root = root;
     this.onSeek = onSeek;
+    this.onManualChange = onManualChange;
 
     // Dedicated lyrics stage inside .lyrics-view so background canvas & edit popover stay unmasked
     this.stage = document.createElement('div');
@@ -308,6 +309,8 @@ export class LyricsView {
 
     this.config = { ...DEFAULT_VIZ_CONFIG };
     this.timed = null;
+    this.untimedData = null;
+    this.static = false;
     this.lines = [];
     this.flatTokens = [];      // flattened words for word-by-word dynamic modes
     this.els = [];
@@ -316,6 +319,8 @@ export class LyricsView {
     this.y = 0;
     this.lastTime = 0;
     this.manualUntil = 0;
+    this.manualIndex = 0;
+    this._manualSteps = [];
     this.reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // Scattered / dynamic mode state
@@ -328,12 +333,14 @@ export class LyricsView {
     this._echoKey = '';
 
     this._bindScroll();
+    this._bindManualClick();
     this.setConfig(this.config);
   }
 
   setConfig(nextConfig) {
     const prevLayout = this.config.layout;
     const prevGran = this.config.granularity;
+    const prevAdvance = this.config.advanceMode;
     const prevStretch = this.config.stretch;
     this.config = { ...DEFAULT_VIZ_CONFIG, ...nextConfig };
 
@@ -372,30 +379,74 @@ export class LyricsView {
     const filters = [];
     if (shA > 0.005) filters.push(`drop-shadow(${sx} ${sy} ${sb} ${shRgba})`);
     if (glow > 0.005) filters.push(`drop-shadow(0 0 ${(16 * glow).toFixed(1)}px rgba(255,248,236,${(0.34 * glow).toFixed(3)}))`);
-    s.setProperty('--lyr-filter-shadow', filters.length ? filters.join(' ') : 'none');
 
-    // Outer text stroke (uses paint-order: stroke fill in CSS so glyphs stay crisp!)
+    // Outer text stroke (native paint-order: stroke fill on solid text, crisp outer drop-shadow ring behind background-clip:text words)
     const sw = this.config.strokeWidth ?? 0;
+    const stCol = this.config.strokeColor || '#0B0A09';
+    if (sw > 0.01) {
+      const r = sw.toFixed(2);
+      filters.unshift(
+        `drop-shadow(${r}px 0 0 ${stCol})`,
+        `drop-shadow(-${r}px 0 0 ${stCol})`,
+        `drop-shadow(0 ${r}px 0 ${stCol})`,
+        `drop-shadow(0 -${r}px 0 ${stCol})`,
+      );
+    }
+    s.setProperty('--lyr-filter-shadow', filters.length ? filters.join(' ') : 'none');
     s.setProperty('--lyr-stroke-w', sw > 0.01 ? `${sw.toFixed(2)}px` : '0px');
-    s.setProperty('--lyr-stroke-color', sw > 0.01 ? (this.config.strokeColor || '#0B0A09') : 'transparent');
+    s.setProperty('--lyr-stroke-color', sw > 0.01 ? stCol : 'transparent');
 
     this.stage.dataset.layout = this.config.layout;
     this.stage.dataset.granularity = this.config.granularity;
+    this.stage.dataset.advance = this.config.advanceMode;
     this.stage.dataset.transition = this.config.transition;
     this.stage.dataset.align = this.config.align;
     this.stage.classList.toggle('has-stroke', sw > 0.01);
 
+    const advanceChanged = prevAdvance !== this.config.advanceMode;
     const layoutChanged = prevLayout !== this.config.layout || prevGran !== this.config.granularity;
-    if (layoutChanged) {
+
+    // If untimed lyrics are showing and user toggles Manual <-> Auto, rebuild interactively or statically
+    if (advanceChanged && this.untimedData) {
+      if (this.config.advanceMode === 'manual') {
+        this._loadSyntheticUntimed(this.untimedData);
+      } else {
+        this._renderStaticUntimed(this.untimedData);
+      }
+      this._notifyManual();
+      return;
+    }
+
+    if (layoutChanged || advanceChanged) {
+      const prevStep = this._manualSteps[this.manualIndex];
+      this._rebuildManualSteps();
+
+      if (advanceChanged && this.config.advanceMode === 'manual') {
+        // Seed manual cursor right at the currently playing word or line
+        this.manualIndex = this._nearestManualIndexForTime(this.lastTime + LEAD);
+      } else if (prevGran !== this.config.granularity && this.config.advanceMode === 'manual' && prevStep) {
+        // Keep manual position aligned when toggling word <-> line
+        this.manualIndex = this._nearestManualIndexForLine(prevStep.lineIdx);
+      } else {
+        this.manualIndex = Math.max(0, Math.min(Math.max(0, this._manualSteps.length - 1), this.manualIndex));
+      }
+
       this._resetDynamicState();
       this._syncModeVisibility();
+
       if (this.lines.length) {
-        if (this.config.layout === 'list') {
+        if (this.config.advanceMode === 'manual') {
           this.active = -2;
-          this._follow(this._index(this.lastTime + LEAD), true);
+          this._renderManual({ instant: true });
+        } else {
+          if (this.config.layout === 'list') {
+            this.active = -2;
+            this._follow(this._index(this.lastTime + LEAD), true);
+          }
+          this.update(this.lastTime, { instant: true });
         }
-        this.update(this.lastTime, { instant: true });
       }
+      this._notifyManual();
     } else if (this.lines.length && prevStretch !== this.config.stretch && this.config.layout === 'list') {
       this.relayout();
     }
@@ -435,8 +486,11 @@ export class LyricsView {
   message(text, busy = false, detail = '') {
     this.static = false;
     this.timed = null;
+    this.untimedData = null;
     this.lines = [];
     this.flatTokens = [];
+    this._manualSteps = [];
+    this.manualIndex = 0;
     this.els = [];
     this.active = -2;
     this._resetDynamicState();
@@ -455,11 +509,13 @@ export class LyricsView {
       d.textContent = detail;
       this.track.append(d);
     }
+    this._notifyManual();
   }
 
-  set(timed) {
+  set(timed, { fromUntimed = false } = {}) {
     this.static = false;
     this.timed = timed;
+    if (!fromUntimed) this.untimedData = null;
     this.lines = timed.lines || [];
     this._resetDynamicState();
 
@@ -486,6 +542,9 @@ export class LyricsView {
       }
     }
 
+    this._rebuildManualSteps();
+    this.manualIndex = 0;
+
     // Build Long List DOM
     this.track.innerHTML = '';
     this.els = this.lines.map((l, i) => {
@@ -504,7 +563,11 @@ export class LyricsView {
           inner.append(s, ' ');
         }
         div.append(inner);
-        div.addEventListener('click', () => this.onSeek?.(Math.max(0, l.t - 0.05)));
+        div.addEventListener('click', (e) => {
+          if (this.config.advanceMode === 'manual') return; // stage click advances instead
+          e.stopPropagation();
+          this.onSeek?.(Math.max(0, l.t - 0.05));
+        });
       }
       div.dataset.i = String(i);
       this.track.append(div);
@@ -517,14 +580,44 @@ export class LyricsView {
     this.y = 0;
     this.track.style.transform = 'translate3d(0,0,0)';
     this._syncModeVisibility();
+
+    if (this.config.advanceMode === 'manual' && this._manualSteps.length) {
+      this._renderManual({ instant: true });
+    }
+    this._notifyManual();
   }
 
-  // Words only, no timing: a banner on top says why, nothing follows the song, the list scrolls by hand.
-  setUntimed({ lines, banner, note }) {
+  // Words only, no timing: in Auto mode a banner shows why and scrolls by hand;
+  // in Manual mode the user can step through every line or word across all layouts.
+  setUntimed(data) {
+    this.untimedData = data;
+    if (this.config.advanceMode === 'manual') {
+      this._loadSyntheticUntimed(data);
+    } else {
+      this._renderStaticUntimed(data);
+    }
+    this._notifyManual();
+  }
+
+  _loadSyntheticUntimed({ lines, note }) {
+    const clean = (lines || []).filter((l) => l && l.text && l.text.trim());
+    const synthetic = clean.map((l, i) => {
+      const start = i * 4 + 0.1;
+      const parts = splitWords(l.text);
+      const step = Math.min(0.45, 3.4 / Math.max(1, parts.length));
+      const words = parts.map((text, k) => ({ text, t: start + k * step, end: start + (k + 1) * step }));
+      return { t: start, end: start + 3.8, text: l.text.trim(), words };
+    });
+    this.set({ lines: synthetic, note: note || '' }, { fromUntimed: true });
+  }
+
+  _renderStaticUntimed({ lines, banner, note }) {
     this.static = true;
     this.timed = null;
     this.lines = [];
     this.flatTokens = [];
+    this._manualSteps = [];
+    this.manualIndex = 0;
     this.els = [];
     this.active = -2;
     this._resetDynamicState();
@@ -552,6 +645,198 @@ export class LyricsView {
     this.track.classList.add('is-instant');
     this.track.style.transform = 'translate3d(0,0,0)';
     this._syncModeVisibility();
+  }
+
+  /* ---------- Manual Advance Helpers ---------- */
+
+  _rebuildManualSteps() {
+    this._manualSteps = [];
+    if (this.config.granularity === 'word') {
+      for (const tok of this.flatTokens) {
+        if (!tok.gap) this._manualSteps.push(tok);
+      }
+    } else {
+      for (let i = 0; i < this.lines.length; i++) {
+        const l = this.lines[i];
+        if (!l.gap && l.text) {
+          this._manualSteps.push({ key: `ml:${i}`, lineIdx: i, wordIdx: -1, text: l.text, t: l.t, end: l.end });
+        }
+      }
+    }
+  }
+
+  _nearestManualIndexForTime(t) {
+    const steps = this._manualSteps;
+    if (!steps.length) return 0;
+    let ans = 0;
+    for (let i = 0; i < steps.length; i++) {
+      if (steps[i].t <= t) ans = i;
+      else break;
+    }
+    return ans;
+  }
+
+  _nearestManualIndexForLine(lineIdx) {
+    const idx = this._manualSteps.findIndex((s) => s.lineIdx >= lineIdx);
+    return idx >= 0 ? idx : Math.max(0, this._manualSteps.length - 1);
+  }
+
+  getManualState() {
+    return {
+      active: this.config.advanceMode === 'manual' && this._manualSteps.length > 0,
+      index: this.manualIndex,
+      total: this._manualSteps.length,
+      unit: this.config.granularity === 'word' ? 'Word' : 'Line',
+    };
+  }
+
+  _notifyManual() {
+    this.onManualChange?.(this.getManualState());
+  }
+
+  step(delta = 1) {
+    if (this.config.advanceMode !== 'manual' || !this._manualSteps.length) return false;
+    const next = Math.max(0, Math.min(this._manualSteps.length - 1, this.manualIndex + delta));
+    if (next === this.manualIndex && this.activeTokenKey) {
+      // At the end: pressing next once more wraps gently back to start when delta > 0? Keep clamped cleanly.
+      this._notifyManual();
+      return false;
+    }
+    this.manualIndex = next;
+    this._renderManual({ instant: false });
+    this._notifyManual();
+    return true;
+  }
+
+  _renderManual({ instant = false } = {}) {
+    const steps = this._manualSteps;
+    if (!steps.length) return;
+    const idx = Math.max(0, Math.min(steps.length - 1, this.manualIndex));
+    this.manualIndex = idx;
+    const st = steps[idx];
+    const wordMode = this.config.granularity === 'word';
+    // Synthetic timestamp positioned cleanly inside the stepped unit
+    const t = wordMode
+      ? st.t + Math.max(0.005, (st.end - st.t) * 0.5)
+      : st.t + Math.min(0.12, Math.max(0.01, (st.end - st.t) * 0.25));
+
+    const layout = this.config.layout;
+    if (layout === 'list') {
+      this.manualUntil = 0;
+      const lineIdx = st.lineIdx;
+      if (lineIdx !== this.active) {
+        const prev = this.els[this.active];
+        if (prev) {
+          prev.classList.remove('is-on');
+          for (const w of prev.querySelectorAll('.lyr-w')) {
+            w.style.removeProperty('--p');
+            w.classList.remove('is-word-now');
+          }
+        }
+        this.els.forEach((el, k) => el.classList.toggle('is-past', k < lineIdx));
+        const cur = this.els[lineIdx];
+        if (cur) cur.classList.add('is-on');
+        this.active = lineIdx;
+        this._follow(lineIdx, instant);
+      }
+      const line = this.lines[lineIdx];
+      const el = this.els[lineIdx];
+      if (line && el && !line.gap) {
+        const inner = el.firstElementChild;
+        const spans = inner ? inner.children : el.children;
+        for (let k = 0; k < line.words.length; k++) {
+          const sp = spans[k];
+          if (!sp) continue;
+          if (!wordMode) {
+            sp.style.setProperty('--p', '1');
+            sp.classList.remove('is-word-now');
+          } else {
+            const lit = k <= st.wordIdx ? '1' : '0';
+            sp.style.setProperty('--p', lit);
+            sp.classList.toggle('is-word-now', k === st.wordIdx);
+          }
+        }
+      }
+      this.activeTokenKey = st.key;
+    } else if (layout === 'falling') {
+      this._renderManualFalling(idx);
+    } else if (layout === 'scattered') {
+      this._updateScattered(t, t, instant);
+    } else if (layout === 'spotlight') {
+      this._updateSpotlight(t, t, instant);
+    } else if (layout === 'ticker') {
+      this._updateTicker(t, t);
+    } else if (layout === 'echo') {
+      this._updateEcho(t, t, instant);
+    }
+  }
+
+  // Controlled cascade in Falling Text when stepping manually
+  _renderManualFalling(curIdx) {
+    const W = Math.max(240, this.stage.clientWidth);
+    const H = Math.max(200, this.stage.clientHeight);
+    const steps = this._manualSteps;
+    const wordMode = this.config.granularity === 'word';
+    const windowSize = wordMode ? 6 : 4;
+    const cols = wordMode ? 5 : 3;
+    const padX = Math.max(28, W * 0.12);
+    const usableW = Math.max(80, W - padX * 2);
+
+    const visible = new Map();
+    for (let i = Math.max(0, curIdx - windowSize + 1); i <= curIdx; i++) {
+      const it = steps[i];
+      if (!it) continue;
+      const ageSteps = curIdx - i; // 0 = newest, windowSize-1 = oldest
+      const frac = (ageSteps + 0.5) / windowSize;
+      visible.set(it.key, { it, idx: i, frac, isCurrent: i === curIdx });
+    }
+
+    for (const [k, node] of this._fallingNodes) {
+      if (!visible.has(k)) {
+        node.el.remove();
+        this._fallingNodes.delete(k);
+      }
+    }
+
+    for (const [key, info] of visible) {
+      let node = this._fallingNodes.get(key);
+      if (!node) {
+        const el = document.createElement('div');
+        el.className = 'lyr-fall-item is-manual-fall';
+        const span = document.createElement('span');
+        span.className = 'lyr-stretch lyr-dyn-text';
+        span.textContent = info.it.text;
+        el.append(span);
+        this.dynLayer.append(el);
+
+        const slot = (info.idx * 2 + Math.floor(seededRand(info.idx * 53) * 2)) % cols;
+        const jitter = (seededRand(info.idx * 89 + 7) - 0.5) * (usableW / cols) * 0.42;
+        const cx = padX + ((slot + 0.5) / cols) * usableW + jitter;
+        const drift = (seededRand(info.idx * 31 + 3) - 0.5) * 28;
+        const tilt = (seededRand(info.idx * 19 + 5) - 0.5) * 4;
+        node = { el, cx, drift, tilt };
+        this._fallingNodes.set(key, node);
+      }
+
+      const p = info.frac;
+      const x = Math.max(padX, Math.min(W - padX, node.cx + node.drift * p));
+      const y = (0.18 + p * 0.72) * H;
+      const vis = info.isCurrent ? 1 : Math.max(0.22, 1 - p * 0.85);
+      const scale = info.isCurrent ? 1.06 : 0.94;
+      node.el.classList.toggle('is-current', info.isCurrent);
+      node.el.style.opacity = vis.toFixed(3);
+      node.el.style.filter = '';
+      node.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(node.tilt * p).toFixed(2)}deg)`;
+    }
+    this.activeTokenKey = steps[curIdx]?.key || '';
+  }
+
+  _bindManualClick() {
+    this.stage.addEventListener('click', (e) => {
+      if (this.config.advanceMode !== 'manual') return;
+      if (e.target.closest('.viz-menu, .viz-edit-btn, .viz-manual-bar')) return;
+      this.step(1);
+    });
   }
 
   _index(t) {
@@ -586,6 +871,7 @@ export class LyricsView {
   // Called every frame while playing, and once after a seek, pause, or customization edit.
   update(time, { instant = false } = {}) {
     this.lastTime = time;
+    if (this.config.advanceMode === 'manual') return;
     if (!this.lines.length) return;
     const t = time + LEAD;
     const layout = this.config.layout;

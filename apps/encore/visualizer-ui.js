@@ -48,11 +48,12 @@ const SLIDER_SPECS = {
 };
 
 export class VisualizerControls {
-  constructor(root, { onChange, onApplyAlbum, onReset } = {}) {
+  constructor(root, { onChange, onApplyAlbum, onReset, onStep } = {}) {
     this.root = root;
     this.onChange = onChange;
     this.onApplyAlbum = onApplyAlbum;
     this.onReset = onReset;
+    this.onStep = onStep;
 
     this.config = { ...DEFAULT_VIZ_CONFIG };
     this.albumInfo = null;
@@ -224,6 +225,15 @@ export class VisualizerControls {
             </div>
           </div>
 
+          <div class="viz-field">
+            <span class="viz-label">Advance</span>
+            <div class="viz-seg" data-seg="advanceMode">
+              <button type="button" class="viz-seg-btn" data-val="auto">Auto sync</button>
+              <button type="button" class="viz-seg-btn" data-val="manual">Manual</button>
+            </div>
+            <p class="viz-hint" data-advance-note></p>
+          </div>
+
           <div class="viz-field" data-transition-field>
             <label class="viz-label" for="vizTransition">Transition</label>
             <div class="viz-select-wrap">
@@ -385,7 +395,20 @@ export class VisualizerControls {
       </div>
     `;
 
-    this.root.append(this.btn, this.menu);
+    this.manualBar = document.createElement('div');
+    this.manualBar.className = 'viz-manual-bar';
+    this.manualBar.hidden = true;
+    this.manualBar.innerHTML = `
+      <button type="button" class="viz-step-btn" data-step="-1" title="Previous (←)" aria-label="Previous lyric">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5L5.5 8 10 12.5"/></svg>
+      </button>
+      <span class="viz-step-count" data-step-count>Word 1 / 1</span>
+      <button type="button" class="viz-step-btn" data-step="1" title="Next (→ or click)" aria-label="Next lyric">
+        <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+      </button>
+    `;
+
+    this.root.append(this.btn, this.menu, this.manualBar);
     this._meterEls = {
       bass: this.menu.querySelector('[data-meter="bass"]'),
       vocals: this.menu.querySelector('[data-meter="vocals"]'),
@@ -393,10 +416,31 @@ export class VisualizerControls {
     };
   }
 
+  updateManualBar(state) {
+    if (!this.manualBar) return;
+    const show = Boolean(state?.active);
+    this.manualBar.hidden = !show;
+    if (!show) return;
+    const countEl = this.manualBar.querySelector('[data-step-count]');
+    if (countEl) countEl.textContent = `${state.unit} ${state.index + 1} / ${state.total}`;
+    const prevBtn = this.manualBar.querySelector('[data-step="-1"]');
+    const nextBtn = this.manualBar.querySelector('[data-step="1"]');
+    if (prevBtn) prevBtn.disabled = state.index <= 0;
+    if (nextBtn) nextBtn.disabled = state.index >= state.total - 1;
+  }
+
   _bindEvents() {
     this.btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.setOpen(!this.open);
+    });
+
+    this.manualBar.addEventListener('click', (e) => e.stopPropagation());
+    this.manualBar.querySelectorAll('[data-step]').forEach((b) => {
+      b.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onStep?.(Number(b.dataset.step));
+      });
     });
 
     this.menu.addEventListener('click', (e) => e.stopPropagation());
@@ -687,6 +731,14 @@ export class VisualizerControls {
 
     const alignField = this.menu.querySelector('[data-align-field]');
     if (alignField) alignField.hidden = !['list', 'spotlight', 'echo'].includes(c.layout);
+
+    const advNote = this.menu.querySelector('[data-advance-note]');
+    if (advNote) {
+      const unit = c.granularity === 'word' ? 'word' : 'line';
+      advNote.textContent = c.advanceMode === 'manual'
+        ? `Click lyrics or press → / ← to step ${unit} by ${unit}.`
+        : 'Follows playback automatically.';
+    }
 
     const trNote = this.menu.querySelector('[data-transition-note]');
     if (trNote) {

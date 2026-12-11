@@ -337,7 +337,10 @@ const player = new EncorePlayer({
   },
 });
 
-const lyrics = new LyricsView(el.lyricsView, { onSeek: (t) => { if (player.ready) player.seek(t); } });
+const lyrics = new LyricsView(el.lyricsView, {
+  onSeek: (t) => { if (player.ready) player.seek(t); },
+  onManualChange: (state) => { if (vizControls) vizControls.updateManualBar(state); },
+});
 const vizBg = new VisualizerBackground(el.vizBgCanvas);
 let lyricsOn = false;
 let lyricsFor = null;          // entry id whose lyrics are showing (or loading)
@@ -356,12 +359,16 @@ function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
   const entry = library.find((x) => x.id === activeEntryId);
   if (save && entry) saveSongVizConfig(entry, cfg);
   if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
+  vizControls.updateManualBar(lyrics.getManualState());
 }
 
 const vizControls = new VisualizerControls(el.lyricsView, {
   onChange(nextCfg) {
     applyVisualizerConfig(nextCfg, { save: true });
     if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: true });
+  },
+  onStep(delta) {
+    lyrics.step(delta);
   },
   onApplyAlbum() {
     const entry = library.find((x) => x.id === activeEntryId);
@@ -1864,10 +1871,18 @@ function bindEvents() {
       return;
     }
 
+    const manualLyrics = lyricsOn && !el.stagePlayer.hidden && activeVizConfig?.advanceMode === 'manual';
+
     if (e.code === 'Space' && !el.stagePlayer.hidden && player.ready) {
       if (active && active.tagName === 'BUTTON' && active.closest('.viz-menu')) return;
       e.preventDefault();
       player.togglePlay();
+    } else if (manualLyrics && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) {
+      e.preventDefault();
+      lyrics.step(1);
+    } else if (manualLyrics && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
+      e.preventDefault();
+      lyrics.step(-1);
     } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.ready) {
       e.preventDefault();
       player.seek(Math.max(0, player.getCurrentTime() - 5));
