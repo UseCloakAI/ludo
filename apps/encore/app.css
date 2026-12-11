@@ -1046,6 +1046,16 @@ button, input {
   color: transparent;
 }
 
+/* A problem line is the last word on a search: show all of it, wrapped, never cut off */
+.pull-now .now-t span.is-problem,
+.pull-now .now-t span.is-problem::after {
+  white-space: normal;
+  text-overflow: clip;
+  text-align: center;
+  text-wrap: balance;
+  line-height: 1.35;
+}
+
 /* Subtle hairline progress indicator beneath pulling status */
 .pull-progress {
   width: min(210px, 60vw);

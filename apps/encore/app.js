@@ -523,6 +523,15 @@ function setPullErrorActions(showRetry, p = null) {
     retryBtn.addEventListener('click', () => editSearch(p));
     el.pullActions.appendChild(retryBtn);
 
+    if (p) {
+      const againBtn = document.createElement('button');
+      againBtn.type = 'button';
+      againBtn.className = 'ghost-btn';
+      againBtn.textContent = 'Try again';
+      againBtn.addEventListener('click', () => requestSong(p.query, { replace: p.id }));
+      el.pullActions.appendChild(againBtn);
+    }
+
     if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
       const backBtn = document.createElement('button');
       backBtn.type = 'button';
@@ -822,8 +831,11 @@ async function runPull(p) {
     if (!results.length) {
       p.state = 'error';
       setPullDone(p, 0, 0);
-      const title = data?.target?.title || q;
-      setPullStatus(p, `Couldn’t find “${title}”. Try adding the artist.`, { problem: true });
+      const t = data?.target || {};
+      const title = t.title || q;
+      // The song itself was found (official release) but no audio could be pulled: say that, not "couldn't find".
+      if (t.official) setPullStatus(p, `Found “${title}”${t.artist ? ` by ${t.artist}` : ''}, but couldn’t get its audio right now. Try again in a minute.`, { problem: true });
+      else setPullStatus(p, `Couldn’t find “${title}”. Try adding the artist.`, { problem: true });
       renderPullActions(p);
       pumpPulls();
       return;
