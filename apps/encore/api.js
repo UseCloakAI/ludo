@@ -1,6 +1,7 @@
 /* Encore API client, streaming SSE search reader, and local library persistence. */
 
 import { isBeta, BETA_HOST } from '../../src/channel.js';
+import { MATCH_SEC } from './lyrics.js';
 
 const STORAGE_KEY = 'encore_library_v1';
 
@@ -95,10 +96,10 @@ async function fromLrclib({ title, artist, durationSec }) {
   const pool = list.filter((x) => !x.instrumental && fold(x.trackName).includes(name)
     && (!wantArtist || fold(x.artistName).includes(wantArtist)));
   if (!pool.length) return { found: false };
-  const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : 0);
+  const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : Infinity);
   const synced = pool.filter((x) => x.syncedLyrics).sort((a, b) => off(a) - off(b))[0];
-  // a different cut (remix, live, radio edit) has other timings: only trust synced lyrics of about the same length
-  if (synced && off(synced) <= 10) {
+  // a different cut (remix, live, radio edit) has other timings: only trust synced lyrics of the same length
+  if (synced && off(synced) <= MATCH_SEC) {
     return { found: true, synced: true, source: 'LRCLIB', duration: synced.duration || null, lines: parseLrc(synced.syncedLyrics) };
   }
   const plain = pool.find((x) => x.plainLyrics) || synced;
