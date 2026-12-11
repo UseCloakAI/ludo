@@ -241,6 +241,10 @@ function alignPlain(lines, env, duration) {
  * data: { found, synced, source, duration, lines: [{ t?, text, words? }] } from /api/encore/lyrics.
  * Returns { lines: [{ t, end, text, words } | { t, end, gap: true }], note } or null when there's nothing to show.
  */
+export const MATCH_SEC = 2;   // max gap between the lyrics' track length and the audio's for synced timings
+export const syncedMatches = (data, duration) =>
+  Boolean(data?.synced && data.duration && duration && Math.abs(data.duration - duration) <= MATCH_SEC);
+
 export async function timeLyrics(data, { duration, vocals = null, mix = null } = {}) {
   if (!data?.found || !data.lines?.length) return null;
   let env = null;
@@ -251,20 +255,21 @@ export async function timeLyrics(data, { duration, vocals = null, mix = null } =
     return env;
   };
   const source = data.source || 'the web';
-  if (data.synced) {
+  // Line timings are only trusted when the lyrics' track length matches this audio within MATCH_SEC; any other
+  // cut drifts. Otherwise the same lines are timed against the vocals (or the song) like plain lyrics.
+  if (syncedMatches(data, duration)) {
     let lines = data.lines.map((l) => ({ ...l }));
-    const drift = data.duration && duration ? Math.abs(data.duration - duration) : 0;
-    if (vocals || drift > 2) {
+    if (vocals) {
       const e = await getEnv().catch(() => null);
       if (e) {
-        const off = bestOffset(lines, e, Math.min(20, Math.max(3, drift + 3)));
+        const off = bestOffset(lines, e, 3);
         if (off) lines = lines.map((l) => ({ ...l, t: Math.max(0, l.t + off), words: l.words?.map((w) => ({ ...w, t: Math.max(0, w.t + off) })) }));
       }
     }
     return { lines: finish(lines, duration), note: `Lyrics from ${source}` };
   }
   const e = await getEnv().catch(() => null);
-  const timed = alignPlain(data.lines, e, duration);
+  const timed = alignPlain(data.lines.map(({ text }) => ({ text })), e, duration);
   return {
     lines: finish(timed, duration),
     note: `Lyrics from ${source} · timing ${e ? (vocals ? 'matched to the vocals' : 'estimated from the song') : 'estimated'}`,

@@ -8,7 +8,7 @@
 import { loader } from './loader.js';
 import { played } from './intro.js';
 import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary } from './api.js';
-import { LyricsView, timeLyrics } from './lyrics.js';
+import { LyricsView, timeLyrics, syncedMatches } from './lyrics.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 
@@ -976,7 +976,7 @@ async function showLyricsFor(entry) {
       lyrics.message('No lyrics found for this song.');
       return;
     }
-    if (!data.synced) lyrics.message('Timing the lyrics to the vocals…', true);
+    if (!syncedMatches(data, player.getDuration())) lyrics.message('Timing the lyrics to the vocals…', true);
     await waitReady(entry);
     if (!still()) return;
     let timed = await timeLyrics(data, { duration: player.getDuration(), vocals: player.vocalsBuffer(), mix: player.mixBuffer() })
@@ -987,7 +987,7 @@ async function showLyricsFor(entry) {
     lyrics.set(timed);
     lyrics.update(player.getCurrentTime(), { instant: true });
     // Unsynced: pull the real vocals in the background and re-time on them (stems stay hidden).
-    if (!data.synced && !player.vocalsBuffer() && song.audio?.sha256) {
+    if (!syncedMatches(data, player.getDuration()) && !player.vocalsBuffer() && song.audio?.sha256) {
       const res = await splitSong(song.audio.sha256).catch(() => null);
       const v = res?.stems?.find((s) => s.role === 'vocals' && s.url);
       if (!v) return;
