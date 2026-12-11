@@ -48,17 +48,19 @@ const SLIDER_SPECS = {
 };
 
 export class VisualizerControls {
-  constructor(root, { onChange, onApplyAlbum, onReset, onStep } = {}) {
+  constructor(root, { onChange, onApplyAlbum, onReset, onStep, onFullscreenChange } = {}) {
     this.root = root;
     this.onChange = onChange;
     this.onApplyAlbum = onApplyAlbum;
     this.onReset = onReset;
     this.onStep = onStep;
+    this.onFullscreenChange = onFullscreenChange;
 
     this.config = { ...DEFAULT_VIZ_CONFIG };
     this.albumInfo = null;
     this.scope = 'default'; // 'default' | 'song' | 'album'
     this.open = false;
+    this.fullscreen = false;
     this.tab = 'backdrop'; // 'backdrop' | 'motion' | 'type'
     this._applyTimer = null;
 
@@ -68,6 +70,24 @@ export class VisualizerControls {
   }
 
   _buildDom() {
+    this.topActions = document.createElement('div');
+    this.topActions.className = 'viz-top-actions';
+
+    this.fsBtn = document.createElement('button');
+    this.fsBtn.type = 'button';
+    this.fsBtn.className = 'viz-fs-btn';
+    this.fsBtn.setAttribute('aria-label', 'Enter fullscreen');
+    this.fsBtn.setAttribute('aria-pressed', 'false');
+    this.fsBtn.title = 'Fullscreen (F)';
+    this.fsBtn.innerHTML = `
+      <svg class="viz-ico-expand" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M4.5 8V4.5H8M12 4.5h3.5V8M15.5 12v3.5H12M8 15.5H4.5V12"/>
+      </svg>
+      <svg class="viz-ico-compress" viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M8 4.5V8H4.5M15.5 8H12V4.5M12 15.5V12h3.5M4.5 12H8v3.5"/>
+      </svg>
+    `;
+
     this.btn = document.createElement('button');
     this.btn.type = 'button';
     this.btn.className = 'viz-edit-btn';
@@ -83,6 +103,8 @@ export class VisualizerControls {
         <path d="M5.5 5.5l9 9M14.5 5.5l-9 9"/>
       </svg>
     `;
+
+    this.topActions.append(this.fsBtn, this.btn);
 
     this.menu = document.createElement('div');
     this.menu.className = 'viz-menu';
@@ -408,12 +430,48 @@ export class VisualizerControls {
       </button>
     `;
 
-    this.root.append(this.btn, this.menu, this.manualBar);
+    this.root.append(this.topActions, this.menu, this.manualBar);
     this._meterEls = {
       bass: this.menu.querySelector('[data-meter="bass"]'),
       vocals: this.menu.querySelector('[data-meter="vocals"]'),
       treble: this.menu.querySelector('[data-meter="treble"]'),
     };
+  }
+
+  _syncFullscreenUI() {
+    const active = Boolean(this.fullscreen);
+    this.root.classList.toggle('is-fullscreen', active);
+    this.fsBtn.classList.toggle('is-fs', active);
+    this.fsBtn.setAttribute('aria-pressed', String(active));
+    this.fsBtn.setAttribute('aria-label', active ? 'Exit fullscreen' : 'Enter fullscreen');
+    this.fsBtn.title = active ? 'Exit fullscreen (Esc)' : 'Fullscreen (F)';
+    requestAnimationFrame(() => this.onFullscreenChange?.(active));
+  }
+
+  async setFullscreen(on) {
+    const want = Boolean(on);
+    const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+    if (want) {
+      this.fullscreen = true;
+      this._syncFullscreenUI();
+      const req = this.root.requestFullscreen || this.root.webkitRequestFullscreen;
+      if (req && fsEl !== this.root) {
+        try { await req.call(this.root); } catch {}
+      }
+    } else {
+      this.fullscreen = false;
+      this._syncFullscreenUI();
+      if (fsEl === this.root) {
+        const exit = document.exitFullscreen || document.webkitExitFullscreen;
+        if (exit) {
+          try { await exit.call(document); } catch {}
+        }
+      }
+    }
+  }
+
+  toggleFullscreen() {
+    return this.setFullscreen(!this.fullscreen);
   }
 
   updateManualBar(state) {
@@ -430,6 +488,24 @@ export class VisualizerControls {
   }
 
   _bindEvents() {
+    this.fsBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleFullscreen();
+    });
+
+    const onNativeFs = () => {
+      const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+      if (!fsEl && this.fullscreen) {
+        this.fullscreen = false;
+        this._syncFullscreenUI();
+      } else if (fsEl === this.root && !this.fullscreen) {
+        this.fullscreen = true;
+        this._syncFullscreenUI();
+      }
+    };
+    document.addEventListener('fullscreenchange', onNativeFs);
+    document.addEventListener('webkitfullscreenchange', onNativeFs);
+
     this.btn.addEventListener('click', (e) => {
       e.stopPropagation();
       this.setOpen(!this.open);

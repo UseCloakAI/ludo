@@ -834,7 +834,7 @@ export class LyricsView {
   _bindManualClick() {
     this.stage.addEventListener('click', (e) => {
       if (this.config.advanceMode !== 'manual') return;
-      if (e.target.closest('.viz-menu, .viz-edit-btn, .viz-manual-bar')) return;
+      if (e.target.closest('.viz-menu, .viz-top-actions, .viz-edit-btn, .viz-fs-btn, .viz-manual-bar')) return;
       this.step(1);
     });
   }
@@ -983,8 +983,8 @@ export class LyricsView {
     const spanX = Math.max(1, maxX - padL);
     const spanY = Math.max(1, maxY - padT);
 
-    // Top-right edit button keep-out zone
-    const btnZone = { x: W - 82, y: 0, w: 82, h: 72 };
+    // Top-right fullscreen + edit buttons keep-out zone
+    const btnZone = { x: W - 124, y: 0, w: 124, h: 72 };
     const overlaps = (a, b, m = 18) =>
       !(a.x + a.w + m <= b.x || b.x + b.w + m <= a.x || a.y + a.h + m <= b.y || b.y + b.h + m <= a.y);
 

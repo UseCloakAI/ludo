@@ -2359,13 +2359,50 @@ button, input {
 }
 
 /* ==========================================================================
-   Top-Right Pencil Edit Button & Siri / Apple Frosted Glass Customization Menu
+   Top-Right Fullscreen & Pencil Edit Buttons + Siri / Apple Frosted Menu
    ========================================================================== */
-.viz-edit-btn {
+.lyrics-view.is-fullscreen,
+.lyrics-view:fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  border-radius: 0;
+  border: 0;
+  box-shadow: none;
+  width: 100%;
+  height: 100%;
+}
+
+.viz-top-actions {
   position: absolute;
   top: 14px;
   right: 14px;
   z-index: 25;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.lyrics-view.is-fullscreen .viz-top-actions,
+.lyrics-view:fullscreen .viz-top-actions {
+  top: calc(14px + var(--st));
+  right: calc(14px + var(--sr));
+}
+
+.lyrics-view.is-fullscreen .viz-menu,
+.lyrics-view:fullscreen .viz-menu {
+  top: calc(58px + var(--st));
+  right: calc(14px + var(--sr));
+  max-height: calc(100% - 72px - var(--st) - var(--sb));
+}
+
+.lyrics-view.is-fullscreen .viz-manual-bar,
+.lyrics-view:fullscreen .viz-manual-bar {
+  bottom: calc(18px + var(--sb));
+}
+
+.viz-fs-btn,
+.viz-edit-btn {
   display: grid;
   place-items: center;
   width: 36px;
@@ -2389,6 +2426,7 @@ button, input {
     box-shadow 220ms ease;
 }
 
+.viz-fs-btn:hover,
 .viz-edit-btn:hover {
   background: rgba(28, 26, 23, 0.72);
   border-color: rgba(255, 250, 242, 0.24);
@@ -2396,6 +2434,7 @@ button, input {
   transform: scale(1.04);
 }
 
+.viz-fs-btn:active,
 .viz-edit-btn:active {
   transform: scale(0.95);
 }
@@ -2409,9 +2448,22 @@ button, input {
     0 0 0 1px rgba(255, 255, 255, 0.25);
 }
 
+.viz-fs-btn svg,
 .viz-edit-btn svg {
   grid-area: 1 / 1;
   transition: opacity 180ms ease, transform 240ms var(--ease-out-expo);
+}
+.viz-fs-btn .viz-ico-compress {
+  opacity: 0;
+  transform: scale(0.72);
+}
+.viz-fs-btn.is-fs .viz-ico-expand {
+  opacity: 0;
+  transform: scale(0.72);
+}
+.viz-fs-btn.is-fs .viz-ico-compress {
+  opacity: 1;
+  transform: scale(1);
 }
 .viz-edit-btn .viz-ico-close {
   opacity: 0;
@@ -3095,7 +3147,7 @@ button, input {
 }
 
 @media (pointer: coarse) {
-  .viz-edit-btn { width: 42px; height: 42px; }
+  .viz-fs-btn, .viz-edit-btn { width: 42px; height: 42px; }
   .viz-select { height: 40px; font-size: 16px; }
   .viz-tab, .viz-seg-btn { height: 34px; }
   .viz-foot-btn { height: 34px; padding: 0 12px; }

@@ -370,6 +370,10 @@ const vizControls = new VisualizerControls(el.lyricsView, {
   onStep(delta) {
     lyrics.step(delta);
   },
+  onFullscreenChange() {
+    vizBg.resize();
+    lyrics.relayout();
+  },
   onApplyAlbum() {
     const entry = library.find((x) => x.id === activeEntryId);
     if (!entry || !activeArt) return false;
@@ -425,6 +429,7 @@ function setStageView(view) {
     el.versionWrap.hidden = true;
     closeVersionMenu();
     vizControls.setOpen(false);
+    vizControls.setFullscreen(false);
     stopVizLoop();
   } else {
     const entry = library.find((x) => x.id === activeEntryId);
@@ -1237,6 +1242,7 @@ function setLyricsOn(on) {
     });
   } else {
     vizControls.setOpen(false);
+    vizControls.setFullscreen(false);
     stopVizLoop();
     resizeAndDrawAllCanvases();
   }
@@ -1855,6 +1861,7 @@ function bindEvents() {
 
     if (e.key === 'Escape') {
       if (vizControls.open) { vizControls.setOpen(false); return; }
+      if (vizControls.fullscreen) { vizControls.setFullscreen(false); return; }
       if (confirmDeleteId) { setConfirmDelete(null); return; }
       if (!el.versionMenu.hidden) { closeVersionMenu(); return; }
       if (el.app.classList.contains('is-sidebar-open')) { el.app.classList.remove('is-sidebar-open'); return; }
@@ -1868,6 +1875,12 @@ function bindEvents() {
       e.preventDefault();
       el.searchInput.focus();
       caret.sync(true);
+      return;
+    }
+
+    if ((e.key === 'f' || e.key === 'F') && !e.metaKey && !e.ctrlKey && !e.altKey && lyricsOn && !el.stagePlayer.hidden) {
+      e.preventDefault();
+      vizControls.toggleFullscreen();
       return;
     }
 
