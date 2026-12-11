@@ -34,9 +34,10 @@ function setSliderFill(input) {
 const SLIDER_SPECS = {
   bgMotion:      { scale: 100, def: 100 },
   bgReactivity:  { scale: 100, def: 85 },
-  bgDim:         { scale: 100, def: 24 },
-  bgNoise:       { scale: 100, def: 28 },
-  stretch:       { scale: 100, def: 100 },
+  bgDim:               { scale: 100, def: 24 },
+  bgNoise:             { scale: 100, def: 28 },
+  radialBlurIntensity: { scale: 100, def: 45 },
+  stretch:             { scale: 100, def: 100 },
   fontSize:      { scale: 100, def: 100 },
   letterSpacing: { scale: 100, def: 0 },
   textGlow:      { scale: 100, def: 28 },
@@ -224,6 +225,25 @@ export class VisualizerControls {
               <span class="viz-val" data-val-for="bgDim">24%</span>
             </div>
             <input id="vizBgDim" type="range" class="range-slider viz-slider" min="0" max="72" step="2" value="24" data-slider="bgDim">
+          </div>
+
+          <div class="viz-group">
+            <div class="viz-group-head">
+              <span class="viz-group-title">Radial blur</span>
+            </div>
+            <div class="viz-seg" data-seg="radialBlurTarget">
+              <button type="button" class="viz-seg-btn" data-val="off">Off</button>
+              <button type="button" class="viz-seg-btn" data-val="bg">Bg</button>
+              <button type="button" class="viz-seg-btn" data-val="text">Text</button>
+              <button type="button" class="viz-seg-btn" data-val="both">Both</button>
+            </div>
+            <div class="viz-field viz-slider-field viz-radial-details" data-radial-details>
+              <div class="viz-row-top">
+                <label class="viz-label" for="vizRadialInt">Intensity</label>
+                <span class="viz-val" data-val-for="radialBlurIntensity">45%</span>
+              </div>
+              <input id="vizRadialInt" type="range" class="range-slider viz-slider" min="0" max="100" step="2" value="45" data-slider="radialBlurIntensity" title="Double-click to reset">
+            </div>
           </div>
         </div>
 
@@ -781,6 +801,11 @@ export class VisualizerControls {
     setSl('bgDim', Math.round(c.bgDim * 100), `${Math.round(c.bgDim * 100)}%`);
     const noisePct = Math.round((c.bgNoise ?? 0) * 100);
     setSl('bgNoise', noisePct, noisePct === 0 ? 'Off' : `${noisePct}%`);
+
+    const rbPct = Math.round((c.radialBlurIntensity ?? 0.45) * 100);
+    setSl('radialBlurIntensity', rbPct, rbPct === 0 ? 'Off' : `${rbPct}%`);
+    const rbDetails = this.menu.querySelector('[data-radial-details]');
+    if (rbDetails) rbDetails.classList.toggle('is-muted', c.radialBlurTarget === 'off');
 
     const stretchPct = Math.round(c.stretch * 100);
     const stretchTag = stretchPct < 96 ? `${stretchPct}% · Narrow` : stretchPct > 104 ? `${stretchPct}% · Wide` : '100%';

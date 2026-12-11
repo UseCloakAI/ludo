@@ -12,6 +12,8 @@ export const DEFAULT_VIZ_CONFIG = Object.freeze({
   bgReactivity: 0.85,       // 0 .. 1.5
   bgDim: 0.24,              // 0 .. 0.72
   bgNoise: 0.28,            // 0 .. 1 (analog film noise intensity)
+  radialBlurTarget: 'off',  // 'off' | 'bg' | 'text' | 'both'
+  radialBlurIntensity: 0.45,// 0 .. 1
 
   // Lyrics layout & motion
   layout: 'list',           // 'list' | 'scattered' | 'falling' | 'spotlight' | 'ticker' | 'echo'
@@ -212,6 +214,8 @@ export function normalizeVizConfig(raw = {}) {
     bgReactivity: clamp(raw.bgReactivity, 0, 1.5, d.bgReactivity),
     bgDim: clamp(raw.bgDim, 0, 0.72, d.bgDim),
     bgNoise: raw.bgNoise !== undefined ? clamp(raw.bgNoise, 0, 1, d.bgNoise) : legacyNoise,
+    radialBlurTarget: ['off', 'bg', 'text', 'both'].includes(raw.radialBlurTarget) ? raw.radialBlurTarget : d.radialBlurTarget,
+    radialBlurIntensity: clamp(raw.radialBlurIntensity, 0, 1, d.radialBlurIntensity),
 
     layout: LAYOUT_STYLES.some((x) => x.id === raw.layout) ? raw.layout : d.layout,
     granularity: ['word', 'line'].includes(raw.granularity) ? raw.granularity : d.granularity,

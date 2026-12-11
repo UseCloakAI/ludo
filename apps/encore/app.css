@@ -2358,6 +2358,41 @@ button, input {
   filter: blur(3px);
 }
 
+/* Text Radial Blur (strictly isolated to text layer so background stays crisp when target is 'text') */
+.lyr-stage[data-radial-text="1"] .lyr-line {
+  filter: blur(calc(var(--rb-d, 2) * var(--lyr-rb, 0) * 2.4px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-line.is-on {
+  filter: blur(calc(var(--lyr-rb, 0) * 0.85px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-line.is-static {
+  filter: blur(calc(var(--lyr-rb, 0) * 1.4px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-scatter-item.is-shown {
+  filter: blur(calc((0.45px + var(--rb-d, 0.4) * 7.5px) * var(--lyr-rb, 0)));
+}
+.lyr-stage[data-radial-text="1"] .lyr-spot-item.is-shown {
+  filter: blur(calc(var(--lyr-rb, 0) * 2.2px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-spot-next {
+  filter: blur(calc(var(--lyr-rb, 0) * 4.5px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-ticker-w {
+  filter: blur(calc(var(--lyr-rb, 0) * 5.2px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-ticker-w.is-now {
+  filter: blur(calc(var(--lyr-rb, 0) * 0.9px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-echo-row.is-depth-0.is-shown {
+  filter: blur(calc(var(--lyr-rb, 0) * 1.1px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-echo-row.is-depth-1.is-shown {
+  filter: blur(calc(1.4px + var(--lyr-rb, 0) * 4.5px));
+}
+.lyr-stage[data-radial-text="1"] .lyr-echo-row.is-depth-2.is-shown {
+  filter: blur(calc(3px + var(--lyr-rb, 0) * 7.5px));
+}
+
 /* ==========================================================================
    Top-Right Fullscreen & Pencil Edit Buttons + Siri / Apple Frosted Menu
    ========================================================================== */
@@ -2977,13 +3012,15 @@ button, input {
 .viz-mini-color:hover .viz-mini-swatch {
   transform: scale(1.1);
 }
-.viz-shadow-details {
+.viz-shadow-details,
+.viz-radial-details {
   display: flex;
   flex-direction: column;
   gap: 10px;
   transition: opacity 180ms ease;
 }
-.viz-shadow-details.is-muted {
+.viz-shadow-details.is-muted,
+.viz-radial-details.is-muted {
   opacity: 0.36;
   pointer-events: none;
 }

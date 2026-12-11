@@ -95,6 +95,10 @@ export class VisualizerBackground {
     this.grainOffY = 0;
     this.lastGrainStep = 0;
 
+    // Offscreen half-res buffer for multi-tap radial zoom blur
+    this._radialCanvas = null;
+    this._radialCtx = null;
+
     this.reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
@@ -233,6 +237,13 @@ export class VisualizerBackground {
     else if (style === 'rings') this._drawRings(ctx, W, H, ts, dt);
     else if (style === 'mesh') this._drawAurora(ctx, W, H);
     else this._drawSolid(ctx, W, H);
+
+    // Multi-tap optical radial zoom blur (radiates outward from center, keeping focal core clean)
+    const rbTarget = this.config.radialBlurTarget;
+    const rbAmt = this.config.radialBlurIntensity ?? 0;
+    if ((rbTarget === 'bg' || rbTarget === 'both') && rbAmt > 0.01) {
+      this._applyRadialBlur(ctx, W, H, rbAmt);
+    }
 
     // Continuous analog film noise overlay (animated at ~15fps when motion > 0)
     const noiseAmt = this.config.bgNoise ?? 0.28;
@@ -762,5 +773,46 @@ export class VisualizerBackground {
     const col = this.config.colorMode === 'album' ? deep : c0;
     ctx.fillStyle = rgba(col, 1);
     ctx.fillRect(0, 0, W, H);
+  }
+
+  /* ---------- Post-Process: Optical Radial Zoom Blur ---------- */
+  _applyRadialBlur(ctx, W, H, intensity) {
+    const sw = Math.max(64, Math.min(480, Math.round(W * 0.45)));
+    const sh = Math.max(48, Math.min(360, Math.round(H * 0.45)));
+    if (!this._radialCanvas) {
+      this._radialCanvas = document.createElement('canvas');
+      this._radialCtx = this._radialCanvas.getContext('2d', { alpha: false });
+    }
+    if (this._radialCanvas.width !== sw || this._radialCanvas.height !== sh) {
+      this._radialCanvas.width = sw;
+      this._radialCanvas.height = sh;
+    }
+
+    // Copy current frame into half-res offscreen buffer (fast hardware downsample)
+    this._radialCtx.imageSmoothingEnabled = true;
+    this._radialCtx.imageSmoothingQuality = 'low';
+    this._radialCtx.drawImage(this.canvas, 0, 0, this.canvas.width, this.canvas.height, 0, 0, sw, sh);
+
+    // Stamp 8 concentric zoom-expanded taps radiating outward from center (W/2, H/2)
+    const taps = 8;
+    const maxZoom = 0.04 + intensity * 0.24; // up to 28% radial streak at 100% intensity
+    const baseAlpha = 0.14 + intensity * 0.24;
+
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'medium';
+    const cx = W * 0.5;
+    const cy = H * 0.5;
+
+    for (let i = 1; i <= taps; i++) {
+      const frac = i / taps;
+      const scale = 1 + frac * maxZoom;
+      const dw = W * scale;
+      const dh = H * scale;
+      // Smooth exponential falloff so outer streaks feather organically
+      ctx.globalAlpha = baseAlpha * Math.pow(1 - frac * 0.72, 1.15);
+      ctx.drawImage(this._radialCanvas, 0, 0, sw, sh, cx - dw * 0.5, cy - dh * 0.5, dw, dh);
+    }
+    ctx.restore();
   }
 }

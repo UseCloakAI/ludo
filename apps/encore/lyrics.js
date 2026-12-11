@@ -396,6 +396,12 @@ export class LyricsView {
     s.setProperty('--lyr-stroke-w', sw > 0.01 ? `${sw.toFixed(2)}px` : '0px');
     s.setProperty('--lyr-stroke-color', sw > 0.01 ? stCol : 'transparent');
 
+    // Text radial blur (isolated strictly to text layer so background stays sharp when target is 'text')
+    const rbT = this.config.radialBlurTarget;
+    const textRb = (rbT === 'text' || rbT === 'both') ? (this.config.radialBlurIntensity ?? 0) : 0;
+    s.setProperty('--lyr-rb', textRb.toFixed(3));
+    this.stage.dataset.radialText = textRb > 0.01 ? '1' : '0';
+
     this.stage.dataset.layout = this.config.layout;
     this.stage.dataset.granularity = this.config.granularity;
     this.stage.dataset.advance = this.config.advanceMode;
@@ -733,7 +739,10 @@ export class LyricsView {
             w.classList.remove('is-word-now');
           }
         }
-        this.els.forEach((el, k) => el.classList.toggle('is-past', k < lineIdx));
+        this.els.forEach((el, k) => {
+          el.classList.toggle('is-past', k < lineIdx);
+          el.style.setProperty('--rb-d', String(Math.min(5, Math.abs(k - lineIdx))));
+        });
         const cur = this.els[lineIdx];
         if (cur) cur.classList.add('is-on');
         this.active = lineIdx;
@@ -798,6 +807,9 @@ export class LyricsView {
       }
     }
 
+    const rbT = this.config.radialBlurTarget;
+    const textRb = (rbT === 'text' || rbT === 'both') ? (this.config.radialBlurIntensity ?? 0) : 0;
+
     for (const [key, info] of visible) {
       let node = this._fallingNodes.get(key);
       if (!node) {
@@ -823,9 +835,11 @@ export class LyricsView {
       const y = (0.18 + p * 0.72) * H;
       const vis = info.isCurrent ? 1 : Math.max(0.22, 1 - p * 0.85);
       const scale = info.isCurrent ? 1.06 : 0.94;
+      const rd = Math.min(1, Math.hypot((x - W * 0.5) / (W * 0.5), (y - H * 0.5) / (H * 0.5)));
+      const rbBlur = textRb > 0.01 ? (0.4 + rd * 8.5) * textRb : 0;
       node.el.classList.toggle('is-current', info.isCurrent);
       node.el.style.opacity = vis.toFixed(3);
-      node.el.style.filter = '';
+      node.el.style.filter = rbBlur > 0.2 ? `blur(${rbBlur.toFixed(1)}px)` : '';
       node.el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) translate(-50%, -50%) scale(${scale.toFixed(3)}) rotate(${(node.tilt * p).toFixed(2)}deg)`;
     }
     this.activeTokenKey = steps[curIdx]?.key || '';
@@ -903,7 +917,10 @@ export class LyricsView {
           w.classList.remove('is-word-now');
         }
       }
-      this.els.forEach((el, k) => el.classList.toggle('is-past', k < i));
+      this.els.forEach((el, k) => {
+        el.classList.toggle('is-past', k < i);
+        el.style.setProperty('--rb-d', String(Math.min(5, Math.abs(k - i))));
+      });
       const cur = this.els[i];
       if (cur) {
         cur.classList.add('is-on');
@@ -1086,6 +1103,10 @@ export class LyricsView {
     const pos = this._pickSafeScatterPos(boxW, boxH, unit.seed);
     item.style.left = `${pos.x.toFixed(1)}px`;
     item.style.top = `${pos.y.toFixed(1)}px`;
+    const sW = Math.max(240, this.stage.clientWidth);
+    const sH = Math.max(200, this.stage.clientHeight);
+    const rd = Math.min(1, Math.hypot(((pos.x + pos.w * 0.5) - sW * 0.5) / (sW * 0.5), ((pos.y + pos.h * 0.5) - sH * 0.5) / (sH * 0.5)));
+    item.style.setProperty('--rb-d', rd.toFixed(3));
     item.style.visibility = '';
 
     if (instant || this.config.transition === 'cut' || this.reduce) {
@@ -1130,6 +1151,8 @@ export class LyricsView {
     const cols = wordMode ? 5 : 3;
     const padX = Math.max(28, W * 0.12);
     const usableW = Math.max(80, W - padX * 2);
+    const rbT = this.config.radialBlurTarget;
+    const textRb = (rbT === 'text' || rbT === 'both') ? (this.config.radialBlurIntensity ?? 0) : 0;
 
     for (const [key, info] of visible) {
       let node = this._fallingNodes.get(key);
@@ -1171,7 +1194,9 @@ export class LyricsView {
       const scale = tr === 'scale'
         ? (0.82 + 0.22 * vis)
         : (isCurrent ? 1.04 : 0.95);
-      const blur = tr === 'blur' ? (1 - vis) * 12 : (isCurrent ? 0 : Math.max(0, (p - 0.45) * 3));
+      const rd = Math.min(1, Math.hypot((x - W * 0.5) / (W * 0.5), (y - H * 0.5) / (H * 0.5)));
+      const rbBlur = textRb > 0.01 ? (0.4 + rd * 8.5) * textRb : 0;
+      const blur = (tr === 'blur' ? (1 - vis) * 12 : (isCurrent ? 0 : Math.max(0, (p - 0.45) * 3))) + rbBlur;
       const rot = tr === 'tilt' ? (1 - vis) * 14 + node.tilt * p : node.tilt * p;
       const extraY = tr === 'slide-up' ? (1 - inP) * 24 : 0;
 
