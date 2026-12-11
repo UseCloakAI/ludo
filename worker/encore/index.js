@@ -142,13 +142,17 @@ function defaultClientSplitInfo(audio) {
   };
 }
 
-async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
+async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipStems = false } = {}) {
   const nq = norm(q);
   if (nq.length < 2) throw err(400, 'bad_query', 'query must be at least 2 characters');
 
-  const key = `encore:q:v${VERSION}:${await hash(nq)}`;
+  // skipStems: the player chose the original audio over studio stem recordings (Pass 1 is skipped)
+  const key = `encore:q:v${VERSION}:${skipStems ? 'audio:' : ''}${await hash(nq)}`;
   const cached = await env.KV.get(key, 'json');
   if (cached) {
+    if (!skipStems && cached.results?.[0]?.split === 'source') {
+      emit('pull', 'Found studio stem recordings', { packs: cached.results.length, canSkip: true });
+    }
     emit('done', 'Found it');
     return { ...cached, results: cached.results.slice(0, limit), cached: true };
   }
@@ -193,11 +197,12 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
 
   /* ---------- Pass 1: Real Pre-Separated Studio Multitracks & Stems (Archive.org + Web) ---------- */
   emit('search', 'Looking for original multitrack stems');
-  const rawPacks = await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
+  const rawPacks = skipStems ? [] : await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
   const verifiedPacks = [];
 
   if (rawPacks.length) {
-    emit('pull', `Verifying ${rawPacks[0].files.length} isolated stems`);
+    // canSkip: Encore may ask here whether to play the original audio instead (it searches again with skipStems)
+    emit('pull', `Verifying ${rawPacks[0].files.length} isolated stems`, { packs: rawPacks.length, canSkip: true });
     for (const pk of rawPacks.slice(0, 2)) {
       const prepared = await prepareVerifiedStemPack(env, pk).catch(() => null);
       if (prepared && !(target.official && prepared.durationSec
@@ -443,13 +448,14 @@ export async function handleEncore(req, env, ctx, url) {
     const b = await req.json().catch(() => ({}));
     const limit = Math.max(1, Math.min(10, +b.limit || 5));
     if (b.stream || (req.headers.get('accept') || '').includes('text/event-stream')) {
-      const { readable, done } = stream((emit) => search(req, env, ctx, url.origin, b.q, limit, emit));
+      const opts = { skipStems: b.skipStems === true };
+      const { readable, done } = stream((emit) => search(req, env, ctx, url.origin, b.q, limit, emit, opts));
       ctx.waitUntil(done);
       return new Response(readable, {
         headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' },
       });
     }
-    return send(await search(req, env, ctx, url.origin, b.q, limit), 200, { 'cache-control': 'no-store' });
+    return send(await search(req, env, ctx, url.origin, b.q, limit, undefined, { skipStems: b.skipStems === true }), 200, { 'cache-control': 'no-store' });
   }
 
   if (path === '/split') {
