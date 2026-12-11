@@ -115,10 +115,10 @@ export const TEXT_COLOR_SWATCHES = [
 export const QUICK_PRESETS = [
   {
     id: 'apple',
-    label: 'Apple Music',
+    label: 'Default',
     patch: {
       bgStyle: 'orbs', colorMode: 'album', bgMotion: 1.0, bgReactivity: 0.85, bgDim: 0.24, bgNoise: 0.28,
-      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
+      radialBlurTarget: 'text', radialBlurIntensity: 0.30,
       layout: 'list', granularity: 'word', transition: 'fade', align: 'left',
       font: 'space-grotesk', stretch: 1.0, fontSize: 1.0, letterSpacing: 0, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.28,
       shadowOpacity: 0.42, shadowBlur: 16, shadowX: 0, shadowY: 4, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
