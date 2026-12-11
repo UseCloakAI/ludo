@@ -950,7 +950,8 @@ async function showLyricsFor(entry) {
     if (!data.synced) lyrics.message('Timing the lyrics to the vocals…', true);
     await waitReady(entry);
     if (!still()) return;
-    let timed = await timeLyrics(data, { duration: player.getDuration(), vocals: player.vocalsBuffer(), mix: player.mixBuffer() });
+    let timed = await timeLyrics(data, { duration: player.getDuration(), vocals: player.vocalsBuffer(), mix: player.mixBuffer() })
+      .catch(() => timeLyrics(data, { duration: player.getDuration() })); // audio analysis failed: estimate instead
     if (!still()) return;
     if (!timed) { lyricsCache.set(entry.id, null); lyrics.message('No lyrics found for this song.'); return; }
     lyricsCache.set(entry.id, timed);
