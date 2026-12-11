@@ -314,7 +314,8 @@ export function createShop(ctx) {
   // Slide the scrolling parts so the focused item is in view. The target is kept on the node so the
   // selector can head straight for where the item will be (see targetRect), as Settings does.
   const u = () => ctx.vw();
-  function slide(node, x, y) { if (!node) return; node.dataset.tx = x; node.dataset.ty = y; node.style.transform = `translate(${x}px, ${y}px)`; }
+  function slide(node, x, y) { if (!node || node.dataset.free) return; node.dataset.tx = x; node.dataset.ty = y; node.style.transform = `translate(${x}px, ${y}px)`; }
+  addEventListener('ludo-pscroll-reset', () => { if (S.open) place(); });   // a key was pressed: back to the focused item
   function place() {
     if (S.view === 'store') {
       const rows = $$('.st-row');

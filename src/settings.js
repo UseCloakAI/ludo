@@ -226,8 +226,14 @@ export function createSettings(ctx) {
     });
   }
   // Category list: keep the focused row in view, sliding the list (snapped in place when first built)
+  // a key was pressed after the wheel or a finger moved things: back to the focused row
+  addEventListener('ludo-pscroll-reset', () => {
+    if (!S.open) return;
+    if (S.level === 0) scroll();
+    else { const f = focused(); if (f && f.closest('.set-main')) f.scrollIntoView({ block: 'nearest' }); }
+  });
   function scroll(snap) {
-    const list = el.querySelector('.set-list'); if (!list) return;
+    const list = el.querySelector('.set-list'); if (!list || list.dataset.free) return;   // wheel / finger scrolled it (pscroll.js)
     const f = list.children[S.cat];
     const y = -Math.max(0, f.offsetTop - list.parentNode.clientHeight * .45 + f.offsetHeight);
     S.listY = y;
@@ -241,6 +247,7 @@ export function createSettings(ctx) {
     const r = f.getBoundingClientRect();
     if (S.level !== 0) return r;
     const list = el.querySelector('.set-list');
+    if (list.dataset.free) return r;
     const now = new DOMMatrixReadOnly(getComputedStyle(list).transform).m42;
     return { left: r.left, top: r.top + (S.listY - now), width: r.width, height: r.height };
   }

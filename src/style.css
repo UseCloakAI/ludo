@@ -630,9 +630,12 @@ body.calm .ac-osk, .lite .ac-osk { animation: none; }
 :is(#store, #social) .sr-field input::placeholder { color: rgba(255,255,255,.45); }
 :is(#store, #social) .sr-keys { margin-top: calc(2 * var(--u)); display: grid; gap: calc(.6 * var(--u)); }
 :is(#store, #social) .sr-krow { display: flex; gap: calc(.6 * var(--u)); justify-content: center; }
-:is(#store, #social) .btn.key { flex: none; width: calc(3.9 * var(--u)); height: calc(3.9 * var(--u)); padding: 0; border-radius: calc(.65 * var(--u)); font-size: max(14px, calc(1.6 * var(--u))); background: rgba(255,255,255,.1); backdrop-filter: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
-:is(#store, #social) .btn.key.wide { width: calc(17 * var(--u)); font-size: max(12px, calc(1.3 * var(--u))); }
-:is(#store, #social) .btn.key.mid { width: calc(9.4 * var(--u)); font-size: max(12px, calc(1.3 * var(--u))); }
+/* keys share their row (flex) and only grow up to their full size, so a keyboard can never run past its column */
+:is(#store, #social) .sr-keys { min-width: 0; }
+:is(#store, #social) .sr-krow { min-width: 0; }
+:is(#store, #social) .btn.key { flex: 1 1 0; min-width: 0; width: auto; max-width: calc(3.9 * var(--u)); height: calc(3.9 * var(--u)); padding: 0; border-radius: calc(.65 * var(--u)); font-size: clamp(11px, calc(1.6 * var(--u)), 22px); white-space: nowrap; text-overflow: clip; background: rgba(255,255,255,.1); backdrop-filter: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+:is(#store, #social) .btn.key.wide { flex-grow: 4.4; max-width: calc(17 * var(--u)); font-size: clamp(11px, calc(1.3 * var(--u)), 18px); }
+:is(#store, #social) .btn.key.mid { flex-grow: 2.4; max-width: calc(9.4 * var(--u)); font-size: clamp(11px, calc(1.3 * var(--u)), 18px); }
 :is(#store, #social) .btn.key.focus { background: #fff; color: #0a0c10; }
 :is(#store, #social) .sr-right { min-width: 0; overflow: hidden; }
 :is(#store, #social) .sr-head { font-weight: 400; font-size: max(13px, calc(1.3 * var(--u))); color: rgba(255,255,255,.55); margin: calc(.4 * var(--u)) 0 calc(1.2 * var(--u)) calc(1.6 * var(--u)); }
@@ -725,9 +728,9 @@ body.calm .ac-osk, .lite .ac-osk { animation: none; }
 /* the message keyboard takes the chat list's column, so the open chat keeps its full height */
 .so-kb { min-width: 0; align-self: end; padding-bottom: calc(.4 * var(--u)); }
 #social .so-kb .sr-keys { margin-top: 0; }
-#social .so-kb .btn.key { width: calc(3.2 * var(--u)); height: calc(3.2 * var(--u)); }
-#social .so-kb .btn.key.mid { width: calc(6.3 * var(--u)); }
-#social .so-kb .btn.key.wide { width: calc(10.5 * var(--u)); }
+#social .so-kb .btn.key { max-width: calc(3.2 * var(--u)); height: calc(3.2 * var(--u)); }
+#social .so-kb .btn.key.mid { flex-grow: 2; max-width: calc(6.3 * var(--u)); }
+#social .so-kb .btn.key.wide { flex-grow: 3.3; max-width: calc(10.5 * var(--u)); }
 .so-kbhint { margin: calc(.9 * var(--u)) 0 0; text-align: center; color: rgba(255,255,255,.45); font-size: max(12px, calc(1.15 * var(--u))); }
 #social .btn.key.send { background: rgba(59,140,255,.45); }
 #social .btn.key.send.focus { background: #fff; }
@@ -757,8 +760,17 @@ body.calm .ac-osk, .lite .ac-osk { animation: none; }
   .so-wrap { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); padding-inline: 4vw; }
   .so-list { max-height: 26vh; }
   .so-wrap.kbon { grid-template-rows: minmax(0, 1fr) auto; }   /* keyboard under the chat, chat keeps the rest */
-  .so-wrap.kbon .so-kb { order: 2; }
+  .so-wrap.kbon .so-kb { order: 2; padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
+  /* portrait: keys size to the screen width (up to a thumb-sized key), not to the tiny vw unit */
+  #social .so-kb .btn.key, :is(#store, #social) .sr-left .btn.key { max-width: 10vw; height: clamp(34px, 5.4vh, 48px); font-size: clamp(13px, 4vw, 18px); border-radius: 8px; }
+  #social .so-kb .btn.key.mid, :is(#store, #social) .sr-left .btn.key.mid { max-width: 22vw; font-size: clamp(12px, 3.4vw, 15px); }
+  #social .so-kb .btn.key.wide, :is(#store, #social) .sr-left .btn.key.wide { max-width: 40vw; font-size: clamp(12px, 3.4vw, 15px); }
+  #social .so-kb .sr-keys, #social .so-kb .sr-krow, :is(#store, #social) .sr-left :is(.sr-keys, .sr-krow) { gap: 1.4vw; }
 }
+/* touch screens in landscape (phones on their side): keys at least 30 px tall */
+/* moved by a wheel or a finger (pscroll.js): follows the pointer with no easing */
+.pfree { transition: none !important; }
+@media (pointer: coarse) and (min-aspect-ratio: 1/1) { :is(#store, #social) .btn.key, #social .so-kb .btn.key { height: max(30px, calc(3.2 * var(--u))); } }
 
 /* ---------- Social motion: sends, delivery, Ludo loaders ----------
    Only transform / opacity animate, so the compositor does the work. New bubbles get `.in` once (social.js
@@ -923,7 +935,7 @@ body.mouse .pf-item.focus:not(:hover) { background: rgba(255,255,255,.04); box-s
    index.html asks for viewport-fit=cover, so Ludo draws under the notch and the home bar; the screens and pages
    pad themselves in by the safe areas (backgrounds still reach the edges). On touch screens (pointer: coarse)
    everything tappable is at least 44 px, text fields are 16 px so iOS doesn't zoom into them, and a tap gets
-   no grey flash or double-tap zoom. Swipes work like the mouse wheel (app.js, Mouse). */
+   no grey flash or double-tap zoom. Menus scroll under a finger or the wheel like a page (pscroll.js). */
 html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { overscroll-behavior: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 .screen:not(#boot), .page { padding-top: env(safe-area-inset-top); padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }

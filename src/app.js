@@ -16,6 +16,7 @@ import { haptics } from './haptics.js';
 import * as ds from './dualsense.js';
 import { createSetup, kindOf, padName } from './setup.js';
 import { playBoot, preloadBoot } from './boot.js';
+import { initPointerScroll, reset as resetScroll, isFree } from './pscroll.js';
 
 const $ = (s) => document.querySelector(s);
 const screens = { power: $('#power'), setup: $('#setup'), boot: $('#boot'), home: $('#home') };
@@ -221,6 +222,7 @@ function renderCards(it) {
 
 const vw = () => Math.min((innerWidth <= innerHeight ? 2.3 : 1) * innerWidth / 100, innerHeight * 1.7778 / 100); // matches CSS --u
 function placeRow() {
+  if (isFree(row)) return;                    // scrolled by wheel or finger: stays put until a key is pressed
   // Unselected tiles are --t (5.5vw) + gap (.62vw); selected tile sits at the row's left edge.
   row.style.transform = `translateX(${-state.sel * 6.12 * vw()}px)`;
 }
@@ -407,7 +409,7 @@ function paintFocus() {
   const cards = [...document.querySelectorAll('.card')];
   cards.forEach((c, i) => c.classList.toggle('focus', state.zone === 'cards' && i === state.card));
   const shift = state.zone === 'cards' ? Math.max(0, state.card - 2) * 20.8 * vw() : 0;
-  $('#cards').style.transform = `translateX(${-shift}px)`;
+  if (!isFree($('#cards'))) $('#cards').style.transform = `translateX(${-shift}px)`;
 
   const el = focusedEl();
   // pages and dialogs: the focused control gets the white PS5 fill too
@@ -971,14 +973,15 @@ addEventListener('online', refresh); addEventListener('offline', refresh);
 
 /* ---------- Mouse ----------
    Ludo is built around the selector, but if someone picks up a mouse (or touches the screen) the selector
-   fades away and the interface becomes a pointer UI: items lift and light up under the pointer, buttons fill on hover, pages get a back button, the wheel moves through rows and lists, and
+   fades away and the interface becomes a pointer UI: items lift and light up under the pointer, buttons fill on hover, pages get a back button, the wheel and a finger scroll menus like a page (pscroll.js), and
    right click goes back. The first key or controller press brings the selector straight back. Once a day,
    switching to the mouse shows a notice recommending a keyboard or controller. */
-let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0, wheelT = 0;
+let mouseMode = false, moveAcc = 0, moveT = 0, hoverEl = null, hoverT = 0;
 function setMouse(on, touch = false) {
   if (touch) document.body.classList.add('touch');
   if (on === mouseMode) return;
   mouseMode = on;
+  if (!on) resetScroll();
   document.body.classList.toggle('mouse', on);
   if (on && !touch && !document.body.classList.contains('touch')) recommendInput();   // phones don't get the keyboard/controller tip
   if (noteCur) paintNoteHint();
@@ -1015,32 +1018,15 @@ const goBack = () => {
 document.addEventListener('click', (e) => { if (e.target.closest('[data-back]')) goBack(); });
 addEventListener('contextmenu', (e) => { if (!live()) return; e.preventDefault(); goBack(); });
 
-// wheel: through the game row on the home screen, and down the Settings list
-addEventListener('wheel', (e) => {
-  if (!live() || dlg.open) return;
-  const d = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
-  const t = performance.now(); if (Math.abs(d) < 4 || t - wheelT < 150) return; wheelT = t;
-  if (settings.isOpen) { if (settings.level === 0) input(d > 0 ? 'ArrowDown' : 'ArrowUp'); }
-  else if (shop.isOpen) input(d > 0 ? 'ArrowDown' : 'ArrowUp');
-  else { state.zone = 'row'; input(d > 0 ? 'ArrowRight' : 'ArrowLeft'); }
-}, { passive: true });
-
-// swipe (phones): the same moves as the wheel. Home: left/right through the row. Store, Settings: up/down.
-let swipe = null;
-addEventListener('touchstart', (e) => { swipe = live() && !dlg.open && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null; }, { passive: true });
-addEventListener('touchend', (e) => {
-  if (!swipe || !live() || dlg.open) return (swipe = null);
-  const t = e.changedTouches[0], dx = t.clientX - swipe.x, dy = t.clientY - swipe.y; swipe = null;
-  if (e.target.closest('input, textarea, .so-msgs, .so-list, .sr-right, #account')) return;   // lists that scroll on their own
-  const horiz = Math.abs(dx) > Math.abs(dy), d = horiz ? dx : dy;
-  if (Math.abs(d) < 40) return;                                                  // a tap, not a swipe
-  const steps = Math.min(4, Math.max(1, Math.round(Math.abs(d) / 90)));
-  let key;
-  if (settings.isOpen) { if (settings.level === 0 && !horiz) key = d < 0 ? 'ArrowDown' : 'ArrowUp'; }
-  else if (shop.isOpen) { if (!horiz) key = d < 0 ? 'ArrowDown' : 'ArrowUp'; }
-  else if (!page() && horiz) { state.zone = 'row'; key = d < 0 ? 'ArrowRight' : 'ArrowLeft'; }
-  if (key) for (let i = 0; i < steps; i++) input(key);
-}, { passive: true });
+// wheel, trackpad and touch: every menu scrolls like a normal page (pscroll.js); the selector's slides come back
+// with the first key or controller press (setMouse(false) -> resetScroll)
+initPointerScroll({
+  u: vw, rowStep: () => 6.12 * vw(),
+  live: () => live() && !dlg.open && !lb.open,
+  use: (touch) => setMouse(true, touch),
+  home: () => page() ? null : row,
+});
+addEventListener('ludo-pscroll-reset', () => { placeRow(); paintFocus(); });
 
 // The notice: once a day, the first time the mouse takes over
 function recommendInput() {
