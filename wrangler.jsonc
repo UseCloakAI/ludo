@@ -6,7 +6,13 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-12-01",
   "assets": { "directory": "./_site", "binding": "ASSETS", "run_worker_first": ["/api/*"] },
-  "previews": {},
+  // Previews (the beta branch) don't inherit top-level bindings: Ludo Live and Encore reach Cloak Brain through BLINKS.
+  "previews": {
+    "services": [
+      { "binding": "CLOAK", "service": "cloak-api" },
+      { "binding": "BLINKS", "service": "cloak-blinks-api" }
+    ]
+  },
   "observability": { "enabled": true },
   "vars": {
     // Cloak API (UseCloakAI/cloak api-worker). /v1/chat and /v1/search are public: no keys.
