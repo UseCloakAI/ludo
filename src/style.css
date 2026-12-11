@@ -1148,3 +1148,44 @@ body.phone .pf-friends { grid-template-columns: 1fr; }
   body.phone .set-sec.cur { background: rgba(255,255,255,.12); }
   body.phone #home .status { grid-template-columns: repeat(4, minmax(0, 120px)); justify-content: center; }
 }
+
+/* ---------- Mouse and touch: no controller focus look ----------
+   With a mouse or a finger only what's under the pointer lights up. The controller's focus look (white fill, dark
+   text, ring, glow, scale) belongs to keys and pads, so here each focused control goes back to its resting look.
+   :not(#_) adds an ID's weight so these also beat the focus rules scoped to #dialog, #store or #social (one of those
+   gave a dialog's focused button dark text on a dark fill). */
+body.mouse:not(#_) .btn.focus:not(:hover) { background: rgba(255,255,255,.15); color: #fff; font-weight: 400; transform: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 4px 14px rgba(0,0,0,.22); }
+.lite body.mouse:not(#_) .btn.focus:not(:hover) { background: rgba(40,44,54,.86); }
+body.mouse:not(#_) .btn.prog.focus:not(:hover) { background: linear-gradient(90deg, rgba(255,255,255,.34) var(--p), rgba(255,255,255,.12) var(--p)); }
+body.mouse:not(#_) .su-btns .btn.focus:not(:hover) { box-shadow: none; }
+body.mouse:not(#_) .su-btns .btn.ghost.focus:not(:hover) { background: rgba(255,255,255,.08); }
+body.mouse:not(#_) .su-btns .su-opt.focus:not(:hover) { background: rgba(255,255,255,.07); }
+body.mouse:not(#_) .su-opt.focus:not(:hover) svg { stroke: #fff; }
+body.mouse:not(#_) .su-opt.focus:not(:hover) svg .f { fill: #fff; }
+body.mouse:not(#_) .ac-card .su-btns .btn.focus:not(:hover) .su-spin { border-color: rgba(255,255,255,.18); border-top-color: #fff; }
+body.mouse:not(#_) .ac-card .su-btns .ac-danger.focus:not(:hover) { color: #ff9a9a; }
+body.mouse:not(#_) #store .btn.st-chip.focus:not(:hover) { background: rgba(255,255,255,.09); color: rgba(255,255,255,.78); box-shadow: none; }
+body.mouse:not(#_) #store .btn.st-chip.active.focus:not(:hover) { background: rgba(255,255,255,.22); color: #fff; font-weight: 500; box-shadow: inset 0 0 0 1px rgba(255,255,255,.28); }
+body.mouse:not(#_) :is(#store, #social) .btn.key.focus:not(:hover) { background: rgba(255,255,255,.1); box-shadow: inset 0 1px 0 rgba(255,255,255,.08); }
+body.mouse:not(#_) #social .btn.key.send.focus:not(:hover) { background: rgba(59,140,255,.45); }
+body.mouse:not(#_) .so-compose .btn.round.focus:not(:hover) { background: rgba(255,255,255,.1); }
+body.mouse:not(#_) .so-acts .btn.focus:not(:hover) { background: rgba(255,255,255,.12); }
+body.mouse:not(#_) .so-acts .btn.primary.focus:not(:hover) { background: rgba(255,255,255,.22); }
+body.mouse:not(#_) .qk-btn.focus { background: rgba(255,255,255,.09); color: #fff; font-weight: 400; transform: none; box-shadow: inset 0 1px 0 rgba(255,255,255,.12); }
+body.mouse:not(#_) .qk-btn.focus:hover { background: rgba(255,255,255,.16); }
+body.mouse:not(#_) .ak.focus { background: rgba(255,255,255,.09); color: #fff; }
+body.mouse:not(#_) .ak.focus:hover { background: rgba(255,255,255,.18); }
+body.mouse:not(#_) .ac-pick.focus:not(:hover):not(:focus-within) { background: rgba(124,92,255,.12); box-shadow: inset 0 0 0 1px rgba(164,139,255,.22); }
+body.mouse:not(#_) .ac-field.focus:not(:hover):not(:focus-within) { background: rgba(255,255,255,.06); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
+body.mouse:not(#_) :is(#store, #social) .sr-field.focus:not(:hover):not(:focus-within) { background: rgba(255,255,255,.1); }
+body.mouse:not(#_) .tab.focus:not(:hover) { background: none; text-shadow: none; }
+body.mouse:not(#_) .tab.focus:not(:hover):not(.active) { color: rgba(255,255,255,.5); }
+body.mouse:not(#_) .avatar.focus:not(:hover) { box-shadow: none; transform: none; }
+body.mouse:not(#_) .card.focus:not(:hover) .pl { background: rgba(255,255,255,.88); }
+body.mouse:not(#_) .so-m.focus:not(:hover) { box-shadow: none; }
+body.mouse:not(#_) .so-m.mine.failed.focus:not(:hover) { box-shadow: inset 0 0 0 1px rgba(255,91,46,.55); }
+body.mouse:not(#_) #store .tile.gt.focus:not(:hover) .art { filter: brightness(.88); box-shadow: 0 4px 14px rgba(0,0,0,.38), inset 0 1px 0 rgba(255,255,255,.12); }
+body.mouse:not(#_) #store .tile.gt.focus:not(:hover) .name { opacity: .78; color: inherit; }
+body.mouse:not(#_) .set-row.focus:not(:hover) .chev { border-color: rgba(255,255,255,.6); }
+body.mouse:not(#_) .pf-item.focus:not(:hover) .lab small { color: rgba(255,255,255,.55); }
+body.mouse:not(#_) .pf-item.focus:not(:hover) :is(.pf-go, .pf-val) { color: rgba(255,255,255,.55); }
