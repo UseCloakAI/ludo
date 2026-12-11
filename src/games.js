@@ -3,6 +3,8 @@
 // `hue` drives the ambient background; `url` is where its build (and ludo.json) is hosted; `save` is what
 // cloud saves carry (src/sync.js). `draft: true` = only on localhost, with ?dev or on the Beta channel (not ready for players).
 // `inputs` = what it can be played with, when that's not "everything" (shown on its Store page).
+// `fullscreen: true` = Ludo goes full screen while it runs (and lets it ask for full screen). Everything else
+// opens in the window as it is; players can still switch with F or Settings > Full Screen.
 import { BETA_HOST, isBeta, onBetaHost } from './channel.js';
 // `beta: { url, mirrors }` = where its beta build is hosted (src/channel.js); apps built here get one automatically.
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev') || isBeta() || onBetaHost();
@@ -11,7 +13,7 @@ const here = (path) => new URL(`../${path}`, import.meta.url).href;
 const CATALOGUE = [
   { id: 'vela-keys', title: 'The Vela Keys (Alpha)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
-    hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/',
+    hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/', fullscreen: true,
     // Beta channel: the game repo's `beta` branch publishes games/vela-keys/beta.json to Ludo's private bucket;
     // testers get it through the same private delivery as the regular build (src/licenses.js, store.ts `deliver`)
     beta: { private: true },

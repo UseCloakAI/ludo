@@ -490,15 +490,19 @@ function preload(it) {
   gframe.allow = 'autoplay; fullscreen; pointer-lock; gamepad; keyboard-map';
   document.body.append(gframe); frameFor = it.id;
   muzzle();
-  gframe.addEventListener('load', () => { gframe.dataset.loaded = '1'; host(); muzzle(); });   // every load, so a frame that navigates stays muzzled
+  gframe.addEventListener('load', () => {
+    gframe.dataset.loaded = '1'; host(); muzzle();
+    try { ['pointerdown', 'keydown'].forEach((t) => gframe.contentWindow.addEventListener(t, fsRetry, true)); } catch (e) {}
+  });   // every load, so a frame that navigates stays muzzled
 }
-// A game asking for full screen gets Ludo's full screen instead. If the game's own page went full screen, its
-// frame would sit in the browser's top layer, above everything Ludo draws (the quick menu, toasts, fades), and
-// closing the game would drop Ludo out of full screen.
+// A game asking for full screen gets Ludo's full screen instead, and only if its catalogue entry has
+// `fullscreen: true`. If the game's own page went full screen, its frame would sit in the browser's top layer,
+// above everything Ludo draws (the quick menu, toasts, fades), and closing the game would drop Ludo out of it.
+const fullFor = (id) => !!GAMES.find((x) => x.id === id)?.fullscreen;
 function host() {
   try {
-    const w = gframe.contentWindow;
-    w.Element.prototype.requestFullscreen = function () { goFullscreen(); return Promise.resolve(); };
+    const w = gframe.contentWindow, id = frameFor;
+    w.Element.prototype.requestFullscreen = function () { if (fullFor(id) && (state.screen === 'game' || state.launching)) gameFullscreen(); return Promise.resolve(); };
   } catch (e) {}
 }
 // The game reads the controller itself (standard gamepad API, or a DualSense over WebHID) and turns presses
@@ -541,6 +545,7 @@ function launch(it) {
   const fade = $('#fade'); fade.style.background = it.fade || '#000';
   $('#launchArt').innerHTML = art(it).replace('class="art', 'class="art launch-icon');
   $('#launch').classList.add('on'); sfx.launch();
+  if (it.fullscreen) gameFullscreen();   // Play is the gesture the browser needs
   // Same-origin frame: Play's key press also activates the game's frame (for a few seconds), so once the
   // fade is black we press the game's own "any key" for the player and it opens straight into its intro.
   let started = false;
@@ -567,6 +572,7 @@ function launch(it) {
 function closeLaunch() {
   clearTimeout(launchTimer); $('#launch').classList.remove('on'); state.launching = false; document.body.classList.remove('launching');
   if (gframe && !gframe.dataset.started) { gframe.remove(); gframe = null; frameFor = null; setTimeout(dsOpen, 800); }
+  leaveGameFullscreen();
 }
 
 // Select: the focused item presses in and springs gently back, the ring tightens around it and brightens,
@@ -647,7 +653,7 @@ function show(name) {
 
 async function powerOn() {
   if (state.screen !== 'power') return;
-  initAudio(); goFullscreen();
+  initAudio();
   screens.power.classList.remove('on'); state.screen = 'setup';
   await setup.run();                                  // controller setup first (skipped when one is connected)
   if (account.needed) { state.screen = 'account'; await acct.run('setup'); }   // then sign in, create an account, or play as a guest
@@ -1161,15 +1167,30 @@ function releaseNotes(id, m = disk.installed(id) || disk.remote(id)) {
 }
 $('#powerBtn').addEventListener('click', powerOn);
 
-/* Full screen from the first key or click (browsers need a gesture). Esc is locked to Ludo where the
-   browser allows it, so it goes back instead of leaving full screen; F toggles full screen. */
+/* Full screen: Ludo runs in the window by default; F or Settings > Full Screen switches. Games and apps with
+   `fullscreen: true` in games.js take it while they run, and Ludo hands the window back when they close
+   (unless the player had full screen on already). Browsers need a gesture: Play's key or click usually counts;
+   a controller press doesn't, so the next click or key in the game tries again. Esc is locked to Ludo where
+   the browser allows it, so it goes back instead of leaving full screen. */
 function goFullscreen() {
   const d = document.documentElement;
-  if (document.fullscreenElement || !d.requestFullscreen) return;
+  if (document.fullscreenElement || !d.requestFullscreen) return Promise.resolve(false);
   const p = d.requestFullscreen({ navigationUI: 'hide' });
-  if (p && p.then) p.then(() => navigator.keyboard?.lock?.(['Escape']).catch(() => {})).catch(() => {});
+  return (p && p.then ? p : Promise.resolve()).then(() => { navigator.keyboard?.lock?.(['Escape']).catch(() => {}); return true; }).catch(() => false);
 }
-addEventListener('pointerdown', () => { if (state.screen === 'home') goFullscreen(); });
+let fsGame = null;   // { auto: Ludo went full screen for this game, retry: still waiting for a gesture }
+function gameFullscreen() {
+  if (document.fullscreenElement) { if (!fsGame) fsGame = { auto: false }; return; }
+  if (!fsGame || !fsGame.retry) fsGame = { auto: true, retry: true };
+  goFullscreen().then((ok) => { if (ok && fsGame) fsGame.retry = false; });
+}
+function leaveGameFullscreen() {
+  const g = fsGame; fsGame = null;
+  if (g && g.auto && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+}
+// the player left full screen themselves (Esc held, F, the browser's own control): don't pull them back in
+addEventListener('fullscreenchange', () => { if (fsGame && !document.fullscreenElement && !fsGame.retry) fsGame = { auto: false }; });
+const fsRetry = () => { if (fsGame?.retry && state.screen === 'game') goFullscreen().then((ok) => { if (ok && fsGame) fsGame.retry = false; }); };
 
 /* ---------- Keyboard ---------- */
 const ZONES = ['tabs', 'row', 'actions', 'cards'];
@@ -1451,6 +1472,7 @@ function closeGame() {
   playtime.stop();
   if (quick.open) { hideQuick(); haptic(false); }
   if (document.fullscreenElement === gframe) goFullscreen();
+  leaveGameFullscreen();
   sfx.close();
   const f = $('#fade'); f.style.background = '#000'; f.classList.add('on');
   setTimeout(() => {

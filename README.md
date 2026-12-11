@@ -20,7 +20,7 @@ Ludo installs itself on the first visit and every game is downloaded from the St
 - Each game's own deploy publishes its `ludo.json` (The Vela Keys: `Red-Light-Riviera/.github/scripts/ludo_manifest.py`).
 
 ## Controls
-Keyboard: arrows move, Enter selects, Esc goes back, F fullscreen, M toggles sound.
+Keyboard: arrows move, Enter selects, Esc goes back, F full screen (Ludo starts windowed; games marked `fullscreen` take it while they run), M toggles sound.
 Mouse: moving it swaps the selector for a pointer UI (hover, back button, wheel, right click = back); any key or pad press brings the selector back.
 Controller (any standard pad): D-pad or left stick moves (hold to repeat), A / Cross selects, B / Circle goes back, LB / RB switches tabs, Start powers on.
 Power on: Enter, click, or A / Cross. With no controller connected, a setup screen walks you through connecting one (Skip with Esc); an unpaired DualSense gets a walk-through for its light bar, haptics and adaptive triggers (WebHID, Chrome/Edge).
