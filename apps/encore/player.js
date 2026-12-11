@@ -173,7 +173,7 @@ export class EncorePlayer {
     this._unlockBound = true;
     try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
     const tap = () => this.unlock();
-    for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) window.addEventListener(ev, tap, { capture: true, passive: true });
+    for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) window.addEventListener(ev, tap, { capture: true, passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible' && this.playing) this._wake();
     });
@@ -181,6 +181,7 @@ export class EncorePlayer {
 
   unlock() {
     const ctx = this._makeContext();
+    this._blessKeep();
     if (ctx.state === 'running' && this._primed) return;
     this._wake();
     try {
@@ -194,9 +195,21 @@ export class EncorePlayer {
   }
 
   // Silent-switch workaround for iOS before 17 (no navigator.audioSession), and inside Ludo's frame. Only on iOS.
+  _keepNeeded() { return IOS && !(navigator.audioSession && window.parent === window); }
+
+  /* iOS only lets a media element start outside a tap once it has played inside one. In Ludo, songs often start
+     with no tap in Encore (a search finishing, the quick menu closing, Ludo starting the app), so the first real
+     tap blesses the keep-alive: play and pause it at once. Every later play() is allowed, tap or not. */
+  _blessKeep() {
+    if (this._blessed || !this._keepNeeded()) return;
+    this._blessed = true;
+    this._mediaKeepAlive(true);
+    if (!this.playing) this._keep.pause();
+  }
+
   _mediaKeepAlive(on) {
     // iOS 17+ has audioSession, but inside Ludo's frame the top page's session may win: keep the fallback there too.
-    if (!IOS || (navigator.audioSession && window.parent === window)) return;
+    if (!this._keepNeeded()) return;
     if (!this._keep) {
       if (!on) return;
       const a = document.createElement('audio');

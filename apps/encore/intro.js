@@ -5,7 +5,8 @@
    Plays once when Encore opens, before the loading screen, with no prompt. Nothing loads while it plays:
    startup work and the loader wait for `played` (index.html, loader.js).
    Inside Ludo it starts only once Ludo has finished launching and shows the app: Ludo clicks #gate at that moment
-   (the same hand-off games use), which also counts as the player's press, so it plays with sound.
+   (the same hand-off games use). Desktop browsers count that as the player's press and play it with sound; iOS
+   doesn't, so there it plays muted until the first tap (soundOnTap below).
    Outside Ludo it starts straight away. Ludo's quick menu pauses it (ludo-pause / ludo-resume from src/bridge.js).
    webm (VP9/Opus) first, mp4 (H.264/AAC) fallback, 1080p. */
 const v = document.querySelector('#intro');
@@ -33,7 +34,29 @@ export const played = new Promise((resolve) => {
   // never hold the app hostage if playback stalls: allow what's left of the picture plus a margin
   const arm = () => { clearTimeout(guard); guard = setTimeout(() => { end(); remove(); }, Math.max(0, TAIL - v.currentTime) * 1000 + 5000); };
   shown.then(() => {
-    v.play().catch(() => { v.muted = true; return v.play(); }).catch(() => { end(); remove(); });   // no autoplay with sound: play muted
+    v.play().catch(() => { v.muted = true; soundOnTap(); return v.play(); }).catch(() => { end(); remove(); });   // no autoplay with sound: play muted
     arm();
   });
+  /* iPhone and iPad: Ludo's press of #gate comes from Ludo's page a second or two after the player's tap, so iOS
+     doesn't count it as a tap in Encore and refuses sound. The picture plays muted with a small "Tap for sound";
+     the first tap or key in Encore turns the sound on from where the picture is. */
+  const soundOnTap = () => {
+    if (gone || !v.muted) return;
+    const pill = Object.assign(document.createElement('button'), { className: 'intro-sound', type: 'button', textContent: 'Tap for sound' });
+    document.body.append(pill);
+    const evs = ['touchend', 'pointerup', 'click', 'keydown'];
+    const drop = () => {
+      evs.forEach((t) => removeEventListener(t, on, true));
+      pill.classList.add('gone'); setTimeout(() => pill.remove(), 400);
+    };
+    const on = () => {
+      drop();
+      if (gone || v.ended) return;
+      v.muted = false;
+      v.play().catch(() => { v.muted = true; });
+    };
+    evs.forEach((t) => addEventListener(t, on, { capture: true, passive: true }));
+    // once the picture is done, the offer goes (unmuting outside a tap would only stop the video)
+    played.then(drop);
+  };
 });

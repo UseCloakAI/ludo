@@ -25,11 +25,12 @@ def svg(vb, body, title='Encore'):
     return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{vb}" role="img" aria-label="{title}">{body}</svg>\n'
 
 
-def tile(bg=STAGE, fill=IVORY, head=LIMELIGHT):
-    # same tile as Ludo's mark.svg: 100 grid, rx 22, glyph at 0.7, centred on its visual box
+def tile(bg=STAGE, fill=IVORY, head=LIMELIGHT, rx=22):
+    # same tile as Ludo's mark.svg: 100 grid, rx 22, glyph at 0.7, centred on its visual box.
+    # rx=0 for Ludo's own thumbnails: the tile rounds and clips them, so a radius of their own shows as a second corner.
     x0, y0, x1, y1 = EXTENT
     s = 0.7; tx = 50 - s * (x0 + x1) / 2; ty = 50 - s * (y0 + y1) / 2
-    return svg('0 0 100 100', f'<rect width="100" height="100" rx="22" fill="{bg}"/><g transform="translate({tx:.2f} {ty:.2f}) scale({s})">{glyph_g(fill, head)}</g>')
+    return svg('0 0 100 100', f'<rect width="100" height="100"{f' rx="{rx}"' if rx else ''} fill="{bg}"/><g transform="translate({tx:.2f} {ty:.2f}) scale({s})">{glyph_g(fill, head)}</g>')
 
 
 def lockup(fill=IVORY, head=LIMELIGHT):
@@ -73,9 +74,8 @@ def main():
     for n, s in files.items():
         open(os.path.join(OUT, n), 'w').write(s)
     os.makedirs(STORE, exist_ok=True)
-    open(os.path.join(STORE, 'icon.svg'), 'w').write(files['icon.svg'])
-    open(os.path.join(STORE, 'wordmark.svg'), 'w').write(files['lockup.svg'])
-    print('wrote', ', '.join(files), '+ games/encore/icon.svg, wordmark.svg')
+    open(os.path.join(STORE, 'icon.svg'), 'w').write(tile(rx=0))
+    print('wrote', ', '.join(files), '+ games/encore/icon.svg (square: Ludo rounds it)')
 
 
 if __name__ == '__main__':

@@ -12,6 +12,51 @@ import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 
 const STATUS_MIN_HOLD_MS = 650;
+
+/* Phone notch and home bar. Inside Ludo's frame iOS reports no safe area (only the top page gets one), so the
+   insets are measured on Ludo's page and passed in as --safe-*, less however far the frame already sits from
+   each edge. Standalone Encore uses env() straight from app.css. */
+function syncSafeArea() {
+  if (window.parent === window) return;
+  try {
+    const pd = window.parent.document, fr = window.frameElement;
+    const probe = pd.createElement('div');
+    probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none;' +
+      'padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px)';
+    pd.body.append(probe);
+    const cs = window.parent.getComputedStyle(probe);
+    const r = fr ? fr.getBoundingClientRect() : { top: 0, left: 0, right: window.parent.innerWidth, bottom: window.parent.innerHeight };
+    const W = window.parent.innerWidth, H = window.parent.innerHeight;
+    const px = (v) => Math.max(0, Math.round(v)) + 'px';
+    const root = document.documentElement.style;
+    root.setProperty('--safe-t', px(parseFloat(cs.paddingTop) - r.top));
+    root.setProperty('--safe-r', px(parseFloat(cs.paddingRight) - (W - r.right)));
+    root.setProperty('--safe-b', px(parseFloat(cs.paddingBottom) - (H - r.bottom)));
+    root.setProperty('--safe-l', px(parseFloat(cs.paddingLeft) - r.left));
+    probe.remove();
+  } catch {}
+}
+syncSafeArea();
+addEventListener('resize', syncSafeArea);
+addEventListener('orientationchange', () => setTimeout(syncSafeArea, 250));
+
+/* The search service reports its work in studio terms (stems, multitracks, splitting). The status line talks about
+   finding and playing the song instead, so those lines get a plain version by stage. */
+const STAGE_TEXT = {
+  search: 'Finding your song',
+  pull: 'Getting the audio',
+  prep: 'Picking the best version',
+  split: 'Getting it ready to play',
+  retry: 'Checking a few more places',
+  finish: 'Almost ready',
+};
+const STUDIO_WORDS = /stem|multi-?track|isolat|split|separat|demucs|pulling/i;
+function friendlyStatus(ev) {
+  const t = String(ev.text || '');
+  if (ev.stage === 'search' && /^Searching for /.test(t)) return t.replace(/^Searching for /, 'Finding ');
+  if (STUDIO_WORDS.test(t)) return STAGE_TEXT[ev.stage] || 'Getting your song ready';
+  return t;
+}
 const RATES = [0.75, 1.0, 1.25];
 
 const FAMILY_COLORS = {
@@ -247,7 +292,7 @@ const player = new EncorePlayer({
     const ui = stemRows.get(stemId);
     if (!ui) return;
     if (status === 'loading') ui.statusEl.textContent = 'Loading…';
-    else if (status === 'splitting') ui.statusEl.textContent = 'Splitting…';
+    else if (status === 'splitting') ui.statusEl.textContent = 'Getting ready…';
     else if (status === 'ready') ui.statusEl.textContent = ui.readyLabel;
     else if (status === 'error') ui.statusEl.textContent = 'Unavailable';
     else if (status === 'fallback') ui.statusEl.textContent = 'Synth';
@@ -458,7 +503,7 @@ async function runSongSearch(rawQuery) {
           setPullProgress(ev.done || 0, ev.total);
         }
         if (ev.text) {
-          pullStatus.push(ev.text, { problem: Boolean(ev.problem) });
+          pullStatus.push(friendlyStatus(ev), { problem: Boolean(ev.problem) });
         }
       },
     });
@@ -502,7 +547,7 @@ async function runSongSearch(rawQuery) {
     currentAbort = null;
     isPulling = false;
     setPullProgress(0, 0);
-    pullStatus.push(err.message || 'Something went wrong pulling that song.', { problem: true });
+    pullStatus.push(err.message || 'Something went wrong finding that song.', { problem: true });
     setPullErrorActions(true);
   }
 }
@@ -516,7 +561,7 @@ function renderLibrary(newlyAddedId = null) {
   if (!library.length) {
     const empty = document.createElement('div');
     empty.className = 'song-list-empty';
-    empty.textContent = isPulling ? 'Pulling your first song…' : 'Songs you pull appear here.';
+    empty.textContent = isPulling ? 'Finding your first song…' : 'Songs you play show up here.';
     el.songList.appendChild(empty);
     return;
   }

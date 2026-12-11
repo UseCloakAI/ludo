@@ -1749,3 +1749,120 @@ button, input {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ==========================================================================
+   Phones: notch, home bar and touch
+   Inside Ludo's frame iOS gives no safe area, so app.js passes Ludo's in as --safe-*; standalone uses env().
+   ========================================================================== */
+:root {
+  --st: var(--safe-t, env(safe-area-inset-top, 0px));
+  --sr: var(--safe-r, env(safe-area-inset-right, 0px));
+  --sb: var(--safe-b, env(safe-area-inset-bottom, 0px));
+  --sl: var(--safe-l, env(safe-area-inset-left, 0px));
+}
+
+@supports (height: 100dvh) {
+  html, body { height: 100dvh; }
+}
+
+/* the top bar and sidebar head clear the status bar / notch at every size */
+.stage-top {
+  height: calc(68px + var(--st));
+  padding-top: var(--st);
+  padding-right: calc(28px + var(--sr));
+}
+.sidebar-head {
+  height: calc(68px + var(--st));
+  padding-top: var(--st);
+  padding-left: calc(18px + var(--sl));
+}
+.song-list { padding-bottom: calc(18px + var(--sb)); padding-left: calc(10px + var(--sl)); }
+.stage-player { padding-bottom: calc(20px + var(--sb)); padding-right: calc(28px + var(--sr)); }
+.encore[data-mode="onboarding"] .stage {
+  padding: calc(24px + var(--st)) calc(24px + var(--sr)) calc(24px + var(--sb)) calc(24px + var(--sl));
+}
+.encore[data-mode="workspace"] .stage-top { padding-left: calc(28px + var(--sl)); }
+.encore[data-mode="workspace"] .stage-player { padding-left: calc(28px + var(--sl)); }
+@media (min-width: 861px) {
+  /* the sidebar already sits on the left edge */
+  .encore[data-mode="workspace"] .stage-top { padding-left: 28px; }
+  .encore[data-mode="workspace"] .stage-player { padding-left: 28px; }
+}
+
+/* the mouse/touch wording in the stems hint */
+.hint-touch { display: none; }
+@media (hover: none) and (pointer: coarse) {
+  .hint-mouse { display: none; }
+  .hint-touch { display: inline; }
+  /* no keyboard shortcut to show on a phone */
+  .search-kbd { display: none; }
+  /* delete stays reachable without hover */
+  .song-del { opacity: 0.7; }
+}
+
+@media (max-width: 860px) {
+  .stage-top {
+    height: calc(60px + var(--st));
+    padding: var(--st) calc(12px + var(--sr)) 0 calc(8px + var(--sl));
+    gap: 8px;
+  }
+  .encore[data-mode="workspace"] .stage-top { padding-left: calc(8px + var(--sl)); }
+  .stage-top .search-slot { flex: 1; min-width: 0; max-width: none; }
+  .stage-top-right { gap: 6px; }
+
+  .sidebar { width: min(300px, 86vw); }
+
+  /* scroll the whole player on a phone; lanes get their own room */
+  .stage-player {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    padding: 18px calc(16px + var(--sr)) calc(24px + var(--sb)) calc(16px + var(--sl));
+    gap: 16px;
+  }
+  .encore[data-mode="workspace"] .stage-player { padding-left: calc(16px + var(--sl)); }
+  .stems-section { flex: 0 0 auto; }
+  .stems-list { overflow: visible; padding-right: 0; }
+
+  .track-header { align-items: flex-start; gap: 12px; }
+  .track-tools { width: 100%; justify-content: space-between; }
+
+  .transport-bar { padding: 12px; gap: 12px; }
+  .transport-controls { width: 100%; justify-content: center; gap: 14px; }
+  .scrubber-col { width: 100%; flex: 1 1 100%; }
+
+  /* the version list opens as a sheet across the screen, not a 280px popover off the right edge */
+  .version-menu {
+    position: fixed;
+    top: calc(64px + var(--st));
+    left: calc(12px + var(--sl));
+    right: calc(12px + var(--sr));
+    width: auto;
+    max-height: calc(100% - 88px - var(--st) - var(--sb));
+    overflow-y: auto;
+  }
+
+  .pull-center { padding: 0 calc(20px + var(--sr)) var(--sb) calc(20px + var(--sl)); }
+}
+
+/* finger-sized targets (44px) and 16px text in fields, so iOS doesn't zoom in on focus */
+@media (pointer: coarse) {
+  .search-input, .search-placeholder { font-size: 16px; }
+  .search-pill { height: 48px; }
+  .icon-btn, .menu-btn { width: 44px; height: 44px; }
+  .song-del { width: 40px; height: 40px; }
+  .song-select { min-height: 48px; }
+  .transport-btn { width: 44px; height: 44px; }
+  .play-btn { width: 52px; height: 52px; }
+  .ms-btn { width: 40px; height: 34px; font-size: 0.78rem; }
+  .version-btn, .ghost-btn { height: 40px; }
+  .subtle-pill, .master-vol { height: 36px; }
+  .confirm-yes, .confirm-cancel { min-height: 36px; padding-inline: 14px; }
+  .version-opt { padding-block: 12px; }
+  .range-slider { height: 28px; }
+  .master-vol .range-slider { width: 96px; }
+  /* vertical swipes scroll the page; sideways drags still scrub */
+  .stem-lane, .scrubber-wrap { touch-action: pan-y; }
+  .stem-lane { height: 52px; }
+  button, .song-select { -webkit-tap-highlight-color: transparent; }
+}

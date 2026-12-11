@@ -33,7 +33,7 @@ const CATALOGUE = [
     blurb: 'Search any song and start listening in seconds. Encore finds it, plays it, and lets you pull any part forward when you want to hear more. Keyboard, mouse and phone.',
     hue: [30, 22], url: here('apps/encore/'),
     inputs: 'Keyboard, mouse or phone only. No controllers.',
-    icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },
+    icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', fade: '#0B0A09', cards: [] },
 ];
 // Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.
 const HERE = new URL('../', import.meta.url).href;
