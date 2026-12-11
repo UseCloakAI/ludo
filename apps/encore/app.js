@@ -156,6 +156,8 @@ const el = {
   separateLabel: $('#separateLabel'),
   separateStatus: $('#separateStatus'),
   lyricsBtn: $('#lyricsBtn'),
+  stemsBtn: $('#stemsBtn'),
+  viewSwitch: $('#viewSwitch'),
   lyricsView: $('#lyricsView'),
   vizBgCanvas: $('#vizBgCanvas'),
 
@@ -1209,7 +1211,7 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
   el.resetMixBtn.hidden = true;
   const canLyrics = lyricsAllowed(song);
-  el.lyricsBtn.hidden = !canLyrics;
+  el.viewSwitch.hidden = !canLyrics;
   if (!canLyrics && lyricsOn) setLyricsOn(false);
   else if (lyricsOn) showLyricsFor(entry);
 
@@ -1491,8 +1493,7 @@ const UNTIMED_ORIGINAL = 'Untimed lyrics for the original version';
 
 function setLyricsOn(on) {
   lyricsOn = on;
-  el.lyricsBtn.setAttribute('aria-pressed', String(on));
-  el.lyricsBtn.classList.toggle('is-on', on);
+  setViewSwitch(on ? 0 : 1);
   el.lyricsView.hidden = !on;
   el.stemsSection.hidden = on;
   el.stagePlayer.classList.toggle('is-lyrics', on);
@@ -1510,6 +1511,67 @@ function setLyricsOn(on) {
     stopVizLoop();
     resizeAndDrawAllCanvases();
   }
+}
+
+/* ---------- View switch (Lyrics | Stems) ----------
+   One pill with a glass thumb. Tap a side, drag the thumb across (it follows the finger and snaps to the nearer
+   side), or use the arrow keys. --pos is 0 for Lyrics, 1 for Stems. */
+function setViewSwitch(pos) {
+  el.viewSwitch.style.setProperty('--pos', String(pos));
+  el.lyricsBtn.setAttribute('aria-checked', String(pos === 0));
+  el.stemsBtn.setAttribute('aria-checked', String(pos === 1));
+  el.lyricsBtn.tabIndex = pos === 0 ? 0 : -1;
+  el.stemsBtn.tabIndex = pos === 1 ? 0 : -1;
+}
+
+function pickView(lyricsView) {
+  if (lyricsView !== lyricsOn) setLyricsOn(lyricsView);
+  else setViewSwitch(lyricsOn ? 0 : 1);
+}
+
+function bindViewSwitch() {
+  const sw = el.viewSwitch;
+  let drag = null; // { id, x0, pos0, half, moved }
+  let swallowClick = false;
+  el.lyricsBtn.addEventListener('click', () => { if (!swallowClick) pickView(true); });
+  el.stemsBtn.addEventListener('click', () => { if (!swallowClick) pickView(false); });
+  sw.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      pickView(e.key === 'ArrowLeft');
+      (lyricsOn ? el.lyricsBtn : el.stemsBtn).focus();
+    }
+  });
+  sw.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    swallowClick = false;
+    drag = { id: e.pointerId, x0: e.clientX, pos0: lyricsOn ? 0 : 1, half: Math.max(1, sw.clientWidth / 2), moved: false };
+  });
+  sw.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x0;
+    if (!drag.moved) {
+      if (Math.abs(dx) < 5) return;
+      drag.moved = true;
+      try { sw.setPointerCapture(e.pointerId); } catch {}
+      sw.classList.add('is-dragging');
+    }
+    const pos = Math.max(0, Math.min(1, drag.pos0 + dx / drag.half));
+    sw.style.setProperty('--pos', pos.toFixed(3));
+  });
+  const end = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag;
+    drag = null;
+    if (!d.moved) return;
+    swallowClick = true;           // the click after a drag is not a tap
+    setTimeout(() => { swallowClick = false; }, 0);
+    sw.classList.remove('is-dragging');
+    const pos = Number(sw.style.getPropertyValue('--pos')) || 0;
+    pickView(e.type === 'pointercancel' ? lyricsOn : pos < 0.5);
+  };
+  sw.addEventListener('pointerup', end);
+  sw.addEventListener('pointercancel', end);
 }
 
 async function showLyricsFor(entry) {
@@ -2084,7 +2146,7 @@ function bindEvents() {
 
   el.resetMixBtn.addEventListener('click', () => player.resetMix());
   el.separateBtn.addEventListener('click', () => separateActive());
-  el.lyricsBtn.addEventListener('click', () => setLyricsOn(!lyricsOn));
+  bindViewSwitch();
 
   updateSliderFill(el.masterVolSlider);
   el.masterVolSlider.addEventListener('input', () => {

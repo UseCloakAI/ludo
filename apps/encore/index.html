@@ -124,10 +124,18 @@
         </div>
         <div class="track-tools">
           <button type="button" class="subtle-pill" id="resetMixBtn" hidden>Reset mix</button>
-          <button type="button" class="subtle-pill lyrics-pill" id="lyricsBtn" aria-pressed="false" title="Lyrics">
-            <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></svg>
-            Lyrics
-          </button>
+          <!-- Lyrics | Stems: one pill, tap a side or drag the thumb across (app.js "View switch") -->
+          <div class="view-switch" id="viewSwitch" role="radiogroup" aria-label="View" style="--pos:1">
+            <span class="view-switch-thumb" aria-hidden="true"></span>
+            <button type="button" role="radio" class="view-switch-opt" id="lyricsBtn" data-view="lyrics" aria-checked="false" tabindex="-1">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 5.5h12M4 10h12M4 14.5h7"/></svg>
+              Lyrics
+            </button>
+            <button type="button" role="radio" class="view-switch-opt" id="stemsBtn" data-view="stems" aria-checked="true">
+              <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M5 7v6M10 4v12M15 8.5v3"/></svg>
+              Stems
+            </button>
+          </div>
           <button type="button" class="subtle-pill" id="rateBtn" title="Playback speed">1×</button>
           <div class="master-vol" title="Master volume">
             <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
