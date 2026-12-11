@@ -157,7 +157,7 @@ async function splitViaReplicate(env, audioUrl, fallbackDuration, emit) {
  * Uses KV cache (`encore:split:<sha256>`) so the same track is never split twice.
  * Falls back cleanly to client-side stem splitting when no external GPU splitter is configured.
  */
-export async function splitMp3Stems(env, origin, audioMeta, emit = () => {}) {
+export async function splitMp3Stems(env, origin, audioMeta, emit = () => {}, { brain = true } = {}) {
   const cacheKey = `encore:split:v1:${audioMeta.sha256}`;
   const cached = await env.KV.get(cacheKey, 'json').catch(() => null);
   if (cached && Array.isArray(cached.stems) && cached.stems.length >= 2) {
@@ -165,7 +165,7 @@ export async function splitMp3Stems(env, origin, audioMeta, emit = () => {}) {
   }
 
   // 1) Try Cloak Brain PC (home PC running Demucs htdemucs) over Service Binding first
-  if (env.BLINKS) {
+  if (env.BLINKS && brain) {
     try {
       const obj = await blobs(env).get(`audio/${audioMeta.sha256}.mp3`);
       if (obj?.body) {
