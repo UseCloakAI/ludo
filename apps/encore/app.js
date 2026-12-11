@@ -282,8 +282,10 @@ class PullStatusDisplay {
 let library = [];
 let activeEntryId = null;
 let confirmDeleteId = null;
-let currentAbort = null;
-let isPulling = false;
+const MAX_PULLS = 3;
+let pulls = [];          // { id, query, skipStems, state: queued|pulling|stems|choose|error, text, problem, done, total, stemAsk, choices, data, abortCtl, fresh }
+let viewingPull = null;  // id of the request shown in the right pane
+let pullSeq = 0;
 let lastSearchQuery = '';
 let rateIndex = 1; // 1.0x
 let rafId = null;
@@ -422,6 +424,7 @@ function stopVizLoop() {
 /* ---------- Mode & FLIP Transitions ---------- */
 
 function setStageView(view) {
+  if (view !== 'pull') viewingPull = null;
   el.stagePull.hidden = view !== 'pull';
   el.stagePlayer.hidden = view !== 'player';
   el.stageEmpty.hidden = view !== 'empty';
@@ -509,7 +512,7 @@ function setPullProgress(done, total) {
   }
 }
 
-function setPullErrorActions(showRetry) {
+function setPullErrorActions(showRetry, p = null) {
   el.pullActions.innerHTML = '';
   el.pullActions.classList.remove('has-choices');
   if (showRetry) {
@@ -517,13 +520,7 @@ function setPullErrorActions(showRetry) {
     retryBtn.type = 'button';
     retryBtn.className = 'ghost-btn is-primary';
     retryBtn.textContent = 'Edit search';
-    retryBtn.addEventListener('click', () => {
-      el.searchInput.value = lastSearchQuery;
-      syncSearchPillState();
-      el.searchInput.focus();
-      el.searchInput.select();
-      caret.sync(true);
-    });
+    retryBtn.addEventListener('click', () => editSearch(p));
     el.pullActions.appendChild(retryBtn);
 
     if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
@@ -532,8 +529,8 @@ function setPullErrorActions(showRetry) {
       backBtn.className = 'ghost-btn';
       backBtn.textContent = 'Back to song';
       backBtn.addEventListener('click', () => {
-        setStageView('player');
-        resizeAndDrawAllCanvases();
+        if (p) dropPull(p.id);
+        leavePullView();
       });
       el.pullActions.appendChild(backBtn);
     }
@@ -542,13 +539,13 @@ function setPullErrorActions(showRetry) {
     cancelBtn.type = 'button';
     cancelBtn.className = 'ghost-btn';
     cancelBtn.textContent = 'Cancel';
-    cancelBtn.addEventListener('click', cancelCurrentPull);
+    cancelBtn.addEventListener('click', () => (p ? cancelPull(p.id) : cancelCurrentPull()));
     el.pullActions.appendChild(cancelBtn);
   }
 }
 
 // Studio stem recordings were found while pulling: the player picks them or the song's original audio.
-function setStemChoice(onPick) {
+function setStemChoice(onPick, onCancel) {
   el.pullActions.innerHTML = '';
   el.pullActions.classList.add('has-choices');
   for (const [pick, label] of [['audio', 'Original audio'], ['studio', 'Studio stem recordings']]) {
@@ -563,12 +560,12 @@ function setStemChoice(onPick) {
   cancelBtn.type = 'button';
   cancelBtn.className = 'ghost-btn';
   cancelBtn.textContent = 'Cancel';
-  cancelBtn.addEventListener('click', cancelCurrentPull);
+  cancelBtn.addEventListener('click', onCancel);
   el.pullActions.appendChild(cancelBtn);
 }
 
 // Several releases fit the search about equally: one button per release, which searches that exact song.
-function setPullChoices(choices) {
+function setPullChoices(choices, p) {
   el.pullActions.innerHTML = '';
   el.pullActions.classList.add('has-choices');
   const time = (sec) => (sec ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : '');
@@ -583,181 +580,367 @@ function setPullChoices(choices) {
     meta.className = 'choice-meta';
     meta.textContent = [c.artist, time(c.durationSec)].filter(Boolean).join(' · ');
     btn.append(name, meta);
-    btn.addEventListener('click', () => runSongSearch(`${c.title} ${c.artist || ''}`.trim()));
+    btn.addEventListener('click', () => requestSong(`${c.title} ${c.artist || ''}`.trim(), { replace: p.id }));
     el.pullActions.appendChild(btn);
   }
   const edit = document.createElement('button');
   edit.type = 'button';
   edit.className = 'ghost-btn';
   edit.textContent = 'Edit search';
-  edit.addEventListener('click', () => {
-    el.searchInput.value = lastSearchQuery;
-    syncSearchPillState();
-    el.searchInput.focus();
-    el.searchInput.select();
-    caret.sync(true);
-  });
+  edit.addEventListener('click', () => editSearch(p));
   el.pullActions.appendChild(edit);
 }
 
-function cancelCurrentPull() {
-  if (currentAbort) {
-    currentAbort.abort();
-    currentAbort = null;
-  }
-  isPulling = false;
-  setPullProgress(0, 0);
-  if (library.length === 0) {
-    transitionToOnboarding();
-  } else if (activeEntryId) {
-    setStageView('player');
-    resizeAndDrawAllCanvases();
-  } else {
-    setStageView('empty');
-  }
+function editSearch(p) {
+  if (p) dropPull(p.id);
+  el.searchInput.value = p ? p.query : lastSearchQuery;
+  syncSearchPillState();
+  el.searchInput.focus();
+  el.searchInput.select();
+  caret.sync(true);
 }
 
-async function runSongSearch(rawQuery, { skipStems = false } = {}) {
+/* ---------- Song request queue ----------
+   Every requested song sits in the sidebar right away and can be clicked to see where it is.
+   Up to MAX_PULLS can be waiting or loading at once; they load one at a time, oldest first. */
+
+
+const loadingCount = () => pulls.filter((p) => p.state === 'queued' || p.state === 'pulling').length;
+const findPull = (id) => pulls.find((p) => p.id === id);
+
+function requestSong(rawQuery, { skipStems = false, replace = null } = {}) {
   const q = rawQuery.trim();
   if (q.length < 2) return;
-
-  if (currentAbort) {
-    currentAbort.abort();
-    currentAbort = null;
+  const wasViewing = replace && viewingPull === replace;
+  if (replace) dropPull(replace);
+  if (loadingCount() >= MAX_PULLS) {
+    noteQueueFull();
+    return;
   }
 
   lastSearchQuery = q;
-  isPulling = true;
+  const p = { id: `pull-${++pullSeq}`, query: q, skipStems, state: 'queued', text: '', problem: false, done: 0, total: 0, fresh: true };
+  const startsNow = !pulls.some((x) => x.state === 'pulling');
+  pulls.push(p);
+  p.text = startsNow ? `Looking up “${q.slice(0, 56)}”` : 'Waiting for the song ahead';
+
   el.app.classList.remove('is-sidebar-open');
   closeVersionMenu();
-
-  // Pause current playback while pulling a new track
-  if (player.playing) player.pause();
-
-  if (el.app.dataset.mode === 'onboarding') {
-    transitionToWorkspace();
-  } else {
-    setStageView('pull');
-  }
-
-  // Blur pill gently so the right-pane status commands focus cleanly
   el.searchInput.blur();
   el.searchInput.value = '';
   syncSearchPillState();
   caret.sync(true);
 
-  pullStatus.reset();
-  setPullProgress(0, 0);
-  setPullErrorActions(false);
-  pullStatus.push(`Looking up “${q.slice(0, 56)}”`, { immediate: true });
+  if (el.app.dataset.mode === 'onboarding') {
+    transitionToWorkspace();
+    showPull(p);
+  } else if (startsNow || wasViewing || (!activeEntryId && !viewingPull)) {
+    // Pause current playback while pulling a new track
+    if (player.playing) player.pause();
+    showPull(p);
+  } else {
+    renderLibrary();
+  }
+  pumpPulls();
+}
 
+// Kept for the static Cancel button in the pull pane.
+function runSongSearch(rawQuery, opts) { requestSong(rawQuery, opts); }
+function cancelCurrentPull() { if (viewingPull) cancelPull(viewingPull); }
+
+function noteQueueFull() {
+  let toast = el.app.querySelector('.queue-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.className = 'queue-toast';
+    toast.setAttribute('role', 'status');
+    el.app.appendChild(toast);
+  }
+  toast.textContent = `${MAX_PULLS} songs are already loading. Add another when one is done.`;
+  toast.classList.remove('is-on');
+  void toast.offsetWidth;
+  toast.classList.add('is-on');
+  clearTimeout(noteQueueFull.t);
+  noteQueueFull.t = setTimeout(() => toast.classList.remove('is-on'), 2600);
+}
+
+function showPull(p) {
+  if (el.app.dataset.mode !== 'onboarding') setStageView('pull');
+  viewingPull = p.id;
+  pullStatus.reset();
+  if (p.text) pullStatus.push(p.text, { problem: p.problem, immediate: true });
+  setPullProgress(p.done || 0, p.total || 0);
+  renderPullActions(p);
+  renderLibrary();
+}
+
+function renderPullActions(p) {
+  if (viewingPull !== p.id) return;
+  if (p.stemAsk) setStemChoice((pick) => pickStems(p, pick), () => cancelPull(p.id));
+  else if (p.state === 'choose') setPullChoices(p.choices || [], p);
+  else setPullErrorActions(p.state === 'error', p);
+}
+
+// Back from the pull pane to the song that was open (or the next thing to show).
+function leavePullView() {
+  viewingPull = null;
+  if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
+    setStageView('player');
+    resizeAndDrawAllCanvases();
+  } else if (pulls.length) {
+    showPull(pulls[0]);
+    return;
+  } else if (library.length === 0) {
+    transitionToOnboarding();
+  } else {
+    setStageView('empty');
+  }
+  renderLibrary();
+}
+
+// Take a request off the list without changing what's on screen.
+function dropPull(id) {
+  const p = findPull(id);
+  if (!p) return;
+  if (p.abortCtl) { p.abortCtl.abort(); p.abortCtl = null; }
+  pulls = pulls.filter((x) => x !== p);
+  if (viewingPull === id) viewingPull = null;
+  renderLibrary();
+  pumpPulls();
+}
+
+function cancelPull(id) {
+  const wasViewing = viewingPull === id;
+  dropPull(id);
+  if (wasViewing) {
+    setPullProgress(0, 0);
+    leavePullView();
+  }
+}
+
+function setPullStatus(p, text, { problem = false, immediate = false } = {}) {
+  if (!text) return;
+  p.text = text;
+  p.problem = problem;
+  if (viewingPull === p.id) pullStatus.push(text, { problem, immediate });
+  updatePullRow(p);
+}
+
+function setPullDone(p, done, total) {
+  p.done = done;
+  p.total = total;
+  if (viewingPull === p.id) setPullProgress(done, total);
+  updatePullRow(p);
+}
+
+function pumpPulls() {
+  if (pulls.some((p) => p.state === 'pulling')) return;
+  const next = pulls.find((p) => p.state === 'queued');
+  if (next) runPull(next);
+}
+
+function pickStems(p, pick) {
+  if (!findPull(p.id)) return;
+  p.stemAsk = false;
+  if (pick === 'audio') {
+    // Start again for the song's original audio, ahead of anything else waiting.
+    if (p.abortCtl) { p.abortCtl.abort(); p.abortCtl = null; }
+    p.skipStems = true;
+    p.state = 'queued';
+    p.data = null;
+    pulls = [p, ...pulls.filter((x) => x !== p)];
+    setPullDone(p, 0, 0);
+    setPullStatus(p, 'Getting the original audio', { immediate: true });
+    renderPullActions(p);
+    renderLibrary();
+    pumpPulls();
+  } else if (p.state === 'stems') {
+    finishPull(p, p.data);
+  } else {
+    renderPullActions(p);
+    updatePullRow(p);
+  }
+}
+
+async function runPull(p) {
+  const q = p.query;
+  p.state = 'pulling';
+  p.stemAsked = false;
+  p.problem = false;
   const abort = new AbortController();
-  currentAbort = abort;
+  p.abortCtl = abort;
+  const current = () => p.abortCtl === abort && pulls.includes(p);
+
+  if (viewingPull === p.id) pullStatus.reset();
+  setPullDone(p, 0, 0);
+  renderPullActions(p);
+  setPullStatus(p, p.skipStems && p.text === 'Getting the original audio' ? p.text : `Looking up “${q.slice(0, 56)}”`, { immediate: true });
 
   // Never spin forever: give up once the search runs past SEARCH_MAX_MS.
   let timedOut = false;
   const cap = setTimeout(() => { timedOut = true; abort.abort(); }, SEARCH_MAX_MS);
-  const stopTimers = () => clearTimeout(cap);
-
-  // Studio stem recordings found: ask now, while the song is pulled, whether to play those or the original audio.
-  let stemPick = null;
-  const askStems = () => {
-    let resolve;
-    stemPick = { done: false, promise: new Promise((r) => { resolve = r; }) };
-    abort.signal.addEventListener('abort', () => resolve('cancel'), { once: true });
-    pullStatus.push('Studio stem recordings found. Original audio or studio stems?');
-    setStemChoice((pick) => {
-      stemPick.done = true;
-      resolve(pick);
-      if (pick === 'audio') runSongSearch(q, { skipStems: true });   // aborts this search and starts the original's
-      else setPullErrorActions(false);
-    });
-  };
 
   try {
     const data = await searchSongs(q, {
       limit: 5,
       signal: abort.signal,
-      skipStems,
+      skipStems: p.skipStems,
       onStatus(ev) {
-        if (abort.signal.aborted) return;
-        if (!skipStems && !stemPick && ev.canSkip && ev.packs) askStems();
+        if (!current()) return;
+        // Studio stem recordings found: ask now, while the song is pulled, whether to play those or the original audio.
+        if (!p.skipStems && !p.stemAsked && ev.canSkip && ev.packs) {
+          p.stemAsked = true;
+          p.stemAsk = true;
+          setPullStatus(p, 'Studio stem recordings found. Original audio or studio stems?');
+          renderPullActions(p);
+        }
         if (ev.stage === 'progress') {
-          setPullProgress(ev.done || 0, ev.total || 0);
+          setPullDone(p, ev.done || 0, ev.total || 0);
           return;
         }
         if (ev.stage === 'pull' && typeof ev.total === 'number') {
-          setPullProgress(ev.done || 0, ev.total);
+          setPullDone(p, ev.done || 0, ev.total);
         }
-        if (ev.text) {
-          pullStatus.push(friendlyStatus(ev), { problem: Boolean(ev.problem) });
-        }
+        if (ev.text) setPullStatus(p, friendlyStatus(ev), { problem: Boolean(ev.problem) });
       },
     });
-    stopTimers();
+    clearTimeout(cap);
+    if (!current()) return;
     if (timedOut) throw new Error('timeout');
-
-    if (abort.signal.aborted) return;
-    if (stemPick && !stemPick.done) {
-      pullStatus.push('Pick one to keep going');
-      const pick = await stemPick.promise;
-      if (pick === 'audio' || abort.signal.aborted) return;
-    }
-    currentAbort = null;
-    isPulling = false;
+    p.abortCtl = null;
 
     const results = Array.isArray(data?.results) ? data.results : [];
     if (!results.length && Array.isArray(data?.choices) && data.choices.length) {
-      setPullProgress(0, 0);
-      pullStatus.push('A few songs match that. Which one do you mean?');
-      setPullChoices(data.choices);
+      p.state = 'choose';
+      p.choices = data.choices;
+      setPullDone(p, 0, 0);
+      setPullStatus(p, 'A few songs match that. Which one do you mean?');
+      renderPullActions(p);
+      pumpPulls();
       return;
     }
     if (!results.length) {
-      setPullProgress(0, 0);
+      p.state = 'error';
+      setPullDone(p, 0, 0);
       const title = data?.target?.title || q;
-      pullStatus.push(`Couldn’t find “${title}”. Try adding the artist.`, { problem: true });
-      setPullErrorActions(true);
+      setPullStatus(p, `Couldn’t find “${title}”. Try adding the artist.`, { problem: true });
+      renderPullActions(p);
+      pumpPulls();
       return;
     }
-
-    setPullProgress(1, 1);
-    pullStatus.push(data.cached ? 'Found it' : 'Ready');
-    await pullStatus.waitTail(data.cached ? 420 : 480);
-    if (abort.signal.aborted) return;
-
-    const best = results[0];
-    const entry = {
-      id: best.id,
-      query: q,
-      addedAt: Date.now(),
-      target: data.target || { title: best.title, artist: best.artist },
-      versions: results,
-      activeIndex: 0,
-      active: best,
-    };
-
-    // Deduplicate by primary result id, placing newest at top of sidebar
-    library = [entry, ...library.filter((item) => item.id !== entry.id)];
-    saveLibrary(library);
-    renderLibrary(entry.id);
-    await selectLibraryEntry(entry.id, { reveal: true });
+    if (p.stemAsk) {
+      // Wait for the pick without holding up the next song.
+      p.state = 'stems';
+      p.data = data;
+      setPullStatus(p, 'Pick one to keep going');
+      renderPullActions(p);
+      pumpPulls();
+      return;
+    }
+    await finishPull(p, data);
   } catch (err) {
-    stopTimers();
-    if (timedOut && currentAbort === abort) {
-      currentAbort = null;
-      isPulling = false;
-      setPullProgress(0, 0);
-      pullStatus.push('This song is taking too long to get ready. Try again in a moment.', { problem: true });
-      setPullErrorActions(true);
-      return;
-    }
-    if (abort.signal.aborted || err.name === 'AbortError') return;
-    currentAbort = null;
-    isPulling = false;
-    setPullProgress(0, 0);
-    pullStatus.push(err.message || 'Something went wrong finding that song.', { problem: true });
-    setPullErrorActions(true);
+    clearTimeout(cap);
+    if (!current()) return;
+    if (!timedOut && err.name === 'AbortError') return;
+    p.abortCtl = null;
+    p.state = 'error';
+    setPullDone(p, 0, 0);
+    if (timedOut) setPullStatus(p, 'This song is taking too long to get ready. Try again in a moment.', { problem: true });
+    else setPullStatus(p, err.message || 'Something went wrong finding that song.', { problem: true });
+    renderPullActions(p);
+    pumpPulls();
+  }
+}
+
+async function finishPull(p, data) {
+  const results = data.results;
+  setPullDone(p, 1, 1);
+  setPullStatus(p, data.cached ? 'Found it' : 'Ready');
+  if (viewingPull === p.id) await pullStatus.waitTail(data.cached ? 420 : 480);
+  if (!pulls.includes(p)) return;   // cancelled meanwhile
+  pulls = pulls.filter((x) => x !== p);
+
+  const best = results[0];
+  const entry = {
+    id: best.id,
+    query: p.query,
+    addedAt: Date.now(),
+    target: data.target || { title: best.title, artist: best.artist },
+    versions: results,
+    activeIndex: 0,
+    active: best,
+  };
+
+  // Deduplicate by primary result id, placing newest at top of sidebar
+  library = [entry, ...library.filter((item) => item.id !== entry.id)];
+  saveLibrary(library);
+  const open = viewingPull === p.id || (!viewingPull && !activeEntryId);
+  if (viewingPull === p.id) viewingPull = null;
+  renderLibrary(entry.id);
+  pumpPulls();
+  if (open) await selectLibraryEntry(entry.id, { reveal: true });
+}
+
+function pullRowText(p) {
+  if (p.stemAsk) return 'Original audio or studio stems?';
+  if (p.state === 'queued') {
+    const ahead = pulls.filter((x) => x.state === 'queued' || x.state === 'pulling').indexOf(p);
+    return ahead <= 1 ? 'Up next' : `Queued · ${ahead} ahead`;
+  }
+  if (p.state === 'choose') return 'Pick which song you mean';
+  return p.text || 'Loading…';
+}
+
+function updatePullRow(p) {
+  const row = el.songList.querySelector(`.song-item[data-pull="${p.id}"]`);
+  if (!row) return;
+  row.classList.toggle('is-problem', p.state === 'error');
+  row.classList.toggle('needs-pick', !!p.stemAsk || p.state === 'choose');
+  const sub = row.querySelector('.song-sub');
+  if (sub) sub.textContent = pullRowText(p);
+  const fill = row.querySelector('.song-pull-bar i');
+  if (fill) {
+    const pct = p.state === 'pulling' && p.total > 0 ? Math.max(4, Math.min(100, (p.done / p.total) * 100)) : 0;
+    fill.style.width = `${pct.toFixed(1)}%`;
+    row.classList.toggle('has-progress', pct > 0);
+  }
+}
+
+function renderPullRows() {
+  for (const p of pulls) {
+    const row = document.createElement('div');
+    row.className = 'song-item is-pending';
+    row.setAttribute('role', 'listitem');
+    row.dataset.pull = p.id;
+    if (p.id === viewingPull) row.classList.add('is-active');
+    if (p.state === 'pulling') row.classList.add('is-loading');
+    if (p.fresh) { row.classList.add('is-entering'); p.fresh = false; }
+    row.innerHTML = `
+      <div class="song-main">
+        <button type="button" class="song-select">
+          <span class="song-title-row">
+            <span class="pull-dot" aria-hidden="true"></span>
+            <span class="song-title">${escapeHtml(p.query)}</span>
+          </span>
+          <span class="song-sub"></span>
+        </button>
+        <button type="button" class="song-del" title="Cancel" aria-label="Cancel ${escapeHtml(p.query)}">
+          <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l8 8M14 6l-8 8"/></svg>
+        </button>
+      </div>
+      <div class="song-pull-bar" aria-hidden="true"><i></i></div>
+    `;
+    row.querySelector('.song-select').addEventListener('click', () => {
+      if (confirmDeleteId) setConfirmDelete(null);
+      el.app.classList.remove('is-sidebar-open');
+      showPull(p);
+    });
+    row.querySelector('.song-del').addEventListener('click', (e) => {
+      e.stopPropagation();
+      cancelPull(p.id);
+    });
+    el.songList.appendChild(row);
+    updatePullRow(p);
   }
 }
 
@@ -766,18 +949,20 @@ async function runSongSearch(rawQuery, { skipStems = false } = {}) {
 function renderLibrary(newlyAddedId = null) {
   el.libraryCount.textContent = String(library.length);
   el.songList.innerHTML = '';
+  renderPullRows();
 
   if (!library.length) {
+    if (pulls.length) return;
     const empty = document.createElement('div');
     empty.className = 'song-list-empty';
-    empty.textContent = isPulling ? 'Finding your first song…' : 'Songs you play show up here.';
+    empty.textContent = 'Songs you play show up here.';
     el.songList.appendChild(empty);
     return;
   }
 
   for (const item of library) {
     const active = item.active;
-    const isCurrent = item.id === activeEntryId;
+    const isCurrent = item.id === activeEntryId && !viewingPull;
     const isConfirming = item.id === confirmDeleteId;
     const isPlayingThis = isCurrent && player.playing;
 
@@ -823,11 +1008,6 @@ function renderLibrary(newlyAddedId = null) {
 
     row.querySelector('.song-select').addEventListener('click', () => {
       if (confirmDeleteId) setConfirmDelete(null);
-      if (isPulling && currentAbort) {
-        currentAbort.abort();
-        currentAbort = null;
-        isPulling = false;
-      }
       el.app.classList.remove('is-sidebar-open');
       selectLibraryEntry(item.id, { reveal: true });
     });
@@ -893,7 +1073,7 @@ function deleteLibraryEntry(id, rowEl) {
     if (idx !== -1) library.splice(idx, 1);
     saveLibrary(library);
 
-    if (!library.length && !isPulling) {
+    if (!library.length && !pulls.length) {
       renderLibrary();
       transitionToOnboarding();
       return;
@@ -907,7 +1087,8 @@ function deleteLibraryEntry(id, rowEl) {
         selectLibraryEntry(next.id, { reveal: false });
       } else {
         renderLibrary();
-        if (!isPulling) setStageView('empty');
+        if (!pulls.length) setStageView('empty');
+        else if (!viewingPull) showPull(pulls[0]);
       }
     } else {
       renderLibrary();
@@ -922,6 +1103,7 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   if (!entry) return;
 
   activeEntryId = entry.id;
+  viewingPull = null;
   renderLibrary();
   closeVersionMenu();
 
