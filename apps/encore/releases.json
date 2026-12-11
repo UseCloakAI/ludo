@@ -3,7 +3,10 @@
   "unreleased": {
     "notes": [
       "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
-      "Uses much less memory on phones when splitting a song."
+      "Uses much less memory on phones when splitting a song.",
+      "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
+      "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen.",
+      "Encore is a beta in the Ludo Store for keyboard, mouse and phone."
     ]
   },
   "releases": [

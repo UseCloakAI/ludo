@@ -39,6 +39,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); 
   .loader { transition: none; }
 }
 
-/* Opening video (input notice + Powered by Cloak intro), over the loader until it ends */
+/* Opening video (notice, Encore, Powered by Cloak), over the loader until its picture ends; its sound tail plays on under the loader */
 .intro { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; background: #000; z-index: 20; transition: opacity .35s ease; }
 .intro.gone { opacity: 0; pointer-events: none; }

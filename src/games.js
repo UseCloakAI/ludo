@@ -25,12 +25,13 @@ const CATALOGUE = [
       { cap: 'Downtown', img: 'games/vela-keys/downtown.jpg' },
       { cap: 'Midtown', img: 'games/vela-keys/midtown.jpg' },
     ] },
-  { id: 'encore', kind: 'app', draft: true, title: 'Encore (Alpha)', studio: 'Cloak Studios', genre: 'Music',
-    blurb: 'Name any song. Encore finds the most accurate MIDI, matches real instrument sounds, and lets you solo, mute and mix every instrument.',
-    hue: [330, 270], url: here('apps/encore/'),
-    // No controller support on purpose: Encore is built for keyboard, mouse and phone (touch).
+  // Encore: draft, so it shows only with ?dev or on the Beta channel until it's ready for everyone. Keyboard, mouse and phone; no controllers.
+  // Brand: brand/encore/ (sheet + assets from tools/encore/).
+  { id: 'encore', kind: 'app', draft: true, title: 'Encore (Beta)', studio: 'Cloak Studios', genre: 'Music',
+    blurb: 'Search any song and start listening in seconds. Encore finds it, plays it, and lets you pull any part forward when you want to hear more. Keyboard, mouse and phone.',
+    hue: [30, 22], url: here('apps/encore/'),
     inputs: 'Keyboard, mouse or phone only. No controllers.',
-    icon: 'games/encore/icon.svg', image: 'games/encore/art.svg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },   // placeholder art
+    icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', logo: 'games/encore/wordmark.svg', fade: '#0B0A09', cards: [] },
 ];
 // Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.
 const HERE = new URL('../', import.meta.url).href;
