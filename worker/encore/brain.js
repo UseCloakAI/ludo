@@ -78,6 +78,18 @@ async function pullBrainFileToStore(env, brainSha, fileName) {
 }
 
 // The upload Brain picked runs a different length than the original recording: a cover, live take or other cut.
+// The song's name in the library: the official release when one was found, otherwise what the upload itself says,
+// never the player's typed words with the planner's guessed artist.
+function labelOf(target, video, rawQuery) {
+  if (target.official) return { title: target.title, artist: target.artist || null };
+  const channel = video.channel?.replace(/\s-\sTopic$/i, '').trim() || null;
+  const clean = String(video.title || '').replace(/\s*[([](official|lyric|audio|video|visuali[sz]er|hd|4k)[^)\]]*[)\]]/gi, '').trim();
+  const dash = clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
+  if (dash) return { title: dash[2].trim(), artist: dash[1].trim() };
+  if (clean) return { title: clean, artist: channel };
+  return { title: target.title || rawQuery, artist: target.artist || channel };
+}
+
 function wrongLength(target, sec, emit) {
   if (!target.official || !sec || Math.abs(sec - target.durationSec) <= LENGTH_SLACK) return false;
   emit('retry', 'That upload wasn’t the original recording, checking other sources');
@@ -147,8 +159,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
         id: brainSha.slice(0, 16),
         mode: 'mp3-stems',
         split: 'brain',
-        title: target.title || video.title || rawQuery,
-        artist: target.artist || video.channel?.replace(/\s-\sTopic$/i, '') || null,
+        ...labelOf(target, video, rawQuery),
         name: video.title || target.title,
         score: 0.96,
         reason: 'Pulled from YouTube and split into 4 neural stems on Cloak Brain',
@@ -176,8 +187,7 @@ export async function brainPullAndSplit(env, { rawQuery, target }, emit = () => 
     id: sourceSaved.sha256.slice(0, 16),
     mode: 'mp3-split-client',
     split: 'client',
-    title: target.title || video.title || rawQuery,
-    artist: target.artist || video.channel?.replace(/\s-\sTopic$/i, '') || null,
+    ...labelOf(target, video, rawQuery),
     name: video.title || target.title,
     score: 0.92,
     reason: 'Pulled from YouTube via Cloak Brain',

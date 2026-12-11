@@ -25,7 +25,7 @@ import { cloakRaw } from '../cloak.js';
 import { err, send, originOk } from '../http.js';
 
 const DAY = 86400;
-const VERSION = 9; // v9: official track (iTunes / MusicBrainz) picks the version; v7: multitracks first, then Cloak Brain
+const VERSION = 10; // v10: what the player typed picks the release, ties offer choices; v9: official track (iTunes / MusicBrainz) picks the version; v7: multitracks first, then Cloak Brain
 
 const norm = (q) => String(q || '').toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim().slice(0, 200);
 const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))]
@@ -177,6 +177,12 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}) {
 
   // The original release (iTunes, then MusicBrainz): exact artist, title and length steer every source below.
   const official = await officialTrack(target, q);
+  if (official?.choices) {
+    // several releases fit what they typed about equally: let the player pick instead of guessing (not cached)
+    emit('done', 'Which one do you mean?', { choices: true });
+    const { _error, urls, ...pub } = target;
+    return { version: VERSION, query: q, target: pub, ai: aiOk, choices: official.choices, results: [], cached: false };
+  }
   if (official) {
     target = { ...target, title: official.title, artist: official.artist, album: official.album,
       durationSec: official.durationSec, official: official.via };
