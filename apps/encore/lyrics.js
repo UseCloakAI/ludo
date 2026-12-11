@@ -291,7 +291,7 @@ export class LyricsView {
     this._bindScroll();
   }
 
-  message(text, busy = false) {
+  message(text, busy = false, detail = '') {
     this.lines = [];
     this.els = [];
     this.active = -2;
@@ -301,6 +301,12 @@ export class LyricsView {
     p.className = 'lyr-msg' + (busy ? ' is-busy' : '');
     p.textContent = text;
     this.track.append(p);
+    if (detail) {
+      const d = document.createElement('p');
+      d.className = 'lyr-note';
+      d.textContent = detail;
+      this.track.append(d);
+    }
   }
 
   set(timed) {

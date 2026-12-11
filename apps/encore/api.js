@@ -27,23 +27,119 @@ export function splitSong(sha256, { signal, onStatus } = {}) {
   return postStream(`${API}/api/encore/split`, { sha256, stream: true }, { signal, onStatus });
 }
 
-/** Lyrics for a song (POST /api/encore/lyrics): { found, synced, source, duration, lines: [{ t, text, words? }] }. */
-export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
-  const body = JSON.stringify({ title, artist, durationSec });
-  let last = null;
-  for (let attempt = 0; attempt < 3; attempt++) {
-    if (attempt) await new Promise((r) => setTimeout(r, 1200 * attempt));
-    try {
-      const res = await fetch(`${API}/api/encore/lyrics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal });
-      if (res.ok) return await res.json();
-      last = new Error(res.status === 429 ? 'Too many requests right now. Try again in a moment.' : `lyrics ${res.status}`);
-      if (res.status === 404 || res.status === 403) break;
-    } catch (e) {
-      if (signal?.aborted) throw e;
-      last = e;
+/* ---------- Lyrics ----------
+   1. LRCLIB straight from the browser (free, public, CORS-open): line-synced LRC when a match's length is close.
+   2. Encore's backend (/api/encore/lyrics): LRCLIB again plus web LRC pages and plain lyrics read off the web.
+      On the Beta channel it tries the beta Worker first, then this address.
+   3. LRCLIB's plain lyrics (Encore times them against the vocals).
+   Only when every one of these failed to answer does it throw; "nothing found" resolves { found: false }. */
+
+const STAMP = /\[(\d{1,2}):(\d{1,2}(?:[.:]\d{1,3})?)\]/g;
+const stampSec = (m, s) => +m * 60 + parseFloat(String(s).replace(':', '.'));
+
+export function parseLrc(text) {
+  const out = [];
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const stamps = [...raw.matchAll(STAMP)];
+    if (!stamps.length) continue;
+    let body = raw.replace(STAMP, '').trim();
+    let words;
+    if (/<\d{1,2}:\d{1,2}(?:\.\d{1,3})?>/.test(body)) {
+      words = [];
+      const re = /<(\d{1,2}):(\d{1,2}(?:\.\d{1,3})?)>\s*([^<]*)/g;
+      let m;
+      while ((m = re.exec(body))) if (m[3].trim()) words.push({ t: stampSec(m[1], m[2]), text: m[3].trim() });
+      body = words.map((w) => w.text).join(' ');
+      if (!words.length) words = undefined;
+    }
+    for (const st of stamps) out.push({ t: stampSec(st[1], st[2]), text: body, ...(words ? { words } : {}) });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out.filter((l, i) => l.text || (i > 0 && out[i - 1].text));
+}
+
+const plainLines = (text) => String(text || '').split(/\r?\n/).map((x) => x.trim())
+  .filter((x, i, a) => (x && !/^\[.*\]$/.test(x)) || (!x && a[i - 1]))
+  .map((x) => ({ t: null, text: x }));
+
+const fold = (x) => String(x || '').toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/\(.*?\)|\[.*?\]/g, ' ').replace(/\s-\s.*$/, ' ').replace(/\b(feat|ft)\.?\s.*$/, ' ')
+  .replace(/[^a-z0-9]+/g, ' ').trim();
+const firstArtist = (a) => String(a || '').split(/\s*(?:&|,|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i)[0].trim();
+
+async function lrclib(path, signal) {
+  const res = await fetch(`https://lrclib.net/api/${path}`, { signal: signal || AbortSignal.timeout(8000) });
+  if (res.status === 404) return null;
+  if (!res.ok) throw new Error(`LRCLIB ${res.status}`);
+  return res.json();
+}
+
+async function fromLrclib({ title, artist, durationSec }) {
+  const name = fold(title) || String(title).trim();
+  const who = firstArtist(artist);
+  const q = new URLSearchParams({ track_name: name, ...(who ? { artist_name: who } : {}) });
+  let list = [];
+  if (durationSec) {
+    const hit = await lrclib(`get?${q}&duration=${Math.round(durationSec)}`).catch(() => null);
+    if (hit) list.push(hit);
+  }
+  if (!list.some((x) => x.syncedLyrics)) {
+    const found = await lrclib(`search?${q}`);
+    if (Array.isArray(found)) list = list.concat(found);
+    if (!list.length) {
+      const loose = await lrclib(`search?${new URLSearchParams({ q: `${name} ${who}`.trim() })}`).catch(() => []);
+      if (Array.isArray(loose)) list = loose;
     }
   }
-  throw last || new Error('Couldn’t reach Encore.');
+  const wantArtist = fold(who).split(' ')[0];
+  const pool = list.filter((x) => !x.instrumental && fold(x.trackName).includes(name)
+    && (!wantArtist || fold(x.artistName).includes(wantArtist)));
+  if (!pool.length) return { found: false };
+  const off = (x) => (durationSec && x.duration ? Math.abs(x.duration - durationSec) : 0);
+  const synced = pool.filter((x) => x.syncedLyrics).sort((a, b) => off(a) - off(b))[0];
+  // a different cut (remix, live, radio edit) has other timings: only trust synced lyrics of about the same length
+  if (synced && off(synced) <= 10) {
+    return { found: true, synced: true, source: 'LRCLIB', duration: synced.duration || null, lines: parseLrc(synced.syncedLyrics) };
+  }
+  const plain = pool.find((x) => x.plainLyrics) || synced;
+  if (!plain) return { found: false };
+  return { found: true, synced: false, source: 'LRCLIB', duration: null, lines: plainLines(plain.plainLyrics || String(plain.syncedLyrics || '').replace(STAMP, '')) };
+}
+
+async function fromBackend(payload, signal) {
+  const body = JSON.stringify(payload);
+  const bases = API ? [API, ''] : [''];
+  let last = null;
+  for (const base of bases) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt) await new Promise((r) => setTimeout(r, 1200));
+      try {
+        const res = await fetch(`${base}/api/encore/lyrics`, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal });
+        if (res.ok) return await res.json();
+        last = new Error(`Encore lyrics ${res.status}${base ? ' (beta)' : ''}`);
+        if (res.status === 404 || res.status === 403) break;
+      } catch (e) {
+        if (signal?.aborted) throw e;
+        last = new Error(`Encore lyrics unreachable${base ? ' (beta)' : ''}: ${e.message}`);
+      }
+    }
+  }
+  throw last || new Error('Encore lyrics unreachable');
+}
+
+/** Lyrics for a song: { found, synced, source, duration, lines: [{ t, text, words? }] }. */
+export async function fetchLyrics({ title, artist, durationSec }, { signal } = {}) {
+  const errors = [];
+  const direct = await fromLrclib({ title, artist, durationSec }).catch((e) => { errors.push(`LRCLIB: ${e.message}`); return null; });
+  if (direct?.found && direct.synced) return direct;
+  const server = await fromBackend({ title, artist, durationSec }, signal).catch((e) => { errors.push(e.message); return null; });
+  if (server?.found && (server.synced || !direct?.found)) return server;
+  if (direct?.found) return direct;
+  if (server || direct) return { found: false };
+  console.warn('[encore] lyrics failed:', errors.join(' | '));
+  const err = new Error('Couldn’t reach the lyrics services.');
+  err.detail = errors.join(' · ');
+  throw err;
 }
 
 async function postStream(url, body, { signal, onStatus } = {}) {
