@@ -402,6 +402,8 @@ export class LyricsView {
     s.setProperty('--lyr-rb', textRb.toFixed(3));
     this.stage.dataset.radialText = textRb > 0.01 ? '1' : '0';
 
+    this.stage.dataset.bg = this.config.bgStyle;
+    this.root.dataset.bg = this.config.bgStyle;
     this.stage.dataset.layout = this.config.layout;
     this.stage.dataset.granularity = this.config.granularity;
     this.stage.dataset.advance = this.config.advanceMode;

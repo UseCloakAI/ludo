@@ -52,6 +52,8 @@ export const BG_STYLES = [
   { id: 'wave', label: 'Silk Ribbon', desc: 'Separate bass, vocal & treble ribbons' },
   { id: 'rings', label: 'Sonic Ripples', desc: 'Kick rings, vocal core glow & hi-hat shimmer' },
   { id: 'mesh', label: 'Aurora Veil', desc: 'Three band-driven vertical light curtains' },
+  { id: 'christmas', label: 'Christmas', desc: '35mm winter hearth, fairy-light bokeh & parallax snowfall' },
+  { id: 'halloween', label: 'Halloween', desc: '16mm horror mist, crimson dread pulse & drifting ash' },
   { id: 'solid', label: 'Solid Color', desc: 'Clean studio backdrop' },
 ];
 
@@ -81,6 +83,7 @@ export const FONT_OPTIONS = [
   { id: 'inter', label: 'Inter', stack: "'Inter', system-ui, sans-serif", weight: 700, google: 'Inter:wght@500;700;800' },
   { id: 'georgia', label: 'Georgia', stack: "Georgia, 'Times New Roman', serif", weight: 700 },
   { id: 'playfair', label: 'Playfair Display', stack: "'Playfair Display', Georgia, serif", weight: 700, google: 'Playfair+Display:wght@600;700;800' },
+  { id: 'cinzel', label: 'Cinzel', stack: "'Cinzel', Georgia, serif", weight: 600, google: 'Cinzel:wght@500;600;700' },
   { id: 'syne', label: 'Syne', stack: "'Syne', sans-serif", weight: 700, google: 'Syne:wght@600;700;800' },
   { id: 'bebas', label: 'Bebas Neue', stack: "'Bebas Neue', Impact, sans-serif", weight: 400, google: 'Bebas+Neue' },
   { id: 'jetbrains', label: 'JetBrains Mono', stack: "'JetBrains Mono', ui-monospace, monospace", weight: 600, google: 'JetBrains+Mono:wght@500;700' },
@@ -96,6 +99,8 @@ export const COLOR_PALETTES = [
   { id: 'mono', label: 'Obsidian', colors: ['#5C5750', '#35322E', '#8A8378', '#0A0908'] },
   { id: 'cobalt', label: 'Electric Blue', colors: ['#2266D9', '#00A3C4', '#4B32B3', '#070E1C'] },
   { id: 'rose', label: 'Dusty Rose', colors: ['#C46B84', '#7C4B76', '#D49A7A', '#160D12'] },
+  { id: 'christmas', label: 'Winter Hearth', colors: ['#7E232E', '#D99B52', '#DFD5C3', '#08110E'] },
+  { id: 'halloween', label: '16mm Horror', colors: ['#8F1922', '#7D633A', '#B8B1A6', '#070506'] },
 ];
 
 export const TEXT_COLOR_SWATCHES = [
@@ -113,9 +118,32 @@ export const QUICK_PRESETS = [
     label: 'Apple Music',
     patch: {
       bgStyle: 'orbs', colorMode: 'album', bgMotion: 1.0, bgReactivity: 0.85, bgDim: 0.24, bgNoise: 0.28,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'list', granularity: 'word', transition: 'fade', align: 'left',
       font: 'space-grotesk', stretch: 1.0, fontSize: 1.0, letterSpacing: 0, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.28,
       shadowOpacity: 0.42, shadowBlur: 16, shadowX: 0, shadowY: 4, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
+    },
+  },
+  {
+    id: 'christmas',
+    label: 'Christmas',
+    patch: {
+      bgStyle: 'christmas', colorMode: 'preset', colorPreset: 'christmas', bgMotion: 0.9, bgReactivity: 0.85, bgDim: 0.16, bgNoise: 0.26,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.35,
+      layout: 'list', granularity: 'word', transition: 'fade', align: 'center',
+      font: 'playfair', stretch: 1.0, fontSize: 1.04, letterSpacing: 0.01, textCase: 'normal', textColor: '#F7EFE2', textGlow: 0.40,
+      shadowOpacity: 0.56, shadowBlur: 18, shadowX: 0, shadowY: 4, shadowColor: '#0A0806', strokeWidth: 0, strokeColor: '#0B0A09',
+    },
+  },
+  {
+    id: 'halloween',
+    label: 'Halloween',
+    patch: {
+      bgStyle: 'halloween', colorMode: 'preset', colorPreset: 'halloween', bgMotion: 0.95, bgReactivity: 1.05, bgDim: 0.18, bgNoise: 0.54,
+      radialBlurTarget: 'both', radialBlurIntensity: 0.28,
+      layout: 'list', granularity: 'word', transition: 'blur', align: 'center',
+      font: 'cinzel', stretch: 0.94, fontSize: 1.02, letterSpacing: 0.07, textCase: 'upper', textColor: '#E8DFD2', textGlow: 0.16,
+      shadowOpacity: 0.82, shadowBlur: 22, shadowX: 0, shadowY: 6, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#120506',
     },
   },
   {
@@ -123,6 +151,7 @@ export const QUICK_PRESETS = [
     label: 'Spectrogram',
     patch: {
       bgStyle: 'spectrogram', colorMode: 'album', bgMotion: 1.0, bgReactivity: 1.1, bgDim: 0.22, bgNoise: 0.24,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'list', granularity: 'word', transition: 'fade', align: 'left',
       font: 'space-grotesk', stretch: 1.0, fontSize: 1.0, letterSpacing: 0, textCase: 'normal', textColor: '#FFFFFF', textGlow: 0.34,
       shadowOpacity: 0.55, shadowBlur: 18, shadowX: 0, shadowY: 4, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
@@ -133,6 +162,7 @@ export const QUICK_PRESETS = [
     label: 'Kinetic Poster',
     patch: {
       bgStyle: 'gradient', colorMode: 'album', bgMotion: 1.15, bgReactivity: 0.95, bgDim: 0.26, bgNoise: 0.42,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'scattered', granularity: 'word', transition: 'slide-up', align: 'center',
       font: 'bebas', stretch: 0.72, fontSize: 1.24, letterSpacing: 0.04, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.16,
       shadowOpacity: 0.65, shadowBlur: 0, shadowX: 5, shadowY: 6, shadowColor: '#000000', strokeWidth: 1.5, strokeColor: '#0A0908',
@@ -143,6 +173,7 @@ export const QUICK_PRESETS = [
     label: 'Spectrum',
     patch: {
       bgStyle: 'bars', colorMode: 'album', bgMotion: 1.1, bgReactivity: 1.25, bgDim: 0.30, bgNoise: 0.12,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'spotlight', granularity: 'word', transition: 'cut', align: 'center',
       font: 'arial', stretch: 1.65, fontSize: 1.12, letterSpacing: -0.02, textCase: 'upper', textColor: '#FFFFFF', textGlow: 0.42,
       shadowOpacity: 0.5, shadowBlur: 20, shadowX: 0, shadowY: 6, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
@@ -153,6 +184,7 @@ export const QUICK_PRESETS = [
     label: 'Falling',
     patch: {
       bgStyle: 'aura', colorMode: 'album', bgMotion: 0.85, bgReactivity: 0.7, bgDim: 0.34, bgNoise: 0.34,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'falling', granularity: 'word', transition: 'blur', align: 'center',
       font: 'playfair', stretch: 1.0, fontSize: 1.05, letterSpacing: 0.01, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.35,
       shadowOpacity: 0.48, shadowBlur: 18, shadowX: 0, shadowY: 5, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',
@@ -163,6 +195,7 @@ export const QUICK_PRESETS = [
     label: 'Editorial',
     patch: {
       bgStyle: 'solid', colorMode: 'preset', colorPreset: 'mono', bgMotion: 0.5, bgReactivity: 0.0, bgDim: 0.15, bgNoise: 0.30,
+      radialBlurTarget: 'off', radialBlurIntensity: 0.45,
       layout: 'list', granularity: 'line', transition: 'fade', align: 'left',
       font: 'georgia', stretch: 1.0, fontSize: 0.98, letterSpacing: 0, textCase: 'normal', textColor: '#F2EDE4', textGlow: 0.0,
       shadowOpacity: 0, shadowBlur: 0, shadowX: 0, shadowY: 0, shadowColor: '#000000', strokeWidth: 0, strokeColor: '#0B0A09',

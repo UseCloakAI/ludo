@@ -99,6 +99,14 @@ export class VisualizerBackground {
     this._radialCanvas = null;
     this._radialCtx = null;
 
+    // Seasonal cinema particle pools (lazy-initialized)
+    this._snow = null;
+    this._bokeh = null;
+    this._embers = null;
+    this._scratchAt = 0;
+    this._scratchX = 0.5;
+    this._scratchAlpha = 0;
+
     this.reduce = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
   }
 
@@ -236,6 +244,8 @@ export class VisualizerBackground {
     else if (style === 'wave') this._drawWave(ctx, W, H, audio, playing);
     else if (style === 'rings') this._drawRings(ctx, W, H, ts, dt);
     else if (style === 'mesh') this._drawAurora(ctx, W, H);
+    else if (style === 'christmas') this._drawChristmas(ctx, W, H, dt);
+    else if (style === 'halloween') this._drawHalloween(ctx, W, H, ts, dt);
     else this._drawSolid(ctx, W, H);
 
     // Multi-tap optical radial zoom blur (radiates outward from center, keeping focal core clean)
@@ -767,7 +777,249 @@ export class VisualizerBackground {
     ctx.restore();
   }
 
-  /* ---------- 9. Solid Color ---------- */
+  /* ---------- 9. Christmas — 35mm Winter Hearth, Optical Bokeh & Parallax Snow ---------- */
+  _ensureChristmasParticles() {
+    if (this._snow && this._bokeh) return;
+    // 70 snow particles across 3 optical depth layers
+    this._snow = Array.from({ length: 70 }, (_, i) => {
+      const layer = i < 38 ? 0 : i < 60 ? 1 : 2; // 0: distant fine, 1: mid crisp, 2: foreground soft bokeh
+      return {
+        x: Math.random(),
+        y: Math.random(),
+        r: layer === 0 ? 0.9 + Math.random() * 0.9 : layer === 1 ? 1.8 + Math.random() * 1.4 : 3.6 + Math.random() * 2.8,
+        vy: layer === 0 ? 0.018 + Math.random() * 0.014 : layer === 1 ? 0.032 + Math.random() * 0.022 : 0.052 + Math.random() * 0.028,
+        sway: 0.4 + Math.random() * 0.9,
+        ph: Math.random() * Math.PI * 2,
+        a: layer === 0 ? 0.24 + Math.random() * 0.22 : layer === 1 ? 0.36 + Math.random() * 0.26 : 0.16 + Math.random() * 0.14,
+        layer,
+      };
+    });
+    // 16 out-of-focus anamorphic fairy-light bokeh discs
+    this._bokeh = Array.from({ length: 16 }, (_, i) => ({
+      x: 0.06 + ((i * 0.6180339) % 1) * 0.88,
+      y: 0.08 + (((i * 0.381966) + 0.17) % 1) * 0.82,
+      r: 0.045 + (i % 5) * 0.022,
+      kind: i % 3, // 0: warm tungsten gold, 1: champagne ivory, 2: muted cranberry/holly
+      ph: i * 1.37,
+      sp: 0.28 + (i % 4) * 0.11,
+      twinkle: i % 4 === 0,
+    }));
+  }
+
+  _drawChristmas(ctx, W, H, dt) {
+    this._ensureChristmasParticles();
+    const [c0, c1, c2, deep] = this.curRgb;
+    const t = this.phase * 0.42;
+    const dim = Math.max(W, H);
+
+    // Deep spruce night sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, H);
+    sky.addColorStop(0, rgba(deep, 1));
+    sky.addColorStop(0.62, rgba(lerpRgb(deep, [12, 26, 21], 0.65), 1));
+    sky.addColorStop(1, rgba(lerpRgb(deep, c0, 0.24), 1));
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    // Warm fireplace / hearth radiance rising from lower center-left (pulses gently with bass)
+    const hearthX = W * (0.36 + 0.06 * Math.sin(t * 0.45));
+    const hearthY = H * 0.96;
+    const hearthR = dim * (0.62 + this.sBass * 0.16 + this.sSub * 0.10);
+    const hearth = ctx.createRadialGradient(hearthX, hearthY, 0, hearthX, hearthY, hearthR);
+    hearth.addColorStop(0, rgba(c1, 0.34 + this.sBass * 0.22));
+    hearth.addColorStop(0.38, rgba(c0, 0.22 + this.sBass * 0.14));
+    hearth.addColorStop(1, rgba(deep, 0));
+    ctx.fillStyle = hearth;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle cool moonlit frost whisper in upper-right corner (contrasts warm hearth)
+    const frost = ctx.createRadialGradient(W * 0.88, H * 0.08, 0, W * 0.88, H * 0.08, dim * 0.52);
+    frost.addColorStop(0, rgba(lerpRgb(c2, [198, 220, 232], 0.45), 0.13 + this.sTreble * 0.10));
+    frost.addColorStop(1, rgba(deep, 0));
+    ctx.fillStyle = frost;
+    ctx.fillRect(0, 0, W, H);
+
+    // Out-of-focus 35mm fairy-light bokeh discs (optical rim highlight, reactive to vocals & highs)
+    for (const b of this._bokeh) {
+      const bx = (b.x + Math.sin(t * b.sp + b.ph) * 0.025) * W;
+      const by = (b.y + Math.cos(t * b.sp * 0.8 + b.ph) * 0.022) * H;
+      const baseCol = b.kind === 0 ? c1 : b.kind === 1 ? c2 : c0;
+      const vocLift = b.kind === 0 ? this.sVocals * 0.22 : b.kind === 1 ? this.sTreble * 0.22 + this.sHihat * 0.16 : this.sBass * 0.16;
+      const breath = 0.72 + 0.28 * Math.sin(t * (b.twinkle ? 1.9 : 0.75) + b.ph);
+      const r = b.r * Math.min(W, H) * (0.94 + vocLift * 0.32);
+      const a = Math.min(0.46, (0.11 + vocLift * 0.28) * breath);
+
+      // Authentic lens bokeh: soft center with slightly brighter delicate rim
+      const g = ctx.createRadialGradient(bx, by, r * 0.12, bx, by, r);
+      g.addColorStop(0, rgba(baseCol, a * 0.58));
+      g.addColorStop(0.72, rgba(baseCol, a * 0.48));
+      g.addColorStop(0.88, rgba(lerpRgb(baseCol, [255, 248, 232], 0.35), a * 0.88));
+      g.addColorStop(1, rgba(baseCol, 0));
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // 3-plane parallax snowfall with subtle winter wind gust on bass/kick
+    const spd = this.reduce ? 0 : Math.max(0.15, this.config.bgMotion ?? 1.0);
+    const wind = Math.sin(t * 0.35) * 0.014 + this.sBass * 0.012;
+    const snowCol = lerpRgb(c2, [255, 252, 246], 0.65);
+
+    for (const f of this._snow) {
+      f.y += f.vy * dt * spd * (0.85 + this.sEnergy * 0.35);
+      f.x += (wind + Math.sin(t * f.sway + f.ph) * 0.008) * dt * spd;
+      if (f.y > 1.04) { f.y = -0.04; f.x = Math.random(); }
+      if (f.x < -0.04) f.x = 1.04;
+      if (f.x > 1.04) f.x = -0.04;
+
+      const px = f.x * W;
+      const py = f.y * H;
+      const alpha = f.a * (0.85 + this.sTreble * 0.25);
+
+      if (f.layer === 2) {
+        // Foreground out-of-focus soft snowflake
+        const fg = ctx.createRadialGradient(px, py, 0, px, py, f.r * 1.8);
+        fg.addColorStop(0, rgba(snowCol, alpha));
+        fg.addColorStop(0.55, rgba(snowCol, alpha * 0.4));
+        fg.addColorStop(1, rgba(snowCol, 0));
+        ctx.fillStyle = fg;
+        ctx.beginPath();
+        ctx.arc(px, py, f.r * 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = rgba(snowCol, alpha);
+        ctx.beginPath();
+        ctx.arc(px, py, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  /* ---------- 10. Halloween — 16mm Psychological Horror Mist, Dread Pulse & Ash ---------- */
+  _ensureHalloweenParticles() {
+    if (this._embers) return;
+    // 38 slow-rising ashen dust & dim ember motes
+    this._embers = Array.from({ length: 38 }, (_, i) => ({
+      x: Math.random(),
+      y: Math.random(),
+      r: 0.9 + Math.random() * 1.9,
+      vy: 0.012 + Math.random() * 0.026,
+      drift: (Math.random() - 0.5) * 0.016,
+      ph: Math.random() * Math.PI * 2,
+      hot: i % 5 === 0, // occasional dim crimson cinder among pale ash
+      a: 0.16 + Math.random() * 0.26,
+    }));
+  }
+
+  _drawHalloween(ctx, W, H, ts, dt) {
+    this._ensureHalloweenParticles();
+    const [c0, c1, c2, deep] = this.curRgb;
+    const t = this.phase * 0.34;
+    const dim = Math.max(W, H);
+
+    // Subtle organic 16mm projector exposure flicker (never harsh strobe)
+    const flicker = this.reduce ? 1 : (0.95 + 0.05 * Math.sin(t * 11.3) * Math.cos(t * 7.1));
+
+    // Pitch cellar base
+    ctx.fillStyle = rgba(deep, 1);
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'screen';
+
+    // Distant eclipsed moon / cold sodium-vapor haze high in the darkness (swells ominously with vocals)
+    const moonX = W * (0.52 + 0.08 * Math.sin(t * 0.27));
+    const moonY = H * (0.24 + 0.04 * Math.cos(t * 0.21));
+    const moonR = dim * (0.44 + this.sVocals * 0.20);
+    const haze = ctx.createRadialGradient(moonX, moonY, 0, moonX, moonY, moonR);
+    haze.addColorStop(0, rgba(c2, (0.14 + this.sVocals * 0.22) * flicker));
+    haze.addColorStop(0.42, rgba(c1, (0.12 + this.sVocals * 0.14) * flicker));
+    haze.addColorStop(1, rgba(deep, 0));
+    ctx.fillStyle = haze;
+    ctx.fillRect(0, 0, W, H);
+
+    // Deep dried-oxblood crimson dread pulse on bass / kick hits
+    const dread = Math.min(1, this.sBass * 0.55 + this.sKick * 0.72 + this.sDrums * 0.28);
+    if (dread > 0.02) {
+      const dr = ctx.createRadialGradient(W * 0.5, H * 0.78, 0, W * 0.5, H * 0.72, dim * (0.58 + dread * 0.22));
+      dr.addColorStop(0, rgba(c0, Math.min(0.56, (0.16 + dread * 0.36) * flicker)));
+      dr.addColorStop(0.55, rgba(c0, Math.min(0.24, dread * 0.18)));
+      dr.addColorStop(1, rgba(deep, 0));
+      ctx.fillStyle = dr;
+      ctx.fillRect(0, 0, W, H);
+    }
+
+    // Rolling volumetric low-lying fog / mist layers (churning with bass & low-mid)
+    for (let i = 0; i < 6; i++) {
+      const dir = i % 2 === 0 ? 1 : -1;
+      const fx = ((0.18 * i + t * 0.045 * dir + 10) % 1.4 - 0.2) * W;
+      const fy = H * (0.64 + (i % 3) * 0.13 - this.sBass * 0.04);
+      const rx = W * (0.34 + (i % 2) * 0.14);
+      const ry = H * (0.20 + (i % 3) * 0.05 + this.sSub * 0.06);
+      const fogCol = i % 3 === 0 ? c0 : lerpRgb(c1, c2, 0.45);
+      const fa = (0.09 + (i % 2) * 0.04 + this.sBass * 0.08 + this.sLowMid * 0.06) * flicker;
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.scale(1, ry / Math.max(1, rx));
+      const fg = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+      fg.addColorStop(0, rgba(fogCol, fa));
+      fg.addColorStop(0.55, rgba(fogCol, fa * 0.42));
+      fg.addColorStop(1, rgba(fogCol, 0));
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(0, 0, rx, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.restore();
+
+    // Slow-rising pale ash & dim ember cinders
+    const spd = this.reduce ? 0 : Math.max(0.15, this.config.bgMotion ?? 1.0);
+    for (const e of this._embers) {
+      e.y -= e.vy * dt * spd * (0.8 + this.sBass * 0.65);
+      e.x += (e.drift + Math.sin(t * 0.9 + e.ph) * 0.008) * dt * spd;
+      if (e.y < -0.04) { e.y = 1.04; e.x = Math.random(); }
+      if (e.x < -0.04) e.x = 1.04;
+      if (e.x > 1.04) e.x = -0.04;
+
+      const px = e.x * W;
+      const py = e.y * H;
+      const col = e.hot ? lerpRgb(c0, [255, 130, 82], 0.45) : c2;
+      const alpha = e.a * (e.hot ? (0.75 + this.sKick * 0.5) : 0.7) * flicker;
+      ctx.fillStyle = rgba(col, alpha);
+      ctx.beginPath();
+      ctx.arc(px, py, e.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Occasional whisper-thin 16mm vertical film hairline triggered on hi-hat / treble transients
+    if (!this.reduce) {
+      if (this.sHihat > 0.24 && ts - this._scratchAt > 650) {
+        this._scratchAt = ts;
+        this._scratchX = 0.12 + Math.random() * 0.76;
+        this._scratchAlpha = 0.09 + Math.random() * 0.08;
+      }
+      if (this._scratchAlpha > 0.004) {
+        ctx.fillStyle = rgba(c2, this._scratchAlpha);
+        ctx.fillRect(Math.round(this._scratchX * W), 0, 1, H);
+        this._scratchAlpha *= Math.max(0, 1 - dt * 6.5);
+      }
+    }
+
+    // Heavier psychological-horror cinema vignette closing in from the corners
+    const hv = ctx.createRadialGradient(W * 0.5, H * 0.46, Math.min(W, H) * 0.16, W * 0.5, H * 0.5, Math.hypot(W, H) * 0.56);
+    hv.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    hv.addColorStop(1, 'rgba(3, 2, 3, 0.56)');
+    ctx.fillStyle = hv;
+    ctx.fillRect(0, 0, W, H);
+  }
+
+  /* ---------- 11. Solid Color ---------- */
   _drawSolid(ctx, W, H) {
     const [c0, , , deep] = this.curRgb;
     const col = this.config.colorMode === 'album' ? deep : c0;
