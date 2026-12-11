@@ -1984,6 +1984,10 @@ button, input {
 .lyr-gap.is-on span:nth-child(3) { animation-delay: 0.5s; }
 .lyr-gap.is-ending span { animation: none; transform: scale(0); opacity: 0; transition: transform 400ms ease, opacity 400ms ease; }
 @keyframes lyr-breathe { 0%, 100% { transform: scale(0.8); opacity: 0.45; } 50% { transform: scale(1.12); opacity: 1; } }
+.lyr-banner { font-size: 0.82rem; color: var(--ink-3); margin: 0 0 1.6em; letter-spacing: 0.01em; }
+.lyr-line.is-static { cursor: default; color: rgba(237, 232, 223, 0.62); transform: none; }
+.lyr-line.is-static.is-blank { height: 0.8em; }
+@media (hover: hover) { .lyr-line.is-static:hover { color: rgba(237, 232, 223, 0.62); } }
 .lyr-msg { font-size: 1.05rem; color: var(--ink-3); margin: 0; }
 .lyr-msg.is-busy { animation: sep-pulse 1.6s ease-in-out infinite; }
 .lyr-note { font-size: 0.78rem; color: var(--ink-4); margin: 2.4em 0 0; }
