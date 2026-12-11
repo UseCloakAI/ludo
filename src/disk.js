@@ -1,6 +1,6 @@
 /* Ludo's storage: installs Ludo and games onto the player's disk (Cache Storage) and serves them back
-   through sw.js, so everything runs offline. Updates are never automatic: check() only looks, and a new
-   version is downloaded and switched in only when the player chooses Install / Update.
+   through sw.js, so everything runs offline. check() only looks; install() downloads a new version and switches
+   it in, when the player chooses Install / Update or in the background with Automatic Updates (app.js autoUpdate).
 
    Each install is pinned: a manifest (ludo.json, written by tools/manifest.py at deploy) lists every file
    with its size and sha256. Files are downloaded into a fresh cache for that version, every hash is checked,
@@ -54,8 +54,8 @@ export function init(ids) {
     return !!reg;
   })();
 }
-// Ludo itself installs on the first visit without asking (that's "downloading Ludo"); after that it only
-// changes through Settings > System > Update Ludo.
+// Ludo itself installs on the first visit without asking (that's "downloading Ludo"); after that it changes
+// through Automatic Updates or Settings > System > Update Ludo.
 export async function ensureShell() {
   if (!supported || metas.ludo || jobs.ludo || !online()) return false;
   const m = await check('ludo');

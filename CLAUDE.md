@@ -33,6 +33,6 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 ## Conventions
 - Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
 - Beta first: unreleased work goes to players on the Beta channel by merging its branch into `beta`, never into `main` until it's released. A game repo with a beta build adds `beta: { url, mirrors }` to its games.js entry.
-- Updates are manual only, never automatic (Settings > System > Update Ludo; a game's Update button).
+- Updates install automatically in the background (app.js `autoUpdate`: at start + every 30 min, never while a game is up; Ludo itself switches in on next start). Players can turn it off in Settings > System > Automatic Updates, then Update Ludo / a game's Update button.
 - Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.
 - Asset URLs and installs are hash-checked: if you add a shipped file, it must be under a path `tools/build.sh` copies (`index.html sw.js src brand games apps`).
