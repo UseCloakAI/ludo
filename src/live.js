@@ -14,6 +14,7 @@
      join    a player came in: { id, user, name }      left   { id, why }      host   new host's id
      snap    { [playerId]: state }   (also kept in live.peers with the previous state, for smoothing)
      ev      (data, fromId)           data   (key, value)   error  { code, msg }
+     correct (lastState)  a server-run room refused your last state (too fast to be real); it kept this one
    Handy: live.me, live.room, live.isHost, live.peers, live.ping (round trip, ms),
           live.set(k, v) / live.kick(id) (host), live.leave(), live.close(), live.rooms(game), live.status(). */
 
@@ -109,6 +110,7 @@ function onMessage(m) {
       return emit('snap', m.s);
     }
     case 'ev': return emit('ev', m.d, m.from);
+    case 'correct': return emit('correct', m.d);
     case 'pong': ping = Math.round(performance.now() - m.n); return;
     case 'error':
       if (['no_room', 'room_full', 'full', 'game'].includes(m.code)) {
