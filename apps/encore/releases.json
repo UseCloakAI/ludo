@@ -1,24 +1,30 @@
 {
   "name": "Encore",
   "unreleased": {
-    "notes": [
-      "Songs play whole first. Press Separate stems in the player to split them into vocals, drums, bass and the rest, without stopping the music.",
-      "New Lyrics button: lyrics found online, shown big and timed to the song, the current line filling word by word. Tap a line to jump there.",
-      "Lyrics: the original recording gets timed lyrics, and a remix gets its own timed lyrics when they're listed. Studio stem recordings show the words with \"Lyric timing is unavailable for this song\". Demos, live takes, video cuts and remixes without their own lyrics show the original's words, marked \"Untimed lyrics for the original version\". Ready-timed lyrics are used only when their length matches the song within 2 seconds; otherwise the lines are timed to the vocals.",
-      "Customizable lyrics visualizer: pulls album or single artwork (hidden when unavailable) to drive glowing Apple Music-style orbs reacting to a real multi-band spectrogram (bass, vocals, drums & highs, plus stem-aware metering), with a top-right edit button for background styles including live Spectrogram waterfall, noise/film grain, text layouts, word or line pacing, Auto sync or Manual advance (click or arrow keys to step), transitions, fonts, wide 35%–240% stretch/compress, drop shadow (opacity, blur, X/Y distance, color), outer stroke, and per-song or Apply to album saving.",
-      "Lyrics and Stems now share one switch above the song: tap a side, drag the thumb across, or use the arrow keys.",
-      "Encore follows Ludo's Performance Mode. On Lite, or Automatic on a Chromebook, it runs lighter: the visualizer draws at lower resolution and 30 fps, panels are solid instead of frosted glass, and lyrics fade instead of blurring.",
-      "A song you ask for shows up in the list right away, with its progress, and you can click it while it loads. Ask for up to 3 at once: they load one at a time while you keep listening.",
-      "When a search finds studio stem recordings, Encore asks right away, while the song is coming in: original audio or studio stems.",
-      "Search finds the song you typed: the exact title beats a similar one, the song shows its real title and artist, and when a few songs share a name you pick which one.",
-      "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
-      "Uses much less memory on phones when splitting a song.",
-      "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
-      "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen. It plays on your first open, and again after two weeks away.",
-      "Encore is a beta in the Ludo Store for keyboard, mouse and phone."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-12",
+      "title": "In the Ludo Store: lyrics, visualizer, stems on a button",
+      "notes": [
+        "Songs play whole first. Press Separate stems in the player to split them into vocals, drums, bass and the rest, without stopping the music.",
+        "New Lyrics button: lyrics found online, shown big and timed to the song, the current line filling word by word. Tap a line to jump there.",
+        "Lyrics: the original recording gets timed lyrics, and a remix gets its own timed lyrics when they're listed. Studio stem recordings show the words with \"Lyric timing is unavailable for this song\". Demos, live takes, video cuts and remixes without their own lyrics show the original's words, marked \"Untimed lyrics for the original version\". Ready-timed lyrics are used only when their length matches the song within 2 seconds; otherwise the lines are timed to the vocals.",
+        "Customizable lyrics visualizer: pulls album or single artwork (hidden when unavailable) to drive glowing Apple Music-style orbs reacting to a real multi-band spectrogram (bass, vocals, drums & highs, plus stem-aware metering), with a top-right edit button for background styles including live Spectrogram waterfall, noise/film grain, text layouts, word or line pacing, Auto sync or Manual advance (click or arrow keys to step), transitions, fonts, wide 35%–240% stretch/compress, drop shadow (opacity, blur, X/Y distance, color), outer stroke, and per-song or Apply to album saving.",
+        "Lyrics and Stems now share one switch above the song: tap a side, drag the thumb across, or use the arrow keys.",
+        "Encore follows Ludo's Performance Mode. On Lite, or Automatic on a Chromebook, it runs lighter: the visualizer draws at lower resolution and 30 fps, panels are solid instead of frosted glass, and lyrics fade instead of blurring.",
+        "A song you ask for shows up in the list right away, with its progress, and you can click it while it loads. Ask for up to 3 at once: they load one at a time while you keep listening.",
+        "When a search finds studio stem recordings, Encore asks right away, while the song is coming in: original audio or studio stems.",
+        "Search finds the song you typed: the exact title beats a similar one, the song shows its real title and artist, and when a few songs share a name you pick which one.",
+        "Sound now works on iPhone, even with the silent switch on, and comes back after a call.",
+        "Uses much less memory on phones when splitting a song.",
+        "Encore has a new look: the e is a search lens with a play bar through it. Find any song, press play.",
+        "One smooth opening: the input notice, a short pause, Encore, then Powered by Cloak, scored with real instruments and fading into the loading screen. It plays on your first open, and again after two weeks away.",
+        "Encore is a beta in the Ludo Store for keyboard, mouse and phone."
+      ]
+    },
     {
       "version": "0.2.1-alpha",
       "date": "2026-12-10",

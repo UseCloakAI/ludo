@@ -1,14 +1,26 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": [
-      "Games now come with a license: press Get in the Store to add a game to your account, and only your account can download it.",
-      "Social: messages send instantly and show Sending, Delivered and Read under them, with Ludo loading animations instead of blank screens.",
-      "Controller players get an on-screen keyboard in every text box, placed so it never covers what you’re reading. A real keyboard works too.",
-      "Better on phones: Ludo fits around the notch and home bar, everything is easier to tap, and you can swipe through the home row."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.4.0-alpha",
+      "date": "2026-12-12",
+      "title": "Social, controller keyboards, phones and automatic updates",
+      "notes": [
+        "Games now come with a license: press Get in the Store to add a game to your account, and only your account can download it.",
+        "Social: messages send instantly and show Sending, Delivered and Read under them, with Ludo loading animations instead of blank screens.",
+        "Controller players get an on-screen keyboard in every text box, placed so it never covers what you’re reading. A real keyboard works too.",
+        "Better on phones: Ludo fits around the notch and home bar, everything is easier to tap, and you can swipe through the home row.",
+        "Friends: send a friend request, then accept or decline the ones you get.",
+        "Updates install by themselves in the background, for Ludo, games and apps (never while you're playing). Turn it off in Settings > System > Automatic Updates.",
+        "Ludo opens in a window now; only games made for it, like The Vela Keys, take the full screen.",
+        "Ludo Live: games can now have online rooms you join from Ludo.",
+        "Encore is in the Store: search any song and listen, with timed lyrics and stems. Keyboard, mouse and phone.",
+        "Menus: mouse and touch no longer show the controller highlight, and menus scroll with the wheel, trackpad or a swipe."
+      ]
+    },
     {
       "version": "0.3.2-alpha",
       "date": "2026-12-08",

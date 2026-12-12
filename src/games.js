@@ -27,9 +27,9 @@ const CATALOGUE = [
       { cap: 'Downtown', img: 'games/vela-keys/downtown.jpg' },
       { cap: 'Midtown', img: 'games/vela-keys/midtown.jpg' },
     ] },
-  // Encore: draft, so it shows only with ?dev or on the Beta channel until it's ready for everyone. Keyboard, mouse and phone; no controllers.
+  // Encore: in the Store for everyone (0.3.0-alpha). Keyboard, mouse and phone; no controllers.
   // Brand: brand/encore/ (sheet + assets from tools/encore/).
-  { id: 'encore', kind: 'app', draft: true, title: 'Encore (Beta)', studio: 'Cloak Studios', genre: 'Music',
+  { id: 'encore', kind: 'app', title: 'Encore (Beta)', studio: 'Cloak Studios', genre: 'Music',
     blurb: 'Search any song and start listening in seconds. Encore finds it, plays it, and lets you pull any part forward when you want to hear more. Keyboard, mouse and phone.',
     hue: [30, 22], url: here('apps/encore/'),
     inputs: 'Keyboard, mouse or phone only. No controllers.',
