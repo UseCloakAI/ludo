@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harbor Circuit · LGE</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#081b23;color:#faf5de;font:16px system-ui;display:grid;min-height:100svh;place-items:center}
+main{width:min(96vw,124vh,1080px)}header,footer{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,4vw,42px);letter-spacing:-.055em;margin:4px 0 14px}small,footer{font:bold 12px monospace;letter-spacing:.09em;color:#89caba}
+output{font:bold clamp(13px,2vw,19px) monospace;color:#ffcf73;white-space:pre}
+canvas{width:100%;border-radius:16px;margin-bottom:12px}button{border:1px solid #50727a;background:transparent;color:inherit;padding:8px 12px;border-radius:5px;cursor:pointer}
+</style>
+<main>
+<header><div><small>LGE &nbsp; / &nbsp; TIME TRIAL 01</small><h1>Harbor Circuit</h1></div><output></output></header>
+<canvas width="1440" height="840" aria-label="Clockwise race track"></canvas>
+<footer><span>↑ ↓ &nbsp; GAS / REVERSE &nbsp; · &nbsp; ← → &nbsp; STEER &nbsp; · &nbsp; SPACE &nbsp; HANDBRAKE &nbsp; · &nbsp; D &nbsp; STATS</span><button>Restart lap</button></footer>
+</main>
+<script type="module" src="./race.js?v=dev"></script>
+</html>
