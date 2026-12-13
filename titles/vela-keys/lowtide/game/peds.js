@@ -14,6 +14,7 @@
    once out of sight); sidestep a player running at them, and stagger if barged.
    They are recycled out of sight as the player moves. Animation only runs near
    the camera, and the crowd shrinks if the machine is struggling. */
+import { gait } from "./motion.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
@@ -529,6 +530,9 @@ export async function spawnPeds(scene, world, o = {}) {
     const gw = pd.gest && pd.act[pd.gest] ? (st.mate ? 0.8 : 0.5) : 0;
     pd.gW += (gw - pd.gW) * Math.min(1, dt * 3);
     pd.wW += (0 - pd.wW) * Math.min(1, dt * 6);
+    pd.rW = pd.cW = 0;
+    pd.act.run.setEffectiveWeight(0);
+    pd.act.sneak_pose?.setEffectiveWeight(0);
     pd.act.walk.setEffectiveWeight(pd.wW);
     for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0);
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - (pd.gest ? pd.gW : 0)));
@@ -655,6 +659,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.wW += ((moving && !running ? 1 : 0) - pd.wW) * k; pd.rW += ((moving && running ? 1 : 0) - pd.rW) * k; pd.cW += (0 - pd.cW) * k;
     pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW); if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(0);
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW));
+    gait(pd.act, Math.hypot(pd.vx,pd.vz), pd.rW, pd.h.height);
     pd.mixer.update(dt); pd.mixed = true;
     if (pd.limp || pd.blend) poseExtras(pd, g, dt);
     // fists up, and the punch: the hand drives out to the player's chest and back
@@ -988,11 +993,11 @@ export async function spawnPeds(scene, world, o = {}) {
           pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW);
           if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
           pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
-          pd.act.walk.timeScale = Math.max(0.55, Math.min(1.6, vs / 1.45)); pd.act.run.timeScale = Math.max(0.7, Math.min(1.4, vs / 4.8));
+
           if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
           pd.acc = (pd.acc || 0) + dt;
           const stepAnim = !lod || (lod >= 2 ? (d < 12 || ((frameN + idx) % 3 === 0)) : (d < 16 || ((frameN + idx) & 1)));
-          pd.mixed = false; if (stepAnim) { pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
+          pd.mixed = false; if (stepAnim) { gait(pd.act, vs, pd.rW, pd.h.height); pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
           const facing = glance(pd, g, toP.x, toP.z, d, dt);
           poseExtras(pd, g, dt);
           // now and then, someone close says something

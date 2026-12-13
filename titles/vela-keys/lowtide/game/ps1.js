@@ -133,7 +133,7 @@ export function makeBlit() {
       float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
       // switch optics, single-pass and adaptive: Brown-Conrady radial lens distortion
       // (pincushion <-> barrel spring) with edge-safe scaling, IGN-dithered zoom/streak/motion/tilt blur,
-      // and radial chromatic prism split — 3 taps when still, 6-9 in glide/hold, 15-21 on cut impact.
+      // and radial chromatic prism split — 3 taps when still, 6-9 in glide/hold, 21 on cut impact, 3 maximum on Very Low.
       vec3 switchLens(vec2 dc){
         vec2 a = vec2(res.x / max(res.y, 1.0), 1.0);
         if (uTear > 0.001) {
@@ -161,10 +161,20 @@ export function makeBlit() {
           return vec3(texture2D(tSrc, uR).r, texture2D(tSrc, uG).g, texture2D(tSrc, uB).b);
         }
 
+        // One RGB fetch per sample on budget devices. Keep the center sharp
+        // and bias the outer samples toward red and blue at opposite ends.
+        if (uFastBlit > 0.5) {
+          vec2 span = q0 * (uZoom * .16 + ca) - vec2(0., uStreak * .06) - uBlurVec;
+          vec2 mid = .5 + q0 * (1. - uZoom * .08);
+          vec3 left = texture2D(tSrc, clamp(mid - span * .5, .001, .999)).rgb;
+          vec3 right = texture2D(tSrc, clamp(mid + span * .5, .001, .999)).rgb;
+          return texture2D(tSrc, clamp(mid, .001, .999)).rgb * .5
+               + left * vec3(.12,.25,.38) + right * vec3(.38,.25,.12);
+        }
         float j = ign(gl_FragCoord.xy, uTime);
         // Active cut punch: radial zoom + vertical streak + true per-channel chromatic dispersion
         if (uZoom + abs(uStreak) > 0.035 || uAb > 0.18) {
-          int N = uFastBlit > 0.5 ? 5 : 7;
+          const int N = 7;
           float invN = 1.0 / float(N);
           vec3 acc = vec3(0.0); float wsum = 0.0;
           for (int i = 0; i < 7; i++) {
@@ -184,7 +194,7 @@ export function makeBlit() {
         }
 
         // Steady aerial glide / tilt-shift hold: 4-7 smooth RGB taps + 2 edge CA taps (4x-6x faster)
-        int M = uFastBlit > 0.5 ? 4 : 7;
+        const int M = 7;
         float invM = 1.0 / float(M);
         vec3 acc = vec3(0.0); float wsum = 0.0;
         for (int i = 0; i < 7; i++) {
@@ -304,7 +314,7 @@ export function makeBlit() {
 export function crunch(root, nearest = true) {
   const seen = new Set();
   const touchTex = (t) => {
-    if (!t || seen.has(t) || t.isVideoTexture) return;
+    if (!t || seen.has(t) || t.isVideoTexture || t.userData?.smoothTerrain) return;
     seen.add(t);
     t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
     t.minFilter = nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;

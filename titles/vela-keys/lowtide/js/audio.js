@@ -1360,49 +1360,22 @@
       var s2 = noise("white", t, 0.04), sb = F("bandpass", kind === "bat" ? 1900 : 2600, kind === "bat" ? 3 : 1.2), sg = G(0); perc(sg, t, 0.0006, kind === "bat" ? 0.6 : 0.35, kind === "bat" ? 0.045 : 0.025); chain(s2, sb, sg, bus);
       if (kind === "bat") { var w = O("triangle", 760, t), wg = G(0); perc(wg, t, 0.001, 0.12, 0.09); chain(w, wg, bus); w.start(t); w.stop(t + 0.15); }
     },
-    /* fast travel, the satellite switch — voiced in D minor (Offshore's key).
-       Each beat is tight and rhythmic so the 3-step cadence grooves cleanly:
-       a crisp analog shutter/static snap, a deep pitch-dropping chest thump,
-       wide stereo camera-zoom air sweeping up into the clouds (or plunging back
-       to street level), and an understated D-minor tonal pulse that climbs in
-       tension going up (D2 -> F2 -> A2) and resolves back home on descent. */
+    // Short shutter, falling bass and a gated radio chirp. Keep the midrange
+    // audible on small speakers without stacking a chord on every cut.
     switchHop: function (up, k) {
-      if (!ctx) return; var t = now(), idx = Math.max(0, Math.min(2, k || 0));
-      var lvl = [0.94, 1.02, 1.12][idx], bus = G(lvl), sh = ctx.createWaveShaper(); sh.curve = SAT2;
-      chain(bus, sh, B.sfx); send(bus, hall, 0.36); send(bus, street(), up ? 0.16 * (1 - idx * 0.3) : 0.24);
-      // 1. iconic "KSHH" shutter + crisp broadband static snap (clearly audible on all speakers)
-      var snap = noise("white", t, 0.095), sb = F("bandpass", up ? 2400 + idx * 420 : 2100 - idx * 200, 1.05), sg = G(0);
-      perc(sg, t, 0.0005, 0.72, 0.068); chain(snap, sb, sg, bus);
-      var tick = noise("white", t, 0.032), th = F("highpass", 5600, 0.7), tg = G(0);
-      perc(tg, t + 0.003, 0.0004, 0.26, 0.018); chain(tick, th, tg, bus);
-      // 2. iconic "THOOM" chest-thump: sub sine + speaker-punchy mid-bass body (185->76 Hz)
-      var f0 = up ? 124 - idx * 8 : 98 + idx * 8, f1 = up ? 44 - idx * 3 : 38 - (2 - idx) * 2;
-      var o = O("sine", f0, t), o2 = O("triangle", f0 * 1.85, t), og = G(0), od = ctx.createWaveShaper(); od.curve = SAT2;
-      o.frequency.exponentialRampToValueAtTime(f1, t + 0.42);
-      o2.frequency.exponentialRampToValueAtTime(f1 * 1.85, t + 0.22);
-      var o2g = G(0.46); chain(o2, o2g, od); chain(o, od, og, bus); perc(og, t, 0.002, 1.24, 0.62); send(og, mverb, 0.24);
-      o.start(t); o.stop(t + 0.72); o2.start(t); o2.stop(t + 0.34);
-      var bn = noise("brown", t, 0.54), bl = F("lowpass", 560, 0.85), bg = G(0);
-      bl.frequency.exponentialRampToValueAtTime(100, t + 0.42); perc(bg, t, 0.002, 0.76, 0.44); chain(bn, bl, bg, bus);
-      // 3. wide stereo camera-zoom air whoosh: sweeps up into the clouds, plunges down on descent
-      [-0.68, 0.68].forEach(function (pan, j) {
-        var n = noise("pink", t, 0.74), bp = F("bandpass", up ? 320 + idx * 100 + j * 110 : 3500 + idx * 450 - j * 450, 1.25), g = G(0);
-        bp.frequency.exponentialRampToValueAtTime(up ? 2500 + idx * 950 + j * 420 : 220 + j * 55, t + 0.48);
-        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.42, t + 0.05); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.64);
-        var p = P(pan * (up ? 1 : -1)); p.pan.linearRampToValueAtTime(-pan * 0.35, t + 0.58); chain(n, bp, p, g, bus);
-      });
-      var air = noise("white", t, 0.48), ah = F("highpass", 4600, 0.7), ag = G(0);
-      ag.gain.setValueAtTime(0.0001, t); ag.gain.exponentialRampToValueAtTime(0.085 + idx * 0.03, t + 0.03); ag.gain.exponentialRampToValueAtTime(0.0001, t + 0.40);
-      chain(air, ah, ag, bus);
-      // 4. unmistakable D-minor cinematic switch pulse (climbs D2 -> F2 -> A2 going up, drops back on descent)
-      var notes = [38, 41, 45], root = notes[idx];
-      var sl = F("lowpass", 1050 + idx * 180, 1.15), stg = G(0);
-      sl.frequency.exponentialRampToValueAtTime(220, t + 0.68);
-      [0, 7, 12, 15].forEach(function (iv, m) {
-        var so = O(m >= 2 ? "triangle" : "sawtooth", mtof(root + iv), t);
-        so.detune.value = (rnd() - 0.5) * 12; chain(so, sl); so.start(t); so.stop(t + 0.74);
-      });
-      perc(stg, t, 0.006, 0.135, 0.66); chain(sl, stg, bus); send(stg, mverb, 0.46);
+      if (!ctx) return;
+      var t = now(), bus = G(.78), pitch = up ? (k === 1 ? 587 : 880) : 440;
+      bus.connect(B.sfx); send(bus, hall, .16);
+      var click = noise("white", t, .065), bp = F("bandpass", up ? 2650 : 1670, .9), cg = G(0);
+      perc(cg, t, .002, .42, .05); chain(click, bp, cg, bus);
+      var body = O("triangle", up ? 184 : 146, t), bg = G(0);
+      body.frequency.exponentialRampToValueAtTime(48, t + .22);
+      perc(bg, t, .004, .58, .38); chain(body, bg, bus);
+      body.start(t); body.stop(t + .42);
+      var chirp = O("sine", pitch, t), gain = G(0);
+      chirp.frequency.exponentialRampToValueAtTime(pitch * (up ? 1.5 : .75), t + .09);
+      perc(gain, t + .018, .006, .076, .13);
+      chain(chirp, gain, bus); chirp.start(t); chirp.stop(t + .18);
     },
     // tight pre-cut reversed air inhale: swells cleanly and gates dead 8 ms before the beat lands
     switchRise: function (dur, up) {
@@ -1442,6 +1415,11 @@
         chain(o, sw); o.start(t); o.stop(e + 0.4);
       });
       chain(sw, sg, pan); send(sg, mverb, 0.35);
+      // A brief gated tuning sweep marks the bright center of the pan.
+      var ping = O("sine", 1175, mid - .06), pg = G(0);
+      ping.frequency.exponentialRampToValueAtTime(587, mid + .085);
+      perc(pg, mid - .06, .04, .08, .15); chain(ping, pg, pan);
+      ping.start(mid - .06); ping.stop(mid + .17);
       // gentle sub swell under the pass
       var sb = O("sine", 46, t), sbg = G(0); sb.frequency.exponentialRampToValueAtTime(34, e); arc(sbg, 0.08, 0.17); chain(sb, sbg, bus); sb.start(t); sb.stop(e + 0.4);
       // soft reverse air-pull leading into the first drop

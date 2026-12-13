@@ -752,7 +752,7 @@ export async function start(o) {
       }
     }
     if (travel.active) {
-      traffic.update(dt, player, vehicles, peds); gore.update(dt); vehicles.update(dt, { hit: () => false, down: () => false, keys: new Set() });
+      traffic.update(dt, player, vehicles, peds); gore.update(dt); vehicles.update(dt, NO_INPUT);
       player.animate(dt); if (peds) peds.update(dt, player);
       if (travel.update(dt)) { syncAtmosphere(dt, false); draw(); return; }
       input.take(); rig.update(dt, input, player);

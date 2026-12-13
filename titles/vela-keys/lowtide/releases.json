@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.5.0",
+      "date": "2026-12-12",
+      "title": "Island fast travel, clearer streets and character upgrades",
+      "notes": [
+        "Fast travel sweeps over the island and drops back behind Hollis, with new sound cues and a lighter effect on Very Low.",
+        "Parking lots have crisp bay lines, gold stop marks and tire wear. Asphalt and terrain have finer detail up close.",
+        "Hollis has more detailed hair, hands, clothing and shoes. Walking and running blend more smoothly, with new jump, landing and swim motion.",
+        "Fixed crouch jitter and pedestrians holding a running pose during conversations."
+      ]
+    },
+    {
       "version": "0.4.0",
       "date": "2026-12-12",
       "title": "Cars, customs, garages, police, ragdolls and swimming",

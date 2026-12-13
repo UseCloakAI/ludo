@@ -178,9 +178,9 @@ function softOval(ctx, cx, cy, rx, ry, col, alpha) {
    downsampled to crisp 64x64 + 15-bit PS1 quantized & dithered — exactly how
    real PS1 / Silent Hill / indie horror photo-referenced faces were authored!
    ============================================================================ */
-export function paintFaceTexture(p) {
+export function paintFaceTexture(p, lite = false) {
   const SW = 128, SH = 128; // painter working resolution
-  const W = 64, H = 64;     // final true PS1 texel resolution!
+  const W = lite ? 64 : SW, H = W;
   const sc = makeCanvas(SW, SH), ctx = sc.getContext("2d");
 
   const skin = resolveSkinRgb(p);
@@ -552,7 +552,14 @@ export function paintFaceTexture(p) {
     softOval(ctx, ex, 68, 2.4, 5.0, skinDeep, 0.50);
   }
 
-  // Downsample 128x128 -> true low-pixel-count 64x64 PS1 face texture + 15-bit PS1 dither!
+  // Keep the painter's eye and lip detail for close-ups. Crowd textures stay compact.
+  if (!lite) {
+    quantizePS1(ctx, SW, SH, 32, .25, .012, 31);
+    const tex = toPS1Tex(sc);
+    tex.minFilter = THREE.NearestMipmapNearestFilter;
+    tex.generateMipmaps = true;
+    return tex;
+  }
   const out = makeCanvas(W, H), octx = out.getContext("2d");
   octx.imageSmoothingEnabled = true;
   octx.drawImage(sc, 0, 0, W, H);
@@ -725,6 +732,28 @@ export function paintOutfitTexture(p) {
   if (def.tie) {
     ctx.fillStyle = "#16161a";
     ctx.fillRect(cx - 1, 3, 2, 23);
+  }
+
+  // Back yoke and matching side seams. The centre back is the wrap at x=0.
+  if (def.jacket) {
+    for (const side of [-1,1]) {
+      ctx.save();
+      ctx.translate(side < 0 ? W : 0,0);
+      ctx.scale(side,1);
+      ctx.fillStyle = rgba(topSh,.68);
+      ctx.fillRect(0,9,13,2);
+      ctx.fillRect(12,10,1,22);
+      ctx.fillStyle = rgba(topHi,.54);
+      ctx.fillRect(0,9,13,1);
+      ctx.fillRect(11,11,1,20);
+      ctx.fillRect(0,29,12,1);
+      // Folded lapels and pocket fasteners.
+      ctx.beginPath(); ctx.moveTo(23,3); ctx.lineTo(27,2); ctx.lineTo(29,15);
+      ctx.lineTo(24,7); ctx.lineTo(26,6); ctx.closePath(); ctx.fill();
+      ctx.fillStyle = "#bb9d6b";
+      ctx.fillRect(24,12,1,1);
+      ctx.restore();
+    }
   }
 
   // Waist belt & weathered buckle

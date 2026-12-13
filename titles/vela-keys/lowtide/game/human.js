@@ -3,6 +3,7 @@
    with sculpted low-poly faces, hand-coded pixel-art realistic eyes, eyebrows, nose,
    lips, facial hair, 14 faceted hairstyles, 12 outfits, 6 shoes, 3 hats, and full
    Mixamo motion.json animation retargeting + 19-point ragdoll / IK bone hierarchy. */
+import { finishClip } from "./motion.js?v=dev";
 import * as THREE from "three";
 import {
   BONE_DEFS, B, computeMetrics, heightMeters, formatFeetInches,
@@ -223,7 +224,7 @@ function buildFallbackClips(H) {
   ];
 }
 
-function buildClips(D, H) {
+export function buildClips(D, H) {
   const mo = D && D.motion;
   if (!mo || !mo.clips) return buildFallbackClips(H);
   const si = Object.fromEntries(mo.bones.map((b, i) => [b, i])), v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -262,7 +263,7 @@ function buildClips(D, H) {
       }
     });
     tracks.push(new THREE.VectorKeyframeTrack(bones[0].name + ".position", times, hip));
-    return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+    return finishClip(new THREE.AnimationClip(clip.name, clip.duration, tracks), H.height);
   });
 }
 
@@ -361,6 +362,7 @@ export class Human {
 
     // 1) Compute parametric skeleton & body metrics
     const M = computeMetrics(p);
+    M.lite = this.lite;
     this.height = M.H;
     this.ground = 0;
 
@@ -374,7 +376,7 @@ export class Human {
     }
 
     // 2) Paint pure-code low-res PS1 textures (96x96 face, 32x32 skin, 64x64 hair/outfit, 32x32 shoes/hat)
-    const faceTex = paintFaceTexture(p);
+    const faceTex = paintFaceTexture(p, this.lite);
     const skinTex = paintSkinTexture(p);
     const outfitTex = paintOutfitTexture(p);
     const shoesTex = paintShoesTexture(p.shoes);

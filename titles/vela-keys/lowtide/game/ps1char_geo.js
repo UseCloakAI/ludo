@@ -162,6 +162,7 @@ export function computeMetrics(p) {
    ============================================================================ */
 class MeshBuilder {
   constructor() {
+    this.seams = [];
     this.pos = []; this.uv = []; this.si = []; this.sw = []; this.idx = [];
   }
   addVert(x, y, z, u, v, b0, w0 = 1, b1 = 0, w1 = 0, b2 = 0, w2 = 0) {
@@ -206,6 +207,7 @@ class MeshBuilder {
   }
 
   connectRings(rings, flipOverride = null) {
+    for (const ring of rings) this.seams.push(ring[0], ring[ring.length-1]);
     const flip = flipOverride !== null ? flipOverride : this._shouldFlip(rings);
     for (let r = 0; r < rings.length - 1; r++) {
       const A = rings[r], B_ = rings[r + 1];
@@ -244,6 +246,12 @@ class MeshBuilder {
         const a = -Math.PI + u * Math.PI * 2; // a = 0 at u = 0.5!
         const sa = Math.sin(a), ca = Math.cos(a);
         const pt = sp.pt(sa, ca, a, u);
+        if (sp.skirt) {
+          // Split the hem across both thighs, feathering the weights at the centre.
+          const left = (1 - sp.w0) * (.5 + .5 * sa);
+          ring.push(this.addVert(...pt, u, sp.v, B.root, sp.w0, B.upperleg01_L, left, B.upperleg01_R, 1-sp.w0-left));
+          continue;
+        }
         ring.push(this.addVert(pt[0], pt[1], pt[2], sp.u ? sp.u(u, a) : u, sp.v, sp.b0, sp.w0 ?? 1, sp.b1 ?? 0, sp.w1 ?? 0, sp.b2 ?? 0, sp.w2 ?? 0));
       }
       rings.push(ring);
@@ -291,6 +299,17 @@ class MeshBuilder {
     g.setAttribute("skinWeight", new THREE.Float32BufferAttribute(this.sw, 4));
     g.setIndex(this.idx);
     g.computeVertexNormals();
+    // Match normals across duplicate UV endpoints. Leave intentional hard edges intact.
+    const normal = g.attributes.normal;
+    for (let i=0; i<this.seams.length; i+=2) {
+      const a=this.seams[i], b=this.seams[i+1];
+      if (Math.abs(this.pos[3*a]-this.pos[3*b])+Math.abs(this.pos[3*a+1]-this.pos[3*b+1])+Math.abs(this.pos[3*a+2]-this.pos[3*b+2]) > 1e-5) continue;
+      const x=normal.getX(a)+normal.getX(b), y=normal.getY(a)+normal.getY(b), z=normal.getZ(a)+normal.getZ(b);
+      const length=Math.hypot(x,y,z);
+      if (length < 1e-6) continue;
+      normal.setXYZ(a,x/length,y/length,z/length);
+      normal.setXYZ(b,x/length,y/length,z/length);
+    }
     g.computeBoundingSphere();
     return g;
   }
@@ -306,7 +325,7 @@ export function buildHeadGeometry(M) {
   const zC = -0.002 * s;
 
   // Slightly leaner realistic adult skull proportions (less round/balloon-like)
-  const wLean = headW * 0.94;
+  const wLean = headW * 0.99;
   const dLean = headD * 0.98;
   const jawW = 1 + clamp(det.jaw || 0, -1, 1) * 0.14 + (male - 0.5) * 0.08;
   const chinW = 1 + clamp(det.chin_width || 0, -1, 1) * 0.14 + (male - 0.5) * 0.05;
@@ -331,8 +350,8 @@ export function buildHeadGeometry(M) {
     { f:  0.96, rx: 0.48,         rzF: 0.48, rzB: 0.54, v: 0.935, kind: "crown",  wH: 1.00 }
   ];
 
-  // 12 radial segments = crisp authentic PS1 facial planes (flat temples, sharp jaw, chiseled cheeks!)
-  const SEGS = 12;
+  // Extra loops around the bridge, sockets and cheeks for close views.
+  const SEGS = M.lite ? 12 : 24;
   const rings = [];
 
   for (const r of RINGS) {
@@ -388,7 +407,7 @@ export function buildHeadGeometry(M) {
         const nWidth = 0.21 * noseW;
         const noseBell = Math.exp(-Math.pow(absA / nWidth, 2));
         if (r.kind === "nose") {
-          rz += 0.025 * noseB * noseBell;
+          rz += 0.020 * noseB * noseBell;
           y -= (0.004 + noseL) * noseBell;
         } else {
           rz += 0.012 * noseB * noseBell;
@@ -450,8 +469,8 @@ export function buildHairGeometry(M, styleId) {
   const { yHeadP, headH, headW, headD, s } = M;
   const cyBase = yHeadP - 0.010 * M.H;
   const zC = -0.002 * s;
-  const wLean = headW * 0.94, dLean = headD * 0.98;
-  const SEGS = 12;
+  const wLean = headW * 0.99, dLean = headD * 0.98;
+  const SEGS = M.lite ? 12 : 20;
 
   const isLong = styleId === "long01" || styleId === "long02";
   const isBob = styleId === "bob01" || styleId === "bob02";
@@ -604,6 +623,15 @@ export function buildHairGeometry(M, styleId) {
       [0, cyBase + 0.04 * headH, zC - dLean * 1.48, 0.90],
       [0, cyBase - 0.14 * s,     zC - dLean * 1.40, 0.28]
     ];
+    if (!M.lite) {
+      // Taper the tied hair in overlapping locks rather than ending in a slab.
+      for (const side of [-1,1]) {
+        addLock(tailPts.map(([x,y,z,width],i)=>[
+          x+side*s*.017*width*Math.sin(i*(isBraid?2.2:.65)),
+          y+(i===4 ? (.032+side*.018)*s : 0), z-.008*s, width*.78
+        ]), .023*s, .019*s);
+      }
+    }
     addLock(tailPts, (isBraid ? 0.020 : 0.032) * s, (isBraid ? 0.020 : 0.028) * s);
   }
 
@@ -649,13 +677,36 @@ export function buildBodyGeometry(M, outfitId) {
       pt: (sa, ca) => [sg * ar.x, yShould + ca * ar.r, zArm + sa * ar.r * 0.94]
     })), 6, true, false);
 
-    mb.addLoft([
-      { v: 0.10, b0: wB, w0: 0.75, b1: mB, w1: 0.25, pt: (sa, ca) => [sg * xWr, yShould + ca * 0.019 * s, zArm + sa * 0.032 * s] },
-      { v: 0.48, b0: mB, w0: 0.80, b1: fB, w1: 0.20, pt: (sa, ca) => [sg * (xWr + handL * 0.48), yShould + ca * 0.016 * s, zArm + sa * 0.040 * s] },
-      { v: 0.82, b0: fB, w0: 0.90, b1: mB, w1: 0.10, pt: (sa, ca) => [sg * (xWr + handL * 0.84), yShould + ca * 0.012 * s, zArm + sa * 0.033 * s] },
-      { v: 0.98, b0: fB, w0: 1.00, b1: 0,  w1: 0.00, pt: (sa, ca) => [sg * (xWr + handL),        yShould + ca * 0.008 * s, zArm + sa * 0.020 * s] }
-    ], 6, false, true);
-    mb.addBox(sg * (xWr + handL * 0.36), yShould - 0.004 * s, zArm + 0.040 * s, handL * 0.35, 0.017 * s, 0.020 * s, mB, [0.2, 0.2, 0.8, 0.8], 0, sg * 0.45, 0);
+    if (!M.lite) {
+      // A shared palm, four tapered fingers and a thumb, all on the existing hand rig.
+      const palm = (u, width, depth, v) => ({
+        v, b0:wB, w0:1-u, b1:mB, w1:u,
+        pt:(sa,ca)=>[sg*(xWr+handL*u), yShould+ca*depth*s, zArm+sa*width*s]
+      });
+      mb.addLoft([palm(0,.029,.019,.1),palm(.32,.039,.017,.28),palm(.55,.037,.012,.5)],8,false,true);
+      for (let digit=0; digit<4; digit++) {
+        const length = [.32,.43,.47,.425][digit];
+        const section = (u, r) => ({
+          v:.5+.45*u, b0:mB, w0:1-u, b1:fB, w1:u,
+          pt:(sa,ca)=>[sg*(xWr+handL*(.49+u*length)), yShould+s*(ca*r-.014*u*u),
+            zArm+s*((digit-1.5)*(.017+.002*u)+sa*r)]
+        });
+        mb.addLoft([section(0,.0095),section(.56,.0085),section(1,.006)],5,false,true);
+      }
+      const thumb = (u,r) => ({
+        v:.25+.4*u, b0:wB, w0:.4*(1-u), b1:mB, w1:.6+.4*u,
+        pt:(sa,ca)=>[sg*(xWr+handL*(.16+.46*u)),yShould+s*(ca*r-.018*u),zArm+s*(.023+.031*u+sa*r)]
+      });
+      mb.addLoft([thumb(0,.015),thumb(.55,.013),thumb(1,.009)],6,false,true);
+    } else {
+      mb.addLoft([
+        { v: 0.10, b0: wB, w0: 0.75, b1: mB, w1: 0.25, pt: (sa, ca) => [sg * xWr, yShould + ca * 0.019 * s, zArm + sa * 0.032 * s] },
+        { v: 0.48, b0: mB, w0: 0.80, b1: fB, w1: 0.20, pt: (sa, ca) => [sg * (xWr + handL * 0.48), yShould + ca * 0.016 * s, zArm + sa * 0.040 * s] },
+        { v: 0.82, b0: fB, w0: 0.90, b1: mB, w1: 0.10, pt: (sa, ca) => [sg * (xWr + handL * 0.84), yShould + ca * 0.012 * s, zArm + sa * 0.033 * s] },
+        { v: 0.98, b0: fB, w0: 1.00, b1: 0,  w1: 0.00, pt: (sa, ca) => [sg * (xWr + handL),        yShould + ca * 0.008 * s, zArm + sa * 0.020 * s] }
+      ], 6, false, true);
+      mb.addBox(sg * (xWr + handL * 0.36), yShould - 0.004 * s, zArm + 0.040 * s, handL * 0.35, 0.017 * s, 0.020 * s, mB, [0.2, 0.2, 0.8, 0.8], 0, sg * 0.45, 0);
+    }
   }
 
   if (def.shorts || def.skirt) {
@@ -706,7 +757,7 @@ export function buildOutfitGeometry(M, outfitId) {
     { v: 0.84, b0: B.spine02, w0: 0.90, b1: B.spine03, w1: 0.10, pt: torsoPt(chestW * pad,  chestD * pad,  yChest,             -0.005 * s, femBust + malePec) },
     { v: 0.93, b0: B.spine02, w0: 0.92, b1: B.neck01,  w1: 0.08, pt: torsoPt(shX * 0.94,    chestD * 0.80, yShould + 0.014 * s, -0.010 * s) },
     { v: 0.98, b0: B.neck01,  w0: 0.40, b1: B.spine02, w1: 0.60, pt: torsoPt(neckR * 1.32,  neckR * 1.24,  yNeckB - 0.008 * s,  -0.010 * s) }
-  ], 10);
+  ], M.lite ? 10 : 16);
   if (!def.skirt) {
     mb.capRing(torsoRings[0], 0, yCrotch, 0.002 * s, 0.5, 0.38, B.root, 1, 0, 0, [0, -1, 0]);
   }
@@ -738,6 +789,11 @@ export function buildOutfitGeometry(M, outfitId) {
           { x: xWr - 0.025 * s, yOff: 0, r: armR * 0.78 * slPad, b0: lB, w0: 0.65, b1: wB, w1: 0.35, v: 0.52 }
         );
       }
+      if (!M.lite && def.sleeves === "long") {
+        rings.splice(4,0,{ x:xElb-.048*s, yOff:0, r:armR*.95*slPad, b0:uB, w0:.94, b1:lB, w1:.06, v:.67 });
+        rings.splice(6,0,{ x:xElb+.046*s, yOff:0, r:armR*.94*slPad, b0:lB, w0:.93, b1:uB, w1:.07, v:.61 });
+        rings.push({ x:xWr-.012*s, yOff:0, r:armR*.72*slPad, b0:lB, w0:.83, b1:wB, w1:.17, v:.50 });
+      }
       mb.addLoft(rings.map((ar) => ({
         v: ar.v, u: slU, b0: ar.b0, w0: ar.w0, b1: ar.b1, w1: ar.w1,
         pt: (sa, ca) => [sg * ar.x, yShould + ar.yOff + ca * ar.r, zArm + sa * ar.r * 0.96]
@@ -750,8 +806,8 @@ export function buildOutfitGeometry(M, outfitId) {
     const yHem = yKnee + 0.04 * s;
     mb.addLoft([
       { v: 0.44, b0: B.root, w0: 1.00, b1: 0, w1: 0.00, pt: torsoPt(hipW * 1.02, hipD * 1.02, yHip, 0.002 * s) },
-      { v: 0.26, b0: B.root, w0: 0.78, b1: B.upperleg01_L, w1: 0.11, pt: torsoPt(hipW * 1.24, hipD * 1.20, lerp(yHip, yHem, 0.5), 0.003 * s) },
-      { v: 0.04, b0: B.root, w0: 0.65, b1: B.upperleg01_L, w1: 0.17, pt: torsoPt(hipW * 1.46, hipD * 1.34, yHem, 0.004 * s) }
+      { v: 0.26, b0: B.root, w0: 0.66, skirt: true, pt: torsoPt(hipW * 1.24, hipD * 1.20, lerp(yHip, yHem, 0.5), 0.003 * s) },
+      { v: 0.04, b0: B.root, w0: 0.32, skirt: true, pt: torsoPt(hipW * 1.46, hipD * 1.34, yHem, 0.004 * s) }
     ], 12);
   } else {
     const pPad = 1.04;
@@ -768,7 +824,15 @@ export function buildOutfitGeometry(M, outfitId) {
           { v: 0.03, b0: ft, w0: 0.35, b1: ll, w1: 0.65, pt: (sa, ca) => [sg * hipX + sa * calfR * 1.10 * pPad, yAnkle + 0.004 * s, -0.008 * s + ca * calfR * 1.12 * pPad] }
         );
       }
-      mb.addLoft(legSpecs, 8, false, true);
+      if (!def.shorts && !M.lite) {
+        const fold = (offset, weight, v) => ({
+          v, b0:ul, w0:weight, b1:ll, w1:1-weight,
+          pt:(sa,ca)=>[sg*hipX+sa*calfR*1.31, yKnee+offset*s, .003*s+ca*calfR*1.39]
+        });
+        legSpecs.splice(2,0,fold(.058,.94,.26));
+        legSpecs.splice(4,0,fold(-.054,.06,.20));
+      }
+      mb.addLoft(legSpecs, M.lite ? 8 : 10, false, true);
     }
   }
 
@@ -784,6 +848,18 @@ export function buildShoesGeometry(M) {
   for (const [sg, suf] of [[1, "L"], [-1, "R"]]) {
     const ft = B["foot_" + suf], to = B["toe1-1_" + suf];
     const x = sg * hipX;
+    if (!M.lite) {
+      // A flat rubber outsole with a flex zone beneath the ball of the foot.
+      const sole = (y, w) => ({
+        v:.1, u:()=>.05, b0:ft, w0:1,
+        pt:(sa,ca)=>[x+sa*w*s, y*s, (.058+ca*.128)*s]
+      });
+      const rings = mb.addLoft([sole(0,.048),sole(.014,.051),sole(.019,.048)],12,true,true);
+      for (const ring of rings) for (const id of ring) {
+        const flex = clamp((mb.pos[id*3+2]/s-.04)/.1,0,1);
+        mb.si[id*4+1]=to; mb.sw[id*4]=1-flex; mb.sw[id*4+1]=flex;
+      }
+    }
     mb.addLoft([
       { v: 0.92, b0: ft, w0: 1.00, b1: to, w1: 0.00, pt: (sa, ca) => [x + sa * 0.044 * s, (0.044 + ca * 0.044) * s, -0.062 * s] },
       { v: 0.65, b0: ft, w0: 0.80, b1: to, w1: 0.20, pt: (sa, ca) => [x + sa * 0.048 * s, (0.043 + ca * 0.043) * s,  0.025 * s] },

@@ -713,11 +713,22 @@ export async function buildWorld(scene, opts = {}) {
   instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), L({ color: 0xffffff }), containers);
 
   const parking = [];
-  for (const l of lotsToPaint) if (l.cars && l.v1 - l.v0 >= 5.6) for (let u = l.u0 + 1.5; u < l.u1 - 2; u += 2.8) if (R() < 0.58) {
-    const cu = u + 1.2;
-    if (l.avoid && l.avoid.some(([a0, a1, b0, b1]) => cu + 1.0 > a0 && cu - 1.0 < a1 && l.v0 + 5.5 > b0 && l.v0 + 0.9 < b1)) continue;
-    const p = l.F.p(cu, l.v0 + 3.2, 0);
-    cars.push({ x: p[0], z: p[2], a: Math.atan2(l.F.n[0], l.F.n[2]) });
+  // The renderer and parked cars share bay centers. Consume the same random
+  // draw even for blocked bays so the city seed stays stable across updates.
+  const bays = [];
+  for (const l of lotsToPaint) {
+    if (!l.cars || l.v1 - l.v0 < 5.6) continue;
+    const width = l.u1 - l.u0;
+    const count = Math.max(0, Math.ceil((width - 3.5) / 2.8));
+    const first = l.u0 + (width - (count - 1) * 2.8) / 2;
+    for (let i = 0; i < count; i++) {
+      const occupied = R() < .58, cu = first + i * 2.8;
+      if (l.avoid?.some(([a0, a1, b0, b1]) => cu + 1.4 > a0 && cu - 1.4 < a1 && l.v0 + 5.5 > b0 && l.v0 + .55 < b1)) continue;
+      bays.push({ l, cu });
+      if (!occupied) continue;
+      const p = l.F.p(cu, l.v0 + 3.2, 0);
+      cars.push({ x: p[0], z: p[2], a: Math.atan2(l.F.n[0], l.F.n[2]) });
+    }
   }
 
   /* ---- dense street furniture: lamps, palms, trees, signals, benches, bins, hydrants, bus shelters, stop signs, utility boxes, parked cars ---- */
@@ -891,7 +902,7 @@ export async function buildWorld(scene, opts = {}) {
       const jx = x + Math.sin(z * 0.08) * 3.5 + Math.cos(x * 0.05) * 2.5;
       const jz = z + Math.cos(x * 0.08) * 3.5 + Math.sin(z * 0.05) * 2.5;
       const d = districtOf(jx, jz), b = BASE[d] || BASE.midtown;
-      const h = ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1 + 1) % 1, n = (h - 0.5) * 14;
+      const h = ((Math.sin(i * 12.9898 + j * 78.233) * 43758.5453) % 1 + 1) % 1, n = (h - 0.5) * 6;
       const patch = Math.sin(x * 0.065) * Math.sin(z * 0.085) + Math.sin(x * 0.021 + z * 0.029) > 0.75;
       const elevTint = Math.min(18, terrainY(x, z) * 1.4);
       let c = b;
@@ -911,17 +922,10 @@ export async function buildWorld(scene, opts = {}) {
       const poly = [l.F.p(l.u0, l.v0, 0), l.F.p(l.u1, l.v0, 0), l.F.p(l.u1, l.v1, 0), l.F.p(l.u0, l.v1, 0)].map((p) => P(p[0], p[2]));
       g.beginPath(); poly.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath();
       if (l.yard) { g.fillStyle = "rgba(80,110,56,.82)"; g.fill(); continue; }
-      g.fillStyle = "#3c3d45"; g.fill();
-      g.strokeStyle = "#bdb7aa"; g.lineWidth = 1;
-      for (let u = l.u0 + 1.4; u < l.u1 - 1; u += 2.8) {
-        const pA = l.F.p(u, l.v0 + 0.6, 0), pB = l.F.p(u, l.v0 + 5.5, 0);
-        const a = P(pA[0], pA[2]), b = P(pB[0], pB[2]);
-        g.beginPath(); g.moveTo(...a); g.lineTo(...b); g.stroke();
-      }
       map.lots.push(poly.map(([x, y]) => ({ x: x / GS + X0, z: y / GS + Z0 })));
     }
   });
-  bakePS1Canvas(groundC, 22, 0.65, 0.04);
+  bakePS1Canvas(groundC, 48, 0.18, 0.04);
   const groundT = ptex(groundC, false, false);
   // Subdivided 3D terrain mesh following terrainY(x, z), dipping cleanly underwater outside island outline
   const gxSeg = Math.ceil((X1 - X0) / 8), gzSeg = Math.ceil((Z1 - Z0) / 8);
@@ -937,7 +941,64 @@ export async function buildWorld(scene, opts = {}) {
     }
     gg.computeVertexNormals();
   }
-  add(new THREE.Mesh(gg, L({ map: groundT, ...flat(2) })), false, true);
+  // Keep the district map small. A second, repeating tile supplies grit at
+  // walking distance without allocating a city-sized high-resolution canvas.
+  const grain = seeded(417);
+  const grit = ptex(canvas(256, 256, (g, w, h) => {
+    g.fillStyle = "#eeeeee"; g.fillRect(0, 0, w, h);
+    for (let i = 0; i < 240; i++) {
+      g.fillStyle = grain() < .5 ? "#0000000b" : "#ffffff48";
+      g.fillRect(grain()*w, grain()*h, 2 + grain()*14, 2 + grain()*9);
+    }
+    speckle(g, w, h, 18500, .24, grain);
+  }), true, false);
+  groundT.userData.smoothTerrain = true;
+  grit.magFilter = groundT.magFilter = THREE.LinearFilter;
+  grit.minFilter = groundT.minFilter = THREE.LinearMipmapLinearFilter;
+  const soil = L({ map: groundT, ...flat(2) });
+  soil.onBeforeCompile = shader => {
+    shader.uniforms.detailTile = { value: grit };
+    shader.fragmentShader = 'uniform sampler2D detailTile;\n' + shader.fragmentShader.replace(
+      '#include <map_fragment>',
+      `#include <map_fragment>
+       diffuseColor.rgb *= .45 + .70 * texture2D(detailTile, vMapUv * vec2(${(X1-X0)/8}, ${(Z1-Z0)/8})).rgb;`);
+  };
+  add(new THREE.Mesh(gg, soil), false, true);
+
+  // A single batch for every lot, including paint. Local coordinates follow
+  // the property's rotation. Subdivide on slopes to keep paint on the tarmac.
+  const pavement = { p: [], n: [], u: [], c: [] };
+  const asphalt = new THREE.Color("#474950"), ivory = new THREE.Color("#fff7dc");
+  const stop = new THREE.Color("#efb347"), worn = new THREE.Color("#393b41");
+  function lotStrip(l, x0, x1, z0, z1, color, lift) {
+    const point = (x,z) => {
+      const p = l.F.p(x,z,0);
+      p[1] = terrainY(p[0],p[2]) + GROUND_Y + lift;
+      return p;
+    };
+    const step = 5.6;
+    for (let u=x0; u<x1; u+=step) for (let v=z0; v<z1; v+=step) {
+      const x = Math.min(x1,u+step), z = Math.min(z1,v+step);
+      push(pavement, point(u,v), point(x,v), point(x,z), point(u,z), [0,1,0],
+        [[u/6,v/6],[x/6,v/6],[x/6,z/6],[u/6,z/6]], color);
+    }
+  }
+  for (const l of lotsToPaint) if (l.cars) lotStrip(l,l.u0,l.u1,l.v0,l.v1,asphalt,.035);
+  let lastLot, lastEdge;
+  for (const {l,cu} of bays) {
+    const a = cu-1.4, b = cu+1.4, v = l.v0;
+    // Share the divider between adjacent spaces.
+    if (l !== lastLot || Math.abs(lastEdge-a) > .001)
+      lotStrip(l,a-.075,a+.075,v+.55,v+5.5,ivory,.054);
+    lotStrip(l,b-.075,b+.075,v+.55,v+5.5,ivory,.054);
+    lotStrip(l,a+.075,b-.075,v+5.35,v+5.5,ivory,.054);
+    lotStrip(l,cu-.72,cu+.72,v+4.77,v+4.97,stop,.054);
+    for (const dx of [-.76,.76]) lotStrip(l,cu+dx-.15,cu+dx+.15,v+.8,v+4.55,worn,.045);
+    lastLot = l; lastEdge = b;
+  }
+  const lots = new THREE.Mesh(geometry(pavement), L({map: grit, vertexColors:true, ...flat()}));
+  lots.name = "Parking lots";
+  add(lots, false, true);
   await breathe();
 
   /* ---- coastline quay, boulders, port cranes, tanks & Connected Drivable Mainland Viaduct Bridge ---- */

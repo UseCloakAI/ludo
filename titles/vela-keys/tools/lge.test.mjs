@@ -1,3 +1,11 @@
+import { Bone, Quaternion, PerspectiveCamera, Vector3 } from "three";
+import { Travel } from "../lowtide/game/travel.js?v=dev";
+import { Motion, gait } from "../lowtide/game/motion.js?v=dev";
+import { buildClips, HOLLIS } from "../lowtide/game/human.js?v=dev";
+import { BONE_DEFS, computeMetrics, buildBodyGeometry, buildHeadGeometry,
+  buildOutfitGeometry, buildHairGeometry, buildShoesGeometry, HAIR_STYLES } from "../lowtide/game/ps1char_geo.js?v=dev";
+import { OUTFIT_DEFS } from "../lowtide/game/ps1char_tex.js?v=dev";
+
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -104,4 +112,105 @@ test("a released ragdoll settles to sleep on flat ground", () => {
   assert.equal(c.on,false);
   assert.ok(pd.rag.sleep>1.5, String(pd.rag.sleep));
   assert.equal(pd.rag.step(1/90),false);
+});
+
+test("Hollis motion loops close without a pose jump", () => {
+  const motion = JSON.parse(readFileSync(new URL("../lowtide/assets/human/motion.json", import.meta.url)));
+  const m = computeMetrics(HOLLIS);
+  const clips = buildClips({ motion }, {
+    ...m, height: m.H, parents: BONE_DEFS.map(b => b.parent),
+    bones: BONE_DEFS.map(({name}, i) => ({name, position: m.heads[i]}))
+  });
+  assert.equal(clips.length, 6);
+  assert.ok(clips.find(c => c.name === "sneak_pose").duration >= 2);
+  for (const clip of clips) for (const track of clip.tracks) {
+    const v = track.values, size = track.getValueSize();
+    const sign = size === 4 && v.slice(0,4).reduce((dot,x,i) => dot+x*v[v.length-4+i],0) < 0 ? -1 : 1;
+    assert.ok(v.every(Number.isFinite));
+    for (let i=0; i<size; i++)
+      assert.ok(Math.abs(v[i]-sign*v[v.length-size+i]) < .0001, clip.name+" "+track.name);
+  }
+});
+
+test("current character meshes have valid bones and normalized weights at both detail levels", () => {
+  for (const lite of [true, false]) {
+    const m = {...computeMetrics(HOLLIS), lite};
+    function check(mesh) {
+      const {position, skinIndex, skinWeight} = mesh.attributes;
+      for (const attr of Object.values(mesh.attributes)) assert.ok(attr.array.every(Number.isFinite));
+      assert.ok(skinIndex.array.every(i => i >= 0 && i < BONE_DEFS.length));
+      assert.equal(position.count, skinWeight.count);
+      if (mesh.index) assert.ok(mesh.index.array.every(i => i < position.count));
+      for (let i=0; i<skinWeight.array.length; i+=4) {
+        const w = skinWeight.array;
+        assert.ok(Math.abs(w[i]+w[i+1]+w[i+2]+w[i+3]-1) < .00001);
+      }
+    }
+    check(buildHeadGeometry(m));
+    check(buildShoesGeometry(m));
+    for (const id of Object.keys(OUTFIT_DEFS)) {
+      check(buildBodyGeometry(m,id));
+      check(buildOutfitGeometry(m,id));
+    }
+    for (const {id} of HAIR_STYLES) if (id !== "bald") check(buildHairGeometry(m,id));
+  }
+});
+
+test("walk and run stay in phase across a speed change", () => {
+  const action = duration => ({ time: .3, getClip: () => ({ duration }) });
+  const walk = action(1), run = action(.6);
+  for (const speed of [1, 2, 3, 5]) {
+    gait({walk, run}, speed, speed/5, 1.7);
+    walk.time += walk.timeScale / 30;
+    run.time += run.timeScale / 30;
+    assert.ok(Math.abs(walk.time - run.time/.6) < 1e-6);
+  }
+});
+
+test("swim stroke stays continuous through entry and repeated cycles", () => {
+  const bones = BONE_DEFS.map(({name}) => Object.assign(new Bone(), {name}));
+  const motion = new Motion({ bones, height: 1.7 });
+  const prev = new Quaternion();
+  for (let i=0; i<180; i++) {
+    for (const bone of bones) bone.quaternion.identity();
+    motion.pose({swim:true, swimLay:1, speed:1.5, vel:{y:0}}, 1/60);
+    const arm = motion.b.upperarm01_R.quaternion;
+    assert.ok(prev.angleTo(arm) < .2);
+    prev.copy(arm);
+  }
+});
+
+test("fast travel lands once, restores the camera and stops the audio at 30 and 60 Hz", () => {
+  for (const fps of [30, 60]) {
+    const camera = new PerspectiveCamera(70, 1, .1, 250);
+    camera.position.set(0, 2, 4);
+    const player = {pos: new Vector3(), vel: new Vector3(1,0,0), yaw: 0};
+    const rig = {
+      baseFov: 70,
+      update() { camera.position.copy(player.pos); camera.position.z += 4; }
+    };
+    let trips = 0, stops = 0, landings = 0, duration;
+    const sfx = {
+      skyBed: () => ({ stop() { stops++; } }),
+      switchLand() { landings++; },
+      duckAll(sec) { duration = sec; }
+    };
+    const travel = new Travel({camera, player, rig, sfx, world: { heightAt: () => 1 }});
+    const spot = {ok:true, x:fps === 30 ? 500 : 20, z:0};
+    assert.ok(travel.start(spot, () => trips++));
+    assert.equal(travel.start(spot), false);
+    let frames = 0;
+    while (travel.active && frames < 6*fps) {
+      travel.update(1/fps);
+      assert.ok(camera.position.toArray().every(Number.isFinite));
+      frames++;
+    }
+    assert.ok(Math.abs(frames/fps - duration) < .04);
+    assert.deepEqual([trips, stops, landings], [1,1,1]);
+    assert.equal(camera.far, 250);
+    assert.equal(camera.fov, 70);
+    assert.deepEqual(player.pos.toArray(), [spot.x,1,0]);
+    assert.equal(player.vel.length(), 0);
+    assert.ok(travel.cooldown > 0);
+  }
 });

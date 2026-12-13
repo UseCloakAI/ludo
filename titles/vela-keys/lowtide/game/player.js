@@ -2,6 +2,7 @@
    that keeps out of walls, and the character: a rigged model (Michelle, from
    Mixamo) blending idle, walk and run by speed. If the model can't load, a
    stand-in figure with a procedural walk cycle takes her place. */
+import { Motion, gait } from "./motion.js?v=dev";
 import * as THREE from "three";
 
 /* ---------- input ---------- */
@@ -162,7 +163,8 @@ export class Player {
     }
     return false;
   }
-  rig(scene, { scene: obj, clips }) {
+  rig(scene, { scene: obj, clips, human }) {
+    this.motion = human ? new Motion(human) : null;
     this.model = obj;
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     scene.add(obj);
@@ -178,14 +180,20 @@ export class Player {
     for (let i = 0; i < 3; i++) this.wt[i] += (want[i] - this.wt[i]) * k;
     A.idle.setEffectiveWeight(this.wt[0]); A.walk.setEffectiveWeight(this.wt[1]); A.run.setEffectiveWeight(this.wt[2]);
     const air = this.ground ? 1 : 0.18;
-    A.walk.timeScale = THREE.MathUtils.clamp(v / 1.45, 0.7, 1.5) * air;
-    A.run.timeScale = THREE.MathUtils.clamp(v / 4.8, 0.8, 1.45) * air;
-    const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
-    if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
+    if (this.motion) {
+      gait(A, v, this.wt[2], this.motion.height, air);
+    } else {
+      A.walk.timeScale = THREE.MathUtils.clamp(v / 1.45, 0.7, 1.5) * air;
+      A.run.timeScale = THREE.MathUtils.clamp(v / 4.8, 0.8, 1.45) * air;
+      const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
+      if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
+    }
     this.mixer.update(dt);
+    this.motion?.pose(this, dt);
     const loco = this.wt[2] > this.wt[1] ? A.run : A.walk, ph = (loco.time / loco.getClip().duration) % 1;
     const crossed = (a, b, x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
-    if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, 0.02) || crossed(this.lastPh, ph, 0.52)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
+    const contact = this.motion ? .23 + .08*this.wt[2] : .02;
+    if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
     this.lastPh = ph;
     this.model.position.copy(this.pos);
     // in the water: lie forward into a stroke when moving, upright and treading when still
