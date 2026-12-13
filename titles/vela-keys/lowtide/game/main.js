@@ -354,7 +354,7 @@ export async function start(o) {
     "equip:shotgun": "The shotgun loads one shell at a time. Fire to stop loading early.",
     aim: "Lock-on finds nearby targets when you aim. Nudge up for headshots, aim at limbs to disable, or press {Z} / {C} to switch targets. Adjust targeting in Settings.",
     empty: "Out of rounds. {R} reloads.",
-    "near-car": "{E} gets in. Every car on the island is unlocked, apparently.",
+    "near-car": "Use {E} at a hood, trunk or passenger door. At the driver door, {E} gets in and {V} opens it.",
     melee: "Unarmed, click or {F} combos punches; right-click throws a heavy knockout blow. {4} gets the bat, {5} the machete.",
     "equip:melee": "Click or {F} for a 3-hit bat combo; right-click for a heavy knockout swing.",
     "near-part": "{E} picks it up. Click or {E} throws it, or carry it to a car trunk and press {E} to stow.",
@@ -788,7 +788,7 @@ export async function start(o) {
     if (input.locked && !down) {
       const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
       inCar = vehicles.driving;
-      if (!inCar && !used && !talking && !hands) arsenal.update(dt, input);
+      if (!inCar && !used && !talking && !hands && !life.down && !vehicles.reach) arsenal.update(dt, input);
       else arsenal.suspend(inCar || vehicles.busy || homeLife.active || interiors.watching || menuNow || fading || hands);
       startTips(dt);
     } else if (down) {
@@ -803,8 +803,9 @@ export async function start(o) {
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if (menuNow && !inCar) { player.animate(dw); }
-    else if (input.locked && !inCar && !down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
-    else if (!inCar && !down && !vehicles.busy) player.animate(dw);
+    else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
+    else if (!inCar && !life.down && !vehicles.busy) player.animate(dw);
+    if (vehicles.reach) vehicles.panelPose(dw);
     if (peds && !indoors) peds.update(dw, player);
     debug.update(dt);
     if (police && !indoors) police.update(dw);

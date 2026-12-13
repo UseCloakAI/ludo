@@ -1,3 +1,4 @@
+import { setPanel } from "./carpanels.js?v=dev";
 /* Picking things up off the street.
    Severed parts (gore.js pieces: heads, arms, legs): E picks the nearest one up in the right hand, hanging
    (a head by the hair); left click or E again winds back over the shoulder and throws it where you're
@@ -94,7 +95,7 @@ export class Carry {
         if (this.throwT > 0) { this.showPrompt(null); this.throwT += dt; if (this.throwT >= 0.2) this.throwPart(); return true; }
         if (tr) {
           this.showPrompt({ kind: "stow", at: tr.at, label: "Stow in trunk" });
-          if (input.hit("KeyE")) { h.stow = { car: tr.car, t: 0, dur: 0.4 }; return true; }
+          if (input.hit("KeyE")) { setPanel(tr.car,"trunk",true).hold=1.25; h.stow = { car: tr.car, t: 0, dur: 1.1 }; return true; }
           if (input.hit("Mouse0")) { this.throwT = 1e-4; if (this.sfx.swing) this.sfx.swing("bat", 0); return true; }
           return true;
         }
@@ -113,7 +114,7 @@ export class Carry {
       }
       if (tr) {
         this.showPrompt({ kind: "stow", at: tr.at, label: "Stow in trunk" });
-        if (input.hit("KeyE")) { h.stow = { car: tr.car, t: 0, dur: 0.62 }; return true; }
+        if (input.hit("KeyE")) { setPanel(tr.car,"trunk",true).hold=1.45; h.stow = { car: tr.car, t: 0, dur: 1.3 }; return true; }
       } else {
         this.showPrompt(null);
         if (input.hit("KeyE")) h.lower = 1e-4;
@@ -239,6 +240,7 @@ export class Carry {
     if (t.kind === "untie") { this.untie(t.chair); return; }
     if (t.kind === "unload") {
       const tr = t.car.trunk; if (!tr) return;
+      setPanel(t.car,"trunk",true).hold=1.12;
       if (tr.bodies.length > 0) {
         const pd = tr.bodies.pop();
         pd.stowedIn = null; pd.carried = true; pd.h.group.visible = true;

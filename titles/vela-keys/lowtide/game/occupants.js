@@ -141,7 +141,8 @@ export class Seats {
     // 2. the door: pulled, then swung wide (yanked, for a carjack)
     const openT = jack ? seg(t, 0.36, 0.56) * 1.15 : seg(t, 0.42, 0.56) * 0.32 + seg(t, 0.58, 0.82) * 0.8;
     const closeK = seg(t, 1.72 + J, 1.95 + J);
-    c[dk] = Math.max(0, openT * (1 - closeK * closeK));
+    a.initialOpen ??= c[dk] || 0;
+    c[dk] = Math.max(a.initialOpen, openT) * (1 - closeK * closeK);
     fire("click", 0.45, () => a.onSfx && a.onSfx("open"));
     fire("slam", 1.95 + J, () => a.onSfx && a.onSfx("close"));
     // 3. into the gap and turn to face the front (a carjack: face the driver first)

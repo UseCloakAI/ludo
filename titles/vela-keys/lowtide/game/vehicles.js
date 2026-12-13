@@ -17,6 +17,7 @@
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
+import { advancePanels, nearestPanel, setPanel, windshieldLaunch } from "./carpanels.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
 import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
@@ -25,6 +26,7 @@ import { Ragdoll } from "./rig.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
 
+const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
@@ -80,6 +82,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
+    c.panels = null; c.door2 = 0;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
@@ -180,7 +183,7 @@ export class Vehicles {
     const lp = _v.set(x, y, z).applyMatrix4(_mi), ln = _u.set(dx, 0, dz).transformDirection(_mi);
     if (this.damage) this.damage.bullet(c, lp); else this.hurt(c, 9);
     d.hit(lp, ln, 3, 0.25);
-    if (lp.y > k.belt - 0.05) for (const [list, g] of [[d.panes, d.glass], [d.doorPanes, d.doorGlass], [d.doorPanes2, d.doorGlass2]]) for (const pn of list) if (pn.ok && Math.hypot(pn.c[0] - lp.x, pn.c[1] - lp.y, pn.c[2] - lp.z) < 0.75) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
+    if (lp.y > k.belt - 0.05) for (const [list, g, pivot] of d.windows) for (const pn of list) if (pn.ok && d.paneDistance(lp,g,pn,pivot) < .27) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
     if (c.occ && !c.occ.player && !c.occ.dead && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) {
       if (this.peds && this.peds.fx && this.life && this.life.gore) this.life.gore.hit(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz), 1.6, this.peds.fx);
       this.driverKilled(c);
@@ -406,7 +409,14 @@ export class Vehicles {
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
+      const driver = this.car;
+      const before = driver ? fwdSpeed(driver) : 0;
+      this.frontal = 0;
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
+      if (driver && driver===this.car && this.frontal && !this.act && !this.life?.down) {
+        const launch = windshieldLaunch(before,fwdSpeed(driver),this.frontal,driver.flip);
+        if (launch) this.eject(driver,launch);
+      }
     }
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
@@ -532,6 +542,11 @@ export class Vehicles {
     }
   }
   contact(c, o, ct, v) {
+    if (c===this.car && v>12) {
+      const sn=Math.sin(c.a), cs=Math.cos(c.a);
+      if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22)
+        this.frontal=Math.max(this.frontal,-ct.n[0]*sn-ct.n[1]*cs);
+    }
     this.hit(c, ct.p, ct.n, v, o);
     if (o && o.S && c.S) crash(c, ct.n, v);   // a big enough hit off another car throws it up (and over, from the side)
     // you ran into them: some drivers get out about it
@@ -567,6 +582,10 @@ export class Vehicles {
     { const uk = this.car && !this.act ? (this.underK || 0) : 0; if (this.uwEl && Math.abs(uk - (this._uk || 0)) > 0.02) { this._uk = uk; this.uwEl.style.opacity = uk.toFixed(2); } if (!this.car) { this.underK = 0; this.toldDrown = false; } }
     this.burn(dt); this.fall(dt); this.geyser(dt); this.boomFx(dt);
     if (this.damage) this.damage.update(dt, this.camera ? this.camera.position : null);
+    for (const c of this.all()) if (c.panels) advancePanels(c,dt,key=>{
+      if (Math.hypot(this.player.pos.x-c.x,this.player.pos.z-c.z)<12)
+        (key==="trunk" && this.sfx.trunk ? this.sfx.trunk : this.sfx.door)?.call(this.sfx);
+    });
     for (const c of this.cars) if (c.obb && !c.obb.car) c.obb.car = c;
     if (this.traffic) for (const c of this.traffic.cars) if (c.obb && !c.obb.car) c.obb.car = c;
     let used = false;
@@ -596,23 +615,87 @@ export class Vehicles {
   }
   // on foot: is a door handle within reach? show the E over it
   onFoot(dt, input) {
-    const p = this.player.pos; let best = null, bd = 2.3;
+    const p = this.player.pos;
+    let target = null;
     for (const c of this.all()) {
-      if (c.wreck || c.hidden || !c.m || Math.abs(c.x - p.x) > 5 || Math.abs(c.z - p.z) > 5) continue;
-      if (Math.abs(c.speed || 0) > 3.5 || (c.cop && c.ai) || (c.occ && c.occ.leaving)) continue;
-      if (Math.abs(c.flip || 0) > 1.1 || this.npcActs.some((n) => n.a && n.a.c === c)) continue;   // not on its roof, and not while someone's getting in
-      const d = this.door(c), dd = Math.hypot(d.x - p.x, d.z - p.z); if (dd < bd) { bd = dd; best = c; }
+      if (c.wreck || c.hidden || !c.m || Math.abs(c.x-p.x)>5 || Math.abs(c.z-p.z)>5) continue;
+      if (Math.abs(c.speed||0)>3.5 || (c.cop && c.ai) || c.occ?.leaving) continue;
+      if (Math.abs(c.flip||0)>1.1 || this.npcActs.some(n=>n.a?.c===c)) continue;
+      target = nearestPanel(c,p,target?.distance ?? 2.3) || target;
     }
-    this.near = best;
-    if (best && this.player.aimYaw === null && input.hit("KeyE")) { this.enter(best); return true; }
-    this.showPrompt(best ? this.door(best) : null);
-    return false;
+    this.near = target?.c || null;
+    if (!target || this.life?.down || this.player.aimYaw!=null || this.reach) {
+      this.showPrompt(null);
+      return false;
+    }
+    const {c,key,label} = target, driver = key==="door", open = !!c.panels?.[key]?.open;
+    const parked = !c.occ && !c.ai && Math.hypot(c.vx||0,c.vz||0)<.6;
+    if (driver && input.hit("KeyE")) { this.enter(c); return true; }
+    const action = (open?"Close ":"Open ")+label;
+    const toggle = this.prompt?.ownerDocument?.documentElement.classList.contains("lt-pad") ? "D-pad left" : "V";
+    this.showPrompt(target,driver ? "Enter"+(parked?"   ·   "+toggle+"  "+action:"") : action);
+    if (!parked || !input.hit(driver?"KeyV":"KeyE")) return false;
+    this.showPrompt(null);
+    this.reach = {target,open:!open,t:0};
+    return true;
+  }
+  // Reach for the latch before moving the panel. Abort if the car rolls away.
+  panelPose(dt) {
+    const a=this.reach;
+    if (!a) return;
+    const {target:q,open}=a, {c,key}=q, p=this.player;
+    if (c.hidden || c.wreck || this.life?.down || this.car || this.act ||
+        Math.hypot(p.pos.x-q.x,p.pos.z-q.z)>2.4 || Math.hypot(c.vx,c.vz)>1) {
+      this.reach=null; return;
+    }
+    a.t+=dt;
+    if (!a.started && a.t>=.19) {
+      a.started=true;
+      setPanel(c,key,open);
+      if (open) this.sfx.door?.();
+    }
+    if (a.t>=.58) { this.reach=null; return; }
+    const b=this.you?.body;
+    if (!b?.ok) return;
+    const angle=Math.atan2(q.x-p.pos.x,q.z-p.pos.z)-p.yaw;
+    p.yaw+=Math.atan2(Math.sin(angle),Math.cos(angle))*Math.min(dt*16,1);
+    p.model.rotation.y=p.yaw;
+    p.model.updateMatrixWorld(true);
+    const weight=Math.min(1,a.t/.18,(.58-a.t)/.25);
+    const hand=new THREE.Vector3(q.x,q.y,q.z);
+    if (key==="hood" || key==="trunk") {
+      const panel=c.detail?.panels[key];
+      if (panel) {
+        const {pivot,angle}=panel.spec;
+        hand.set(0,q.y-(c.y||0),(key==="hood"?1:-1)*c.m.L/2).sub(pivot);
+        hand.applyAxisAngle(_xAxis,angle*(c.panels?.[key]?.value||0)).add(pivot);
+        hand.applyMatrix4(this.fleet.matrix(c,_m));
+      }
+    } else {
+      const side=key.endsWith("2")?-1:1, front=key.startsWith("door");
+      const hingeZ=front?c.m.cab.zf-.02:c.m.cab.zB;
+      const hinge=_u.set(side*c.m.W/2,0,hingeZ).applyAxisAngle(_yAxis,c.a);
+      hinge.x+=c.x; hinge.z+=c.z;
+      hand.sub(hinge).applyAxisAngle(_yAxis,-side*(front?1.15:1.09)*(c.panels?.[key]?.value||0)).add(hinge);
+    }
+    b.lean(Math.max(-.1,Math.min(.36,p.pos.y+1.25-hand.y))*weight);
+    b.arm("R",hand,b.armPole("R",.6),weight);
+    b.grip("R",weight);
   }
   // the driver's door handle, in the world
   door(c) { const k = this.seats.keys(c), sn = Math.sin(c.a), cs = Math.cos(c.a), lx = k.hw + 0.05, lz = k.zD + 0.18; return { x: c.x + lx * cs + lz * sn, y: (c.y || 0) + k.belt - 0.1, z: c.z - lx * sn + lz * cs, lx: cs, lz: -sn }; }
-  showPrompt(at) {
+  showPrompt(at, label="") {
     const el = this.prompt; if (!el) return;
     if (!at) { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } return; }
+    if (label!==this.promptLabel) {
+      this.promptLabel=label;
+      if (!this.panelLabel) {
+        this.panelLabel=document.createElement("span");
+        this.panelLabel.className="carry-label";
+        el.appendChild(this.panelLabel);
+      }
+      this.panelLabel.textContent=label;
+    }
     _p.set(at.x, at.y + 0.35, at.z).project(this.camera);
     if (_p.z > 1) { el.classList.remove("on"); this.pOn = false; return; }
     el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
@@ -620,6 +703,8 @@ export class Vehicles {
   }
   // in: walk up and get in (or pull whoever's driving out first)
   enter(c) {
+    this.reach=null;
+    if (c.panels) delete c.panels.door;
     if (!this.you) return this.seated(c);
     const occupied = c.occ && !c.occ.player && !c.occ.dead;
     if (this.traffic && c.ai) this.traffic.take(c);
@@ -698,6 +783,30 @@ export class Vehicles {
     this.car = null; c.occ = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
     this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true;
     this.act = this.seats.start("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door(), onLaunch: () => this.launch(c) });
+  }
+  eject(c,speed) {
+    const P=this.player;
+    if (!this.life || !P.model || !this.you?.body?.ok) return;
+    const d=this.fleet.detail(c), windshield=d.panes[0];
+    if (windshield.ok) { d.smash(d.glass,windshield); this.sfx.glass?.(1); }
+    const point = new THREE.Vector3(...windshield.c).applyMatrix4(this.fleet.matrix(c,_m));
+    const dir=new THREE.Vector3(Math.sin(c.a),.39,Math.cos(c.a)).normalize();
+    this.fx?.sparks(point,24,dir,5,0xc5edff,.55);
+    // Seed the ragdoll from the seated animation and carry momentum through the aperture.
+    this.sitIn(0);
+    P.vel.set(dir.x*speed,0,dir.z*speed);
+    this.life.fling({point,dir,force:7},3.5);
+    const rag=this.life.rag;
+    if (!rag) return;
+    // Lift the hips over the dashboard before the forward tumble.
+    const lift = new THREE.Vector3(0,Math.min(5.4,3.2+speed*.12),0);
+    for (let i=0;i<rag.p.length;i++) rag.kick(i,lift);
+    rag.skip=c; rag.skipT=.65; rag.spin(speed*.36);
+    this.engine?.stop(); this.skid?.stop(); this.engine=this.skid=null;
+    this.car=null; this.lastCar=c; this.leaving=false; c.occ=null;
+    this.ctl={thr:0,brk:0,steer:0,hand:false,rev:false};
+    this.dyn.add(c); c.restT=c.dynT=0; c.coast=true;
+    P.speed=0;
   }
   launch(c) {
     this.act = null; const P = this.player, sn = Math.sin(c.a), cs = Math.cos(c.a), ox = cs, oz = -sn;
@@ -878,7 +987,7 @@ export class Vehicles {
   // someone from the crowd walks to a parked car near you, gets in and drives off
   unpark() {
     if (!this.peds || !this.traffic || this.car || this.npcActs.length > 1) return;
-    const P = this.player.pos, cands = this.cars.filter((c) => c.slot && c.slot.e && !c.wreck && !c.hidden && c.health > 60 && c.obb && !c.occ && c !== this.lastCar && Math.hypot(c.x - P.x, c.z - P.z) > 18 && Math.hypot(c.x - P.x, c.z - P.z) < 70);
+    const P = this.player.pos, cands = this.cars.filter((c) => c.slot && c.slot.e && !c.panels && !c.wreck && !c.hidden && c.health > 60 && c.obb && !c.occ && c !== this.lastCar && Math.hypot(c.x - P.x, c.z - P.z) > 18 && Math.hypot(c.x - P.x, c.z - P.z) < 70);
     if (!cands.length) return;
     const c = cands[(Math.random() * cands.length) | 0], k = this.seats.keys(c);
     const pd = this.peds.nearest(c.x, c.z, 22); if (!pd) return;

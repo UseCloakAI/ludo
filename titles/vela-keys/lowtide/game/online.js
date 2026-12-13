@@ -125,10 +125,17 @@ export async function start(api) {
     const gl = new THREE.Mesh(G.glass, glassMat); gl.renderOrder = 3; group.add(gl);
     for (const part of ["door", "door2"]) if (G[part]) group.add(new THREE.Mesh(G[part], mat));
     for (const part of ["doorGlass", "doorGlass2"]) if (G[part]) { const d = new THREE.Mesh(G[part], glassMat); d.renderOrder = 3; group.add(d); }
+    for (const panel of G.panels) {
+      group.add(new THREE.Mesh(panel.body, mat));
+      if (panel.glass) {
+        const window = new THREE.Mesh(panel.glass, glassMat);
+        window.renderOrder = 3; group.add(window);
+      }
+    }
     const wg = wheelGeometry((STYLE[m.id] || {}).wheel || "alloy"), wheels = [];
     for (let i = 0; i < 4 && G.wheels && G.wheels[i]; i++) {
       const w = new THREE.Mesh(wg, wheelMat), [lx, lz] = G.wheels[i];
-      w.position.set(lx, m.wheelR, lz); w.scale.setScalar(m.wheelR); group.add(w); wheels.push(w);
+      w.position.set(lx, m.wheelR, lz); w.scale.setScalar(m.wheelR); if (lx<0) w.rotation.y=Math.PI; group.add(w); wheels.push(w);
     }
     group.traverse((x) => { if (x.isMesh) x.frustumCulled = false; });
     scene.add(group);

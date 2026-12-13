@@ -137,7 +137,7 @@
     if (ctx === "car") return { 2: ["Space"], 5: ["Space"], 3: ["KeyE"], 12: ["KeyL"], 13: ["KeyG"] };   // d-pad down: pull into the customs shop
     return {
       0: ["Space"], 1: ["KeyF"], 2: ["KeyX"], 3: ["KeyE"], 4: ["Tab"], 5: ["KeyR"], 6: ["Mouse2"], 7: ["Mouse0"],
-      11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : [], 15: aiming ? ["KeyC"] : []
+      11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : ["KeyV"], 15: aiming ? ["KeyC"] : []
     };
   }
   function release() {
@@ -547,7 +547,7 @@
     ui: { Enter: 0, E: 3, Space: 2, Esc: 1, Backspace: 1, W: "du", S: "dd", A: "dl", D: "dr", "↑": "du", "↓": "dd" },
     dead: { Enter: 0, Space: 2 },
     car: { W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "du", Esc: "start", M: "select" },
-    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: "l3", Space: 0, E: 3, F: 1, Tab: "l1", R: "r1", Q: "r3", X: 2, L: "du", G: "dd",
+    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: "l3", Space: 0, E: 3, V: "dl", F: 1, Tab: "l1", R: "r1", Q: "r3", X: 2, L: "du", G: "dd",
       Z: "dl", C: "dr", 1: "dlr", 2: "dlr", 3: "dlr", 4: "dlr", 5: "dlr", Esc: "start", M: "select", Enter: 0, Click: "r2" }
   };
   var LABEL = {

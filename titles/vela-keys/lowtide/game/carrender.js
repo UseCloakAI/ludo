@@ -16,6 +16,7 @@ let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
+const faceLeft = new THREE.Quaternion(0,1,0,0);
 const FINE = 0.3, NEAR = 32;   // NEAR: past this a car is drawn with its light model
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
 const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
@@ -35,7 +36,7 @@ function join(list) {
 function own(g) {
   const out = new THREE.BufferGeometry();
   for (const n of ["position", "color", "uv", "aPaint", "aGlow", "normal"]) if (g.attributes[n]) out.setAttribute(n, g.attributes[n].clone());
-  out.userData = { shell: g.userData.shell, ranges: g.userData.ranges, orig: g.attributes.position.array.slice() };
+  out.userData = { shell: g.userData.shell, ranges: g.userData.ranges.map(r=>({...r})), orig: g.attributes.position.array.slice() };
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
 const PRESS = /^(head|tail|sigF|grille|bumper|plate)/;
@@ -47,10 +48,12 @@ export const ownBody = (c) => { const d = c.mods; if (!d) return false; if (d.ki
 const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
 
 /* ---------------- a car of its own ---------------- */
+const _triangle = new THREE.Triangle(), _closest = new THREE.Vector3();
+const _panePoint = new THREE.Vector3(), _inverse = new THREE.Quaternion();
 class Detail {
   constructor(fleet, c) {
     const m = c.m, G = buildModel(m, FINE);
-    this.c = c; this.G = G;
+    this.c = c; this.G = G; this.fleet = fleet;
     this.mat = bodyMaterial(false); this.mat.userData.u.uPaint.value.set(c.paint ?? 0xffffff);
     this.glassMat = fleet.glassMat;
     this.body = own(G.body); this.glass = own(G.glass); this.door = own(G.door); this.doorGlass = own(G.doorGlass); this.door2 = own(G.door2); this.doorGlass2 = own(G.doorGlass2);
@@ -72,11 +75,42 @@ class Detail {
     this.panes = G.glass.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.doorPanes = G.doorGlass.userData.ranges.map((r) => ({ ...r, ok: true }));
     this.doorPanes2 = G.doorGlass2.userData.ranges.map((r) => ({ ...r, ok: true }));
+    this.windows = [[this.panes,this.glass], [this.doorPanes,this.doorGlass,this.pivot],
+      [this.doorPanes2,this.doorGlass2,this.pivot2]];
+    this.shells = [this.body,this.door,this.door2];
+    this.panels = {};
+    for (const spec of G.panels) {
+      const pivot = new THREE.Group();
+      pivot.position.copy(spec.pivot);
+      this.group.add(pivot);
+      const mount = (geo, mat) => {
+        const mesh = new THREE.Mesh(geo,mat);
+        mesh.position.copy(spec.pivot).negate();
+        mesh.frustumCulled = false;
+        pivot.add(mesh);
+        return mesh;
+      };
+      const shell = own(spec.body);
+      mount(shell,this.mat);
+      this.shells.push(shell);
+      if (spec.glass) {
+        const g = own(spec.glass);
+        mount(g,c.mods?.tint ? fleet.tint(c.mods.tint) : this.glassMat).renderOrder=3;
+        this.windows.push([g.userData.ranges.map(r=>({...r,ok:true})),g,pivot]);
+      }
+      let insert = null;
+      if (spec.insert) {
+        insert = new THREE.Mesh(spec.insert,this.mat);
+        insert.visible = false;
+        this.group.add(insert);
+      }
+      this.panels[spec.key] = {spec,pivot,insert,mount};
+    }
     this.dirty = false; this.charred = false; this.gone = new Set(); this.knock = {};
     // the garage's work: a spoiler in the car's paint, tinted glass
     const mods = c.mods || {}, kit = kitGeometry(m, mods.kit);
-    if (kit) { const km = new THREE.Mesh(kit, this.mat); km.frustumCulled = false; this.group.add(km); }
-    for (const k in PART_KINDS) { const g = mods[k] ? partGeometry(m, k, mods[k]) : null; if (g) { const pm = new THREE.Mesh(g, this.mat); pm.frustumCulled = false; this.group.add(pm); } }
+    if (kit) { this.panels.trunk.mount(kit,this.mat); }
+    for (const k in PART_KINDS) { const g = mods[k] ? partGeometry(m, k, mods[k]) : null; if (g && k === "hood") this.panels.hood.mount(g,this.mat); else if (g) { const pm = new THREE.Mesh(g, this.mat); pm.frustumCulled = false; this.group.add(pm); } }
     if (mods.tint) { const tm = fleet.tint(mods.tint); for (const g of [gm, dg, dg2]) g.material = tm; this.glassMat = tm; }
     // headlamp lenses: yellow or smoked
     if (mods.lamps) {
@@ -95,10 +129,16 @@ class Detail {
   set paint(v) { this.mat.userData.u.uPaint.value.set(v); }
   place(M, open, open2 = 0) {
     this.group.matrix.copy(M); this.group.matrixWorldNeedsUpdate = true; this.group.visible = true;
+    for (const key in this.panels) {
+      const {spec,pivot,insert} = this.panels[key];
+      const t = this.c.panels?.[key]?.value || 0;
+      pivot.rotation[spec.axis] = t*spec.angle;
+      if (insert) insert.visible = t > .001;
+    }
     this.pivot.rotation.y = -open * 1.15; this.pivot2.rotation.y = open2 * 1.15;
   }
   hide() { this.group.visible = false; }
-  dispose(scene) { scene.remove(this.group); for (const g of [this.body, this.glass, this.door, this.doorGlass, this.door2, this.doorGlass2]) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
+  dispose(scene) { scene.remove(this.group); for (const g of this.shells) g.dispose(); for (const [,g] of this.windows) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
   /* a blow at p (car space), pushing along dir (car space, into the car), closing speed v (m/s), how hard
      relative to this car (k ~ the other mass over both). Returns what broke: { glass, lamps } */
   hit(p, dir, v, k = 0.5) {
@@ -106,7 +146,8 @@ class Detail {
     if (v < 1.5) return out;
     const R = Math.min(1.45, 0.38 + v * 0.045), D = Math.min(0.5, (v - 1.2) * 0.034 * (0.6 + k * 0.8));
     const scrape = v > 3.5;
-    for (const g of [this.body, this.door, this.door2]) {
+    this.dirty = true;
+    for (const g of this.shells) {
       const P = g.attributes.position, A = P.array, O = g.userData.orig, S = g.userData.shell, col = g.attributes.color.array, pa = g.attributes.aPaint.array;
       let any = false;
       for (let i = 0; i < P.count; i++) {
@@ -140,8 +181,8 @@ class Detail {
     }
     // glass near a hard hit goes
     if (v > 6.5) {
-      for (const [list, g] of [[this.panes, this.glass], [this.doorPanes, this.doorGlass], [this.doorPanes2, this.doorGlass2]]) for (const pn of list) {
-        if (!pn.ok) continue; const d = Math.hypot(pn.c[0] - p.x, pn.c[1] - p.y, pn.c[2] - p.z);
+      for (const [list, g, pivot] of this.windows) for (const pn of list) {
+        if (!pn.ok) continue; const d = this.paneDistance(p,g,pn,pivot);
         if (d < R * 1.1 || (v > 16 && d < R * 1.8)) { this.smash(g, pn); out.glass++; }
       }
     }
@@ -200,9 +241,33 @@ class Detail {
       for (let i = r.start; i < r.start + r.count; i++) { A[i * 3] = r.c[0]; A[i * 3 + 1] = r.c[1]; A[i * 3 + 2] = r.c[2]; }
       g.attributes.position.needsUpdate = true;
     }
+    if (tag==="mirror") {
+      const side=near.x>0?1:-1;
+      for (const [panes,g] of this.windows) for (const pane of panes)
+        if (pane.ok && pane.tag==="lens" && side*pane.c[0]>0) this.smash(g,pane);
+    }
     return { tag, c: new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], col };
   }
+  // Test the actual pane in hinge space, including the corners of open windows.
+  paneDistance(point, g, pn, pivot) {
+    const p = _panePoint.copy(point);
+    if (pivot) p.sub(pivot.position).applyQuaternion(_inverse.copy(pivot.quaternion).invert()).add(pivot.position);
+    const a = g.attributes.position;
+    let best = Infinity;
+    for (let i=pn.start;i<pn.start+pn.count;i+=3) {
+      _triangle.setFromAttributeAndIndices(a,i,i+1,i+2);
+      best = Math.min(best,_triangle.closestPointToPoint(p,_closest).distanceToSquared(p));
+    }
+    return Math.sqrt(best);
+  }
   smash(g, pn) {
+    this.dirty = true;
+    if (!pn.ok) return;
+    if (!this.charred && !this.c.hidden) {
+      const shards = this.fleet.shards ||= new SafetyGlass(this.fleet.scene);
+      const pivot = this.windows.find(set=>set[1]===g)?.[2];
+      shards.scatter(this.c,g,pn,pivot,this.fleet.matrix(this.c,_shardMatrix));
+    }
     pn.ok = false; const A = g.attributes.position.array;
     for (let i = pn.start; i < pn.start + pn.count; i++) { A[i * 3] = pn.c[0]; A[i * 3 + 1] = pn.c[1]; A[i * 3 + 2] = pn.c[2]; }
     g.attributes.position.needsUpdate = true;
@@ -216,13 +281,64 @@ class Detail {
   char() {
     if (this.charred) return; this.charred = true;
     this.mat.color.setRGB(0.13, 0.12, 0.11); this.mat.userData.u.uGlow.value = 0;
-    for (const pn of this.panes) if (pn.ok) this.smash(this.glass, pn);
-    for (const pn of this.doorPanes) if (pn.ok) this.smash(this.doorGlass, pn);
-    for (const pn of this.doorPanes2) if (pn.ok) this.smash(this.doorGlass2, pn);
+    for (const [list,g] of this.windows) for (const pn of list) if (pn.ok) this.smash(g,pn);
     for (const k in this.lamps) this.lamps[k] = false;
   }
   // a hurt car's paint dulls a little (soot, dirt), not a different car
   tint(k) { this.mat.color.setScalar(0.55 + 0.45 * k); }
+}
+
+const _shardMatrix = new THREE.Matrix4();
+// A single reusable shard buffer for the entire fleet. Allocate it only on
+// the first break, and stop updating it as soon as the last shard settles.
+class SafetyGlass {
+  constructor(scene) {
+    this.pool = Array.from({length:96},()=>({p:new THREE.Vector3(),v:new THREE.Vector3(),life:0}));
+    this.cursor = 0;
+    const geo = new THREE.BufferGeometry();
+    this.positions = new THREE.BufferAttribute(new Float32Array(this.pool.length*9),3);
+    geo.setAttribute("position",this.positions.setUsage(THREE.DynamicDrawUsage));
+    this.mesh = new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
+      color:0xbce3ed,side:THREE.DoubleSide,transparent:true,opacity:.72,depthWrite:false,forceSinglePass:true
+    }));
+    this.mesh.frustumCulled=false;
+    this.mesh.visible=false;
+    this.mesh.renderOrder=4;
+    scene.add(this.mesh);
+  }
+  scatter(c,g,pn,pivot,matrix) {
+    const count=pn.tag==="lens"?4:14;
+    for (let i=0;i<count;i++) {
+      const s=this.pool[this.cursor++ % this.pool.length];
+      s.p.fromBufferAttribute(g.attributes.position,pn.start+i%pn.count);
+      s.p.lerp(_panePoint.fromArray(pn.c),Math.random());
+      if (pivot) s.p.sub(pivot.position).applyQuaternion(pivot.quaternion).add(pivot.position);
+      s.p.applyMatrix4(matrix);
+      s.v.set((c.vx||0)*.45+Math.random()*5-2.5,Math.random()*3,(c.vz||0)*.45+Math.random()*5-2.5);
+      s.floor=c.y||0;
+      s.life=.48+Math.random()*.48;
+      s.size=.02+Math.random()*.04;
+    }
+    this.mesh.visible=true;
+  }
+  tick(dt) {
+    if (!this.mesh.visible) return;
+    let n=0;
+    for (const s of this.pool) {
+      if (s.life<=0 || (s.life-=dt)<=0) continue;
+      s.v.y-=dt*9.81;
+      s.p.addScaledVector(s.v,dt);
+      const {x,y,z}=s.p;
+      if (y<s.floor) { s.life=0; continue; }
+      const a=s.life*23, r=s.size*Math.min(1,s.life*6);
+      this.positions.setXYZ(n++,x,y,z);
+      this.positions.setXYZ(n++,x+r*Math.sin(a),y+r*.45,z+r*Math.cos(a));
+      this.positions.setXYZ(n++,x-r*.5,y-r*Math.cos(a),z+r*.35);
+    }
+    this.mesh.visible=n>0;
+    this.mesh.geometry.setDrawRange(0,n);
+    this.positions.needsUpdate=true;
+  }
 }
 
 /* ---------------- the fleet ---------------- */
@@ -234,8 +350,8 @@ export class Fleet {
     this.inst = inst;
     this.batches = MODELS.map((m) => {
       // two looks a model: the whole car up close, a lighter one (same outline, fewer faces, no cabin) past NEAR m
-      const G = buildModel(m, 0), body = join([G.body, G.door, G.door2]), glass = join([G.glass, G.doorGlass, G.doorGlass2]);
-      const F = buildModel(m, 0, 1), bodyF = join([F.body, F.door, F.door2]), glassF = join([F.glass, F.doorGlass, F.doorGlass2]);
+      const G = buildModel(m, 0), body = join([G.body, G.door, G.door2, ...G.panels.map(p=>p.body)]), glass = join([G.glass, G.doorGlass, G.doorGlass2, ...G.panels.map(p=>p.glass).filter(Boolean)]);
+      const F = buildModel(m, 0, 1), bodyF = join([F.body, F.door, F.door2, ...F.panels.map(p=>p.body)]), glassF = join([F.glass, F.doorGlass, F.doorGlass2, ...F.panels.map(p=>p.glass).filter(Boolean)]);
       const bm = bodyMaterial(true);
       const b = { m, G, cap: 32, capF: 32, body: inst(body, bm, 32), glass: inst(glass, this.glassMat, 32, 3), bodyF: inst(bodyF, bm, 32), glassF: inst(glassF, this.glassMat, 32, 3), n: 0, nF: 0 };
       for (const k of ["body", "bodyF"]) { b[k].setColorAt(0, _c.set(0xffffff)); b[k].instanceColor.setUsage(THREE.DynamicDrawUsage); }
@@ -341,6 +457,7 @@ export class Fleet {
   /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
   render(cars, cam, dt) {
     this.t += dt;
+    this.shards?.tick(dt);
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
     for (const b of this.batches) b.n = b.nF = 0; for (const d of this.dummies) d.n = 0;
@@ -356,11 +473,13 @@ export class Fleet {
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
-      if ((c.door > 0.01 || c.door2 > 0.01 || ownBody(c)) && !c.detail) this.detail(c);
+      const separate = c.panels || c.door > .001 || c.door2 > .001 || ownBody(c);
+      if (separate && !c.detail) this.detail(c);
+      if (!separate && c.detail && !c.detail.dirty && !c.charred && !c.detail.charred) this.drop(c);
       if (c.detail) c.detail.place(M, c.door || 0, c.door2 || 0);
       else {
         const b = this.byId[m.id];
-        if (d2 < NEAR * NEAR) { if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
+        if (d2 < (this.veryLow ? 21*21 : NEAR*NEAR) || c.flip) { if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
           b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++; }
         else { if (b.nF >= b.capF) { b.capF *= 2; this.grow(b, "bodyF", b.capF); this.grow(b, "glassF", b.capF); }
           b.bodyF.setMatrixAt(b.nF, M); b.glassF.setMatrixAt(b.nF, M); b.bodyF.setColorAt(b.nF, _c.set(c.paint ?? 0xffffff)); b.nF++; }
@@ -394,6 +513,7 @@ export class Fleet {
           if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
           const spin = c.spinRot && (c.spinAx & (front ? 1 : 2)) ? c.spinRot : 0;   // wheelspin: only the driven wheels
           _e.set((c.wheelRot || 0) + spin, yaw, (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
+          if (lx<0) _q.multiply(faceLeft);
           _l.compose(_p, _q, _v.set(Rw, Rw, Rw)); WS.im.setMatrixAt(WS.n++, _l);
         }
       }

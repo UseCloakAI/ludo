@@ -295,3 +295,85 @@ test("startle respects distance, recovery, and skipped animation frames", () => 
   flinch(pd, 1, false);
   assert.equal(pd.flinch, 0);
 });
+
+import { Matrix4, Scene } from "three";
+import { MODELS, buildModel } from "../lowtide/game/carmodels.js?v=dev";
+import { Fleet } from "../lowtide/game/carrender.js?v=dev";
+import { nearestPanel, setPanel, advancePanels, windshieldLaunch } from "../lowtide/game/carpanels.js?v=dev";
+
+test("each parked car offers independently reversible panels on both sides at any heading", () => {
+  for (const m of MODELS) for (const a of [0, 1.7, -2.3]) {
+    const c = { m, a, x:20, z:-13, vx:0, vz:0 };
+    const targets = [["hood",0,m.L/2+.45],["trunk",0,-m.L/2-.45]];
+    for (const side of [-1,1]) {
+      targets.push([side===1?"door":"door2",side*(m.W/2+.5),m.cab.zB+.18]);
+      if (m.doors===4) targets.push([side===1?"rear":"rear2",side*(m.W/2+.5),m.axle[1]+.34]);
+    }
+    for (const [key,x,z] of targets) {
+      const p = new Vector3(c.x+x*Math.cos(a)+z*Math.sin(a),0,c.z-x*Math.sin(a)+z*Math.cos(a));
+      assert.equal(nearestPanel(c,p,2.3)?.key,key,m.id);
+      setPanel(c,key,true);
+      advancePanels(c,.2);
+      const halfway = c.panels[key].value;
+      assert.ok(halfway>0 && halfway<1);
+      setPanel(c,key,false);
+      advancePanels(c,.02);
+      assert.ok(c.panels[key].value<halfway);
+      setPanel(c,key,true);
+      advancePanels(c,1);
+    }
+    assert.equal(Object.keys(c.panels).length,m.doors+2);
+    c.vx=5;
+    advancePanels(c,1);
+    assert.equal(c.panels,null);
+    assert.equal(c.door+c.door2,0);
+  }
+});
+
+test("all fleet hinges carry their glass and accessories, damage stays on one car", () => {
+  const fleet=new Fleet(new Scene());
+  for (const m of MODELS) {
+    const car={m,x:0,z:0,a:0,mods:{hood:1,kit:1,tint:1}};
+    const d=fleet.detail(car);
+    assert.equal(Object.keys(d.panels).length,m.doors,m.id);
+    for (const key of Object.keys(d.panels)) setPanel(car,key,true);
+    advancePanels(car,1);
+    d.place(new Matrix4(),1,1);
+    assert.ok(d.panels.hood.insert.visible);
+    if (!m.bed) assert.ok(d.panels.trunk.insert.visible);
+    if (!m.livery && !m.cargo) assert.ok(d.panels.hood.pivot.children.length>=2);
+    if (!m.livery && !m.bed && !m.cargo) assert.ok(d.panels.trunk.pivot.children.length>=(m.cab.hatch?3:2));
+    for (const [panes,g,pivot] of d.windows) for (const pane of panes) {
+      const point=new Vector3().fromArray(pane.c);
+      if (pivot) point.sub(pivot.position).applyQuaternion(pivot.quaternion).add(pivot.position);
+      assert.ok(d.paneDistance(point,g,pane,pivot)<.01,m.id);
+      d.smash(g,pane);
+      assert.equal(pane.ok,false);
+      const attr=g.attributes.position;
+      for(let k=pane.start;k<pane.start+pane.count;k++)
+        assert.ok(new Vector3().fromBufferAttribute(attr,k).distanceTo(new Vector3(...pane.c))<1e-5);
+    }
+    assert.ok(d.dirty);
+    fleet.drop(car);
+    const fresh=fleet.detail({m,x:0,z:0,a:0});
+    assert.ok(fresh.windows.every(([list])=>list.every(p=>p.ok)));
+    assert.ok(fresh.glass.attributes.position.array.some((v,i)=>v!==d.glass.attributes.position.array[i]));
+    fleet.drop(fresh.c);
+    for (const lod of [0,1]) {
+      const g=buildModel(m,0,lod);
+      for (const part of [g.body,g.door,g.door2,...g.panels.map(p=>p.body)]) {
+        assert.ok(part.attributes.position.count>0);
+        assert.ok(part.attributes.position.array.every(Number.isFinite));
+      }
+    }
+  }
+  fleet.shards.tick(1);
+  assert.equal(fleet.shards.mesh.visible,false);
+  assert.equal(fleet.details.size,0);
+});
+
+test("windshield ejection requires sudden forward deceleration in an upright frontal impact", () => {
+  assert.ok(windshieldLaunch(29,2,.96,0)>0);
+  for(const args of [[0,-25,1,0],[12,0,1,0],[31,23,1,0],[30,1,.3,0],[-28,0,1,0],[30,0,1,Math.PI]])
+    assert.equal(windshieldLaunch(...args),0);
+});

@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.7.0",
+      "date": "2026-12-13",
+      "title": "Under the Hood",
+      "notes": [
+        "Two new cars join the island fleet, the all-wheel-drive Bulwark Osprey and the rear-wheel-drive Halvard Manta GT.",
+        "Every model has revised bodywork, wheels, cabin trim, an engine bay and a detailed underside.",
+        "Walk up to a parked car and press E to open or close the nearest passenger door, hood, trunk or tailgate. At the driver door, V toggles the door and E gets in. On a controller, use D-pad left to toggle the driver door.",
+        "Windows and mirrors break separately. A severe frontal crash can throw the driver through the windshield."
+      ]
+    },
+    {
       "version": "0.6.0",
       "date": "2026-12-13",
       "title": "Cypress Sound",
