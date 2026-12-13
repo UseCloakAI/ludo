@@ -245,8 +245,9 @@ export class Travel {
     // high enough to fit the trip, especially for short hops on low-end GPUs.
     const height = Math.min(350, 162 + far * .32);
     const block = boom(origin, yaw - .18, 1.46, 62);
-    const wide = boom(origin, yaw - .12, 1.53, height);
-    const target = boom(dest, yaw + .12, 1.53, height);
+    const wide = boom(origin, yaw, 1.53, height);
+    // Use one reference elevation and heading across uneven terrain.
+    const target = boom(new V(d.x, y0, d.z), yaw, 1.53, height);
     const glideDur = Math.min(2.65, 1.72 + far / 700);
     const seg = (from, to, dur, ease, cue, rise, cut) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false, cut: !!cut });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
@@ -382,25 +383,12 @@ export class Travel {
       }
     }
     const f = this._f.copy(a.f).lerp(b.f, k);
-    let yaw = a.yaw + (b.yaw - a.yaw) * k;
-    let pitch = a.pitch + (b.pitch - a.pitch) * k;
-    let dist = Math.exp(Math.log(a.dist) + (Math.log(b.dist) - Math.log(a.dist)) * k);
-    let bankRoll = 0, sweep = 0;
-    if (sg.cue === "glide") {
-      const arc = Math.sin(Math.PI * k);
-      sweep = arc * arc;
-      dist *= 1 + .14 * arc;
-      // Bow across the route, keeping the first and last frame anchored.
-      f.x += Math.cos(this.heading) * 12 * sweep;
-      f.z -= Math.sin(this.heading) * 12 * sweep;
-      pitch -= 0.04 * arc;
-      bankRoll = .024 * Math.sin(Math.PI * 2 * k);
-    }
-    // subtle continuous aerial drift (scales with height, zero on settle so it locks cleanly to CamRig)
+    const yaw = a.yaw + (b.yaw - a.yaw) * k;
+    const pitch = a.pitch + (b.pitch - a.pitch) * k;
+    const dist = Math.exp(Math.log(a.dist) + (Math.log(b.dist) - Math.log(a.dist)) * k);
+    // Only the lens effects pulse during the straight, level crossing.
+    const sweep = sg.cue === "glide" ? Math.sin(Math.PI * k) ** 2 : 0;
     const isSettle = sg.cue === "settle";
-    const hang = isSettle ? 0 : Math.max(0, Math.min(1, (dist - 22) / 180));
-    yaw += 0.012 * hang * Math.sin(this.clock * 0.42);
-    pitch += 0.004 * hang * Math.sin(this.clock * 0.58 + 1.2);
     const cp = Math.cos(pitch);
     const pos = this._pos.set(
       f.x + Math.sin(yaw) * cp * dist,
@@ -440,7 +428,7 @@ export class Travel {
 
     cam.position.copy(pos);
     cam.lookAt(f);
-    const totalRoll = F.roll * 0.4 + bankRoll;
+    const totalRoll = F.roll * 0.4;
     if (Math.abs(totalRoll) > 1e-4) cam.rotateZ(totalRoll);
     if (F.shake > 0.01 && !isSettle) {
       const sh = F.shake * F.shake * 0.0045, c = this.clock;
@@ -507,7 +495,7 @@ export class Travel {
     F.vig = Math.max(F.vig, .42 * riseP);
     // crisp, firm FOV punch (no rubbery zoom-bounce) + subtle aerial wide-angle feel at satellite height
     const baseFov = this.rig.baseFov || 70;
-    const fov = baseFov - 6.5 * F.fov * F.fov + (isSettle ? 0 : 4.2 * alt + 9 * sweep);
+    const fov = baseFov - 6.5 * F.fov * F.fov + (isSettle ? 0 : 4.2 * alt);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
     this.apply();

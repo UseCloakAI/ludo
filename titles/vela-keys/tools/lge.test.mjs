@@ -199,15 +199,22 @@ test("fast travel lands once, restores the camera and stops the audio at 30 and 
       switchLand() { events.push("land"); landings++; },
       duckAll(sec) { duration = sec; }
     };
-    const travel = new Travel({camera, player, rig, sfx, world: { heightAt: () => 1 }});
+    const travel = new Travel({camera, player, rig, sfx, world: { heightAt: () => 10 }});
     const spot = {ok:true, x, z:0};
     assert.ok(travel.start(spot, () => trips++));
     assert.equal(travel.start(spot), false);
+    let altitude, orientation, fov;
     let frames = 0, maxWarp = 0, maxSpeed = 0;
     while (travel.active && frames < 10*fps) {
       const previousX = travel._f.x;
       travel.update(1/fps);
       if (travel.segs[travel.i]?.cue === "glide") {
+        altitude ??= camera.position.y;
+        orientation ??= camera.quaternion.clone();
+        fov ??= camera.fov;
+        assert.ok(Math.abs(camera.position.y - altitude) < 1e-6);
+        assert.ok(camera.quaternion.angleTo(orientation) < 1e-5);
+        assert.equal(camera.fov, fov);
         maxWarp = Math.max(maxWarp, travel.fx.lens);
         maxSpeed = Math.max(maxSpeed, Math.abs(travel._f.x - previousX) * fps);
       }
@@ -224,7 +231,7 @@ test("fast travel lands once, restores the camera and stops the audio at 30 and 
     assert.deepEqual([trips, stops, landings], [1,1,1]);
     assert.equal(camera.far, 250);
     assert.equal(camera.fov, 70);
-    assert.deepEqual(player.pos.toArray(), [spot.x,1,0]);
+    assert.deepEqual(player.pos.toArray(), [spot.x,10,0]);
     assert.equal(player.vel.length(), 0);
     assert.ok(travel.cooldown > 0);
   }

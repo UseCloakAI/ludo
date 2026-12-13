@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.5.2",
+      "date": "2026-12-12",
+      "title": "Level satellite camera",
+      "notes": [
+        "The fast-travel camera now stays level as it crosses the island, even between locations at different elevations."
+      ]
+    },
+    {
       "version": "0.5.1",
       "date": "2026-12-12",
       "title": "Cinematic fast travel",
