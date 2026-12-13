@@ -23,6 +23,9 @@ import {
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 import { onLite, isLite, isAuto, reportSlow } from './quality.js';
+import { Collections } from './collections.js';
+import { similarSongs, songKey, seedSig } from './similar.js';
+import { makeSortable } from './sortable.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -162,6 +165,28 @@ const el = {
   vizBgCanvas: $('#vizBgCanvas'),
 
   stageEmpty: $('#stageEmpty'),
+
+  playlistList: $('#playlistList'),
+  newPlaylistBtn: $('#newPlaylistBtn'),
+  upNextBtn: $('#upNextBtn'),
+  upNextCount: $('#upNextCount'),
+  upNextPanel: $('#upNextPanel'),
+  upNextList: $('#upNextList'),
+  upNextClear: $('#upNextClear'),
+  stagePlaylist: $('#stagePlaylist'),
+  plCover: $('#plCover'),
+  plName: $('#plName'),
+  plMeta: $('#plMeta'),
+  plPlayBtn: $('#plPlayBtn'),
+  plQueueBtn: $('#plQueueBtn'),
+  plDeleteBtn: $('#plDeleteBtn'),
+  plSongs: $('#plSongs'),
+  plEmpty: $('#plEmpty'),
+  similar: $('#similar'),
+  similarStatus: $('#similarStatus'),
+  similarList: $('#similarList'),
+  similarRefresh: $('#similarRefresh'),
+  rowMenu: $('#rowMenu'),
 };
 
 /* ---------- Utilities ---------- */
@@ -299,12 +324,15 @@ const caret = new SiriCaret(el.searchInput, el.siriCaret, el.searchMirror, el.se
 const pullStatus = new PullStatusDisplay(el.pullStatusText);
 
 const player = new EncorePlayer({
-  onStateChange({ loading, splitting, playing }) {
+  onStateChange({ loading, splitting, playing, ended }) {
     const busy = !!loading || !!splitting;
     el.playBtn.classList.toggle('is-loading', busy);
     el.playBtn.classList.toggle('is-playing', !!playing);
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     renderLibraryPlayingState();
+    syncPlaylistPlaying();
+    if (!el.upNextPanel.hidden) renderUpNext();
+    if (ended) setTimeout(playNextFromQueue, 0);   // Up next: the next song starts when this one ends
     if (playing) startFrameLoop();
     else {
       stopFrameLoop();
@@ -444,6 +472,10 @@ function stopVizLoop() {
 
 function setStageView(view) {
   if (view !== 'pull') viewingPull = null;
+  const leftPlaylist = view !== 'playlist' && viewingPlaylist;
+  if (view !== 'playlist') viewingPlaylist = null;
+  el.stagePlaylist.hidden = view !== 'playlist';
+  if (leftPlaylist) { similarAbort?.abort(); renderPlaylistList(); }
   el.stagePull.hidden = view !== 'pull';
   el.stagePlayer.hidden = view !== 'player';
   el.stageEmpty.hidden = view !== 'empty';
@@ -636,21 +668,30 @@ function editSearch(p) {
 const loadingCount = () => pulls.filter((p) => p.state === 'queued' || p.state === 'pulling').length;
 const findPull = (id) => pulls.find((p) => p.id === id);
 
-function requestSong(rawQuery, { skipStems = false, replace = null } = {}) {
+// into: a playlist to add the song to once it's ready. quiet: leave the screen and the search box as they are.
+function requestSong(rawQuery, { skipStems = false, replace = null, into = null, quiet = false } = {}) {
   const q = rawQuery.trim();
-  if (q.length < 2) return;
+  if (q.length < 2) return null;
   const wasViewing = replace && viewingPull === replace;
+  const prev = replace ? findPull(replace) : null;
   if (replace) dropPull(replace);
   if (loadingCount() >= MAX_PULLS) {
     noteQueueFull();
-    return;
+    return null;
   }
 
-  lastSearchQuery = q;
   const p = { id: `pull-${++pullSeq}`, query: q, skipStems, state: 'queued', text: '', problem: false, done: 0, total: 0, fresh: true };
+  p.into = into || prev?.into || null;
+  if (prev?.similarKey) p.similarKey = prev.similarKey;
   const startsNow = !pulls.some((x) => x.state === 'pulling');
   pulls.push(p);
   p.text = startsNow ? `Looking up “${q.slice(0, 56)}”` : 'Waiting for the song ahead';
+  if (quiet && !wasViewing) {
+    renderLibrary();
+    pumpPulls();
+    return p;
+  }
+  lastSearchQuery = q;
 
   el.app.classList.remove('is-sidebar-open');
   closeVersionMenu();
@@ -670,6 +711,7 @@ function requestSong(rawQuery, { skipStems = false, replace = null } = {}) {
     renderLibrary();
   }
   pumpPulls();
+  return p;
 }
 
 // Kept for the static Cancel button in the pull pane.
@@ -735,6 +777,11 @@ function dropPull(id) {
   if (p.abortCtl) { p.abortCtl.abort(); p.abortCtl = null; }
   pulls = pulls.filter((x) => x !== p);
   if (viewingPull === id) viewingPull = null;
+  if (p.similarKey && similarAdds.get(p.similarKey) === id) {
+    similarAdds.delete(p.similarKey);
+    const row = el.similarList.querySelector(`.sim-row[data-key="${CSS.escape(p.similarKey)}"]`);
+    if (row) syncSimilarRow(row);
+  }
   renderLibrary();
   pumpPulls();
 }
@@ -957,7 +1004,8 @@ async function finishPull(p, data) {
   // Deduplicate by primary result id, placing newest at top of sidebar
   library = [entry, ...library.filter((item) => item.id !== entry.id)];
   saveLibrary(library);
-  const open = viewingPull === p.id || (!viewingPull && !activeEntryId);
+  landInPlaylist(p, entry);
+  const open = viewingPull === p.id || (!p.into && !viewingPull && !activeEntryId);
   if (viewingPull === p.id) viewingPull = null;
   renderLibrary(entry.id);
   pumpPulls();
@@ -976,6 +1024,7 @@ function pullRowText(p) {
 }
 
 function updatePullRow(p) {
+  syncSimilarFor(p);
   const row = el.songList.querySelector(`.song-item[data-pull="${p.id}"]`);
   if (!row) return;
   row.classList.toggle('is-problem', p.state === 'error');
@@ -1074,6 +1123,7 @@ function renderLibrary(newlyAddedId = null) {
           </span>
           <span class="song-sub">${escapeHtml(subParts.join(' · '))}</span>
         </button>
+        <button type="button" class="song-more" title="More" aria-label="More for ${escapeHtml(active.title || item.query)}" aria-haspopup="menu">${ICON.more}</button>
         <button type="button" class="song-del" title="Delete song" aria-label="Delete ${escapeHtml(active.title || item.query)}">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4.5 6h11M8 6V4.5a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1V6"/>
@@ -1093,7 +1143,27 @@ function renderLibrary(newlyAddedId = null) {
     row.querySelector('.song-select').addEventListener('click', () => {
       if (confirmDeleteId) setConfirmDelete(null);
       el.app.classList.remove('is-sidebar-open');
+      playContext = null;
+      // The song that's already loaded: just bring its player back (from a playlist page), don't start it over.
+      if (item.id === activeEntryId && !el.stagePlaylist.hidden && player.ready) {
+        setStageView('player');
+        resizeAndDrawAllCanvases();
+        renderLibrary();
+        return;
+      }
       selectLibraryEntry(item.id, { reveal: true });
+    });
+
+    const moreBtn = row.querySelector('.song-more');
+    moreBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (rowMenuFor === row) { closeRowMenu(); return; }
+      openRowMenu(moreBtn, songMenuItems(item.id));
+    });
+    row.addEventListener('contextmenu', (e) => {
+      if (row.classList.contains('is-confirming')) return;
+      e.preventDefault();
+      openRowMenu(moreBtn, songMenuItems(item.id), { x: e.clientX, y: e.clientY });
     });
 
     row.querySelector('.song-del').addEventListener('click', (e) => {
@@ -1156,6 +1226,7 @@ function deleteLibraryEntry(id, rowEl) {
     const idx = library.findIndex((item) => item.id === id);
     if (idx !== -1) library.splice(idx, 1);
     saveLibrary(library);
+    collections.prune(new Set(library.map((x) => x.id)));
 
     if (!library.length && !pulls.length) {
       renderLibrary();
@@ -1182,9 +1253,10 @@ function deleteLibraryEntry(id, rowEl) {
 
 /* ---------- Song & Version Loading into Stem Viewer ---------- */
 
-async function selectLibraryEntry(entryId, { reveal = false } = {}) {
+// stay: keep a playlist page on screen (songs started from a playlist or Up next). Resolves true once it can play.
+async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}) {
   const entry = library.find((x) => x.id === entryId);
-  if (!entry) return;
+  if (!entry) return false;
 
   activeEntryId = entry.id;
   viewingPull = null;
@@ -1192,7 +1264,8 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
   closeVersionMenu();
 
   const song = entry.active;
-  setStageView('player');
+  stay = stay && !el.stagePlaylist.hidden;
+  if (!stay) setStageView('player');
 
   if (reveal) {
     el.stagePlayer.classList.remove('is-revealing');
@@ -1217,13 +1290,20 @@ async function selectLibraryEntry(entryId, { reveal = false } = {}) {
 
   try {
     await player.load(song, { separated });
+    return activeEntryId === entry.id;
   } catch (err) {
-    if (activeEntryId !== entry.id) return;
+    if (activeEntryId !== entry.id) return false;
+    if (stay && !el.stagePlaylist.hidden) {
+      showToast(`Couldn’t play “${entryTitle(entry)}”. Skipped it.`);
+      setTimeout(playNextFromQueue, 0);
+      return false;
+    }
     setStageView('pull');
     pullStatus.reset();
     setPullProgress(0, 0);
     pullStatus.push('Could not load audio for this song.', { problem: true, immediate: true });
     setPullErrorActions(true);
+    return false;
   }
 }
 
@@ -2064,6 +2144,744 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
 
 /* ---------- Event Wiring ---------- */
 
+/* ---------- Up Next & Playlists ----------
+   State lives in collections.js (localStorage). Songs come from the library; a playlist or the queue only lists ids.
+   Up Next: songs play one after another when the current one ends (loop off). Playlists: a page in the right pane,
+   drag to reorder, and Similar songs underneath (similar.js), each added with one tap. */
+
+const collections = new Collections();
+let viewingPlaylist = null;  // playlist id shown in the right pane
+let playContext = null;      // playlist the current song was started from (for its Play / Pause button)
+let plDeleteArmed = 0;
+const enteringSongs = new Set();   // playlist song ids to animate in on the next render
+const similarStatus = new PullStatusDisplay(el.similarStatus);
+
+const entryById = (id) => library.find((x) => x.id === id) || null;
+const entryTitle = (e) => e?.active?.title || e?.target?.title || e?.query || 'Song';
+const entryArtist = (e) => e?.active?.artist || e?.target?.artist || '';
+const entryDur = (e) => e?.active?.audio?.durationSec || e?.active?.midi?.durationSec || 0;
+const entryThumb = (e) => e?.artwork?.thumbUrl || '';
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+function longTime(sec) {
+  const m = Math.round(sec / 60);
+  if (m < 60) return `${Math.max(1, m)} min`;
+  return `${Math.floor(m / 60)} hr ${m % 60} min`;
+}
+
+const ICON = {
+  more: '<svg viewBox="0 0 20 20" width="15" height="15" fill="currentColor" aria-hidden="true"><circle cx="4.8" cy="10" r="1.45"/><circle cx="10" cy="10" r="1.45"/><circle cx="15.2" cy="10" r="1.45"/></svg>',
+  grip: '<svg viewBox="0 0 20 20" width="14" height="14" fill="currentColor" aria-hidden="true"><circle cx="7.5" cy="5.5" r="1.25"/><circle cx="12.5" cy="5.5" r="1.25"/><circle cx="7.5" cy="10" r="1.25"/><circle cx="12.5" cy="10" r="1.25"/><circle cx="7.5" cy="14.5" r="1.25"/><circle cx="12.5" cy="14.5" r="1.25"/></svg>',
+  x: '<svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M6 6l8 8M14 6l-8 8"/></svg>',
+  plus: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M10 4.5v11M4.5 10h11"/></svg>',
+  check: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.8 10.4l3.4 3.3 7-7.4"/></svg>',
+  note: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 14.5V5l8-1.8v9.3"/><circle cx="6" cy="14.5" r="2"/><circle cx="14" cy="12.5" r="2"/></svg>',
+  play: '<svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M6.3 4.4c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8V4.4z"/></svg>',
+  pause: '<svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" aria-hidden="true"><rect x="5.2" y="4.2" width="3.4" height="11.6" rx="1.2"/><rect x="11.4" y="4.2" width="3.4" height="11.6" rx="1.2"/></svg>',
+};
+
+function showToast(text) {
+  let toast = el.app.querySelector('.queue-toast');
+  if (!toast) {
+    toast = document.createElement('div');
+    toast.className = 'queue-toast';
+    toast.setAttribute('role', 'status');
+    el.app.appendChild(toast);
+  }
+  toast.textContent = text;
+  toast.classList.remove('is-on');
+  void toast.offsetWidth;
+  toast.classList.add('is-on');
+  clearTimeout(showToast.t);
+  showToast.t = setTimeout(() => toast.classList.remove('is-on'), 2200);
+}
+
+/* Cover art: 2x2 of the first four covers, one cover, or a soft note glyph. */
+function renderCover(node, entries) {
+  const thumbs = entries.map(entryThumb).filter(Boolean);
+  node.className = node.className.replace(/\bis-(grid|one|blank)\b/g, '').trim();
+  if (thumbs.length >= 4) {
+    node.classList.add('is-grid');
+    node.innerHTML = thumbs.slice(0, 4).map((u) => `<img src="${escapeHtml(u)}" alt="" decoding="async" loading="lazy">`).join('');
+  } else if (thumbs.length) {
+    node.classList.add('is-one');
+    node.innerHTML = `<img src="${escapeHtml(thumbs[0])}" alt="" decoding="async" loading="lazy">`;
+  } else {
+    node.classList.add('is-blank');
+    node.innerHTML = ICON.note;
+  }
+}
+
+/* Covers for songs that were never opened (added from Similar, say): one quiet lookup at a time. */
+const artWant = [];
+const artTried = new Set();
+let artBusy = false;
+function wantArt(entry) {
+  if (!entry || entry.artwork || artTried.has(entry.id) || artWant.includes(entry.id)) return;
+  artWant.push(entry.id);
+  pumpArt();
+}
+async function pumpArt() {
+  if (artBusy || !artWant.length) return;
+  const id = artWant.shift();
+  artTried.add(id);
+  const e = entryById(id);
+  if (!e || e.artwork) { pumpArt(); return; }
+  artBusy = true;
+  try {
+    const art = await fetchSongArtwork({ title: entryTitle(e), artist: entryArtist(e), durationSec: entryDur(e) }).catch(() => null);
+    if (art && !e.artwork) {
+      e.artwork = { url: art.url, thumbUrl: art.thumbUrl, album: art.album, albumId: art.albumId, artist: art.artist, palette: art.palette };
+      saveLibrary(library);
+      for (const img of document.querySelectorAll(`.pl-song[data-id="${CSS.escape(id)}"] .pl-thumb`)) {
+        img.src = art.thumbUrl;
+        img.hidden = false;
+      }
+      renderPlaylistList();
+      const pl = collections.get(viewingPlaylist);
+      if (pl) renderCover(el.plCover, pl.songs.map(entryById).filter(Boolean));
+    }
+  } finally {
+    artBusy = false;
+    pumpArt();
+  }
+}
+
+/* ---------- Playing from the queue ---------- */
+
+async function playEntry(id, { context = null } = {}) {
+  const stay = !el.stagePlaylist.hidden;
+  playContext = context;
+  const ok = await selectLibraryEntry(id, { reveal: !stay, stay });
+  if (ok && activeEntryId === id && player.ready && !player.playing) await player.play();
+  syncPlaylistPlaying();
+  renderUpNext();
+}
+
+async function playNextFromQueue() {
+  const id = collections.takeNext((x) => Boolean(entryById(x)));
+  if (!id) { syncPlaylistPlaying(); return false; }
+  await playEntry(id, { context: playContext });
+  return true;
+}
+
+function playFromPlaylist(pl, index) {
+  const ids = pl.songs.filter((s) => entryById(s));
+  if (!ids.length) return;
+  const i = Math.max(0, Math.min(index, ids.length - 1));
+  collections.setQueue(ids.slice(i + 1));
+  playEntry(ids[i], { context: pl.id });
+}
+
+/* ---------- Song menu (⋯ on any song row, or right-click) ---------- */
+
+let rowMenuFor = null;
+function closeRowMenu() {
+  if (el.rowMenu.hidden) return false;
+  el.rowMenu.hidden = true;
+  el.rowMenu.classList.remove('is-open');
+  rowMenuFor?.classList.remove('is-menu-open');
+  rowMenuFor = null;
+  return true;
+}
+
+function openRowMenu(anchor, items, at = null) {
+  closeRowMenu();
+  el.rowMenu.innerHTML = '';
+  for (const it of items) {
+    if (it.sep) { el.rowMenu.appendChild(Object.assign(document.createElement('div'), { className: 'row-menu-sep' })); continue; }
+    if (it.heading) {
+      el.rowMenu.appendChild(Object.assign(document.createElement('div'), { className: 'row-menu-head', textContent: it.heading }));
+      continue;
+    }
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'row-menu-item' + (it.danger ? ' is-danger' : '') + (it.done ? ' is-done' : '');
+    b.setAttribute('role', 'menuitem');
+    b.innerHTML = `<span>${escapeHtml(it.label)}</span>${it.done ? ICON.check : ''}`;
+    if (it.done) b.disabled = true;
+    b.addEventListener('click', (e) => { e.stopPropagation(); closeRowMenu(); it.action(); });
+    el.rowMenu.appendChild(b);
+  }
+  el.rowMenu.hidden = false;
+  rowMenuFor = anchor.closest('.song-item, .pl-song') || anchor;
+  rowMenuFor.classList.add('is-menu-open');
+  const mw = el.rowMenu.offsetWidth, mh = el.rowMenu.offsetHeight;
+  const r = at ? { left: at.x, right: at.x, top: at.y, bottom: at.y } : anchor.getBoundingClientRect();
+  let x = at ? r.left : r.right - mw;
+  let y = r.bottom + 6;
+  if (y + mh > innerHeight - 10) y = Math.max(10, r.top - mh - 6);
+  x = Math.max(10, Math.min(innerWidth - mw - 10, x));
+  el.rowMenu.style.left = `${Math.round(x)}px`;
+  el.rowMenu.style.top = `${Math.round(y)}px`;
+  el.rowMenu.style.transformOrigin = `${y < r.top ? 'bottom' : 'top'} ${at ? 'left' : 'right'}`;
+  requestAnimationFrame(() => el.rowMenu.classList.add('is-open'));
+  el.rowMenu.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function songMenuItems(entryId, { inPlaylist = null } = {}) {
+  const e = entryById(entryId);
+  const name = entryTitle(e);
+  const items = [
+    { label: 'Play next', action: () => { collections.playNext(entryId); showToast(`“${name}” plays next`); } },
+    { label: 'Add to queue', action: () => { collections.addToQueue(entryId); showToast(`Added “${name}” to Up next`); } },
+  ];
+  if (inPlaylist) {
+    items.push({ sep: true }, { label: 'Remove from playlist', danger: true, action: () => removeFromPlaylist(inPlaylist, entryId) });
+    return items;
+  }
+  items.push({ sep: true }, { heading: 'Add to playlist' });
+  for (const pl of collections.playlists.slice(0, 8)) {
+    const has = pl.songs.includes(entryId);
+    items.push({ label: pl.name, done: has, action: () => addToPlaylist(pl.id, entryId) });
+  }
+  items.push({ label: 'New playlist', action: () => {
+    const pl = collections.create('', [entryId]);
+    showToast(`Added “${name}” to ${pl.name}`);
+  } });
+  return items;
+}
+
+function addToPlaylist(plId, entryId) {
+  const pl = collections.get(plId);
+  if (!pl) return;
+  enteringSongs.add(entryId);
+  if (collections.addSong(plId, entryId)) showToast(`Added “${entryTitle(entryById(entryId))}” to ${pl.name}`);
+}
+
+function removeFromPlaylist(plId, entryId) {
+  const row = el.plSongs.querySelector(`.pl-song[data-id="${CSS.escape(entryId)}"]`);
+  const go = () => collections.removeSong(plId, entryId);
+  if (row && viewingPlaylist === plId) { row.classList.add('is-removing'); setTimeout(go, 200); } else go();
+}
+
+/* ---------- Up Next panel ---------- */
+
+function setUpNextOpen(open) {
+  el.upNextPanel.hidden = !open;
+  el.upNextBtn.setAttribute('aria-expanded', String(open));
+  el.upNextPanel.classList.remove('is-open');
+  if (open) {
+    renderUpNext();
+    requestAnimationFrame(() => el.upNextPanel.classList.add('is-open'));
+  }
+}
+
+function renderUpNext() {
+  const ids = collections.queue.filter((id) => entryById(id));
+  el.upNextCount.hidden = !ids.length;
+  el.upNextCount.textContent = String(ids.length);
+  el.upNextClear.hidden = !ids.length;
+  if (el.upNextPanel.hidden) return;
+  const list = el.upNextList;
+  list.innerHTML = '';
+  const now = entryById(activeEntryId);
+  if (now) {
+    const row = document.createElement('div');
+    row.className = 'upnext-now';
+    row.innerHTML = `<span class="upnext-kicker">${player.playing ? 'Now playing' : 'Current song'}</span>`
+      + `<span class="upnext-song-title">${escapeHtml(entryTitle(now))}</span>`;
+    list.appendChild(row);
+  }
+  if (!ids.length) {
+    list.appendChild(Object.assign(document.createElement('p'), {
+      className: 'upnext-empty',
+      textContent: 'Nothing queued. Use ⋯ on any song to play it next or add it here.',
+    }));
+    return;
+  }
+  ids.forEach((id, i) => {
+    const e = entryById(id);
+    const row = document.createElement('div');
+    row.className = 'upnext-row';
+    row.setAttribute('role', 'listitem');
+    row.dataset.id = id;
+    row.innerHTML = `
+      <span class="upnext-grip" data-grip title="Drag to reorder">${ICON.grip}</span>
+      <button type="button" class="upnext-main" data-focus title="Play now">
+        <span class="upnext-song-title">${escapeHtml(entryTitle(e))}</span>
+        <span class="upnext-song-sub">${escapeHtml(entryArtist(e))}</span>
+      </button>
+      <button type="button" class="upnext-x" aria-label="Remove ${escapeHtml(entryTitle(e))} from Up next">${ICON.x}</button>`;
+    row.querySelector('.upnext-main').addEventListener('click', () => {
+      collections.setQueue(collections.queue.filter((x) => entryById(x)).slice(i + 1));
+      playEntry(id, { context: playContext });
+    });
+    row.querySelector('.upnext-x').addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      row.classList.add('is-removing');
+      setTimeout(() => collections.removeFromQueue(collections.queue.indexOf(id)), 180);
+    });
+    list.appendChild(row);
+  });
+}
+
+/* ---------- Playlists: sidebar ---------- */
+
+function renderPlaylistList() {
+  const list = el.playlistList;
+  list.innerHTML = '';
+  if (!collections.playlists.length) {
+    list.appendChild(Object.assign(document.createElement('p'), { className: 'pl-list-empty', textContent: 'Make a playlist with +' }));
+    return;
+  }
+  for (const pl of collections.playlists) {
+    const entries = pl.songs.map(entryById).filter(Boolean);
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'pl-row' + (viewingPlaylist === pl.id ? ' is-active' : '') + (pl.fresh ? ' is-entering' : '');
+    pl.fresh = false;
+    row.setAttribute('role', 'listitem');
+    row.dataset.pl = pl.id;
+    row.innerHTML = `<span class="pl-cover pl-cover-sm" aria-hidden="true"></span>
+      <span class="pl-row-text"><span class="pl-row-name">${escapeHtml(pl.name)}</span>
+      <span class="pl-row-sub">${entries.length ? plural(entries.length, 'song') : 'Empty'}</span></span>`;
+    renderCover(row.querySelector('.pl-cover'), entries);
+    row.addEventListener('click', () => openPlaylist(pl.id));
+    list.appendChild(row);
+  }
+}
+
+/* ---------- Playlists: page ---------- */
+
+function openPlaylist(id, { rename = false } = {}) {
+  const pl = collections.get(id);
+  if (!pl) return;
+  if (confirmDeleteId) setConfirmDelete(null);
+  closeRowMenu();
+  el.app.classList.remove('is-sidebar-open');
+  const same = viewingPlaylist === id && !el.stagePlaylist.hidden;
+  setStageView('playlist');
+  viewingPlaylist = id;
+  plDeleteArmed = 0;
+  el.plDeleteBtn.classList.remove('is-armed');
+  el.plDeleteBtn.textContent = 'Delete';
+  if (!same) {
+    el.stagePlaylist.classList.remove('is-revealing');
+    void el.stagePlaylist.offsetWidth;
+    el.stagePlaylist.classList.add('is-revealing');
+    el.stagePlaylist.scrollTop = 0;
+  }
+  renderPlaylistPage();
+  renderPlaylistList();
+  renderLibrary();
+  if (!same) loadSimilar(pl);
+  if (rename) requestAnimationFrame(() => { el.plName.focus(); el.plName.select(); });
+}
+
+function closePlaylistPage() {
+  if (el.stagePlaylist.hidden) return;
+  if (activeEntryId && entryById(activeEntryId)) {
+    setStageView('player');
+    resizeAndDrawAllCanvases();
+  } else if (pulls.length) {
+    showPull(pulls[0]);
+  } else if (!library.length) {
+    setStageView('empty');
+    transitionToOnboarding();
+  } else {
+    setStageView('empty');
+  }
+  renderLibrary();
+}
+
+function renderPlaylistPage() {
+  const pl = collections.get(viewingPlaylist);
+  if (!pl) return;
+  if (document.activeElement !== el.plName) el.plName.value = pl.name;
+  const entries = pl.songs.map(entryById).filter(Boolean);
+  const total = entries.reduce((a, e) => a + entryDur(e), 0);
+  el.plMeta.textContent = entries.length ? `${plural(entries.length, 'song')}${total ? ` · ${longTime(total)}` : ''}` : 'No songs yet';
+  renderCover(el.plCover, entries);
+  el.plPlayBtn.disabled = !entries.length;
+  el.plQueueBtn.disabled = !entries.length;
+  el.plEmpty.hidden = entries.length > 0;
+  syncPlaylistPlaying();
+
+  if (el.plSongs.classList.contains('is-sorting')) return;
+  el.plSongs.innerHTML = '';
+  entries.forEach((e, i) => {
+    const row = document.createElement('div');
+    row.className = 'pl-song' + (enteringSongs.has(e.id) ? ' is-entering' : '');
+    row.setAttribute('role', 'listitem');
+    row.dataset.id = e.id;
+    const thumb = entryThumb(e);
+    row.innerHTML = `
+      <span class="pl-grip" data-grip title="Drag to reorder">${ICON.grip}</span>
+      <button type="button" class="pl-song-main" data-focus title="Play">
+        <span class="pl-idx"><span class="pl-num">${i + 1}</span><span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span></span>
+        <img class="pl-thumb" alt="" decoding="async" loading="lazy" ${thumb ? `src="${escapeHtml(thumb)}"` : 'hidden'}>
+        <span class="pl-song-text"><span class="pl-song-title">${escapeHtml(entryTitle(e))}</span>
+        <span class="pl-song-sub">${escapeHtml(entryArtist(e))}</span></span>
+        <span class="pl-song-dur">${entryDur(e) ? formatTime(entryDur(e)) : ''}</span>
+      </button>
+      <button type="button" class="pl-song-more" aria-label="More for ${escapeHtml(entryTitle(e))}">${ICON.more}</button>`;
+    row.querySelector('.pl-song-main').addEventListener('click', () => {
+      // The song that's on: open its player (lyrics, stems) instead of starting it over.
+      if (e.id === activeEntryId && playContext === pl.id && player.ready) {
+        setStageView('player');
+        resizeAndDrawAllCanvases();
+        renderLibrary();
+        return;
+      }
+      playFromPlaylist(pl, i);
+    });
+    const more = row.querySelector('.pl-song-more');
+    more.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (rowMenuFor === row) { closeRowMenu(); return; }
+      openRowMenu(more, songMenuItems(e.id, { inPlaylist: pl.id }));
+    });
+    row.addEventListener('contextmenu', (ev) => { ev.preventDefault(); openRowMenu(more, songMenuItems(e.id, { inPlaylist: pl.id }), { x: ev.clientX, y: ev.clientY }); });
+    el.plSongs.appendChild(row);
+    if (!thumb) wantArt(e);
+  });
+  enteringSongs.clear();
+  syncPlaylistPlaying();
+}
+
+// Play / Pause label and the playing row, without rebuilding the page.
+function syncPlaylistPlaying() {
+  if (el.stagePlaylist.hidden || !viewingPlaylist) return;
+  const here = playContext === viewingPlaylist && collections.get(viewingPlaylist)?.songs.includes(activeEntryId);
+  const playing = here && player.playing;
+  el.plPlayBtn.innerHTML = `${playing ? ICON.pause : ICON.play}<span>${playing ? 'Pause' : here && player.ready ? 'Resume' : 'Play'}</span>`;
+  for (const row of el.plSongs.querySelectorAll('.pl-song')) {
+    row.classList.toggle('is-current', row.dataset.id === activeEntryId);
+    row.classList.toggle('is-playing', row.dataset.id === activeEntryId && player.playing);
+  }
+}
+
+/* ---------- Similar ---------- */
+
+let similarRun = 0;
+let similarAbort = null;
+const similarAdds = new Map();   // song key -> pull id, while a Similar song is being fetched into a playlist
+
+function similarSeeds(pl) {
+  return pl.songs.map(entryById).filter(Boolean).map((e) => ({ title: entryTitle(e), artist: entryArtist(e) }));
+}
+
+function libraryMatch(s) {
+  const k = songKey(s.title, s.artist);
+  return library.find((e) => songKey(entryTitle(e), entryArtist(e)) === k) || null;
+}
+
+function similarRow(s, i) {
+  const row = document.createElement('div');
+  row.className = 'sim-row is-entering';
+  row.style.animationDelay = `${Math.min(i, 8) * 70}ms`;
+  row.setAttribute('role', 'listitem');
+  row.dataset.key = songKey(s.title, s.artist);
+  row.innerHTML = `
+    <span class="sim-art">${s.thumbUrl ? `<img src="${escapeHtml(s.thumbUrl)}" alt="" decoding="async">` : ICON.note}</span>
+    <span class="sim-text"><span class="sim-title">${escapeHtml(s.title)}</span>
+    <span class="sim-sub">${escapeHtml(s.artist)}</span></span>
+    <button type="button" class="sim-add" aria-label="Add ${escapeHtml(s.title)} to this playlist">${ICON.plus}</button>`;
+  row.querySelector('.sim-add').addEventListener('click', () => addSimilar(s, row));
+  row.addEventListener('click', (ev) => {
+    if (ev.target.closest('.sim-add')) return;
+    const pid = similarAdds.get(row.dataset.key);
+    const p = pid && findPull(pid);
+    if (p && (p.state === 'choose' || p.stemAsk || p.state === 'error')) showPull(p);
+  });
+  syncSimilarRow(row);
+  return row;
+}
+
+function skeletonRow(i) {
+  const row = document.createElement('div');
+  row.className = 'sim-row is-skeleton';
+  row.style.animationDelay = `${i * 60}ms`;
+  row.innerHTML = '<span class="sim-art"></span><span class="sim-text"><span class="sk sk-a"></span><span class="sk sk-b"></span></span>';
+  return row;
+}
+
+async function loadSimilar(pl, { fresh = false } = {}) {
+  const run = ++similarRun;
+  similarAbort?.abort();
+  similarAbort = null;
+  const seeds = similarSeeds(pl);
+  el.similar.classList.remove('is-loading', 'is-error');
+  el.similarRefresh.hidden = !seeds.length;
+  if (!seeds.length) {
+    similarStatus.reset();
+    el.similarList.innerHTML = '';
+    el.similarList.appendChild(Object.assign(document.createElement('p'), { className: 'similar-empty', textContent: 'Add a song and similar ones show up here.' }));
+    return;
+  }
+  const sig = seedSig(seeds);
+  const inPl = new Set(seeds.map((s) => songKey(s.title, s.artist)));
+  const cached = (pl.similar?.songs || []).filter((s) => !inPl.has(songKey(s.title, s.artist)));
+  if (!fresh && (pl.similar?.sig === sig ? cached.length : cached.length >= 3)) {
+    similarStatus.reset();
+    el.similarList.innerHTML = '';
+    cached.forEach((s, i) => el.similarList.appendChild(similarRow(s, i)));
+    return;
+  }
+
+  // Loading: Ludo-style status lines over shimmering placeholders that turn into songs one at a time.
+  el.similar.classList.add('is-loading');
+  el.similarList.innerHTML = '';
+  const SLOTS = 6;
+  for (let i = 0; i < SLOTS; i++) el.similarList.appendChild(skeletonRow(i));
+  similarStatus.reset();
+  similarStatus.push('Listening to your playlist', { immediate: true });
+  const later = [
+    setTimeout(() => run === similarRun && similarStatus.push('Finding similar songs'), 1500),
+    setTimeout(() => run === similarRun && similarStatus.push('Picking the best matches'), 3600),
+  ];
+  const ctl = new AbortController();
+  similarAbort = ctl;
+  const stillHere = () => run === similarRun && viewingPlaylist === pl.id;
+  try {
+    const exclude = fresh ? (pl.similar?.songs || []) : [];
+    const cands = await similarSongs(seeds, { exclude, count: 10, signal: ctl.signal });
+    later.forEach(clearTimeout);
+    if (!stillHere()) return;
+    if (!cands.length) throw new Error('none');
+    similarStatus.push('Checking each song');
+
+    // Keep the ones a music catalogue knows (with their covers); show each as soon as it checks out.
+    const found = [];
+    const unchecked = [];
+    let next = 0;
+    const place = (s) => {
+      const sk = el.similarList.querySelector('.sim-row.is-skeleton');
+      const row = similarRow(s, 0);
+      row.style.animationDelay = '0ms';
+      if (sk) sk.replaceWith(row); else el.similarList.appendChild(row);
+    };
+    const worker = async () => {
+      while (next < cands.length && found.length < SLOTS) {
+        const s = cands[next++];
+        const art = await fetchSongArtwork({ title: s.title, artist: s.artist }).catch(() => null);
+        if (!stillHere()) return;
+        if (!art || found.length >= SLOTS) { unchecked.push(s); continue; }
+        const song = { title: s.title, artist: s.artist, thumbUrl: art.thumbUrl };
+        found.push(song);
+        place(song);
+      }
+    };
+    await Promise.all([worker(), worker(), worker()]);
+    if (!stillHere()) return;
+    // The catalogue was unreachable: show the list as it came.
+    if (!found.length) for (const s of unchecked.slice(0, SLOTS)) { found.push(s); place(s); }
+    for (const sk of el.similarList.querySelectorAll('.sim-row.is-skeleton')) {
+      sk.classList.add('is-leaving');
+      setTimeout(() => sk.remove(), 260);
+    }
+    collections.setSimilar(pl.id, sig, found);
+    el.similar.classList.remove('is-loading');
+    similarStatus.reset();
+  } catch (err) {
+    later.forEach(clearTimeout);
+    if (!stillHere() || err?.name === 'AbortError') return;
+    el.similar.classList.remove('is-loading');
+    el.similar.classList.add('is-error');
+    for (const sk of el.similarList.querySelectorAll('.sim-row.is-skeleton')) sk.remove();
+    similarStatus.push(err?.code === 'rate_limited'
+      ? 'Give it a minute, then tap refresh for more'
+      : err?.code === 'offline' ? 'You’re offline. Similar songs show up when you’re back.' : 'Couldn’t load similar songs right now', { problem: true, immediate: true });
+  } finally {
+    if (similarAbort === ctl) similarAbort = null;
+  }
+}
+
+function addSimilar(s, row) {
+  const pl = collections.get(viewingPlaylist);
+  if (!pl) return;
+  const have = libraryMatch(s);
+  if (have) {
+    addToPlaylist(pl.id, have.id);
+    markSimilarAdded(row);
+    return;
+  }
+  const failed = pulls.find((x) => x.similarKey === row.dataset.key && x.state === 'error');
+  const p = requestSong(`${s.title} ${s.artist}`, { skipStems: true, into: pl.id, quiet: true, replace: failed?.id || null });
+  if (!p) return;
+  similarAdds.set(row.dataset.key, p.id);
+  p.similarKey = row.dataset.key;
+  syncSimilarRow(row);
+}
+
+function markSimilarAdded(row) {
+  if (!row) return;
+  row.classList.remove('is-adding', 'is-problem');
+  row.classList.add('is-added');
+  const add = row.querySelector('.sim-add');
+  add.innerHTML = ICON.check;
+  add.disabled = true;
+  setTimeout(() => {
+    row.classList.add('is-leaving');
+    setTimeout(() => {
+      row.remove();
+      if (!el.similarList.querySelector('.sim-row')) {
+        el.similarList.appendChild(Object.assign(document.createElement('p'), { className: 'similar-empty', textContent: 'All added. Tap refresh for more like these.' }));
+      }
+    }, 280);
+  }, 900);
+}
+
+// A Similar song that's being fetched mirrors its loading state from the sidebar.
+function syncSimilarRow(row) {
+  const pid = similarAdds.get(row.dataset.key);
+  const p = pid ? findPull(pid) : null;
+  const sub = row.querySelector('.sim-sub');
+  if (!sub.dataset.artist) sub.dataset.artist = sub.textContent;
+  if (!p) {
+    row.classList.remove('is-adding', 'is-problem');
+    if (!row.classList.contains('is-added')) {
+      sub.textContent = sub.dataset.artist;
+      row.querySelector('.sim-add').disabled = false;
+    }
+    return;
+  }
+  row.classList.toggle('is-adding', p.state !== 'error');
+  row.classList.toggle('is-problem', p.state === 'error');
+  row.querySelector('.sim-add').disabled = p.state !== 'error';
+  sub.textContent = p.state === 'error' ? 'Couldn’t get this one. Tap + to try again'
+    : p.state === 'queued' ? 'Waiting for the song ahead' : pullRowText(p);
+}
+
+function syncSimilarFor(p) {
+  if (!p?.similarKey || el.stagePlaylist.hidden) return;
+  const row = el.similarList.querySelector(`.sim-row[data-key="${CSS.escape(p.similarKey)}"]`);
+  if (!row) return;
+  if (p.state === 'error') similarAdds.delete(p.similarKey);
+  syncSimilarRow(row);
+  if (p.state === 'error') {
+    row.classList.add('is-problem');
+    row.querySelector('.sim-sub').textContent = 'Couldn’t get this one. Tap + to try again';
+  }
+}
+
+// finishPull hands a song that was asked for into a playlist here.
+function landInPlaylist(p, entry) {
+  if (!p.into || !collections.get(p.into)) return;
+  enteringSongs.add(entry.id);
+  collections.addSong(p.into, entry.id);
+  if (p.similarKey) {
+    similarAdds.delete(p.similarKey);
+    if (viewingPlaylist === p.into) markSimilarAdded(el.similarList.querySelector(`.sim-row[data-key="${CSS.escape(p.similarKey)}"]`));
+  }
+}
+
+function bindCollections() {
+  collections.onChange((what) => {
+    if (what !== 'queue') {
+      renderPlaylistList();
+      if (!el.stagePlaylist.hidden) {
+        if (!collections.get(viewingPlaylist)) closePlaylistPage();
+        else renderPlaylistPage();
+      }
+    }
+    if (what !== 'playlists') renderUpNext();
+  });
+
+  el.newPlaylistBtn.addEventListener('click', () => {
+    const pl = collections.create('');
+    pl.fresh = true;
+    renderPlaylistList();
+    openPlaylist(pl.id, { rename: true });
+  });
+
+  el.plName.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); el.plName.blur(); }
+    else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      el.plName.value = collections.get(viewingPlaylist)?.name || '';
+      el.plName.blur();
+    }
+  });
+  el.plName.addEventListener('blur', () => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    if (!collections.rename(pl.id, el.plName.value)) el.plName.value = pl.name;
+  });
+
+  el.plPlayBtn.addEventListener('click', () => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    const here = playContext === pl.id && pl.songs.includes(activeEntryId) && player.ready;
+    if (here) player.togglePlay();
+    else playFromPlaylist(pl, 0);
+  });
+  el.plQueueBtn.addEventListener('click', () => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    const ids = pl.songs.filter((s) => entryById(s) && s !== activeEntryId);
+    collections.setQueue([...collections.queue.filter((x) => !ids.includes(x)), ...ids]);
+    showToast(`Added ${plural(ids.length, 'song')} to Up next`);
+  });
+  el.plDeleteBtn.addEventListener('click', () => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    if (Date.now() - plDeleteArmed > 3000) {
+      plDeleteArmed = Date.now();
+      el.plDeleteBtn.classList.add('is-armed');
+      el.plDeleteBtn.textContent = 'Delete playlist?';
+      setTimeout(() => {
+        if (Date.now() - plDeleteArmed >= 3000) { el.plDeleteBtn.classList.remove('is-armed'); el.plDeleteBtn.textContent = 'Delete'; }
+      }, 3050);
+      return;
+    }
+    if (playContext === pl.id) playContext = null;
+    collections.remove(pl.id);
+    showToast(`Deleted ${pl.name}. Its songs stay in your library.`);
+  });
+  el.similarRefresh.addEventListener('click', () => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    el.similarRefresh.classList.remove('is-spinning');
+    void el.similarRefresh.offsetWidth;
+    el.similarRefresh.classList.add('is-spinning');
+    loadSimilar(pl, { fresh: true });
+  });
+
+  makeSortable(el.plSongs, { rowSelector: '.pl-song', onMove: (from, to) => {
+    const pl = collections.get(viewingPlaylist);
+    if (!pl) return;
+    const ids = pl.songs.filter((s) => entryById(s));
+    collections.moveSong(pl.id, pl.songs.indexOf(ids[from]), pl.songs.indexOf(ids[to]));
+  } });
+  makeSortable(el.upNextList, { rowSelector: '.upnext-row', onMove: (from, to) => {
+    const ids = collections.queue.filter((x) => entryById(x));
+    collections.moveInQueue(collections.queue.indexOf(ids[from]), collections.queue.indexOf(ids[to]));
+  } });
+
+  el.upNextBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    closeRowMenu();
+    setUpNextOpen(el.upNextPanel.hidden);
+  });
+  el.upNextClear.addEventListener('click', (e) => {
+    e.stopPropagation();
+    collections.clearQueue();
+  });
+
+  document.addEventListener('pointerdown', (e) => {
+    if (!el.rowMenu.hidden && !e.target.closest('#rowMenu') && !e.target.closest('.song-more, .pl-song-more')) closeRowMenu();
+    if (!el.upNextPanel.hidden && !e.target.closest('.upnext-wrap') && !e.target.closest('#rowMenu')) setUpNextOpen(false);
+  });
+  el.rowMenu.addEventListener('keydown', (e) => {
+    const items = [...el.rowMenu.querySelectorAll('button:not(:disabled)')];
+    const i = items.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      items[(i + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    } else if (e.key === 'Tab') closeRowMenu();
+  });
+  addEventListener('resize', () => closeRowMenu());
+}
+
+// Escape closes the song menu, then the Up next panel.
+function closeCollectionOverlays() {
+  if (closeRowMenu()) return true;
+  if (!el.upNextPanel.hidden) { setUpNextOpen(false); return true; }
+  return false;
+}
+
 function bindEvents() {
   // Search form + Siri pill interactions
   el.searchForm.addEventListener('click', (e) => {
@@ -2189,6 +3007,7 @@ function bindEvents() {
     }
 
     if (e.key === 'Escape') {
+      if (closeCollectionOverlays()) return;
       if (vizControls.open) { vizControls.setOpen(false); return; }
       if (vizControls.fullscreen) { vizControls.setFullscreen(false); return; }
       if (confirmDeleteId) { setConfirmDelete(null); return; }
@@ -2239,6 +3058,7 @@ function bindEvents() {
 
 async function boot() {
   bindEvents();
+  bindCollections();
 
   let pausedByLudo = false;
   window.addEventListener('ludo-pause', () => {
@@ -2260,6 +3080,9 @@ async function boot() {
   // Startup work: quiet health check + restore local library.
   await fetch('/api/health').catch(() => {});
   library = loadLibrary();
+  collections.prune(new Set(library.map((x) => x.id)));
+  renderPlaylistList();
+  renderUpNext();
 
   if (library.length > 0) {
     el.app.dataset.mode = 'workspace';

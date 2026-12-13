@@ -1,7 +1,11 @@
 {
   "name": "Encore",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Up next: use ⋯ on any song to play it next or add it to the queue. Songs play one after another; open Up next at the top to drag them into order, remove one or clear the list.",
+      "Playlists: make one with + in the sidebar, name it, and add songs from ⋯ on any song. Each playlist has its own page: play it, add it to the queue, drag songs into order or remove them.",
+      "Similar: every playlist suggests more songs like the ones in it, each checked against a music catalogue and shown with its cover. Tap + to add one; a song you don't have yet loads into the playlist by itself."
+    ]
   },
   "releases": [
     {

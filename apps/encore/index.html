@@ -39,6 +39,15 @@
       </button>
     </div>
 
+    <!-- Playlists (app.js "Playlists"); songs live in the library below, playlists only list them -->
+    <div class="sidebar-section pl-section">
+      <span class="sidebar-label">Playlists</span>
+      <button type="button" class="pl-new" id="newPlaylistBtn" title="New playlist" aria-label="New playlist">
+        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg>
+      </button>
+    </div>
+    <div class="pl-list" id="playlistList" role="list"></div>
+
     <div class="sidebar-section">
       <span class="sidebar-label">Your songs</span>
       <span class="sidebar-count" id="libraryCount">0</span>
@@ -85,6 +94,23 @@
       </div>
 
       <div class="stage-top-right" id="stageTopRight">
+        <!-- Up Next queue (app.js "Up Next") -->
+        <div class="upnext-wrap" id="upNextWrap">
+          <button type="button" class="version-btn upnext-btn" id="upNextBtn" aria-haspopup="dialog" aria-expanded="false" title="Up next">
+            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 5.5h9M3.5 10h9M3.5 14.5h5.5"/><path d="M14 12.2v4.6l3.6-2.3z" fill="currentColor" stroke="none"/>
+            </svg>
+            <span class="upnext-label">Up next</span>
+            <span class="upnext-count" id="upNextCount" hidden>0</span>
+          </button>
+          <div class="upnext-panel" id="upNextPanel" role="dialog" aria-label="Up next" hidden>
+            <div class="upnext-head">
+              <span class="upnext-title">Up next</span>
+              <button type="button" class="subtle-pill" id="upNextClear" hidden>Clear</button>
+            </div>
+            <div class="upnext-list" id="upNextList" role="list"></div>
+          </div>
+        </div>
         <div class="version-wrap" id="versionWrap" hidden>
           <button type="button" class="version-btn" id="versionBtn" aria-haspopup="listbox" aria-expanded="false">
             <span id="versionLabel">Version 1</span>
@@ -214,6 +240,41 @@
       </div>
     </div>
 
+    <!-- Playlist page (app.js "Playlists"): its songs, drag to reorder, and Similar songs underneath -->
+    <div class="stage-playlist" id="stagePlaylist" hidden>
+      <div class="pl-page">
+        <div class="pl-head">
+          <div class="pl-cover" id="plCover" aria-hidden="true"></div>
+          <div class="pl-info">
+            <span class="pl-kicker">Playlist</span>
+            <input type="text" class="pl-name" id="plName" maxlength="80" aria-label="Playlist name" spellcheck="false" autocomplete="off">
+            <span class="pl-meta" id="plMeta"></span>
+            <div class="pl-actions">
+              <button type="button" class="ghost-btn is-primary pl-play" id="plPlayBtn">
+                <svg viewBox="0 0 20 20" width="13" height="13" fill="currentColor" aria-hidden="true"><path d="M6.3 4.4c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8V4.4z"/></svg>
+                <span id="plPlayLabel">Play</span>
+              </button>
+              <button type="button" class="ghost-btn" id="plQueueBtn">Add to queue</button>
+              <button type="button" class="ghost-btn pl-delete" id="plDeleteBtn">Delete</button>
+            </div>
+          </div>
+        </div>
+        <div class="pl-songs" id="plSongs" role="list"></div>
+        <p class="pl-empty" id="plEmpty" hidden>No songs yet. Add some from Similar below, or with ⋯ on any song in your library.</p>
+
+        <section class="similar" id="similar" aria-label="Similar songs">
+          <div class="similar-head">
+            <span class="similar-title">Similar</span>
+            <button type="button" class="icon-btn similar-refresh" id="similarRefresh" title="Show other songs" aria-label="Show other similar songs">
+              <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15.5 8.5a5.8 5.8 0 0 0-10.3-2.4M4.5 11.5a5.8 5.8 0 0 0 10.3 2.4"/><path d="M5 3.2v3h3M15 16.8v-3h-3"/></svg>
+            </button>
+          </div>
+          <div class="now similar-now" role="status" aria-live="polite"><span class="now-t" id="similarStatus"></span></div>
+          <div class="similar-list" id="similarList" role="list"></div>
+        </section>
+      </div>
+    </div>
+
     <!-- Calm fallback when workspace is open with no active song selected -->
     <div class="stage-empty" id="stageEmpty" hidden>
       <p class="stage-empty-text">Pick a song from your library or search above.</p>
@@ -221,6 +282,9 @@
     </div>
   </section>
 </main>
+
+<!-- One menu for every song row's ⋯ button (app.js "Song menu") -->
+<div class="row-menu" id="rowMenu" role="menu" hidden></div>
 
 <script type="module">
   import '../../src/bridge.js';   // Ludo's quick menu: ` / Home, hold Create/Share/View, mouse on the left edge
