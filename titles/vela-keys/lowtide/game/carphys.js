@@ -1,0 +1,102 @@
+// Vehicle dynamics are shared with standalone LGE games.
+export * from "../lge/vehicle.js?v=dev";
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+/* ---------------- collisions ----------------
+   A car's outline: a box (half width hw, half length hl) about its centre. */
+const corners = (c, out) => {
+  const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a), hw = S.hw, hl = S.hl;
+  out.length = 0;
+  for (const [lx, lz] of [[hw, hl], [-hw, hl], [-hw, -hl], [hw, -hl]]) out.push([c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs]);
+  return out;
+};
+// corners as flat [x0, z0, x1, z1, ...] (no garbage: this runs for every pair of nearby boxes, every substep)
+const _A = new Float64Array(8), _B = new Float64Array(8), _AX = new Float64Array(8), SX = [1, -1, -1, 1], SZ = [1, 1, -1, -1];
+// separating axes between two turned boxes: { n: [x, z] from b toward a, depth, p: [x, z] contact } or null
+export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
+  const A = boxPts(ax, az, aa, ahw, ahl, _A), B = boxPts(bx, bz, ba, bhw, bhl, _B), X = _AX;
+  const sa = Math.sin(aa), ca = Math.cos(aa), sb = Math.sin(ba), cb = Math.cos(ba);
+  X[0] = ca; X[1] = -sa; X[2] = sa; X[3] = ca; X[4] = cb; X[5] = -sb; X[6] = sb; X[7] = cb;
+  let best = Infinity, n0 = 0, n1 = 0;
+  for (let k = 0; k < 8; k += 2) {
+    const nx = X[k], nz = X[k + 1];
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let i = 0; i < 8; i += 2) {
+      const d = A[i] * nx + A[i + 1] * nz; if (d < a0) a0 = d; if (d > a1) a1 = d;
+      const e = B[i] * nx + B[i + 1] * nz; if (e < b0) b0 = e; if (e > b1) b1 = e;
+    }
+    const o = Math.min(a1 - b0, b1 - a0); if (o <= 0) return null;
+    if (o < best) { best = o; const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1; n0 = nx * s; n1 = nz * s; }
+  }
+  // the contact: the corner of either box deepest into the other
+  let px = 0, pz = 0, pd = -Infinity, got = false;
+  for (let i = 0; i < 8; i += 2) { const x = A[i], z = A[i + 1], d = -((x - bx) * n0 + (z - bz) * n1); if (d > pd && inBox(x, z, bx, bz, ba, bhw + 0.02, bhl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
+  for (let i = 0; i < 8; i += 2) { const x = B[i], z = B[i + 1], d = (x - ax) * n0 + (z - az) * n1; if (d > pd && inBox(x, z, ax, az, aa, ahw + 0.02, ahl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
+  if (!got) { px = (ax + bx) / 2; pz = (az + bz) / 2; }
+  return { n: [n0, n1], depth: best, p: [px, pz] };
+}
+function boxPts(x, z, a, hw, hl, out) { const sn = Math.sin(a), cs = Math.cos(a); for (let i = 0; i < 4; i++) { const lx = SX[i] * hw, lz = SZ[i] * hl; out[i * 2] = x + lx * cs + lz * sn; out[i * 2 + 1] = z - lx * sn + lz * cs; } return out; }
+function inBox(x, z, bx, bz, ba, hw, hl) { const dx = x - bx, dz = z - bz, sn = Math.sin(ba), cs = Math.cos(ba), lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; return Math.abs(lx) <= hw && Math.abs(lz) <= hl; }
+// a circle (a post) against a car: { n (from the post toward the car), depth, p } or null
+export function circleBox(c, x, z, r) {
+  const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a), dx = x - c.x, dz = z - c.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
+  const qx = clamp(lx, -S.hw, S.hw), qz = clamp(lz, -S.hl, S.hl); let ex = lx - qx, ez = lz - qz, d = Math.hypot(ex, ez);
+  let nlx, nlz, depth;
+  if (d > 1e-6) { if (d >= r) return null; nlx = -ex / d; nlz = -ez / d; depth = r - d; }
+  else { const px = S.hw - Math.abs(lx), pz = S.hl - Math.abs(lz); if (px < pz) { nlx = lx >= 0 ? -1 : 1; nlz = 0; depth = px + r; } else { nlx = 0; nlz = lz >= 0 ? -1 : 1; depth = pz + r; } }
+  // back to the world (the normal points from the post into the car)
+  const n = [nlx * cs + nlz * sn, -nlx * sn + nlz * cs], p = [c.x + qx * cs + qz * sn, c.z - qx * sn + qz * cs];
+  return { n, depth, p };
+}
+// a grid box (straight or turned) against a car, as two boxes
+export function gridBox(c, o) {
+  const S = c.S;
+  if (o.ob) return boxBox(c.x, c.z, c.a, S.hw, S.hl, o.cx, o.cz, Math.atan2(-o.sn, o.cs), o.hx, o.hz);
+  return boxBox(c.x, c.z, c.a, S.hw, S.hl, (o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, 0, (o.x1 - o.x0) / 2, (o.z1 - o.z0) / 2);
+}
+
+/* an impulse between car a and b (b null: the world) at contact p along n (pointing toward a).
+   Returns the closing speed. e: restitution, f: friction (scrape) */
+export function impulse(a, b, n, p, e = 0.18, f = 0.35) {
+  const [nx, nz] = n, rax = p[0] - a.x, raz = p[1] - a.z;
+  // velocity of the contact point on each body: v + w x r (w about y: (w*rz, -w*rx))
+  let vax = a.vx + a.om * raz, vaz = a.vz - a.om * rax, vbx = 0, vbz = 0, rbx = 0, rbz = 0;
+  if (b) { rbx = p[0] - b.x; rbz = p[1] - b.z; vbx = b.vx + b.om * rbz; vbz = b.vz - b.om * rbx; }
+  const rvx = vax - vbx, rvz = vaz - vbz, vn = rvx * nx + rvz * nz;
+  if (vn >= 0) return 0;
+  const ia = 1 / a.S.mass, Ia = 1 / a.S.Iz, ib = b ? 1 / b.S.mass : 0, Ib = b ? 1 / b.S.Iz : 0;
+  // r x n (scalar, about y, with this frame's sign): rz*nx - rx*nz
+  const ran = raz * nx - rax * nz, rbn = rbz * nx - rbx * nz;
+  const k = ia + ran * ran * Ia + ib + rbn * rbn * Ib, j = -(1 + e) * vn / k;
+  apply(a, j * nx, j * nz, raz, rax, ia, Ia, 1);
+  if (b) apply(b, j * nx, j * nz, rbz, rbx, ib, Ib, -1);
+  // friction along the contact
+  const tx = -nz, tz = nx, vt = rvx * tx + rvz * tz, rat = raz * tx - rax * tz, rbt = rbz * tx - rbx * tz;
+  const kt = ia + rat * rat * Ia + ib + rbt * rbt * Ib; let jt = -vt / kt; jt = clamp(jt, -f * j, f * j);
+  apply(a, jt * tx, jt * tz, raz, rax, ia, Ia, 1);
+  if (b) apply(b, jt * tx, jt * tz, rbz, rbx, ib, Ib, -1);
+  return -vn;
+}
+function apply(c, jx, jz, rz, rx, im, Ii, s) { c.vx += s * jx * im; c.vz += s * jz * im; c.om += s * (rz * jx - rx * jz) * Ii; }
+
+/* a kinematic car (traffic on rails): moved by its speed and steering on the bicycle model, with its
+   velocity and yaw rate kept up to date so it can be handed to the full model at any moment */
+export function kin(c, h) {
+  const S = c.S, L = S.L, w = c.speed / L * Math.tan(c.steer || 0), u0 = c._u ?? c.speed;
+  c.a += w * h; const sn = Math.sin(c.a), cs = Math.cos(c.a);
+  c.vx = sn * c.speed; c.vz = cs * c.speed; c.om = w;
+  c.x += c.vx * h; c.z += c.vz * h;
+  c.axF += ((c.speed - u0) / Math.max(h, 1e-4) - c.axF) * Math.min(1, h * 6); c.ayF += (c.speed * w - c.ayF) * Math.min(1, h * 6); c.ayS = c.ayF;
+  c._u = c.speed; c.wheelRot += c.speed / S.R * h;
+}
+
+/* a hard hit from another car (n: the push on c, unit, toward c; v: the closing speed). Past ~13 m/s it leaves the
+   ground; hit from the side it rolls away from the hit (the roof goes the way it's shoved). The lighter car flies more. */
+export function crash(c, n, v) {
+  if (v < 13 || c.airT > 0 || !c.S) return;
+  const k = Math.min(1, (v - 13) / 14), m = clamp(1500 / c.S.mass, 0.6, 1.4);
+  const side = n[0] * Math.cos(c.a) - n[1] * Math.sin(c.a);   // + : shoved toward the car's left
+  c.vy = Math.max(c.vy || 0, (1 + 4 * k) * m * (0.55 + 0.45 * Math.abs(side)));
+  c.airT = 0.01;
+  if (Math.abs(side) > 0.45 && !c.flip) c.flipV = (c.flipV || 0) - Math.sign(side) * (1.5 + 5 * k) * m * Math.abs(side);
+}

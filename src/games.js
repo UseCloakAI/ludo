@@ -14,7 +14,7 @@ const CATALOGUE = [
   { id: 'vela-keys', title: 'The Vela Keys (Alpha)', studio: 'Cloak Studios', genre: 'Open-world crime',
     blurb: 'A disgraced harbor pilot takes one night job and finds a sunken ship\'s lost cargo in her van.',
     hue: [295, 265], url: 'https://usecloakai.github.io/Red-Light-Riviera/', fullscreen: true,
-    // Beta channel: the game repo's `beta` branch publishes games/vela-keys/beta.json to Ludo's private bucket;
+    // Beta channel: this repo's `beta` branch publishes games/vela-keys/beta.json to Ludo's private bucket;
     // testers get it through the same private delivery as the regular build (src/licenses.js, store.ts `deliver`)
     beta: { private: true },
     // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).

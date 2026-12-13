@@ -33,7 +33,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `.agents/skills/vela-ui-skill/` | **Vela UI Skill (VUS)**: framework skill for generating AAA browser video game UI for Ludo games (GTA VI-inspired patterns, 48-gate binary anti-slop audit, Chromebook Lite + controller/keyboard/mouse parity, plus Vela Keys home menu example). Also symlinked at `.claude/skills/vela-ui-skill` (not shipped to `_site`) |
 
 ## Conventions
-- Games run in a full-screen iframe; the game side of the bridge lives in the game repo (Red-Light-Riviera `lowtide/js/ludo.js`).
+- Games run in a full-screen iframe; the game side of the bridge lives in `titles/vela-keys/lowtide/js/ludo.js`.
 - Beta first: unreleased work goes to players on the Beta channel by merging its branch into `beta`, never into `main` until it's released. A game repo with a beta build adds `beta: { url, mirrors }` to its games.js entry.
 - Updates install automatically in the background (app.js `autoUpdate`: at start + every 30 min, never while a game is up; Ludo itself switches in on next start). Players can turn it off in Settings > System > Automatic Updates, then Update Ludo / a game's Update button.
 - Low-end first: ambient bg renders at 1/4 res, 30 fps, with a frame governor. Don't add per-frame work to the idle shell.

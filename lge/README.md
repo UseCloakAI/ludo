@@ -13,7 +13,7 @@ python3 tools/sync_lge.py ../my-game
 python3 tools/sync_lge.py ../my-game --check
 ```
 
-The copy command replaces matching runtime files and preserves unrelated files. Review local changes before updating. Add `--demo` to include the racing example. For Vela Keys use `../Red-Light-Riviera/lowtide` as the game directory. Run the game's integration tests after syncing and commit the updated copy with the game.
+The copy command replaces matching runtime files and preserves unrelated files. Review local changes before updating. Add `--demo` to include the racing example. For [The Vela Keys](../titles/vela-keys/README.md), the source links directly to LGE and the private build copies the runtime automatically.
 
 ## Start a game
 
@@ -91,10 +91,10 @@ Run `node lge/vehicle-bench.mjs` for 12 active cars. It reports the median of 30
 
 ## Verify changes
 
-With Node 24, run `node --test lge/*.test.mjs` from the folder containing LGE. In the Vela Keys repository run this from the repository root for both suites.
+With Node 24, run `node --test lge/*.test.mjs` from the folder containing LGE. From the Ludo repository root run this for both suites.
 
 ```sh
-node --import ./tools/pulse-instinct/three-loader.mjs --test lowtide/lge/*.test.mjs tools/lge.test.mjs
+node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
 ```
 
 For a Vela Keys session add `?lgeStats` to the game URL. The overlay shows previous-frame step and pose milliseconds, processed and sleeping rig counts, live controllers, brains, slots and the smoothed total in ms. These timings cover Ragdoll.step and pose, excluding rendering and unrelated game logic.
@@ -134,5 +134,5 @@ the ground and the get-up.
 - **API:** `pickModel(setting)` → Promise of a `Model` (or null), `new Instinct(model, ragdoll, { injuries, onFall })`,
   `.settled`, `.standing()`, `.hurt(zone)`, `.detach()`, `injuryOf(reflexInjuries, zone)`. The ragdoll calls
   `brain.pre()` once per substep and `brain.solve(ragdoll, passes)` after its joints each solver pass.
-- Training, export and checks live in the Red-Light-Riviera repository under `tools/pulse-instinct/`. Setting: Settings > Ragdolls
+- Training, export and checks live under `titles/vela-keys/tools/pulse-instinct/`. Setting: Settings > Ragdolls
   (LGE: Pulse Instinct Light; Pulse Reflex is the default).

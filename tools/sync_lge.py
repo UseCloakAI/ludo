@@ -6,7 +6,7 @@ from shutil import copyfile
 
 source = Path(__file__).resolve().parents[1] / "lge"
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("game", type=Path, help="existing game root, such as ../Red-Light-Riviera/lowtide")
+parser.add_argument("game", type=Path, help="existing game root, such as ../my-game")
 parser.add_argument("--check", action="store_true", help="report missing or changed runtime files without writing")
 parser.add_argument("--demo", action="store_true", help="include the racing example")
 args = parser.parse_args()
