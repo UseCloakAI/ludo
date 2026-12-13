@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.5.1",
+      "date": "2026-12-12",
+      "title": "Cinematic fast travel",
+      "notes": [
+        "Fast travel now holds the aerial views longer, accelerates across the island and bends the lens more strongly through each cut.",
+        "A heavier shutter sound, rushing wind and deep bass replace the electronic travel cues."
+      ]
+    },
+    {
       "version": "0.5.0",
       "date": "2026-12-12",
       "title": "Island fast travel, clearer streets and character upgrades",

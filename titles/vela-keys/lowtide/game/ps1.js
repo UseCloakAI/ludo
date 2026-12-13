@@ -141,11 +141,13 @@ export function makeBlit() {
           float on = step(0.74, h1(row * 1.7 + fr * 3.1));
           dc.x += (h1(row + fr * 7.3) - 0.5) * uTear * 0.038 * on;
         }
-        float r2 = dot(dc * a, dc * a);
-        // edge-safe Brown-Conrady warp: crisp barrel & pincushion with zero border-clamp smearing
-        float warp = 1.0 + uLens * r2 * (1.0 + 0.24 * r2);
-        float comp = 1.0 / (1.0 + max(uLens, 0.0) * 1.22);
-        vec2 q0 = dc * warp * comp;
+        // Normalize at the frame corners. Negative pulses use a reciprocal
+        // curve so even a strong dive never folds the edge back on itself.
+        float r2 = 4.0 * dot(dc * a, dc * a) / dot(a, a);
+        float bend = r2 * (0.8 + 0.2 * r2);
+        float pull = max(uLens, 0.0);
+        float push = max(-uLens, 0.0);
+        vec2 q0 = dc * (1.0 + pull * bend) / ((1.0 + pull) * (1.0 + push * bend));
         float ca = uAb * 0.015 + abs(uLens) * 0.016 + uZoom * 0.012 + 0.0022 * uGrade;
         float tb = uTilt * 0.0068 * smoothstep(0.08, 0.46, abs(dc.y) + 0.22 * abs(dc.x));
         float mbMag = length(uBlurVec);

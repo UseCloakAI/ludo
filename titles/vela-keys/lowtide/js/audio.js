@@ -97,7 +97,7 @@
   function init(given) {
     if (ctx) { if (ctx.resume && ctx.state === "suspended") ctx.resume(); return ctx; }
     ctx = given || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
-    makeNoise(8); SAT2 = sat(2.2);
+    makeNoise(8); shutter(); SAT2 = sat(2.2);
 
     // master: subsonic cut, glue compression, tape saturation, brickwall limiter
     out = G(0.8);
@@ -477,6 +477,54 @@
   }
   function stage(d) { return space("stage", 5.4, 2.1, 0.032, 3300, d); }   // big and dark, long pre-delay
   function glass(d) { return space("glass", 3.0, 2.6, 0.014, 9500, d); }   // bright, for the glint and the blink
+  // Bake one short shutter impulse per audio context. A broad, damped
+  // mechanical knock follows the leading edge by a few milliseconds.
+  // Use a private seed so the impact does not vary between cuts.
+  var shutterBuffer;
+  function shutter() {
+    if (shutterBuffer && shutterBuffer.sampleRate === ctx.sampleRate) return shutterBuffer;
+    var rate = ctx.sampleRate, random = seeded(927);
+    shutterBuffer = ctx.createBuffer(1, Math.ceil(rate * .16), rate);
+    var data = shutterBuffer.getChannelData(0);
+    var shell = 0, plate = 0, air = 0;
+    var low = 1 - Math.exp(-2 * Math.PI * 165 / rate);
+    var mid = 1 - Math.exp(-2 * Math.PI * 520 / rate);
+    var high = 1 - Math.exp(-2 * Math.PI * 4700 / rate);
+    for (var i = 0; i < data.length; i++) {
+      var t = i / rate, white = random() * 2 - 1;
+      air += high * (white - air);
+      plate += mid * (air - plate);
+      shell += low * (plate - shell);
+      var edge = (air - plate) * (.25 * Math.exp(-t * 290) + .062 * Math.exp(-t * 36));
+      var body = (plate - shell) * 1.65 * (1 - Math.exp(-t * 260)) * Math.exp(-t * 31);
+      data[i] = (edge + body) * Math.min(1, i / 8, (data.length - i) / 64);
+    }
+    return shutterBuffer;
+  }
+
+  // The saturated bass adds harmonics for small laptop speakers.
+  function travelImpact(t, level) {
+    var bus = G(level);
+    bus.connect(B.sfx); send(bus, hall, .22);
+    var snap = ctx.createBufferSource();
+    snap.buffer = shutter();
+    snap.connect(bus);
+    snap.start(t);
+    var sub = O("sine", 102, t), drive = ctx.createWaveShaper(), env = G(0);
+    drive.curve = SAT2;
+    sub.frequency.exponentialRampToValueAtTime(49, t + .075);
+    sub.frequency.exponentialRampToValueAtTime(34, t + 1.05);
+    env.gain.setValueAtTime(0, t);
+    env.gain.linearRampToValueAtTime(.83, t + .026);
+    env.gain.exponentialRampToValueAtTime(.19, t + .38);
+    env.gain.exponentialRampToValueAtTime(.0001, t + 1.35);
+    chain(sub, drive, env, bus); sub.start(t); sub.stop(t + 1.36);
+    var rumble = F("lowpass", 420, .72), tail = G(0);
+    rumble.frequency.exponentialRampToValueAtTime(95, t + .58);
+    perc(tail, t, .032, .86, 1.45);
+    chain(noise("brown", t, 1.5), rumble, tail, bus);
+  }
+
   var sfx = {
     /* ---- Cloak Studios: the cold open ----
        Built like a trailer logo: room tone in the black, a reversed swell that
@@ -1360,115 +1408,59 @@
       var s2 = noise("white", t, 0.04), sb = F("bandpass", kind === "bat" ? 1900 : 2600, kind === "bat" ? 3 : 1.2), sg = G(0); perc(sg, t, 0.0006, kind === "bat" ? 0.6 : 0.35, kind === "bat" ? 0.045 : 0.025); chain(s2, sb, sg, bus);
       if (kind === "bat") { var w = O("triangle", 760, t), wg = G(0); perc(wg, t, 0.001, 0.12, 0.09); chain(w, wg, bus); w.start(t); w.stop(t + 0.15); }
     },
-    // Short shutter, falling bass and a gated radio chirp. Keep the midrange
-    // audible on small speakers without stacking a chord on every cut.
     switchHop: function (up, k) {
-      if (!ctx) return;
-      var t = now(), bus = G(.78), pitch = up ? (k === 1 ? 587 : 880) : 440;
-      bus.connect(B.sfx); send(bus, hall, .16);
-      var click = noise("white", t, .065), bp = F("bandpass", up ? 2650 : 1670, .9), cg = G(0);
-      perc(cg, t, .002, .42, .05); chain(click, bp, cg, bus);
-      var body = O("triangle", up ? 184 : 146, t), bg = G(0);
-      body.frequency.exponentialRampToValueAtTime(48, t + .22);
-      perc(bg, t, .004, .58, .38); chain(body, bg, bus);
-      body.start(t); body.stop(t + .42);
-      var chirp = O("sine", pitch, t), gain = G(0);
-      chirp.frequency.exponentialRampToValueAtTime(pitch * (up ? 1.5 : .75), t + .09);
-      perc(gain, t + .018, .006, .076, .13);
-      chain(chirp, gain, bus); chirp.start(t); chirp.stop(t + .18);
+      if (ctx) travelImpact(now(), up && k === 2 ? .58 : .85);
     },
-    // tight pre-cut reversed air inhale: swells cleanly and gates dead 8 ms before the beat lands
+    // Wind builds into the cut and leaves space for the shutter transient.
     switchRise: function (dur, up) {
-      if (!ctx) return; var t = now(), d = Math.max(0.1, Math.min(0.24, dur || 0.15)), e = t + d, bus = G(0.85);
-      bus.connect(B.sfx); send(bus, hall, 0.14);
-      var n = noise("pink", t, d + 0.02), hp = F("bandpass", up ? 650 : 3400, 1.0), g = G(0);
-      hp.frequency.exponentialRampToValueAtTime(up ? 4600 : 620, e);
-      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.28, e - 0.01); g.gain.linearRampToValueAtTime(0.0001, e + 0.008);
-      chain(n, hp, g, bus);
-      var o = O("sine", up ? 86 : 210, t), og = G(0); o.frequency.exponentialRampToValueAtTime(up ? 195 : 74, e);
-      og.gain.setValueAtTime(0.0001, t); og.gain.exponentialRampToValueAtTime(0.09, e - 0.01); og.gain.linearRampToValueAtTime(0.0001, e + 0.008);
-      chain(o, og, bus); o.start(t); o.stop(e + 0.02);
+      if (!ctx) return;
+      var t = now(), d = Math.max(.1, dur), end = t + d;
+      var air = F("bandpass", up ? 170 : 1650, .56), g = G(0);
+      air.frequency.exponentialRampToValueAtTime(up ? 2100 : 180, end);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.12, t + d * .4);
+      g.gain.linearRampToValueAtTime(.38, end - .055);
+      g.gain.linearRampToValueAtTime(0, end - .014);
+      chain(noise("pink", t, d + .01), air, g, B.sfx);
+      send(g, hall, .12);
     },
-    /* across the clouds: silky satellite pan swoosh. Wide stereo high-altitude
-       air rush + warm Doppler low-mid cloud swell peaking smoothly at the midpoint,
-       finishing with a clean reversed air pull right into the first descent beat. */
     glideWhoosh: function (dur) {
-      if (!ctx) return; var t = now(), d = Math.max(0.65, dur || 1.6), mid = t + d * 0.5, e = t + d, bus = G(0);
-      bus.connect(B.sfx); send(bus, hall, 0.36);
-      bus.gain.setValueAtTime(0.0001, t); bus.gain.exponentialRampToValueAtTime(1, t + 0.18);
-      bus.gain.setValueAtTime(1, Math.max(t + 0.22, e - 0.08)); bus.gain.exponentialRampToValueAtTime(0.0001, e + 0.35);
-      var pan = P(-0.72); pan.pan.setValueAtTime(-0.72, t); pan.pan.linearRampToValueAtTime(0.72, e); pan.connect(bus);
-      var arc = function (g, lo, hi) { g.gain.setValueAtTime(lo, t); g.gain.linearRampToValueAtTime(hi, mid); g.gain.linearRampToValueAtTime(lo, e); };
-      // low cloud rumble + bright aerial wind band sweeping smoothly across stereo field
-      var rn = noise("brown", t, d + 0.45), rl = F("lowpass", 150, 0.8), rg = G(0);
-      rl.frequency.setValueAtTime(150, t); rl.frequency.exponentialRampToValueAtTime(480, mid); rl.frequency.exponentialRampToValueAtTime(140, e);
-      arc(rg, 0.14, 0.44); chain(rn, rl, rg, bus);
-      var an = noise("pink", t, d + 0.45), ab = F("bandpass", 750, 0.85), ag = G(0);
-      ab.frequency.setValueAtTime(750, t); ab.frequency.exponentialRampToValueAtTime(2900, mid); ab.frequency.exponentialRampToValueAtTime(720, e);
-      arc(ag, 0.05, 0.24); chain(an, ab, ag, pan);
-      // silky Doppler cloud-wash tone (warm D-minor fifth, subtle resonance)
-      var sw = F("bandpass", 340, 3.2), sg = G(0); arc(sg, 0.008, 0.032);
-      sw.frequency.setValueAtTime(340, t); sw.frequency.exponentialRampToValueAtTime(1450, mid); sw.frequency.exponentialRampToValueAtTime(300, e);
-      [38, 45, 50.06].forEach(function (m) {
-        var o = O("sawtooth", mtof(m), t);
-        o.frequency.setValueAtTime(mtof(m), t); o.frequency.linearRampToValueAtTime(mtof(m + 0.8), mid); o.frequency.linearRampToValueAtTime(mtof(m - 1.1), e);
-        chain(o, sw); o.start(t); o.stop(e + 0.4);
-      });
-      chain(sw, sg, pan); send(sg, mverb, 0.35);
-      // A brief gated tuning sweep marks the bright center of the pan.
-      var ping = O("sine", 1175, mid - .06), pg = G(0);
-      ping.frequency.exponentialRampToValueAtTime(587, mid + .085);
-      perc(pg, mid - .06, .04, .08, .15); chain(ping, pg, pan);
-      ping.start(mid - .06); ping.stop(mid + .17);
-      // gentle sub swell under the pass
-      var sb = O("sine", 46, t), sbg = G(0); sb.frequency.exponentialRampToValueAtTime(34, e); arc(sbg, 0.08, 0.17); chain(sb, sbg, bus); sb.start(t); sb.stop(e + 0.4);
-      // soft reverse air-pull leading into the first drop
-      var rLen = Math.min(0.32, d * 0.35), rs0 = e - rLen;
-      var rs = noise("pink", rs0, rLen + 0.02), rb = F("bandpass", 550, 1.0), rsg = G(0);
-      rb.frequency.setValueAtTime(550, rs0); rb.frequency.exponentialRampToValueAtTime(3800, e);
-      rsg.gain.setValueAtTime(0.0001, rs0); rsg.gain.exponentialRampToValueAtTime(0.18, e - 0.01); rsg.gain.linearRampToValueAtTime(0.0001, e + 0.01);
-      chain(rs, rb, rsg, bus);
+      if (!ctx) return;
+      var t = now(), mid = t + dur / 2, end = t + dur;
+      var pan = P(-.68), air = F("bandpass", 200, .6), g = G(0);
+      pan.pan.setValueAtTime(-.68, t); pan.pan.linearRampToValueAtTime(.68, end);
+      air.frequency.exponentialRampToValueAtTime(1450, mid);
+      air.frequency.exponentialRampToValueAtTime(145, end);
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(.8, mid);
+      g.gain.linearRampToValueAtTime(0, end);
+      chain(noise("pink", t, dur + .02), air, pan, g, B.sfx);
+      send(g, hall, .28);
     },
-    // up in the clouds: wide stereo high-altitude wind and an expansive D1 atmospheric hum
     skyBed: function () {
-      if (!ctx) return { stop: function () {} }; var t = now(), bus = G(0); bus.connect(B.sfx); send(bus, hall, 0.32);
-      bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(1, t + 0.32);
-      var nodes = [];
-      [-0.55, 0.55].forEach(function (pan, i) {
-        var wd = noise("pink", t, 0, true), wb = F("bandpass", 620 + i * 240, 0.65);
-        var wl = O("sine", 0.19 + i * 0.08, t), wlg = G(260 + i * 110);
-        chain(wl, wlg, wb.frequency); chain(wd, wb, P(pan), G(0.14), bus);
-        wl.start(t); nodes.push(wd, wl);
-      });
-      var dl = F("lowpass", 240, 0.75), dg = G(0.075);
-      [26, 26.07, 33].forEach(function (m) { var o = O("sawtooth", mtof(m), t); chain(o, dl); nodes.push(o); o.start(t); });
-      chain(dl, dg, bus);
-      var hg = G(0.012);
-      [62, 69, 74].forEach(function (m) { var o = O("sine", mtof(m), t); chain(o, hg); nodes.push(o); o.start(t); });
-      chain(hg, bus); send(hg, mverb, 0.55);
-      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.1); nodes.forEach(function (x) { x.stop(t2 + 0.65); }); } };
+      if (!ctx) return { stop: function () {} };
+      var t = now(), wind = noise("brown", t, 0, true), g = G(0);
+      g.gain.setTargetAtTime(.19, t, .24);
+      chain(wind, F("lowpass", 285, .65), g, B.sfx);
+      return { stop: function () {
+        var end = now();
+        g.gain.setTargetAtTime(0, end, .12);
+        wind.stop(end + .82);
+      }};
     },
-    // touchdown: authoritative lock-in — deep sub impact, crisp lens snap, resolving D2 tail, and street ambience rushing back
     switchLand: function () {
-      if (!ctx) return; var t = now(), bus = G(1.05), sh = ctx.createWaveShaper(); sh.curve = SAT2;
-      chain(bus, sh, B.sfx); send(bus, hall, 0.42); send(bus, street(), 0.32);
-      var o = O("sine", 76, t + 0.015), og = G(0); o.frequency.exponentialRampToValueAtTime(26, t + 1.15);
-      perc(og, t + 0.015, 0.003, 1.32, 1.05); chain(o, og, bus); send(og, mverb, 0.24); o.start(t); o.stop(t + 1.35);
-      var n = noise("brown", t, 0.95), nl = F("lowpass", 720), ng = G(0);
-      nl.frequency.exponentialRampToValueAtTime(110, t + 0.75); perc(ng, t + 0.015, 0.003, 0.78, 0.68); chain(n, nl, ng, bus);
-      var c = noise("white", t, 0.06), cb = F("bandpass", 2100, 1.4), cg = G(0);
-      perc(cg, t + 0.01, 0.0005, 0.48, 0.04); chain(c, cb, cg, bus);
-      // warm resolving D-minor low tail
-      var rl = F("lowpass", 640, 0.9), rlg = G(0); rl.frequency.exponentialRampToValueAtTime(180, t + 1.0);
-      [38, 45, 50].forEach(function (m) { var ro = O("triangle", mtof(m), t); chain(ro, rl); ro.start(t); ro.stop(t + 1.1); });
-      perc(rlg, t + 0.015, 0.01, 0.09, 0.95); chain(rl, rlg, bus); send(rlg, mverb, 0.4);
-      // stereo air-settle as the city rushes back around you
-      var r = noise("pink", t + 0.08, 1.15), rb = F("bandpass", 1500, 0.6), rg = G(0);
-      rb.frequency.exponentialRampToValueAtTime(340, t + 1.1);
-      rg.gain.setValueAtTime(0.0001, t + 0.08); rg.gain.exponentialRampToValueAtTime(0.11, t + 0.22); rg.gain.exponentialRampToValueAtTime(0.0001, t + 1.2);
-      chain(r, rb, P(0), rg, bus);
-      // smoothly release world ambience ducking so street/ocean flood right back in
-      if (B.under) { duckEnd = t; B.under.gain.cancelScheduledValues(t); B.under.gain.setTargetAtTime(1, t + 0.05, 0.28); }
+      if (!ctx) return;
+      var t = now();
+      travelImpact(t, 1);
+      var air = F("bandpass", 1200, .55), g = G(0);
+      air.frequency.exponentialRampToValueAtTime(160, t + 1);
+      perc(g, t, .16, .45, 1.12);
+      chain(noise("pink", t, 1.32), air, g, B.sfx);
+      if (B.under) {
+        duckEnd = t;
+        B.under.gain.cancelScheduledValues(t);
+        B.under.gain.setTargetAtTime(1, t + .18, .37);
+      }
     },
     // pull the city ambience deep below the clouds during the trip
     duckAll: function (sec) { duck(sec || 8, 0.09); },

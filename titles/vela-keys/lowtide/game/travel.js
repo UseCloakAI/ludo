@@ -7,9 +7,16 @@ import { lanePoint, beachY, promenade, SEA, PIER, DISTRICT_NAMES, inMarina, brid
 
 export const COOLDOWN = 30;   // seconds between trips
 const V = THREE.Vector3;
-// crisp step-cut snap: rockets out immediately and eases smoothly into the floating hold
-const snapOut = (t) => (t >= 1 ? 1 : 1 - Math.pow(1 - t, 4.2));
+// Ease through the initial movement and let the camera coast into its mark.
+const coast = t => t * (1 + t * (1 - t));
 const smoother = (t) => t * t * t * (t * (6 * t - 15) + 10);   // C2 quintic in-out for the satellite glide
+// Keep the long establishing shots, compress the actual crossing into the
+// middle of the move. The derivative peaks at 2.81 times the average speed.
+const crossing = t => {
+  const s = smoother(t);
+  return s * s * (3 - 2 * s);
+};
+const pullBack = t => 1 - (1 - t) ** 3;
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const decay = (k, dt) => 1 - Math.exp(-k * dt);   // frame-rate independent approach
 const SPRING_H = 1 / 120;
@@ -237,24 +244,24 @@ export class Travel {
     // Keep the street grid legible on either side of the pan. Only zoom
     // high enough to fit the trip, especially for short hops on low-end GPUs.
     const height = Math.min(350, 162 + far * .32);
-    const block = boom(origin, yaw - .18, 1.46, 84);
+    const block = boom(origin, yaw - .18, 1.46, 62);
     const wide = boom(origin, yaw - .12, 1.53, height);
     const target = boom(dest, yaw + .12, 1.53, height);
-    const glideDur = Math.min(1.24, .68 + far / 1024);
+    const glideDur = Math.min(2.65, 1.72 + far / 700);
     const seg = (from, to, dur, ease, cue, rise, cut) => this.segs.push({ from, to, dur, ease, cue, rise: rise || 0, risen: false, cut: !!cut });
     this.segs = []; this.t = 0; this.i = -1; this.done = done; this.spot = spot; this.heading = heading;
     this._hasPrev = false; this._acc = 0;
     this._policeTint = spot.tint === "police";
     this._tint.copy(this._policeTint ? TINT_COP_B : TINT_TIDE);
     this._tintTarget.copy(this._tint);
-    seg(k0, k0, .24, null, "pre", .21);
-    seg(block, boom(origin, yaw - .14, 1.50, 106), .74, snapOut, "up1", .17, true);
-    seg(wide, wide, .34, null, "up2", 0, true);
-    seg(wide, target, glideDur, smoother, "glide");
-    seg(target, target, .35, null, "arrive", .18);
-    seg("street", "roof", .74, smoother, "down0", .19, true);
-    seg("shoulder", "end", .54, snapOut, "land", 0, true);
-    seg("end", "end", .16, null, "settle");
+    seg(k0, k0, .55, null, "pre", .48);
+    seg(block, boom(origin, yaw - .14, 1.50, 106), 1.32, pullBack, "up1", .4, true);
+    seg(boom(origin, yaw - .14, 1.52, height * .78), wide, .92, pullBack, "up2", 0, true);
+    seg(wide, target, glideDur, crossing, "glide");
+    seg(target, boom(dest, yaw + .12, 1.52, height * .93), .94, smoother, "arrive", .42);
+    seg("street", "roof", 1.27, smoother, "down0", .5, true);
+    seg("shoulder", "end", 1.08, coast, "land", 0, true);
+    seg("end", "end", .32, null, "settle");
     this.active = true; this.from = k0;
     // ensure Low/Very Low far plane & sky dome never clip Vela Keys from 350m satellite altitude
     this._savedFar = cam.far;
@@ -290,7 +297,7 @@ export class Travel {
     const sw = (f) => g.yaw + (end.yaw - g.yaw) * f;
     this.keys = {
       street: boom(c, g.yaw, 1.50, 106),
-      roof: boom(c, sw(.55), 1.42, 66),
+      roof: boom(c, sw(.55), 1.42, 48),
       shoulder: boom(c1, sw(.9), .86, 13),
       end
     };
@@ -302,16 +309,16 @@ export class Travel {
     if (sg && sg.cut) { this._hasPrev = false; F.bx = 0; F.by = 0; }
     const hop = (k, up, isLand) => {
       // unmistakable cut flash + crisp, critically-damped optical lens snap (no rubbery bounce)
-      F.flash = isLand ? 0.68 : 0.60;
-      F.ab = isLand ? 0.85 : 1.0;
-      F.fovK = isLand ? 0.68 : 0.72;
-      F.expo = isLand ? 0.95 : 1.1;
+      F.flash = isLand ? .22 : .32;
+      F.ab = isLand ? .28 : .42;
+      F.fovK = isLand ? .56 : .85;
+      F.expo = isLand ? .30 : .52;
       F.tear = 0;
-      F.stat = .12;
-      F.zoom = isLand ? 0.82 : 0.95;
-      F.streak = up ? 0.95 : -0.95;
+      F.stat = 0;
+      F.zoom = isLand ? .72 : .96;
+      F.streak = up ? .32 : -.32;
       // critically damped optical lens pulse: clean barrel/pincushion punch that glides monotonically back to rest
-      F.lensV = isLand ? -9.5 : (up ? 11.0 + k * 1.1 : -(9.8 + (2 - k) * 0.9));
+      F.lensV = isLand ? -10 : (up ? 15 : -13);
       F.rollV = (k % 2 ? -1 : 1) * (isLand ? 0.12 : 0.20) * shMul;
       F.shake = (isLand ? .12 : .18) * shMul;
       F.pre = 0;
@@ -328,7 +335,7 @@ export class Travel {
     }
     if (name === "up1") { F.gradeT = .54; F.desatT = .14; F.vigT = .30; hop(1, true, false); }
     else if (name === "up2") {
-      F.gradeT = 1.00; F.desatT = 0.22; F.vigT = 0.44;
+      F.gradeT = .56; F.desatT = .38; F.vigT = 0.44;
       hop(2, true, false);
       this.bed = S.skyBed ? S.skyBed() : null;
     }
@@ -387,7 +394,7 @@ export class Travel {
       f.x += Math.cos(this.heading) * 12 * sweep;
       f.z -= Math.sin(this.heading) * 12 * sweep;
       pitch -= 0.04 * arc;
-      bankRoll = 0.062 * Math.sin(Math.PI * 2 * k);
+      bankRoll = .024 * Math.sin(Math.PI * 2 * k);
     }
     // subtle continuous aerial drift (scales with height, zero on settle so it locks cleanly to CamRig)
     const isSettle = sg.cue === "settle";
@@ -410,7 +417,7 @@ export class Travel {
     const alt = Math.max(0, Math.min(1, (pos.y - 12) / 170));
     this.alt = alt;
     // critically damped optical lens distortion + camera roll springs (zeta >= 1.0: zero overshoot/bounce!)
-    const baseLens = isSettle ? 0 : 0.068 * alt * alt - 0.075 * riseP * riseP;
+    const baseLens = isSettle ? 0 : 0.035 * alt * alt - .19 * riseP * riseP + .34 * sweep;
     const lensK = isSettle ? 320 : 200, lensC = isSettle ? 38 : 29.5;
     const rollK = isSettle ? 180 : 110, rollC = isSettle ? 28 : 22.5;
     this._acc = Math.min(0.1, (this._acc || 0) + dt);
@@ -451,8 +458,8 @@ export class Travel {
       const sx = (vx * m[0] + vy * m[1] + vz * m[2]) / dLook;
       const sy = (vx * m[4] + vy * m[5] + vz * m[6]) / dLook;
       const sz = (vx * m[8] + vy * m[9] + vz * m[10]) / dLook;
-      const maxMb = sg.cue === "glide" ? 0.014 : 0.022;
-      const mbScale = sg.cue === "glide" ? 0.018 : 0.024;
+      const maxMb = sg.cue === "glide" ? 0.039 : 0.024;
+      const mbScale = sg.cue === "glide" ? 0.028 : 0.024;
       const tx = Math.max(-maxMb, Math.min(maxMb, -sx * mbScale));
       const ty = Math.max(-maxMb, Math.min(maxMb, -sy * mbScale));
       const sm = decay(20, dt);
@@ -494,13 +501,13 @@ export class Travel {
     F.shake = Math.max(0, F.shake - dt * 5.0);
 
     // Optical inhale, then a short warm exposure peak at maximum pan speed.
-    F.zoom = Math.max(F.zoom, .52 * riseP, .78 * sweep);
-    F.expo = Math.max(F.expo, .94 * sweep);
-    F.ab = Math.max(F.ab, .72 * sweep);
+    F.zoom = Math.max(F.zoom, .69 * riseP, .83 * sweep);
+    F.expo = Math.max(F.expo, .36 * sweep);
+    F.ab = Math.max(F.ab, .26 * sweep);
     F.vig = Math.max(F.vig, .42 * riseP);
     // crisp, firm FOV punch (no rubbery zoom-bounce) + subtle aerial wide-angle feel at satellite height
     const baseFov = this.rig.baseFov || 70;
-    const fov = baseFov - 6.5 * F.fov * F.fov + (isSettle ? 0 : 4.2 * alt);
+    const fov = baseFov - 6.5 * F.fov * F.fov + (isSettle ? 0 : 4.2 * alt + 9 * sweep);
     if (Math.abs(cam.fov - fov) > 0.01) { cam.fov = fov; cam.updateProjectionMatrix(); }
     if (this.setFog) this.setFog(alt);
     this.apply();

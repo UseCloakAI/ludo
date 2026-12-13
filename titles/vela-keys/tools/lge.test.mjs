@@ -181,7 +181,7 @@ test("swim stroke stays continuous through entry and repeated cycles", () => {
 });
 
 test("fast travel lands once, restores the camera and stops the audio at 30 and 60 Hz", () => {
-  for (const fps of [30, 60]) {
+  for (const fps of [30, 60]) for (const x of [20, 500, 850]) {
     const camera = new PerspectiveCamera(70, 1, .1, 250);
     camera.position.set(0, 2, 4);
     const player = {pos: new Vector3(), vel: new Vector3(1,0,0), yaw: 0};
@@ -189,22 +189,37 @@ test("fast travel lands once, restores the camera and stops the audio at 30 and 
       baseFov: 70,
       update() { camera.position.copy(player.pos); camera.position.z += 4; }
     };
+    const events = [];
     let trips = 0, stops = 0, landings = 0, duration;
     const sfx = {
+      switchRise() { events.push("wind"); },
+      switchHop() { events.push("cut"); },
+      glideWhoosh() { events.push("glide"); },
       skyBed: () => ({ stop() { stops++; } }),
-      switchLand() { landings++; },
+      switchLand() { events.push("land"); landings++; },
       duckAll(sec) { duration = sec; }
     };
     const travel = new Travel({camera, player, rig, sfx, world: { heightAt: () => 1 }});
-    const spot = {ok:true, x:fps === 30 ? 500 : 20, z:0};
+    const spot = {ok:true, x, z:0};
     assert.ok(travel.start(spot, () => trips++));
     assert.equal(travel.start(spot), false);
-    let frames = 0;
-    while (travel.active && frames < 6*fps) {
+    let frames = 0, maxWarp = 0, maxSpeed = 0;
+    while (travel.active && frames < 10*fps) {
+      const previousX = travel._f.x;
       travel.update(1/fps);
+      if (travel.segs[travel.i]?.cue === "glide") {
+        maxWarp = Math.max(maxWarp, travel.fx.lens);
+        maxSpeed = Math.max(maxSpeed, Math.abs(travel._f.x - previousX) * fps);
+      }
       assert.ok(camera.position.toArray().every(Number.isFinite));
       frames++;
     }
+    const glide = travel.segs.find(s => s.cue === "glide");
+    assert.ok(maxSpeed > 2.5 * x / glide.dur);
+    assert.ok(maxWarp > .25 && maxWarp <= .42);
+    assert.equal(travel.fx.lens, 0);
+    assert.deepEqual(events, ["wind","cut","wind","cut","glide","wind","cut","wind","land"]);
+    assert.ok(duration >= 8 && duration <= 9.1);
     assert.ok(Math.abs(frames/fps - duration) < .04);
     assert.deepEqual([trips, stops, landings], [1,1,1]);
     assert.equal(camera.far, 250);
