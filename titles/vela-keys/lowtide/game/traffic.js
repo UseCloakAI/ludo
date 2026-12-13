@@ -742,39 +742,42 @@ export class Traffic {
         if (o === c || !o.active || o.hidden || !o.S || !o.ai || o.held || (V && (o === V.car || V.dyn.has(o)))) continue;
         if (o.cop && o.pursue && j < i) continue;   // two cruisers: once
         const dx = o.x - c.x, dz = o.z - c.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
-        if (!this.overlap(c, o) && !this.overlap(o, c)) continue;
-        const d = Math.hypot(dx, dz) || 1e-3, nx = dx / d, nz = dz / d;
+        const ct=boxBox(o.x,o.z,o.a,o.S.hw,o.S.hl,c.x,c.z,c.a,c.S.hw,c.S.hl);
+        if (!ct) continue;
+        const [nx,nz]=ct.n;
         const ofx = Math.sin(o.a), ofz = Math.cos(o.a);
         const vrel = (cfx * c.speed - ofx * o.speed) * nx + (cfz * c.speed - ofz * o.speed) * nz;
+        if (vrel>3 && this.onImpact && (o.bumpT||0)<this.t) {
+          o.bumpT=this.t+.4;
+          this.onImpact(o,ct.p[0],ct.p[1],nx,nz,vrel,c,ct.width);
+          this.onImpact(c,ct.p[0],ct.p[1],-nx,-nz,vrel,o,ct.width);
+        }
         // out of each other: the civilian car gives most of the way
         const push = Math.min(0.5, 0.08 + Math.max(0, vrel) * dt * 1.2), mine = o.cop ? 0.5 : 0.25;
         o.x += nx * push * (1 - mine); o.z += nz * push * (1 - mine); c.x -= nx * push * mine; c.z -= nz * push * mine;
         if (vrel > 0.5) {
           c.speed *= o.cop ? 0.75 : 0.82;
           if (!o.cop) { o.speed *= 0.35; o.stun = Math.max(o.stun || 0, 1.2 + Math.min(2, vrel * 0.15)); o.a += (Math.random() - 0.5) * Math.min(0.5, vrel * 0.03); }
-          if (vrel > 2.5 && this.onImpact && (o.bumpT || 0) < this.t) {
-            o.bumpT = this.t + 0.4;
-            this.onImpact(o, o.x - nx * o.S.hw, o.z - nz * o.S.hw, nx, nz, Math.min(16, vrel));
-            this.onImpact(c, c.x + nx * c.S.hw, c.z + nz * c.S.hw, -nx, -nz, Math.min(12, vrel * 0.7));
-          }
         }
       }
     }
   }
-  overlap(a, b) { const sa = Math.sin(a.a), ca = Math.cos(a.a), dx = b.x - a.x, dz = b.z - a.z, lx = dx * ca - dz * sa, lz = dx * sa + dz * ca; return Math.abs(lx) < a.S.hw + b.S.hw && Math.abs(lz) < a.S.hl + b.S.hl - 0.3; }
   // the bicycle model, and out of anything solid
   move(c, dt, steer) {
     const W = this.world; c.steer = steer;
     kin(c, dt);
     const fx = Math.sin(c.a), fz = Math.cos(c.a), L = c.S ? c.S.hl - c.S.hw : 1.45;
-    let hit = 0, hx = 0, hz = 0;
+    let hit = 0, hx = 0, hz = 0, px=0, pz=0;
     for (const k of [L, 0, -L]) {
       const q = { x: c.x + fx * k, z: c.z + fz * k }, bx = q.x, bz = q.z;
       W.grid.resolve(q, 0.95, c.y + 0.3, 1.2);
-      const dx = q.x - bx, dz = q.z - bz; if (dx || dz) { c.x += dx; c.z += dz; const l = Math.hypot(dx, dz); if (l > hit) { hit = l; hx = -dx / l; hz = -dz / l; } }
+      const dx = q.x - bx, dz = q.z - bz; if (dx || dz) { c.x += dx; c.z += dz; const l = Math.hypot(dx, dz); if (l > hit) { hit=l; hx=-dx/l; hz=-dz/l; px=q.x+hx*.95; pz=q.z+hz*.95; } }
     }
-    if (hit > 0.02 && c.speed > 3 && this.onImpact) this.onImpact(c, c.x + hx * 1.5, c.z + hz * 1.5, -hx, -hz, c.speed);
-    if (hit > 0.02) c.speed *= 0.5;
+    if (hit>.02) {
+      const normalSpeed=Math.max(0,c.speed*(fx*hx+fz*hz));
+      if (normalSpeed>3) this.onImpact?.(c,px,pz,-hx,-hz,normalSpeed);
+      c.speed-=Math.sign(c.speed)*normalSpeed*.5;
+    }
     if (c.S) ride(c, dt, W.heightAt);
   }
   runOver(c, peds, vehicles, P = { x: c.x, z: c.z }) {

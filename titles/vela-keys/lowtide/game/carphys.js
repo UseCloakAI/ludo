@@ -28,15 +28,29 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
     const o = Math.min(a1 - b0, b1 - a0); if (o <= 0) return null;
     if (o < best) { best = o; const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1; n0 = nx * s; n1 = nz * s; }
   }
-  // the contact: the corner of either box deepest into the other
-  let px = 0, pz = 0, pd = -Infinity, got = false;
-  for (let i = 0; i < 8; i += 2) { const x = A[i], z = A[i + 1], d = -((x - bx) * n0 + (z - bz) * n1); if (d > pd && inBox(x, z, bx, bz, ba, bhw + 0.02, bhl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
-  for (let i = 0; i < 8; i += 2) { const x = B[i], z = B[i + 1], d = (x - ax) * n0 + (z - az) * n1; if (d > pd && inBox(x, z, ax, az, aa, ahw + 0.02, ahl + 0.02)) { pd = d; px = x; pz = z; got = true; } }
-  if (!got) { px = (ax + bx) / 2; pz = (az + bz) / 2; }
-  return { n: [n0, n1], depth: best, p: [px, pz] };
+  // Intersect both footprints on the contact plane, halfway through the
+  // overlap. A flat wall loads the full bumper. A corner loads one rail.
+  let plane = Infinity;
+  for (let i=0;i<8;i+=2) plane=Math.min(plane,A[i]*n0+A[i+1]*n1);
+  plane += best*.5;
+  let left=-Infinity, right=Infinity;
+  for (let box=0;box<2;box++) {
+    const pts=box ? B : A;
+    let lo=Infinity, hi=-Infinity;
+    for (let i=0;i<8;i+=2) {
+      const j=(i+2)&7, x=pts[i], z=pts[i+1];
+      const d=x*n0+z*n1-plane, e=pts[j]*n0+pts[j+1]*n1-plane;
+      if ((d<0)===(e<0)) continue;
+      const t=d/(d-e);
+      const along=(x+(pts[j]-x)*t)*n1-(z+(pts[j+1]-z)*t)*n0;
+      lo=Math.min(lo,along); hi=Math.max(hi,along);
+    }
+    left=Math.max(left,lo); right=Math.min(right,hi);
+  }
+  const mid=(left+right)*.5;
+  return { n:[n0,n1], depth:best, p:[plane*n0+mid*n1,plane*n1-mid*n0], width:Math.max(0,right-left) };
 }
 function boxPts(x, z, a, hw, hl, out) { const sn = Math.sin(a), cs = Math.cos(a); for (let i = 0; i < 4; i++) { const lx = SX[i] * hw, lz = SZ[i] * hl; out[i * 2] = x + lx * cs + lz * sn; out[i * 2 + 1] = z - lx * sn + lz * cs; } return out; }
-function inBox(x, z, bx, bz, ba, hw, hl) { const dx = x - bx, dz = z - bz, sn = Math.sin(ba), cs = Math.cos(ba), lx = dx * cs - dz * sn, lz = dx * sn + dz * cs; return Math.abs(lx) <= hw && Math.abs(lz) <= hl; }
 // a circle (a post) against a car: { n (from the post toward the car), depth, p } or null
 export function circleBox(c, x, z, r) {
   const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a), dx = x - c.x, dz = z - c.z, lx = dx * cs - dz * sn, lz = dx * sn + dz * cs;
@@ -46,7 +60,7 @@ export function circleBox(c, x, z, r) {
   else { const px = S.hw - Math.abs(lx), pz = S.hl - Math.abs(lz); if (px < pz) { nlx = lx >= 0 ? -1 : 1; nlz = 0; depth = px + r; } else { nlx = 0; nlz = lz >= 0 ? -1 : 1; depth = pz + r; } }
   // back to the world (the normal points from the post into the car)
   const n = [nlx * cs + nlz * sn, -nlx * sn + nlz * cs], p = [c.x + qx * cs + qz * sn, c.z - qx * sn + qz * cs];
-  return { n, depth, p };
+  return { n, depth, p, width: Math.min(2*r, 2*Math.sqrt(2*r*depth)) };
 }
 // a grid box (straight or turned) against a car, as two boxes
 export function gridBox(c, o) {
@@ -90,13 +104,14 @@ export function kin(c, h) {
   c._u = c.speed; c.wheelRot += c.speed / S.R * h;
 }
 
-/* a hard hit from another car (n: the push on c, unit, toward c; v: the closing speed). Past ~13 m/s it leaves the
-   ground; hit from the side it rolls away from the hit (the roof goes the way it's shoved). The lighter car flies more. */
-export function crash(c, n, v) {
-  if (v < 13 || c.airT > 0 || !c.S) return;
-  const k = Math.min(1, (v - 13) / 14), m = clamp(1500 / c.S.mass, 0.6, 1.4);
-  const side = n[0] * Math.cos(c.a) - n[1] * Math.sin(c.a);   // + : shoved toward the car's left
-  c.vy = Math.max(c.vy || 0, (1 + 4 * k) * m * (0.55 + 0.45 * Math.abs(side)));
-  c.airT = 0.01;
-  if (Math.abs(side) > 0.45 && !c.flip) c.flipV = (c.flipV || 0) - Math.sign(side) * (1.5 + 5 * k) * m * Math.abs(side);
+// A broadside can tip a car. Use the load after accounting for mass and
+// yaw, so a glancing hit or a straight head-on doesn't launch both cars.
+export function crash(c, n, speed) {
+  if (speed<12 || c.airT>0 || !c.S || c.flip) return;
+  const side=n[0]*Math.cos(c.a)-n[1]*Math.sin(c.a);
+  const k=clamp((Math.abs(side)*speed-12)/11,0,1);
+  if (!k) return;
+  c.vy=Math.max(c.vy||0,3.4*k);
+  c.airT=.01;
+  c.flipV=(c.flipV||0)-Math.sign(side)*5.6*k;
 }

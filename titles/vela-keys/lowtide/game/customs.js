@@ -268,7 +268,7 @@ export class Customs {
   }
   /* ---- the menu ---- */
   rows(c) {
-    const m = c.m, d = () => c.mods || {}, dmg = 100 - (c.health ?? 100), hurt = dmg > 1 || !!c.flats, factory = c.factory ?? c.paint;
+    const m = c.m, d = () => c.mods || {}, dmg = 100 - (c.health ?? 100), hurt = dmg > 1 || !!c.flats || !!c.detail?.dirty, factory = c.factory ?? c.paint;
     const list = (key, label, names, price, o = {}) => ({ key, label, opts: names.map((n, i) => [n, i]), price, tier: !!o.tier, rebuild: o.rebuild !== false, cur: () => d()[key] || 0, set: (v) => this.mod(c, key, v, o.rebuild !== false, o.tune) });
     const R = [{ key: "paint", label: "Paint", opts: COLOURS.map(([n, v]) => [n, v ?? factory]), price: 300, cur: () => c.paint, set: (v) => { c.paint = v; if (c.detail) c.detail.paint = v; } },
       { key: "wheel", label: "Wheels", opts: WHEEL_STYLES.map(([id, n]) => [n, id]), price: 450, cur: () => d().wheel || "", set: (v) => this.mod(c, "wheel", v) }];
@@ -328,7 +328,7 @@ export class Customs {
       if (!r.price) { this.hud.subtitle("She's running fine. Nothing to fix."); return; }
       if (this.hud.cash < r.price) { this.hud.subtitle("Not enough cash."); if (this.sfx.dry) this.sfx.dry(); return; }
       this.hud.addCash(-r.price);
-      c.health = 100; c.dmg = null; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
+      c.health = 100; c.dmg = null; c.lastImpact = null; c.miss = 0; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
       this.vehicles.fleet.refit(c);
       this.hud.subtitle("Good as new. Mostly.");
       O.rows = this.rows(c); O.sel = 0; this.render(); return;   // fixed: the mods open up

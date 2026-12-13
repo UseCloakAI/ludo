@@ -377,3 +377,134 @@ test("windshield ejection requires sudden forward deceleration in an upright fro
   for(const args of [[0,-25,1,0],[12,0,1,0],[31,23,1,0],[30,1,.3,0],[-28,0,1,0],[30,0,1,Math.PI]])
     assert.equal(windshieldLaunch(...args),0);
 });
+
+import { boxBox, impulse, initPhys, crash } from "../lowtide/game/carphys.js?v=dev";
+import { acceptImpact, impactLoad, mechanicalLoad, suspensionHit } from "../lowtide/game/carimpact.js?v=dev";
+import { Vehicles } from "../lowtide/game/vehicles.js?v=dev";
+import { Damage } from "../lowtide/game/cardamage.js?v=dev";
+
+const sedan=MODELS.find(m=>m.id==="marlin");
+const frontLoad=(speed,x=0,share=1,width=0)=>impactLoad(sedan,
+  new Vector3(x,.54,sedan.L/2),new Vector3(0,0,-1),speed,share,width);
+
+test("wall contacts centre on the overlap, including rotated and partial hits",()=>{
+  for (const a of [0,.73,-1.94]) {
+    const sn=Math.sin(a), cs=Math.cos(a);
+    const ct=boxBox(0,0,a,.9,2,2.45*sn,2.45*cs,a,5,.5);
+    assert.ok(Math.abs(ct.width-1.8)<1e-6);
+    assert.ok(Math.abs(ct.p[0]*cs-ct.p[1]*sn)<1e-6);
+    const c={x:0,z:0,a,vx:sn*15,vz:cs*15};
+    initPhys(c,sedan);
+    impulse(c,null,ct.n,ct.p);
+    assert.ok(Math.abs(c.om)<1e-6);
+  }
+  const edge=boxBox(0,0,0,.9,2,1.1,2.45,0,.5,.5);
+  assert.ok(Math.abs(edge.p[0]-.75)<1e-6);
+  assert.ok(Math.abs(edge.width-.3)<1e-6);
+});
+
+test("damage uses normal speed, mass share, contact width and one load per impact",()=>{
+  assert.equal(frontLoad(3),null);
+  assert.equal(frontLoad(6,0,.5),null);
+  assert.ok(frontLoad(5).depth<.02);
+  assert.ok(frontLoad(15,.83).depth<frontLoad(15).depth);
+  assert.ok(frontLoad(15,0,1,1.8).depth<frontLoad(15).depth);
+  const c={}, first=frontLoad(9);
+  assert.ok(acceptImpact(c,first,0));
+  assert.ok(!acceptImpact(c,frontLoad(9),.03));
+  const second=frontLoad(13), third=frontLoad(17);
+  assert.ok(acceptImpact(c,second,.04));
+  assert.ok(acceptImpact(c,third,.05));
+  assert.ok(Math.abs(first.depth+second.depth+third.depth-frontLoad(17).depth)<1e-6);
+  assert.ok(acceptImpact(c,frontLoad(10),.3));
+});
+
+test("crush zones protect mechanical parts, direct wheel hits stay local",()=>{
+  const m=sedan, c={m};
+  const minor=mechanicalLoad(m,frontLoad(9)), moderate=mechanicalLoad(m,frontLoad(14));
+  assert.equal(minor.radiator+minor.engine,0);
+  assert.ok(moderate.radiator>0 && moderate.engine===0);
+  assert.ok(mechanicalLoad(m,frontLoad(25)).engine>0);
+  const rear=impactLoad(m,new Vector3(0,.46,-m.L/2),new Vector3(0,0,1),30);
+  assert.ok(mechanicalLoad(m,rear).tank>0);
+  assert.equal(mechanicalLoad(m,rear).engine,0);
+  const side=impactLoad(m,new Vector3(m.W/2,.43,m.axle[0]),new Vector3(-1,0,0),24);
+  for(let i=0;i<15;i++) suspensionHit(c,side);
+  assert.ok(c.bent[0]<0 && c.bent[0]>=-.115);
+  assert.deepEqual(c.bent.slice(1),[0,0,0]);
+  assert.ok(c.camber[0]>0 && c.camber[0]<=.22);
+  initPhys(c,m); c.a=0;
+  crash(c,[0,-1],25);
+  assert.equal(c.airT,0);
+  crash(c,[1,0],22);
+  assert.ok(c.airT>0 && c.flipV<0);
+});
+
+const movedPanel=g=>g.attributes.position.array.some((v,i)=>v!==g.userData.orig[i]);
+test("all model variants buckle the impacted panels without mutating the shared model",()=>{
+  const fleet=new Fleet(new Scene());
+  for (const m of MODELS) {
+    const c={m,x:0,z:0,a:0}, d=fleet.detail(c);
+    const point=new Vector3(0,.53,m.L/2), dir=new Vector3(0,0,-1);
+    const original=d.panels.hood.shell.userData.orig.slice();
+    const result=d.hit(point,dir,34);
+    assert.ok(movedPanel(d.panels.hood.shell),m.id);
+    assert.ok(!movedPanel(d.panels.trunk.shell) && !movedPanel(d.door) && !movedPanel(d.door2),m.id);
+    const bumper=result.parts.find(p=>p.tag==="bumperF");
+    assert.ok(bumper && bumper.positions.length>36*3 && bumper.positions.every(Number.isFinite),m.id);
+    assert.ok(!d.hit(point,dir,34).parts.some(p=>p.tag==="bumperF"));
+    for (const g of d.shells) assert.ok(g.attributes.position.array.every(Number.isFinite),m.id);
+    fleet.drop(c);
+    const fresh=fleet.detail(c);
+    assert.deepEqual(fresh.panels.hood.shell.attributes.position.array,original);
+    const side=new Vector3(m.W/2,.53,(m.cab.zB+m.cab.zf)*.5);
+    fresh.hit(side,new Vector3(-1,0,0),12);
+    assert.ok(movedPanel(fresh.door) && !movedPanel(fresh.door2),m.id);
+    fleet.drop(c);
+  }
+});
+
+test("parking taps skip private meshes and small dents survive distant batching",()=>{
+  const scene=new Scene(), fleet=new Fleet(scene);
+  const v=Object.assign(Object.create(Vehicles.prototype),{fleet,sfx:{}});
+  v.damage=new Damage({scene,vehicles:v,world:{}});
+  const c={a:0,x:0,z:0,vx:27,vz:2};
+  initPhys(c,sedan);
+  const p=[0,c.S.hl], n=[0,-1];
+  v.hit(c,p,n,impulse(c,null,n,p));
+  assert.ok(!c.detail && !c.dmg && fleet.details.size===0);
+  v.hit(c,p,n,6,{S:c.S});
+  assert.ok(!c.detail);
+  v.hit(c,p,n,5);
+  const d=c.detail, hood=d.panels.hood.shell;
+  assert.ok(movedPanel(hood));
+  const cam=new PerspectiveCamera(60,1,.1,200);
+  cam.position.z=75;
+  fleet.render([c],cam,1/60);
+  assert.ok(!d.group.visible && fleet.byId[sedan.id].nF===1);
+  cam.position.z=9;
+  fleet.render([c],cam,1/60);
+  assert.ok(d.group.visible && movedPanel(hood));
+  d.smash(d.glass,d.panes[0]);
+  cam.position.z=75;
+  fleet.render([c],cam,1/60);
+  assert.ok(d.group.visible && !d.panes[0].ok);
+  fleet.drop(c);
+});
+
+test("a lamp follows its mount, goes dark, then comes loose only once",()=>{
+  const fleet=new Fleet(new Scene());
+  const car={x:0,z:0,a:0,m:sedan};
+  const d=fleet.detail(car), n=new Vector3(0,0,-1);
+  const lens=d.body.userData.ranges.find(r=>r.tag==="head0");
+  const p=new Vector3(...lens.c);
+  d.hit(p,n,6);
+  assert.ok(d.lamps.head0 && d.mounts.head0.z<0);
+  const first=d.hit(p,n,11);
+  assert.ok(!d.lamps.head0 && d.lamps.head1);
+  assert.ok(!first.parts.some(part=>part.tag==="head0"));
+  const second=d.hit(p,n,18);
+  assert.ok(second.parts.some(part=>part.tag==="head0"));
+  assert.ok(!d.hit(p,n,18).parts.some(part=>part.tag==="head0"));
+  fleet.drop(car);
+});

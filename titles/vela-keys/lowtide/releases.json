@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.8.0",
+      "date": "2026-12-13",
+      "title": "Crumple Zones",
+      "notes": [
+        "Parking taps leave cars intact. Harder impacts bend individual panels, buckle lids and can tear off the actual bumper or grille.",
+        "Crash damage depends on contact angle, vehicle mass and where the hit lands. A damaged corner can pull the steering, while a crushed nose can cause coolant loss and engine trouble."
+      ]
+    },
+    {
       "version": "0.7.0",
       "date": "2026-12-13",
       "title": "Under the Hood",

@@ -1,3 +1,4 @@
+import { impactLoad, acceptImpact, suspensionHit, yieldSpeed } from "./carimpact.js?v=dev";
 /* Stage 5: the cars of Vela Keys and you in them.
 
    Every car on the island is one of the models in carmodels.js, drawn by carrender.js, moved by carphys.js:
@@ -82,7 +83,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.panels = null; c.door2 = 0;
+    c.panels = null; c.door2 = 0; c.lastImpact=null;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
@@ -131,19 +132,25 @@ export class Vehicles {
     this.hit(c, [x, z], [dx / l, dz / l], v, null, y);
   }
   /* a hit on car c at world point p ([x, z]), normal n ([x, z], into the car), closing speed v, from `other` (a car) */
-  hit(c, p, n, v, other, y) {
-    if (v < 1.2 || !c.m) return;
-    const k = other && other.S ? other.S.mass / (other.S.mass + c.S.mass) : 0.8;
-    // the dent, in the car's own frame
-    const d = this.fleet.detail(c); this.fleet.matrix(c, _m); _mi.copy(_m).invert();
-    const py = y ?? (c.y || 0) + Math.min(0.75, 0.42 + Math.random() * 0.25);
-    const lp = _v.set(p[0], py, p[1]).applyMatrix4(_mi), ln = _u.set(n[0], 0, n[1]).transformDirection(_mi);
-    // what breaks underneath it: the engine, the radiator, the tank (cardamage.js); no health bar to run out
-    if (this.damage) this.damage.crash(c, lp, v, k, p[0], p[1]); else if (v > 3) this.hurt(c, (v - 3) * 2.6 * (0.4 + k));
-    if (c.detail) c.detail.tint(Math.max(0.45, 1 - (c.dmg ? c.dmg.body : 0) / 260));
-    const broke = d.hit(lp, ln, v, k);
+  hit(c, p, n, v, other, y, width=0) {
+    if (!c.m || c.hidden || c.charred) return;
+    const share=other?.S ? other.S.mass/(other.S.mass+c.S.mass) : 1;
+    // Do this before promoting an instance to a private dentable mesh.
+    if (v*share<=yieldSpeed) return;
+    this.fleet.matrix(c,_m);
+    _mi.copy(_m).invert();
+    const py=y ?? (c.y||0)+Math.min(.72,c.m.clear+.27);
+    const lp=_v.set(p[0],py,p[1]).applyMatrix4(_mi);
+    const ln=_u.set(n[0],0,n[1]).transformDirection(_mi);
+    const load=impactLoad(c.m,lp,ln,v,share,width);
+    if (!load || !acceptImpact(c,load,this.crashClock||0)) return;
+    const d=this.fleet.detail(c);
+    if (this.damage) this.damage.crash(c,load,p[0],p[1]);
+    else this.hurt(c,load.depth*32);
+    const broke=d.hit(lp,ln,v,share,load);
+    v=load.speed;
     // anything knocked off falls to the road as its own piece
-    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
+    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a, part); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
     if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35);
     if (broke.pops && this.fx) for (const pt of broke.pops) {   // a lamp or grille bursting: a small shower of sparks and shards
       const wp = pt.clone().applyMatrix4(_m); this.fx.sparks(wp, 8, new THREE.Vector3(n[0] * -1, 0.8, n[1] * -1), 3.2, 0xfff2c0, 0.4);
@@ -151,14 +158,15 @@ export class Vehicles {
     }
     if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25));
     if (broke.glass && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py + 0.4, p[1]), 10 + broke.glass * 6, new THREE.Vector3(n[0] * -1, 0.6, n[1] * -1), 2.5, 0xbfe2ff, 0.5);
-    // wheels that take a hard knock bend
-    if (v > 13) { const G = this.seats.keys(c).G; for (let i = 0; i < 4; i++) { const [wx, wz] = G.wheels[i]; if (Math.hypot(wx - lp.x, wz - lp.z) < 0.9) { c.camber = c.camber || [0, 0, 0, 0]; c.camber[i] = Math.max(-0.22, Math.min(0.22, c.camber[i] + (Math.random() - 0.5) * 0.3)); c.bent = c.bent || [0, 0, 0, 0]; c.bent[i] += (Math.random() - 0.5) * 0.1; } } }
-    if (v > 5 && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py, p[1]), Math.min(24, (v * 1.2) | 0), new THREE.Vector3(-n[0], 0.45, -n[1]), 3 + v * 0.12, 0xffc070, 0.35);
+    suspensionHit(c,load);
+    if (load.depth>.18 && this.fx) this.fx.sparks(new THREE.Vector3(p[0],py,p[1]),
+      Math.min(16,Math.floor(v*.6)),new THREE.Vector3(-n[0],.45,-n[1]),3+v*.12,0xffc070,.35);
     // whoever's inside feels it
     if (c === this.car && v > 9) { if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1.2, v / 18)); if (this.life && v > 14) this.life.damage((v - 14) * 2.2, { force: 0, cause: "crash" }); }
     if (c.occ && !c.occ.player && v > 20 && Math.random() < 0.5) c.occ.dead = true;
     if (c.occ && v > 6) c.stun = Math.max(c.stun || 0, 1.5 + v * 0.1);
     if (c.runaway && !c.runaway.crashed && v > 2.2) { c.runaway.crashed = true; c.coast = false; }
+    return load;
   }
   // an NPC driver was shot and killed at the wheel: keep driving how it was until it crashes, then stop
   driverKilled(c) {
@@ -443,7 +451,16 @@ export class Vehicles {
           if (!c.flipV && Math.abs(tgt - c.flip) < 0.003) c.flip = Math.abs(Math.sin(tgt)) < 0.5 && Math.abs(Math.cos(tgt) - 1) < 0.5 ? 0 : Math.atan2(Math.sin(tgt), Math.cos(tgt));
         }
       }
-      if (land > 3 && c.m) { const v = land; if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 14)); if (v > 6) { if (this.damage) this.damage.landing(c, v); else this.hurt(c, (v - 6) * 4); const d = this.fleet.detail(c); d.hit(_v.set(0, 0.05, c.m.axle[0] + 0.2), _u.set(0, 1, 0), v * 0.6, 0.5); } if (c === this.car && this.rig) this.rig.shake = Math.min(1, v / 10); }
+      if (land>3 && c.m) {
+        this.sfx.crash?.(Math.min(1,land/14));
+        if (land>9) {
+          this.damage?.landing(c,land);
+          const roof=Math.abs(c.flip||0)>1.58;
+          const point=_v.set(0,roof?c.m.cab.roof:.05,roof?0:c.m.axle[0]);
+          this.fleet.detail(c).hit(point,_u.set(0,roof?-1:1,0),land-5);
+        }
+        if (c===this.car && this.rig) this.rig.shake=Math.min(1,land/10);
+      }
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
         c.dynT += dt; if (c.stun > 0) c.stun -= dt;
@@ -510,7 +527,7 @@ export class Vehicles {
       if (o.car) continue;
       if ((o.h ?? 50) < (c.y || 0) + 0.3 || (o.y0 || -10) > top) continue;   // under the bumper, or overhead
       const ct = o.r ? circleBox(c, o.x, o.z, o.r) : gridBox(c, o); if (!ct) continue;
-      const sp = Math.hypot(c.vx, c.vz);
+      const sp = Math.max(0,-c.vx*ct.n[0]-c.vz*ct.n[1]);
       if (o.lamp && !o.lamp.broken && sp > 4) { this.breakLamp(o.lamp, c.vx, c.vz, sp); c.vx *= 0.8; c.vz *= 0.8; this.hit(c, ct.p, ct.n, sp * 0.45, null); continue; }
       if (o.hydrant && !o.hydrant.broken && sp > 1.5) { this.breakHydrant(o.hydrant); c.vx *= 0.9; c.vz *= 0.9; this.hit(c, ct.p, ct.n, Math.min(sp, 5), null, (c.y || 0) + 0.3); continue; }
       c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
@@ -533,7 +550,7 @@ export class Vehicles {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
         const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35);
-        if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p }, v); }
+        if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p, width:ct.width }, v); }
       } else {
         c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
         const v = impulse(c, null, ct.n, ct.p, 0.15, 0.4);
@@ -547,8 +564,8 @@ export class Vehicles {
       if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22)
         this.frontal=Math.max(this.frontal,-ct.n[0]*sn-ct.n[1]*cs);
     }
-    this.hit(c, ct.p, ct.n, v, o);
-    if (o && o.S && c.S) crash(c, ct.n, v);   // a big enough hit off another car throws it up (and over, from the side)
+    const load=this.hit(c,ct.p,ct.n,v,o,undefined,ct.width);
+    if (o?.S && load) crash(c,ct.n,load.speed);
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
     if (o && o.ai && v > 3) { o.stun = 3; o.panic = Math.max(o.panic || 0, 0); }
@@ -580,6 +597,7 @@ export class Vehicles {
     // in a sunk car: the picture goes murky green-blue as the water closes over the windows
     if (!this.uwEl && this.hud && this.hud.root) { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;transition:opacity .5s;background:radial-gradient(ellipse at 50% 42%,rgba(28,82,86,.38),rgba(4,24,30,.92))"; this.hud.root.appendChild(d); this.uwEl = d; }
     { const uk = this.car && !this.act ? (this.underK || 0) : 0; if (this.uwEl && Math.abs(uk - (this._uk || 0)) > 0.02) { this._uk = uk; this.uwEl.style.opacity = uk.toFixed(2); } if (!this.car) { this.underK = 0; this.toldDrown = false; } }
+    this.crashClock=(this.crashClock||0)+dt;
     this.burn(dt); this.fall(dt); this.geyser(dt); this.boomFx(dt);
     if (this.damage) this.damage.update(dt, this.camera ? this.camera.position : null);
     for (const c of this.all()) if (c.panels) advancePanels(c,dt,key=>{

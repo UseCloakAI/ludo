@@ -1,3 +1,4 @@
+import { impactLoad, deformPanel } from "./carimpact.js?v=dev";
 /* Drawing the cars. Every car on the island (parked, in traffic, the police, yours) is drawn from here, once a
    frame, from its state: where it is, how its body sits on its springs, where its wheels are on the road.
 
@@ -36,17 +37,13 @@ function join(list) {
 function own(g) {
   const out = new THREE.BufferGeometry();
   for (const n of ["position", "color", "uv", "aPaint", "aGlow", "normal"]) if (g.attributes[n]) out.setAttribute(n, g.attributes[n].clone());
-  out.userData = { shell: g.userData.shell, ranges: g.userData.ranges.map(r=>({...r})), orig: g.attributes.position.array.slice() };
+  out.userData = { shell: g.userData.shell, ranges: g.userData.ranges.map(r=>({...r})), orig: g.attributes.position.array };
   out.boundingSphere = g.boundingSphere.clone(); return out;
 }
-const PRESS = /^(head|tail|sigF|grille|bumper|plate)/;
 // the garage's lamp tints (multiplied into the headlamp lenses) and underglow colours
 export const LAMP_TINT = { 1: [1, 0.84, 0.38], 2: [0.42, 0.44, 0.5] }, GLOW_COL = { 1: 0x30d8ff, 2: 0xff3060, 3: 0x60ff70, 4: 0xb050ff, 5: 0xffffff };
 // does this car's garage work need a body of its own (anything the shared batch can't draw)?
 export const ownBody = (c) => { const d = c.mods; if (!d) return false; if (d.kit || d.tint || d.lamps || d.glow) return true; for (const k in PART_KINDS) if (d[k]) return true; return false; };
-// a little noise, the same for the same point (so shared corners move together and nothing cracks)
-const hash = (x, y, z) => { const s = Math.sin(x * 127.1 + y * 311.7 + z * 74.7) * 43758.5453; return s - Math.floor(s); };
-
 /* ---------------- a car of its own ---------------- */
 const _triangle = new THREE.Triangle(), _closest = new THREE.Vector3();
 const _panePoint = new THREE.Vector3(), _inverse = new THREE.Quaternion();
@@ -104,13 +101,27 @@ class Detail {
         insert.visible = false;
         this.group.add(insert);
       }
-      this.panels[spec.key] = {spec,pivot,insert,mount};
+      this.panels[spec.key] = {spec,pivot,insert,mount,shell};
     }
     this.dirty = false; this.charred = false; this.gone = new Set(); this.knock = {};
     // the garage's work: a spoiler in the car's paint, tinted glass
     const mods = c.mods || {}, kit = kitGeometry(m, mods.kit);
-    if (kit) { this.panels.trunk.mount(kit,this.mat); }
-    for (const k in PART_KINDS) { const g = mods[k] ? partGeometry(m, k, mods[k]) : null; if (g && k === "hood") this.panels.hood.mount(g,this.mat); else if (g) { const pm = new THREE.Mesh(g, this.mat); pm.frustumCulled = false; this.group.add(pm); } }
+    this.extras=[];
+    const accessory=(source,key)=>{
+      if (!source) return;
+      const g=own(source);
+      this.shells.push(g);
+      this.extras.push({g,key});
+      if (this.panels[key]) this.panels[key].mount(g,this.mat);
+      else {
+        const mesh=new THREE.Mesh(g,this.mat);
+        mesh.frustumCulled=false;
+        this.group.add(mesh);
+      }
+    };
+    accessory(kit,"trunk");
+    for (const k in PART_KINDS) if (mods[k])
+      accessory(partGeometry(m,k,mods[k]),k==="hood"?"hood":"body");
     if (mods.tint) { const tm = fleet.tint(mods.tint); for (const g of [gm, dg, dg2]) g.material = tm; this.glassMat = tm; }
     // headlamp lenses: yellow or smoked
     if (mods.lamps) {
@@ -139,85 +150,87 @@ class Detail {
   }
   hide() { this.group.visible = false; }
   dispose(scene) { scene.remove(this.group); for (const g of this.shells) g.dispose(); for (const [,g] of this.windows) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
-  /* a blow at p (car space), pushing along dir (car space, into the car), closing speed v (m/s), how hard
-     relative to this car (k ~ the other mass over both). Returns what broke: { glass, lamps } */
-  hit(p, dir, v, k = 0.5) {
-    const out = { glass: 0, lamps: [], pops: [], parts: [] };
-    if (v < 1.5) return out;
-    const R = Math.min(1.45, 0.38 + v * 0.045), D = Math.min(0.5, (v - 1.2) * 0.034 * (0.6 + k * 0.8));
-    const scrape = v > 3.5;
-    this.dirty = true;
-    for (const g of this.shells) {
-      const P = g.attributes.position, A = P.array, O = g.userData.orig, S = g.userData.shell, col = g.attributes.color.array, pa = g.attributes.aPaint.array;
-      let any = false;
-      for (let i = 0; i < P.count; i++) {
-        if (!S[i]) continue;
-        const ox = O[i * 3], oy = O[i * 3 + 1], oz = O[i * 3 + 2];
-        // distance from the blow, measured on the current (already dented) shape, but squashed vertically so dents spread along the panels
-        const x = A[i * 3], y = A[i * 3 + 1], z = A[i * 3 + 2], dx = x - p.x, dy = (y - p.y) * 1.25, dz = z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-        if (d >= R) continue;
-        const f = 1 - d / R, w = f * f * (3 - 2 * f), n = hash(ox, oy, oz), push = D * w * (0.75 + 0.5 * n);
-        let nx = x + dir.x * push + (n - 0.5) * D * 0.35 * w, ny = y + dir.y * push + (hash(oz, ox, oy) - 0.5) * D * 0.5 * w, nz = z + dir.z * push + (hash(oy, oz, ox) - 0.5) * D * 0.35 * w;
-        // never further than half a metre from where it was made (a car stays a car)
-        const ex = nx - ox, ey = ny - oy, ez = nz - oz, el = Math.sqrt(ex * ex + ey * ey + ez * ez);
-        if (el > 0.55) { const s = 0.55 / el; nx = ox + ex * s; ny = oy + ey * s; nz = oz + ez * s; }
-        A[i * 3] = nx; A[i * 3 + 1] = Math.max(0.05, ny); A[i * 3 + 2] = nz; any = true;
-        // the paint goes where it's hit hardest: bare metal showing
-        if (scrape && w > 0.55 && pa[i] > 0.3 && hash(ox * 3.1, oy * 2.3, oz + v) < 0.55 + w * 0.3) { pa[i] = Math.max(0.15, pa[i] - 0.4 * w); const k2 = 0.62; col[i * 3] = col[i * 3] * (1 - w * 0.3) + k2 * w * 0.3; col[i * 3 + 1] = col[i * 3 + 1] * (1 - w * 0.3) + k2 * w * 0.3; col[i * 3 + 2] = col[i * 3 + 2] * (1 - w * 0.3) + (k2 + 0.02) * w * 0.3; }
-      }
-      if (any) { P.needsUpdate = true; g.attributes.color.needsUpdate = true; g.attributes.aPaint.needsUpdate = true; }
+  // Break components by load at their mounts, independently of the shell.
+  hit(p, dir, v, share=1, load=impactLoad(this.c.m,p,dir,v,share)) {
+    const out = { glass:0, lamps:[], pops:[], parts:[] };
+    if (!load) return out;
+    this.dirty=true;
+    const m=this.c.m, h=load;
+    const {side,vertical,depth,face,sign,half,spread}=h;
+    this.crush=(this.crush||0)+depth;
+    deformPanel(this.body,"body",m,h);
+    if (side || vertical) {
+      if (!this.c.door && (vertical || sign>0)) deformPanel(this.door,"door",m,h);
+      if (!this.c.door2 && (vertical || sign<0)) deformPanel(this.door2,"door2",m,h);
     }
-    // lamps, grille, signals and trim press in with the panel they sit on (rigid: they shift as one piece)
+    for (const key in this.panels) {
+      const panel=this.panels[key];
+      if (!this.c.panels?.[key]?.value) deformPanel(panel.shell,key,m,h);
+    }
+    for (const {g,key} of this.extras)
+      if (!this.c.panels?.[key]?.value) deformPanel(g,key,m,h);
+    // Sample the rigid lamp mounts once per collision. The brake and
+    // indicator overlays must travel with the lens even on a small dent.
+    this.mounts ||= {};
+    const pos=this.body.attributes.position.array, rest=this.body.userData.orig;
     for (const r of this.body.userData.ranges) {
-      if (!r.tag || !PRESS.test(r.tag) || this.gone.has("b" + r.start)) continue;
-      const off = r.off || (r.off = [0, 0, 0]), cx = r.c[0] + off[0], cy = r.c[1] + off[1], cz = r.c[2] + off[2];
-      const d = Math.sqrt((cx - p.x) ** 2 + ((cy - p.y) * 1.25) ** 2 + (cz - p.z) ** 2); if (d >= R) continue;
-      const f = 1 - d / R, w = f * f * (3 - 2 * f), push = D * w * 0.85;
-      let ex = off[0] + dir.x * push, ey = off[1] + dir.y * push, ez = off[2] + dir.z * push; const el = Math.hypot(ex, ey, ez);
-      if (el > 0.45) { const q = 0.45 / el; ex *= q; ey *= q; ez *= q; }
-      const dx = ex - off[0], dy = ey - off[1], dz = ez - off[2], A = this.body.attributes.position.array;
-      for (let i = r.start; i < r.start + r.count; i++) { A[i * 3] += dx; A[i * 3 + 1] += dy; A[i * 3 + 2] += dz; }
-      off[0] = ex; off[1] = ey; off[2] = ez; this.body.attributes.position.needsUpdate = true;
+      if (!this.lamps[r.tag] || r.removed) continue;
+      const j=r.start*3;
+      const offset=this.mounts[r.tag] ||= new THREE.Vector3();
+      offset.set(pos[j]-rest[j],pos[j+1]-rest[j+1],pos[j+2]-rest[j+2]);
     }
-    // glass near a hard hit goes
-    if (v > 6.5) {
-      for (const [list, g, pivot] of this.windows) for (const pn of list) {
-        if (!pn.ok) continue; const d = this.paneDistance(p,g,pn,pivot);
-        if (d < R * 1.1 || (v > 16 && d < R * 1.8)) { this.smash(g, pn); out.glass++; }
+    // A blow to a corner should not knock out lights across the car.
+    const release=(tag,burst=false,near=null)=>{
+      const piece=this.detach(tag,near);
+      if (!piece) return;
+      if (burst) { piece.burst=true; out.pops.push(piece.c); }
+      out.parts.push(piece);
+    };
+    if (!vertical && depth>.067) {
+      const seen=new Set();
+      for (const r of this.body.userData.ranges) {
+        const tag=r.tag;
+        if (!tag || seen.has(tag) || (!(tag in this.lamps) && tag!=="grille")) continue;
+        const [x,y,z]=r.c;
+        const edge=Math.max(0,Math.abs((side?z:x)-h.along)-half);
+        const distance=side ? Math.abs(p.x-x) : Math.abs(p.z-z);
+        if (distance>.56 || edge>spread || Math.abs(y-p.y)>.58) continue;
+        const stress=depth*(1-edge/spread)*(1-distance*.66);
+        if (stress<.074) continue;
+        seen.add(tag);
+        this.knock[tag]=(this.knock[tag]||0)+stress;
+        if (tag==="grille") {
+          if (this.knock[tag]>.28) release(tag,true);
+          continue;
+        }
+        if (this.lamps[tag]) {
+          this.lamps[tag]=false;
+          for (const part of this.body.userData.ranges) if (part.tag===tag) this.dark(part);
+          out.lamps.push(tag);
+        }
+        if (this.knock[tag]>.135 && !r.removed) release(tag,true);
+        if (this.knock[tag]>.26 && !tag.startsWith("sig")) release(tag.replace(/^(head|tail)/,"$1B"));
       }
+      if (!side) {
+        const tag=face==="front"?"bumperF":"bumperR";
+        this.knock[tag]=(this.knock[tag]||0)+depth;
+        if (this.knock[tag]>.47) release(tag);
+      }
+      if (side && Math.abs(h.z-m.cab.zf+.09)<.48 && h.y>m.cab.belt-.42) release("mirror",false,p);
     }
-    // lamps
-    if (v > 4) for (const r of this.body.userData.ranges) {
-      if (!r.tag || !this.lamps[r.tag]) continue;
-      const o = r.off || [0, 0, 0];
-      if (Math.hypot(r.c[0] + o[0] - p.x, r.c[1] + o[1] - p.y, r.c[2] + o[2] - p.z) < 0.55 + v * 0.02) {
-        this.lamps[r.tag] = false; for (const r2 of this.body.userData.ranges) if (r2.tag === r.tag) this.dark(r2); out.lamps.push(r.tag);
-        // a hard enough hit knocks the lens out and it bursts (small shards, a puff of sparks)
-        if (v > 8.5 || (this.knock[r.tag] = (this.knock[r.tag] || 0) + v) > 16) {
-          const part = this.detach(r.tag); if (part) { part.burst = true; out.parts.push(part); out.pops.push(part.c.clone()); }
-          if (v > 14) { const b = this.detach(r.tag.replace(/^head|^tail/, (m) => m + "B")); if (b) out.parts.push(b); }
+    if (depth>.065) {
+      for (const [panes,g,pivot] of this.windows) for (const pn of panes) {
+        if (!pn.ok) continue;
+        const distance=this.paneDistance(p,g,pn,pivot);
+        const front=g===this.glass && pn===this.panes[0];
+        const rear=!pivot && pn.c[2]<m.cab.zr+.65 && Math.abs(pn.c[0])<.2 ||
+          pivot===this.panels.trunk.pivot;
+        const flex=front && face==="front" || rear && face==="rear";
+        const near=distance<.16+depth*2.45 && (side || vertical || distance<.72);
+        if (near || (flex && depth*(.63+.37*h.center)>.355)) {
+          this.smash(g,pn); out.glass++;
         }
       }
-    }
-    // grille and bezels: crushed in by a frontal hit, torn off by a hard one
-    if (v > 6) for (const tag of ["grille", "headB0", "headB1", "tailB0", "tailB1"]) {
-      if (this.gone.has(tag)) continue;
-      let rr = null; for (const r of this.body.userData.ranges) if (r.tag === tag) { rr = r; break; } if (!rr) continue;
-      const o = rr.off || [0, 0, 0];
-      if (Math.hypot(rr.c[0] + o[0] - p.x, (rr.c[1] + o[1] - p.y) * 1.2, rr.c[2] + o[2] - p.z) > 0.7 + v * 0.02) continue;
-      this.knock[tag] = (this.knock[tag] || 0) + v;
-      if (v > 13 || this.knock[tag] > 26) { const part = this.detach(tag); if (part) { part.burst = tag === "grille"; out.parts.push(part); if (tag === "grille") out.pops.push(part.c.clone()); } }
-    }
-    // parts that come off: a bumper (and the plate on it) under one hard hit or enough knocks, a mirror on a swipe
-    if (v > 5) {
-      const zh = this.G.half[1];
-      for (const tag of ["bumperF", "bumperR"]) {
-        if (this.gone.has(tag)) continue;
-        const d = tag === "bumperF" ? zh - p.z : p.z + zh; if (d > 1.0) continue;
-        this.knock[tag] = (this.knock[tag] || 0) + v * (1 - d);
-        if (v > 17 || this.knock[tag] > 30) { const part = this.detach(tag); if (part) out.parts.push(part); }
-      }
-      if (v > 6 && Math.abs(p.x) > this.G.half[0] - 0.4 && Math.abs(p.z - this.c.m.cab.zf) < 1.1) { const part = this.detach("mirror", p); if (part) out.parts.push(part); }
     }
     return out;
   }
@@ -232,10 +245,16 @@ class Detail {
     }
     if (!ok.length) return null;
     if (!near) this.gone.add(tag);
+    // The debris uses the actual curved part at the moment of separation.
+    const positions=new Float32Array(ok.reduce((n,[,,r])=>n+r.count*3,0));
+    let cursor=0;
     const lo = [9, 9, 9], hi = [-9, -9, -9]; let col = null;
     for (const [k, g, r] of ok) {
       this.gone.add(k + r.start);
-      const A = g.attributes.position.array, O = g.userData.orig;
+      r.removed=true;
+      positions.set(g.attributes.position.array.subarray(r.start*3,(r.start+r.count)*3),cursor);
+      cursor+=r.count*3;
+      const A = g.attributes.position.array;
       for (let i = r.start; i < r.start + r.count; i++) for (let j = 0; j < 3; j++) { const x = A[i * 3 + j]; if (x < lo[j]) lo[j] = x; if (x > hi[j]) hi[j] = x; }
       if (!col) { const C = g.attributes.color.array, pa = g.attributes.aPaint.array[r.start]; col = new THREE.Color(C[r.start * 3], C[r.start * 3 + 1], C[r.start * 3 + 2]); if (pa > 0.5) col.multiply(this.mat.userData.u.uPaint.value); }
       for (let i = r.start; i < r.start + r.count; i++) { A[i * 3] = r.c[0]; A[i * 3 + 1] = r.c[1]; A[i * 3 + 2] = r.c[2]; }
@@ -246,7 +265,7 @@ class Detail {
       for (const [panes,g] of this.windows) for (const pane of panes)
         if (pane.ok && pane.tag==="lens" && side*pane.c[0]>0) this.smash(g,pane);
     }
-    return { tag, c: new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], col };
+    return { tag, positions, c: new THREE.Vector3((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2), size: [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]], col };
   }
   // Test the actual pane in hinge space, including the corners of open windows.
   paneDistance(point, g, pn, pivot) {
@@ -268,6 +287,7 @@ class Detail {
       const pivot = this.windows.find(set=>set[1]===g)?.[2];
       shards.scatter(this.c,g,pn,pivot,this.fleet.matrix(this.c,_shardMatrix));
     }
+    this.brokenGlass=true;
     pn.ok = false; const A = g.attributes.position.array;
     for (let i = pn.start; i < pn.start + pn.count; i++) { A[i * 3] = pn.c[0]; A[i * 3 + 1] = pn.c[1]; A[i * 3 + 2] = pn.c[2]; }
     g.attributes.position.needsUpdate = true;
@@ -476,8 +496,13 @@ export class Fleet {
       const separate = c.panels || c.door > .001 || c.door2 > .001 || ownBody(c);
       if (separate && !c.detail) this.detail(c);
       if (!separate && c.detail && !c.detail.dirty && !c.charred && !c.detail.charred) this.drop(c);
-      if (c.detail) c.detail.place(M, c.door || 0, c.door2 || 0);
+      // A few centimetres of paint damage are subpixel at distance. Keep
+      // the dent in memory, but put these cars back in the far batch.
+      const minor=c.detail && !separate && !c.flip && !c.charred && !c.detail.charred &&
+        c.detail.crush<.067 && !c.detail.brokenGlass && !c.detail.gone.size && d2>(this.veryLow?36*36:56*56);
+      if (c.detail && !minor) c.detail.place(M, c.door || 0, c.door2 || 0);
       else {
+        if (minor) c.detail.hide();
         const b = this.byId[m.id];
         if (d2 < (this.veryLow ? 21*21 : NEAR*NEAR) || c.flip) { if (b.n >= b.cap) { b.cap *= 2; this.grow(b, "body", b.cap); this.grow(b, "glass", b.cap); }
           b.body.setMatrixAt(b.n, M); b.glass.setMatrixAt(b.n, M); b.body.setColorAt(b.n, _c.set(c.paint ?? 0xffffff)); b.n++; }
@@ -519,6 +544,7 @@ export class Fleet {
       }
       // brake lamps (dim tail lamps when not braking; dark if broken)
       const lamps = c.detail ? c.detail.lamps : null;
+      const mounts=minor ? null : c.detail?.mounts;
       // headlights: at night on a car with someone driving it (a dead engine leaves them weak and flickering); each
       // working lamp is handed to nightlights.js, which lights whatever's in front of it
       if (lit > 0 && c.lightsOn && !c.charred && d2 < (vlow ? 60 * 60 : 120 * 120)) {
@@ -526,7 +552,10 @@ export class Fleet {
         _e.set(0.07, 0, 0, "XYZ"); _q.setFromEuler(_e); _e.order = "YXZ";
         for (let s = 0; s < 2; s++) {
           if (lamps && !lamps["head" + s]) continue;
-          _v.set((s ? -1 : 1) * hx, hy, hzF + 0.08).applyMatrix4(M);
+          _v.set((s ? -1 : 1) * hx, hy, hzF + 0.08);
+          const offset=mounts?.["head"+s];
+          if (offset) _v.add(offset);
+          _v.applyMatrix4(M);
           _p.set(0, 0, 1).applyQuaternion(_q).transformDirection(M);
           NIGHT.cars.push({ x: _v.x, y: _v.y, z: _v.z, dx: _p.x, dy: _p.y, dz: _p.z, k, d2: d2 + (c === this.player ? -1e6 : 0) });
         }
@@ -534,13 +563,25 @@ export class Fleet {
       if (!c.charred && (!vlow || d2 < 50 * 50) && nb + 2 <= this.brakes.instanceMatrix.count) for (let k = 0; k < 2; k++) {
         if (lamps && !lamps["tail" + k]) continue;
         const [tx, ty, tz] = G.tails[k];
-        const tb = G.tailBox || [0.36, 0.11]; _l.compose(_v.set(tx, ty, tz - 0.012), _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
+        const tb = G.tailBox || [0.36, 0.11];
+        _v.set(tx,ty,tz-.012);
+        const offset=mounts?.["tail"+k];
+        if (offset) _v.add(offset);
+        _l.compose(_v, _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
       }
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
       if (c.ind && (!vlow || d2 < 45 * 45) && blink(c.i || 0) && !c.charred && ni + 4 <= this.inds.instanceMatrix.count) {
         const [fx, fy, fz] = G.ind[0], [rx, ry, rz] = G.ind[1], sides = c.ind === 2 ? [1, -1] : [c.ind < 0 ? 1 : -1];
-        for (const s of sides) for (const [x, y, z] of [[fx * s, fy, fz + 0.01], [rx * s, ry, rz - 0.01]]) { const idx = s > 0 ? 0 : 1; if (lamps && (z === rz - 0.01 ? !lamps["tail" + idx] : !lamps["sigF" + idx])) continue; _l.compose(_v.set(x, y, z), _q.identity(), _p.set(0.13, 0.09, 0.05)); _m.multiplyMatrices(M, _l); this.inds.setMatrixAt(ni++, _m); }
+        for (const s of sides) for (let i=0;i<2;i++) {
+          const tag=(i?"tail":"sigF")+(s>0?0:1);
+          if (lamps && !lamps[tag]) continue;
+          _v.set((i?rx:fx)*s,i?ry:fy,i?rz-.01:fz+.01);
+          if (mounts?.[tag]) _v.add(mounts[tag]);
+          _l.compose(_v,_q.identity(),_p.set(.13,.09,.05));
+          _m.multiplyMatrices(M,_l);
+          this.inds.setMatrixAt(ni++,_m);
+        }
       }
       // the police: red and blue taking turns (off while on calm ambient patrol; steady while parked with siren off)
       if (c.cop && (!c.patrol || c.siren) && nbar < 24) {

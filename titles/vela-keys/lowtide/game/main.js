@@ -220,7 +220,7 @@ export async function start(o) {
   if (peds && peds.bind) peds.bind({ grab: (pd) => !interiors || !interiors.inside ? holdup.grab(pd) : false });
   traffic.armed = armedNow;
   traffic.life = life; vehicles.life = life; life.gore = gore; if (peds) peds.fx = arsenal.fx;
-  traffic.onImpact = (c, x, z, dx, dz, v) => vehicles.impactCar(c, x, z, dx, dz, v);
+  traffic.onImpact = (c, x, z, dx, dz, v, other, width) => vehicles.hit(c, [x,z], [dx,dz], v, other, undefined, width);
   // gunfire: drivers panic, and cars take rounds (enough of them and they go up)
   arsenal.onShot = (pos, hit) => {
     traffic.panic(pos.x, pos.z, 75, true);

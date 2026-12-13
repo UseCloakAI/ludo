@@ -375,7 +375,19 @@ function bake(list, maxEdge) {
   for (const g of geos) {
     const p = g.attributes.position.array, c = g.userData.col, k = g.attributes.position.count, gl = g.userData.glow;
     pos.set(p, o * 3);
-    { let cx = 0, cy = 0, cz = 0; for (let i = 0; i < k; i++) { cx += p[i * 3]; cy += p[i * 3 + 1]; cz += p[i * 3 + 2]; } ranges.push({ start: o, count: k, c: [cx / k, cy / k, cz / k], glow: gl, tag: g.userData.tag || null }); }
+    // Cache bounds for the damage pass while summing the part centre.
+    let cx=0, cy=0, cz=0, x0=Infinity, x1=-Infinity, z0=Infinity, z1=-Infinity;
+    for (let j=0;j<p.length;j+=3) {
+      const x=p[j], z=p[j+2];
+      cx+=x; cy+=p[j+1]; cz+=z;
+      if (maxEdge) {
+        x0=Math.min(x0,x); x1=Math.max(x1,x);
+        z0=Math.min(z0,z); z1=Math.max(z1,z);
+      }
+    }
+    const range={start:o,count:k,c:[cx/k,cy/k,cz/k],glow:gl,tag:g.userData.tag || null};
+    if (maxEdge) Object.assign(range,{x0,x1,z0,z1});
+    ranges.push(range);
     // compute tri-planar box UVs + subtle vertical lower-chassis AO per triangle
     for (let i = 0; i < k; i += 3) {
       const ax = p[i * 3], ay = p[i * 3 + 1], az = p[i * 3 + 2];
@@ -410,7 +422,7 @@ function mirrorX(g) {
   for (const n of ["position", "color", "uv", "aPaint", "aGlow"]) { const at = out.attributes[n], k = at.itemSize, a = at.array; for (let t = 0; t < at.count; t += 3) for (let j = 0; j < k; j++) { const x = a[(t + 1) * k + j]; a[(t + 1) * k + j] = a[(t + 2) * k + j]; a[(t + 2) * k + j] = x; } }
   out.computeVertexNormals(); out.computeBoundingSphere();
   const sh = g.userData.shell, sh2 = new Uint8Array(sh.length); for (let t = 0; t < sh.length; t += 3) { sh2[t] = sh[t]; sh2[t + 1] = sh[t + 2]; sh2[t + 2] = sh[t + 1]; }
-  out.userData = { shell: sh2, ranges: g.userData.ranges.map((r) => ({ ...r, c: [-r.c[0], r.c[1], r.c[2]] })) };
+  out.userData = { shell: sh2, ranges: g.userData.ranges.map((r) => ({ ...r, ...(r.x0===undefined?{}:{x0:-r.x1,x1:-r.x0}), c: [-r.c[0], r.c[1], r.c[2]] })) };
   return out;
 }
 
@@ -659,7 +671,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   // the maker's face: grille, lamps, badges (per brand)
   const [, hy, hx] = m.lamps.head, [, ty, tx] = m.lamps.tail;
   const gY = hy - 0.02, fz = (y) => faceN(0, y) + 0.008, rz = (y) => faceT(0, y) - 0.008;
-  const lampBox = fascia(m, S, P, { hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02;
+  const lampBox = fascia(m, S, P, { fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02;
   // liveries: the cruiser's bar mount, push bar and door shields (on D so they swing with the doors), the cab's roof sign and door stripe
   if (police) {
     P.box(1.3, 0.06, 0.28, 0, c.roof + 0.05, (roofF + roofR) / 2, TRIM);
@@ -913,6 +925,23 @@ function fascia(m, S, P, o) {
   // a patch on the face, centred at (x, y), w by h, standing off it by off
   const F = (front, x, y, w, h, off, col, glow = 0, t = null, paint = 0) => tag(facePatch(P, S, front, x - w / 2, x + w / 2, y - h / 2, y + h / 2, off, col, glow, paint), t);
   const gw = Math.max(0.3, 2 * hx - 0.44), badge = police ? CHROME : B.badge;
+  // The removable trim covers a crash beam and radiator. Only the fine
+  // mesh needs these layers, which share the body draw call.
+  if (o.fine) {
+    for (const front of [true,false]) {
+      const y=(o.yB0+yB1)*.5;
+      F(front,0,y,hw*1.54,.115,.01,DARK);
+      for (const x of [-hw*.5,hw*.5]) F(front,x,y,.13,.092,.018,[.15,.15,.16]);
+    }
+    for (const side of [-1,1]) {
+      F(true,side*hx,hy,.25,B.head==="slim"?.056:.11,.005,DARK);
+      F(false,side*tx,ty,B.tail==="tall"?.16:.32,.105,.005,DARK);
+    }
+    const h=B.grille==="none"?.015:B.grille==="slot"?.04:.117;
+    const y=gY+(B.grille==="slot"?.03:0);
+    F(true,0,y,gw*.78,h,.005,[.018,.019,.021]);
+    if (h>.1) for (const dy of [-.036,0,.036]) F(true,0,y+dy,gw*.76,.008,.008,[.115,.115,.12]);
+  }
   // the grille
   if (B.grille === "bars") {
     F(true, 0, gY, gw, 0.13, 0.01, DARK, 0, "grille");

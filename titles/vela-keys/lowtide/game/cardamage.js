@@ -1,23 +1,24 @@
 /* What actually breaks when a car is hit. A car isn't a bar of health that runs out and goes bang: it's a few parts
    that each take damage where the blow lands, and only fuel burns.
 
-   - Body: every hit, cosmetic (dents and glass are carrender.js), slowly dulls the paint.
+   - Body: permanent local crush and scratches beyond the elastic range.
    - Engine (the front): hard front hits and rounds into the bay. It loses power past a third, misfires past half,
      and dies at 100 (the car coasts, the lights flicker). A dead engine that's hit hard again, or shot, can catch
      (oil and fuel lines on a hot block): an engine fire grows over half a minute, then reaches the tank.
    - Radiator (the nose): fragile. Holed, it leaks coolant (steam from the grille); run the car hard with no coolant
      and the engine overheats and cooks itself.
-   - Fuel tank (ahead of the rear axle): a hard rear or rear-quarter hit, a round low in the back, a hard landing or
+   - Fuel tank (ahead of the rear axle): a hard rear or rear-quarter hit, a round low in the back or
      a blast can hole it. A holed tank leaks: a trail of fuel along the road, a growing pool when it stands. Fuel
      doesn't burn by itself; a spark does it: a scrape or a crash at a leaking car, a round into a leaking tank, a
      round into the trail, a fire, a blast. A lit trail burns along to the car. A tank on fire goes up a few seconds
      later, if there's fuel in it; an empty one just burns out.
    So a car can take a lot of crashes and still drive (smoking, slower, steaming), and a car only goes up for a reason
    you can see coming. */
+import { mechanicalLoad } from "./carimpact.js?v=dev";
 import * as THREE from "three";
 
 // fuel tank sizes (litres)
-const CAP = { skiff: 40, marlin: 55, cab: 55, heron: 58, barracuda: 65, tarpon: 80, pelican: 75, cruiser: 70, swat: 95 };
+const CAP = { skiff: 40, marlin: 55, cab: 55, heron: 58, barracuda: 65, tarpon: 80, pelican: 75, cruiser: 70, swat: 95, osprey: 82, manta: 67 };
 const rnd = Math.random, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
@@ -102,10 +103,18 @@ export class Damage {
     // parts knocked off (bumpers, mirrors): real pieces that tumble to the road and lie there a while
     this.scene = scene; this.bits = []; this.bitMat = new THREE.MeshLambertMaterial({ vertexColors: false, flatShading: true });
   }
-  shed(at, size, col, vx, vz, spin) {
+  shed(at, size, col, vx, vz, spin, piece) {
     if (this.bits.length >= 24) { const o = this.bits.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); o.mesh.material.dispose(); }
     const mat = this.bitMat.clone(); mat.color.copy(col || this._c.setRGB(0.1, 0.1, 0.1));
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(Math.max(0.04, size[0]), Math.max(0.04, size[1]), Math.max(0.04, size[2])), mat);
+    let geo;
+    if (piece?.positions) {
+      geo=new THREE.BufferGeometry();
+      geo.setAttribute("position",new THREE.BufferAttribute(piece.positions,3));
+      geo.translate(-piece.c.x,-piece.c.y,-piece.c.z);
+      geo.computeVertexNormals();
+      mat.side=THREE.DoubleSide;
+    } else geo=new THREE.BoxGeometry(Math.max(.04,size[0]),Math.max(.04,size[1]),Math.max(.04,size[2]));
+    const mesh=new THREE.Mesh(geo,mat);
     mesh.position.copy(at); mesh.rotation.y = spin || 0; this.scene.add(mesh);
     this.bits.push({ mesh, v: new THREE.Vector3(vx, 1.5 + rnd() * 2, vz), w: new THREE.Vector3((rnd() - 0.5) * 8, (rnd() - 0.5) * 6, (rnd() - 0.5) * 8), h: Math.min(size[1], size[2], size[0]) / 2, t: 0, rest: false });
   }
@@ -124,31 +133,21 @@ export class Damage {
   // tell the player about their own car, once per thing
   say(c, key, text) { const D = c.dmg; if (c !== this.V.car || D.said[key]) return; D.said[key] = true; if (this.V.hud && this.V.hud.tip) this.V.hud.tip(text, 3200); }
 
-  /* a crash: lp the contact in the car's own frame (from carrender's matrix), closing speed v, k how hard relative to
-     this car (the other mass over both; the world ~0.8), (wx, wz) the contact in the world */
-  crash(c, lp, v, k, wx, wz) {
-    if (!c.m || c.wreck) return;
-    const D = dmgOf(c), m = c.m, S = c.S, zf = lp.z / S.hl;
-    const front = smooth(0.15, 0.7, zf), rear = smooth(0.15, 0.7, -zf), side = 1 - Math.max(front, rear);
-    const e = Math.max(0, v - 4) * (0.45 + k), leaking = D.hole > 0 && D.fuel > 0.5;   // fuel already round the car before this hit
-    if (e > 0) {
-      D.body = Math.min(300, D.body + e * 1.3);
-      D.engine = Math.min(100, D.engine + front * Math.pow(e, 1.45) * 0.5 + (lp.z > 0 ? side * Math.pow(e, 1.3) * 0.1 : 0));
-      if (lp.y < m.cab.belt + 0.1) D.radiator = Math.min(100, D.radiator + front * e * 3.2);
-      // the tank: a hard hit to the back, or the rear quarter over it
-      const overTank = Math.abs(lp.z - (m.axle[1] + 0.25)) < 0.95 ? 0.35 : 0, nearTank = Math.max(rear * 0.9, side * overTank);
-      if (e > 8 && nearTank > 0 && rnd() < nearTank * (e - 8) / 14) D.hole = Math.min(1, D.hole + 0.08 + (e - 8) * 0.025 * nearTank);
-      if (e > 26 && rnd() < 0.15) D.hole = Math.min(1, D.hole + 0.3);   // a smash that splits anything
-      // a wrecked engine hit hard again can catch
-      if (D.engine >= 90 && front > 0.3 && e > 16 && !D.efire && rnd() < 0.3) this.engineFire(c);
-      if (D.engine > 30) this.say(c, "eng", "Engine's damaged — she's losing power.");
-      if (D.radiator > 25) this.say(c, "rad", "Radiator's holed — watch the temperature.");
-      if (D.hole > 0) this.say(c, "leak", "You're leaking fuel. Keep away from sparks.");
-    }
-    // sparks off the contact: the fuel on the road, or the vapour round a leaking tank, can catch
-    if (v > 6) {
-      this.ignite(wx, wz, 0.8, 0.3);
-      if (leaking && rnd() < 0.04 + 0.1 * rear) this.tankFire(c);
+  crash(c, hit, wx, wz) {
+    if (!c.m || c.wreck || !hit) return;
+    const d=dmgOf(c), load=mechanicalLoad(c.m,hit);
+    const leaking=d.hole>0 && d.fuel>.5, hot=d.engine>=90;
+    d.body=Math.min(300,d.body+load.body);
+    d.radiator=Math.min(100,d.radiator+load.radiator);
+    d.engine=Math.min(100,d.engine+load.engine);
+    if (load.tank>0) d.hole=Math.min(1,d.hole+load.tank*1.6);
+    if (hot && load.engine>24 && !d.efire && rnd()<.16) this.engineFire(c);
+    if (d.engine>30) this.say(c,"eng","Engine's damaged — she's losing power.");
+    if (d.radiator>20) this.say(c,"rad","Coolant leak — watch the temperature.");
+    if (d.hole>0) this.say(c,"leak","You're leaking fuel. Keep away from sparks.");
+    if (hit.depth>.18) {
+      this.ignite(wx,wz,.8,.3);
+      if (leaking && load.tank>0 && rnd()<.12) this.tankFire(c);
     }
     this.touch(c);
   }
@@ -182,10 +181,10 @@ export class Damage {
   }
   // landed hard: the sump and the tank underneath
   landing(c, v) {
-    if (!c.m || c.wreck || v < 6) return;
-    const D = dmgOf(c), e = v - 6;
-    D.engine = Math.min(100, D.engine + e * 2.2); D.body += e * 2;
-    if (e > 4 && rnd() < 0.25) D.hole = Math.min(1, D.hole + 0.15);
+    if (!c.m || c.wreck || v < 9) return;
+    const D=dmgOf(c), e=v-9;
+    if (Math.abs(c.flip||0)<.65) D.engine=Math.min(100,D.engine+Math.max(0,e-3)*2.2);
+    D.body=Math.min(300,D.body+e*2);
     this.touch(c);
   }
   engineFire(c) { const D = dmgOf(c); if (D.efire > 0 || c.wreck) return; D.efire = 0.02; this.touch(c); this.say(c, "fire", "Engine's on fire — get out!"); }
