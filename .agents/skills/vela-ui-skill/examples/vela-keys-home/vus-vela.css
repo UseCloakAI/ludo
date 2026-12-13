@@ -1,0 +1,1628 @@
+/* ============================================================================
+   THE VELA KEYS — GTA 6-Faithful Browser Console UI (Vela UI Skill v2)
+   Zero-build Vanilla CSS · 100dvh Lock · Chromebook Lite & Reduced Motion Ready
+   ============================================================================ */
+
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("assets/fonts/barlow-condensed-latin-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("assets/fonts/barlow-condensed-latin-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("assets/fonts/barlow-condensed-latin-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Chivo";
+  src: url("assets/fonts/Chivo-normal-400-latin-64f416.woff2") format("woff2");
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Syne";
+  src: url("assets/fonts/Syne-normal-800-latin-dfc351.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Space Grotesk";
+  src: url("assets/fonts/SpaceGrotesk-normal-700-latin-9812cb.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --u: min(1vw, 1.7778vh);
+  --bar: min(11vh, max(0px, calc((100vh - 100vw / 2.39) / 2)));
+
+  /* Authentic The Vela Keys Palette (lowtide/css/offshore.css) */
+  --night: #0B1E2D;
+  --dusk: #3A1F55;
+  --tide: #19C3B1;
+  --coral: #FF6B4A;
+  --gold: #FFD36E;
+  --sand: #E9D6AE;
+  --rust: #D44D2A;
+
+  /* GTA 6 Uncluttered Surfaces in Vela Keys Coastal Tones */
+  --slate-bg: linear-gradient(166deg, rgba(11, 30, 45, 0.90) 0%, rgba(16, 40, 58, 0.86) 56%, rgba(20, 49, 70, 0.83) 100%);
+  --slate-solid: #0B1E2D;
+  --plum-bg: linear-gradient(146deg, #0B1E2D 0%, #1B2A46 40%, #3A1F55 76%, #682D44 100%);
+  --map-ocean: #0E3048;
+  --map-bar: rgba(9, 22, 34, 0.84);
+  --map-card: rgba(11, 27, 40, 0.93);
+
+  /* Signature Luminous Salt-Cream-to-Fade Highlight Bar */
+  --gta-highlight: linear-gradient(90deg, rgba(247, 242, 234, 0.97) 0%, rgba(247, 242, 234, 0.84) 54%, rgba(247, 242, 234, 0.22) 100%);
+  --gta-highlight-border: rgba(255, 211, 110, 0.52);
+
+  --ink: #F7F2EA;
+  --ink-soft: rgba(247, 242, 234, 0.80);
+  --ink-dim: rgba(247, 242, 234, 0.56);
+  --ink-dark: #0B1E2D;
+  --hairline: rgba(247, 242, 234, 0.16);
+
+  /* Semantic Vela Keys Accents */
+  --rose: #FFD36E;       /* Sunset Gold: crest, radio dot, speaker names, active accents */
+  --rose-hot: #FFD36E;   /* Active Map tab & filter edge */
+  --health: #FF6B4A;     /* Sunset Coral Health */
+  --stamina: #19C3B1;    /* Vela Tide Teal Stamina */
+  --focus: #FFD36E;      /* Sunset Gold Focus */
+  --crimson: #B42318;    /* Police Awareness Heat */
+  --wallet: #25E658;
+  --gps-pink: #FF6B4A;   /* Sunset Coral Minimap Pin & Route */
+  --gps-cyan: #19C3B1;   /* Vela Tide Teal Map Route */
+
+  /* Typography */
+  --font-cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-ui: "Chivo", -apple-system, BlinkMacSystemFont, sans-serif;
+
+  /* Motion */
+  --e-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --e-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --e-io: cubic-bezier(0.65, 0, 0.35, 1);
+  --e-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100dvh;
+  overflow: hidden;
+  background: #07090C;
+  color: var(--ink);
+  font-family: var(--font-ui);
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  outline: none;
+}
+
+.is-hidden { display: none !important; }
+
+.img-pool {
+  position: fixed;
+  width: 2px;
+  height: 2px;
+  opacity: 0.001;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* ============================================================================
+   SHARED LIVE WORLD LAYER
+   ============================================================================ */
+#world-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: #0B1E2D;
+}
+
+#world-css-fallback {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, #121230 0%, #3B2150 26%, #9C3F6E 44%, #F07257 54%, #FF9A62 57%, #1A2438 58%, #0B1E2D 100%);
+}
+
+#ocean-gl {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: opacity 420ms var(--e-out), filter 420ms var(--e-out), transform 600ms var(--e-out);
+}
+
+#world-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.03);
+  transition: opacity 480ms var(--e-out), filter 420ms var(--e-out), transform 650ms var(--e-out);
+}
+
+/* Home screen: right ~72% shows softly blurred colorful world (IMG_3727.png) */
+body.state-home #ocean-gl {
+  opacity: 0.65;
+  filter: blur(18px) saturate(1.22) brightness(0.84);
+  transform: scale(1.06);
+}
+body.state-home #world-photo {
+  opacity: 0.72;
+  filter: blur(22px) saturate(1.25) brightness(0.72);
+  transform: scale(1.08);
+}
+
+/* Live HUD & Photo Studio: crisp unblurred game scene */
+body.state-hud #ocean-gl,
+body.state-photo #ocean-gl {
+  opacity: 0;
+}
+body.state-hud #world-photo,
+body.state-photo #world-photo {
+  opacity: 1;
+  filter: none;
+  transform: scale(1.0);
+}
+
+body.low-ui #ocean-gl { display: none; }
+body.low-ui.state-home #world-photo {
+  filter: brightness(0.55) saturate(1.1);
+  transform: scale(1.0);
+}
+
+#world-scrim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 85% 75% at 50% 48%, rgba(16, 18, 32, 0.08) 0%, rgba(12, 14, 26, 0.42) 100%);
+  transition: opacity 420ms var(--e-out);
+}
+body.state-hud #world-scrim {
+  background: linear-gradient(180deg, rgba(14, 16, 28, 0.24) 0%, transparent 24%, transparent 74%, rgba(14, 16, 28, 0.36) 100%);
+}
+body.state-photo #world-scrim {
+  background: linear-gradient(180deg, rgba(14, 16, 28, 0.34) 0%, transparent 26%, transparent 78%, rgba(14, 16, 28, 0.45) 100%);
+}
+
+#world-grain {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+body.low-ui #world-grain { display: none; }
+
+/* Letterbox bars for Intro / Title only */
+.letterbox {
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: var(--bar);
+  background: #0C0E18;
+  z-index: 4;
+  transform: scaleY(0);
+  transition: transform 780ms var(--e-io);
+}
+.lb-top { top: 0; transform-origin: top; }
+.lb-bot { bottom: 0; transform-origin: bottom; }
+body.state-intro .letterbox { transform: scaleY(1); }
+
+/* ============================================================================
+   SCREENS BASE & GLYPH PRIMITIVES
+   ============================================================================ */
+.screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 240ms var(--e-out);
+}
+.screen.active {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Console button glyphs (matching IMG_3729 & image_2) */
+.g-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: #FFFFFF;
+  color: #161824;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+
+.g-circle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: #161824;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* Bare flat legends (NO dark pill/box background — pure GTA 6!) */
+.bare-legend {
+  position: fixed;
+  right: clamp(24px, 3vw, 44px);
+  bottom: clamp(18px, 2.6vh, 32px);
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  z-index: 25;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(10, 12, 22, 0.72);
+}
+
+.leg-item,
+.bare-leg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: rgba(255, 255, 255, 0.92);
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 4px rgba(10, 12, 22, 0.72);
+  transition: opacity 120ms var(--e-ui);
+}
+.bare-leg-btn:hover { opacity: 1; color: #FFFFFF; }
+.bare-leg-btn:active { opacity: 0.72; }
+
+/* ============================================================================
+   SCREEN 0: COLD OPEN INTRO & WATERLINE TITLE DROP
+   ============================================================================ */
+#screen-intro {
+  display: grid;
+  place-items: center;
+}
+
+.intro-beat {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 560ms var(--e-out);
+}
+.intro-beat.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+#intro-studio {
+  background:
+    radial-gradient(36% 32% at 50% 50%, rgba(229, 96, 62, 0.16), rgba(229, 96, 62, 0.04) 50%, transparent 74%),
+    radial-gradient(circle at 50% 50%, #131110 0%, #050506 76%);
+}
+
+.studio-lockup {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+
+.studio-beam {
+  width: 96px;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, rgba(255, 226, 204, 0.45), #FFF4E8, rgba(255, 226, 204, 0.45), transparent);
+}
+
+.cloak-wm {
+  display: flex;
+  align-items: flex-end;
+  font-family: "Syne", sans-serif;
+  font-weight: 800;
+  font-size: clamp(54px, 7.6vw, 114px);
+  line-height: 0.84;
+  letter-spacing: -0.03em;
+  color: #EDE8DF;
+}
+.cloak-side { display: block; padding: 0.04em 0; }
+.cloak-orb {
+  display: block;
+  width: 0.84em;
+  height: 0.84em;
+  margin: 0 0.035em 0.045em;
+}
+.cloak-orb svg { display: block; width: 100%; height: 100%; overflow: visible; }
+
+.studio-sub {
+  font-family: "Space Grotesk", sans-serif;
+  font-weight: 700;
+  font-size: clamp(11px, 1.15vw, 15px);
+  letter-spacing: 0.62em;
+  padding-left: 0.62em;
+  color: #EDE8DF;
+  opacity: 0.88;
+}
+
+.title-anchor {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-4vh);
+}
+
+.vk-wordmark-wrap {
+  position: relative;
+  width: clamp(380px, 50vw, 760px);
+}
+
+.vk-the {
+  position: absolute;
+  left: 0.4%;
+  top: -1.85em;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  font-size: clamp(10px, 0.95vw, 14px);
+  letter-spacing: 0.5em;
+  text-transform: uppercase;
+  color: #FFE9D6;
+  opacity: 0.92;
+}
+
+.title-wordmark {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  filter: drop-shadow(0 6px 24px rgba(11, 30, 45, 0.52));
+}
+
+.wm-horizon-bar {
+  fill: #FFE9D6;
+  opacity: 0.72;
+}
+
+.title-tagline {
+  margin-top: clamp(22px, 3.2vh, 38px);
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: clamp(11px, 1.05vw, 14px);
+  letter-spacing: 0.42em;
+  padding-left: 0.42em;
+  text-transform: uppercase;
+  color: #FFE9D6;
+  opacity: 0.84;
+  text-align: center;
+}
+
+.title-prompt {
+  position: absolute;
+  bottom: calc(var(--bar) + clamp(32px, 6vh, 66px));
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity 420ms var(--e-out), transform 420ms var(--e-out);
+}
+.title-prompt.is-ready {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.prompt-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 22px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 18px;
+  letter-spacing: 0.14em;
+  color: rgba(255, 255, 255, 0.94);
+  text-shadow: 0 2px 10px rgba(10, 12, 22, 0.78);
+  transition: opacity 150ms var(--e-ui), transform 150ms var(--e-ui);
+}
+.prompt-btn:hover { color: #FFFFFF; transform: scale(1.02); }
+
+.title-corner-actions {
+  position: fixed;
+  right: clamp(24px, 3vw, 44px);
+  bottom: calc(var(--bar) + 18px);
+}
+.bare-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  color: rgba(255, 255, 255, 0.72);
+}
+.bare-action:hover { color: #FFFFFF; }
+
+/* ============================================================================
+   SCREEN 1: UNCLUTTERED GTA 6 HOME / PAUSE SIDEBAR (IMG_3727.png)
+   ============================================================================ */
+#screen-home {
+  display: block;
+}
+
+.home-sidebar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: clamp(296px, 27.5vw, 404px);
+  background: var(--slate-bg);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  padding: clamp(32px, 5.2vh, 54px) clamp(24px, 2.3vw, 38px);
+  display: flex;
+  flex-direction: column;
+  z-index: 15;
+}
+body.low-ui .home-sidebar {
+  background: var(--slate-solid);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.home-crest {
+  margin-bottom: clamp(36px, 5.4vh, 64px);
+  padding-left: 6px;
+}
+
+.vk-monogram {
+  width: clamp(62px, 5vw, 76px);
+  height: auto;
+  display: block;
+}
+
+.home-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar-subhead {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 15px;
+  letter-spacing: 0.08em;
+  color: var(--rose);
+  padding: 0 16px 10px;
+}
+
+.home-row {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  width: 100%;
+  height: 52px;
+  padding: 0 16px;
+  border-radius: 0;
+  border: 1px solid transparent;
+  color: rgba(255, 255, 255, 0.90);
+  font-family: var(--font-ui);
+  font-weight: 400;
+  font-size: 17px;
+  letter-spacing: 0.005em;
+  text-align: left;
+  transition: background 130ms var(--e-ui), color 110ms var(--e-ui), border-color 130ms var(--e-ui);
+}
+
+.row-ico {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  opacity: 0.9;
+}
+
+/* Signature GTA 6 Luminous White-to-Fade Selection Bar */
+.home-row.is-active {
+  background: var(--gta-highlight);
+  border-color: var(--gta-highlight-border);
+  color: var(--ink-dark);
+  font-weight: 500;
+}
+.home-row.is-active .row-ico {
+  color: #2A2E3D;
+  opacity: 1;
+}
+
+.quiet-util-bar {
+  position: fixed;
+  top: clamp(18px, 2.6vh, 28px);
+  right: clamp(24px, 3vw, 44px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  z-index: 25;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  color: rgba(255, 255, 255, 0.62);
+}
+.util-link {
+  color: rgba(255, 255, 255, 0.68);
+  transition: color 120ms var(--e-ui);
+}
+.util-link:hover { color: #FFFFFF; }
+.util-sep { opacity: 0.35; }
+
+/* ============================================================================
+   SCREEN 2: FULL-BLEED INTERACTIVE VELA KEYS MAP (image_2.png)
+   ============================================================================ */
+#screen-map {
+  background: var(--map-ocean);
+}
+
+#map-viewport {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  perspective: 1150px;
+}
+
+#map-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  cursor: grab;
+  transition: transform 360ms var(--e-out);
+}
+#map-canvas:active { cursor: grabbing; }
+#map-canvas.is-3d {
+  transform: rotateX(18deg) rotateZ(-5deg) scale(1.16);
+}
+
+/* Top Slim Translucent Map Bar */
+.map-topbar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 46px;
+  padding: 0 22px;
+  background: var(--map-bar);
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  z-index: 20;
+}
+
+.map-clock {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  font-weight: 400;
+  color: rgba(255, 255, 255, 0.88);
+  font-variant-numeric: tabular-nums;
+}
+
+.map-tabs {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.map-tab {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: 0.05em;
+  color: rgba(255, 255, 255, 0.84);
+  padding: 4px 2px;
+  transition: color 120ms var(--e-ui);
+}
+.map-tab:hover { color: #FFFFFF; }
+.map-tab.is-active { color: var(--rose-hot); }
+
+/* Floating Cash + Green Wallet directly beneath Top-Right */
+.map-cash {
+  position: fixed;
+  top: 58px;
+  right: 26px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  z-index: 20;
+}
+
+.map-cash-val {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+  text-shadow: 0 1px 5px rgba(8, 10, 20, 0.85);
+}
+
+.map-wallet-ico {
+  width: 22px;
+  height: 22px;
+}
+
+/* Left Slim 38px Icon Filter Rail */
+.map-filter-rail {
+  position: fixed;
+  top: 62px;
+  left: 16px;
+  width: 38px;
+  background: rgba(19, 21, 34, 0.90);
+  display: flex;
+  flex-direction: column;
+  z-index: 20;
+}
+
+.filter-btn {
+  position: relative;
+  width: 38px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.86);
+  transition: background 120ms var(--e-ui), color 120ms var(--e-ui);
+}
+.filter-btn svg { width: 18px; height: 18px; }
+.filter-btn:hover { background: rgba(255, 255, 255, 0.12); color: #FFFFFF; }
+
+/* Active filter: white square + dark icon + pink left edge strip */
+.filter-btn.is-active {
+  background: #FFFFFF;
+  color: #161824;
+}
+.filter-btn.is-active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  background: var(--rose-hot);
+}
+
+/* Sharp 0px Floating Dark POI Card (exact image_2.png styling) */
+.map-poi-card {
+  position: fixed;
+  width: 288px;
+  background: var(--map-card);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 0;
+  padding: 15px 18px 13px;
+  z-index: 18;
+  pointer-events: none;
+  transition: left 180ms var(--e-out), top 180ms var(--e-out), opacity 160ms var(--e-ui);
+}
+
+.poi-card-title {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  margin-bottom: 6px;
+}
+
+.poi-card-desc {
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  line-height: 1.42;
+  color: rgba(255, 255, 255, 0.78);
+  margin-bottom: 12px;
+}
+
+.poi-card-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, 0.70);
+}
+
+/* Sub-views for HOLLIS VANE / BRIEF / PROGRESS over darkened map */
+.map-subview {
+  position: fixed;
+  inset: 46px 0 0 0;
+  background: rgba(18, 20, 34, 0.84);
+  padding: clamp(32px, 5vh, 56px) clamp(40px, 6vw, 88px);
+  z-index: 19;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.subview-head {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 28px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+}
+.subview-list {
+  width: min(640px, 84vw);
+  display: flex;
+  flex-direction: column;
+}
+.subview-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 24px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.subview-key {
+  font-size: 15px;
+  color: rgba(255, 255, 255, 0.92);
+}
+.subview-val {
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: var(--rose);
+  font-variant-numeric: tabular-nums;
+}
+.subview-note {
+  font-size: 14px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.72);
+  margin-top: 4px;
+}
+
+/* Bottom-Right Bare Vertical Legend (exact image_2.png) */
+.map-legend {
+  position: fixed;
+  right: 26px;
+  bottom: 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 9px;
+  z-index: 22;
+}
+
+/* ============================================================================
+   SCREEN 3: SUNSET-PLUM GTA 6 SETTINGS (IMG_3729.png & image_3.png)
+   ============================================================================ */
+#screen-settings {
+  background: var(--plum-bg);
+  display: flex;
+  flex-direction: column;
+  padding: clamp(24px, 3.6vh, 42px) clamp(28px, 3.8vw, 56px) clamp(20px, 2.8vh, 32px);
+}
+
+.settings-palms {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: min(56vw, 720px);
+  height: auto;
+  opacity: 0.30;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.settings-header {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  margin-bottom: clamp(20px, 3.2vh, 36px);
+}
+
+.settings-title {
+  margin: 0 0 12px 0;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: clamp(26px, 2.5vw, 34px);
+  letter-spacing: 0.03em;
+  line-height: 1;
+  color: #FFFFFF;
+}
+
+.settings-tabbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.skew-tabs {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow: hidden;
+}
+
+.skew-tab {
+  position: relative;
+  padding: 5px 15px;
+  background: rgba(255, 255, 255, 0.11);
+  color: rgba(255, 255, 255, 0.88);
+  transform: skewX(-11deg);
+  transition: background 120ms var(--e-ui), color 120ms var(--e-ui);
+}
+.skew-tab > span {
+  display: block;
+  transform: skewX(11deg);
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.skew-tab:hover { background: rgba(255, 255, 255, 0.22); color: #FFFFFF; }
+.skew-tab.is-active {
+  background: #FFFFFF;
+  color: #161222;
+}
+
+.settings-body {
+  position: relative;
+  z-index: 2;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* SUB-VIEW A: CONTROL SCHEME SPLIT (IMG_3729.png) */
+.controls-split {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(268px, 26vw, 355px) 1fr;
+  gap: clamp(24px, 3vw, 48px);
+}
+
+.controls-left {
+  display: flex;
+  flex-direction: column;
+  padding-right: clamp(18px, 2vw, 30px);
+  border-right: 1px solid rgba(255, 255, 255, 0.24);
+  min-height: 0;
+}
+
+.set-sec-head {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 18px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  margin-bottom: 10px;
+}
+
+.radio-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.radio-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 46px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--hairline);
+  border-top: 1px solid transparent;
+  font-size: 15.5px;
+  color: rgba(255, 255, 255, 0.90);
+  text-align: left;
+  transition: background 120ms var(--e-ui), color 110ms var(--e-ui);
+}
+.radio-row:hover { background: rgba(255, 255, 255, 0.08); }
+.radio-row.is-focused {
+  background: var(--gta-highlight);
+  border-color: var(--gta-highlight-border);
+  color: var(--ink-dark);
+}
+
+.radio-dot {
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  border: 1.6px solid rgba(255, 255, 255, 0.62);
+  display: grid;
+  place-items: center;
+  flex: 0 0 17px;
+}
+.radio-row.is-focused .radio-dot {
+  border-color: #2C293B;
+}
+.radio-row.is-selected .radio-dot::after {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--rose);
+}
+
+/* Right Open DualSense / Keyboard Diagram */
+.controls-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  padding-bottom: 24px;
+}
+
+.diagram-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 14px;
+}
+
+.diagram-mode-label {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: 0.05em;
+  color: #FFFFFF;
+}
+
+.diagram-stem {
+  width: 1px;
+  height: 28px;
+  background: rgba(255, 255, 255, 0.36);
+  margin-top: 6px;
+}
+
+.diagram-stage {
+  width: 100%;
+  max-width: 820px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: clamp(16px, 2.4vw, 34px);
+}
+
+.callout-col {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.callout-left { align-items: flex-end; text-align: right; }
+.callout-right { align-items: flex-start; text-align: left; }
+
+.callout-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 14.5px;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.92);
+  white-space: nowrap;
+}
+
+.diagram-hardware {
+  width: clamp(210px, 22vw, 290px);
+  display: grid;
+  place-items: center;
+}
+.diagram-hardware svg {
+  width: 100%;
+  height: auto;
+  filter: drop-shadow(0 12px 24px rgba(24, 12, 38, 0.38));
+}
+
+/* SUB-VIEW B: WIDE HAIRLINE SETTINGS LIST (image_3.png) */
+.settings-list-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.settings-rows {
+  width: min(64%, 820px);
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 16px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.38) transparent;
+}
+.settings-rows::-webkit-scrollbar { width: 4px; }
+.settings-rows::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.38);
+  border-radius: 2px;
+}
+
+.settings-group-head {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 19px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #FFFFFF;
+  margin: 22px 0 8px 4px;
+}
+.settings-group-head:first-child { margin-top: 2px; }
+
+.set-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  height: 50px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--hairline);
+  border-top: 1px solid transparent;
+  border-left: 1px solid transparent;
+  border-right: 1px solid transparent;
+  font-size: 16px;
+  color: rgba(255, 255, 255, 0.90);
+  cursor: pointer;
+  transition: background 120ms var(--e-ui), color 110ms var(--e-ui), border-color 120ms var(--e-ui);
+}
+
+.set-row.is-active {
+  background: var(--gta-highlight);
+  border-color: var(--gta-highlight-border);
+  color: var(--ink-dark);
+}
+
+.set-label {
+  font-weight: 400;
+  white-space: nowrap;
+}
+.set-row.is-active .set-label { font-weight: 500; }
+
+.set-picker-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 15.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.set-val {
+  color: rgba(255, 255, 255, 0.92);
+}
+.set-row.is-active .set-val { color: var(--ink-dark); }
+
+.set-frac {
+  color: rgba(255, 255, 255, 0.56);
+  font-variant-numeric: tabular-nums;
+  min-width: 40px;
+  text-align: center;
+}
+.set-row.is-active .set-frac { color: rgba(22, 25, 36, 0.62); }
+
+.chev-btn {
+  width: 20px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  line-height: 1;
+  color: rgba(255, 255, 255, 0.72);
+}
+.set-row.is-active .chev-btn { color: #2A2E3D; }
+
+/* Crisp GTA 6 Pill Toggle (exact image_3.png Speaker Names toggle) */
+.gta-pill {
+  position: relative;
+  width: 42px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(255, 255, 255, 0.64);
+  background: rgba(20, 16, 30, 0.28);
+  transition: background 140ms var(--e-ui), border-color 140ms var(--e-ui);
+  flex: 0 0 42px;
+}
+.set-row.is-active .gta-pill {
+  border-color: rgba(22, 25, 36, 0.72);
+  background: rgba(22, 25, 36, 0.14);
+}
+.gta-pill::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  transition: transform 140ms var(--e-ui), background 140ms var(--e-ui);
+}
+.gta-pill.is-on {
+  background: rgba(255, 211, 110, 0.42);
+  border-color: #F7F2EA;
+}
+.set-row.is-active .gta-pill.is-on {
+  background: #0B1E2D;
+  border-color: #0B1E2D;
+}
+.gta-pill.is-on::after {
+  transform: translateX(20px);
+}
+
+.settings-list-footer {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  padding-top: 14px;
+  padding-right: clamp(220px, 24vw, 310px);
+}
+
+.settings-counter {
+  margin-top: auto;
+  padding-top: 14px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.56);
+  font-variant-numeric: tabular-nums;
+}
+
+.subtitle-preview {
+  font-family: var(--font-ui);
+  font-size: 15px;
+  line-height: 1.35;
+  color: #FFFFFF;
+  text-shadow: 0 1px 3px #000, 0 0 8px rgba(0, 0, 0, 0.78);
+  padding: 4px 10px;
+  max-width: 420px;
+  transition: font-size 140ms var(--e-ui), background 140ms var(--e-ui);
+}
+.subtitle-preview.sub-med { font-size: 17px; }
+.subtitle-preview.sub-lg { font-size: 19px; }
+.subtitle-preview.sub-bg-soft { background: rgba(14, 15, 24, 0.54); }
+.subtitle-preview.sub-bg-solid { background: rgba(12, 13, 20, 0.88); }
+.sub-speaker {
+  color: var(--rose);
+  font-weight: 600;
+  margin-right: 6px;
+}
+
+/* ============================================================================
+   SCREEN 4: LIVE IN-GAME HUD & TRANSLUCENT 3D MINIMAP (image.png + image_4.png)
+   ============================================================================ */
+#screen-hud {
+  pointer-events: none;
+}
+#screen-hud.active { pointer-events: auto; }
+
+/* Top-Left Black-Outlined Vitals */
+.hud-top-left {
+  position: fixed;
+  top: clamp(20px, 3vh, 32px);
+  left: clamp(22px, 2.8vw, 38px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 20;
+}
+
+.vital-row {
+  display: flex;
+  align-items: center;
+}
+
+.vital-icon {
+  position: relative;
+  z-index: 2;
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: #2C2E36;
+  border: 2.5px solid #0B0C10;
+  display: grid;
+  place-items: center;
+  flex: 0 0 34px;
+}
+.vital-icon svg { width: 18px; height: 18px; }
+
+.vital-bar-track {
+  position: relative;
+  width: 112px;
+  height: 15px;
+  margin-left: -6px;
+  background: rgba(24, 26, 34, 0.82);
+  border: 2.5px solid #0B0C10;
+  border-left: none;
+  overflow: hidden;
+}
+
+.vital-bar-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  transition: transform 220ms var(--e-out);
+}
+.fill-health { background: var(--health); }
+.fill-stamina { background: var(--stamina); }
+.fill-focus { background: var(--focus); }
+
+.vital-seg-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2.5px;
+  background: #0B0C10;
+}
+
+.hud-badge-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.hud-circle-badge,
+.hud-mental-badge {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  background: #2C2E36;
+  border: 2.5px solid #0B0C10;
+  display: grid;
+  place-items: center;
+}
+.hud-circle-badge svg,
+.hud-mental-badge svg { width: 20px; height: 20px; }
+
+.hud-cash-inline {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 20px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+  text-shadow: -1.5px -1.5px 0 #0B0C10, 1.5px -1.5px 0 #0B0C10, -1.5px 1.5px 0 #0B0C10, 1.5px 1.5px 0 #0B0C10;
+}
+
+/* Top-Right Wanted Stars + Deep Crimson Police Awareness Intel */
+.hud-top-right {
+  position: fixed;
+  top: clamp(20px, 3vh, 32px);
+  right: clamp(22px, 2.8vw, 38px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+  z-index: 20;
+}
+
+.wanted-stars {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.w-star {
+  width: 28px;
+  height: 28px;
+  transition: transform 180ms var(--e-out);
+}
+.w-star.is-active { transform: scale(1.06); }
+
+.police-intel-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 34px;
+}
+
+.intel-badge {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  background: var(--crimson);
+  border: 2.5px solid #0B0C10;
+  display: grid;
+  place-items: center;
+  transition: opacity 180ms var(--e-out), transform 180ms var(--e-out);
+}
+.intel-badge svg { width: 19px; height: 19px; color: #FFFFFF; }
+.intel-badge.is-off {
+  opacity: 0.16;
+  background: #2A2C34;
+  transform: scale(0.92);
+}
+
+.hud-weapon-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 2px;
+}
+.weapon-sil { width: 58px; height: auto; }
+.hud-ammo {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 20px;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+  text-shadow: -1.5px -1.5px 0 #0B0C10, 1.5px -1.5px 0 #0B0C10, -1.5px 1.5px 0 #0B0C10, 1.5px 1.5px 0 #0B0C10;
+}
+.ammo-res { color: rgba(255, 255, 255, 0.72); font-size: 16px; }
+
+/* Center Reticle & Outlined Hitmarkers */
+.hud-reticle-wrap {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.hud-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 1.5px rgba(10, 12, 18, 0.85);
+}
+
+.hud-hitmarker {
+  position: absolute;
+  inset: 0;
+  width: 48px;
+  height: 48px;
+  opacity: 0;
+  transform: scale(0.76);
+  transition: opacity 90ms var(--e-out), transform 140ms var(--e-out);
+}
+.hud-hitmarker.is-flash {
+  opacity: 1;
+  transform: scale(1);
+}
+
+/* Bottom-Left Translucent Light-Frosted 3D Perspective Minimap (image_4.png bottom) */
+.minimap-shell {
+  position: fixed;
+  left: clamp(22px, 2.8vw, 38px);
+  bottom: clamp(22px, 3vh, 36px);
+  width: 268px;
+  height: 156px;
+  z-index: 22;
+}
+
+.minimap-frame {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 14px;
+  overflow: hidden;
+  background: rgba(196, 202, 214, 0.56);
+  border: 1.5px solid rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+body.low-ui .minimap-frame {
+  background: rgba(196, 202, 214, 0.86);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+#minimap-canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.minimap-dist {
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 17px;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: #FFFFFF;
+  text-shadow: -1.4px -1.4px 0 #10121A, 1.4px -1.4px 0 #10121A, -1.4px 1.4px 0 #10121A, 1.4px 1.4px 0 #10121A;
+}
+
+.minimap-player {
+  position: absolute;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #101219;
+  border: 1.5px solid rgba(255, 255, 255, 0.25);
+  display: grid;
+  place-items: center;
+}
+.minimap-player svg { width: 13px; height: 13px; }
+
+/* Top-rim vivid magenta-pink circular waypoint dot */
+.minimap-pin {
+  position: absolute;
+  top: -7px;
+  left: 44%;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--gps-pink);
+  border: 2.2px solid #101219;
+  z-index: 25;
+}
+
+/* Bottom-left rim black circular N compass badge */
+.minimap-north {
+  position: absolute;
+  left: -8px;
+  bottom: 24px;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  background: #101219;
+  color: #FFFFFF;
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 11px;
+  display: grid;
+  place-items: center;
+  z-index: 25;
+}
+
+/* District Readout Bottom-Right */
+.hud-location {
+  position: fixed;
+  right: clamp(22px, 2.8vw, 38px);
+  bottom: clamp(56px, 7.2vh, 78px);
+  text-align: right;
+  z-index: 20;
+}
+.hud-street {
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.88);
+  text-shadow: 0 1px 4px rgba(8, 10, 18, 0.85);
+}
+.hud-district {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: 0.05em;
+  color: #FFFFFF;
+  text-shadow: 0 2px 6px rgba(8, 10, 18, 0.85);
+}
+
+/* Discreet Interactive HUD Test Strip (bottom-center, zero heavy card) */
+.hud-test-bar {
+  position: fixed;
+  left: 50%;
+  bottom: clamp(18px, 2.6vh, 30px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  z-index: 26;
+}
+
+.hud-chip {
+  padding: 5px 10px;
+  background: rgba(18, 20, 32, 0.66);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(255, 255, 255, 0.88);
+  font-family: var(--font-cond);
+  font-weight: 600;
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  transition: background 120ms var(--e-ui), color 120ms var(--e-ui);
+}
+.hud-chip:hover {
+  background: #FFFFFF;
+  color: #161924;
+}
+
+/* ============================================================================
+   SCREEN 5: PHOTO STUDIO
+   ============================================================================ */
+.photo-meta {
+  position: fixed;
+  left: clamp(24px, 3vw, 44px);
+  bottom: clamp(22px, 3vh, 34px);
+  z-index: 20;
+}
+.photo-title {
+  font-family: var(--font-cond);
+  font-weight: 700;
+  font-size: 26px;
+  letter-spacing: 0.04em;
+  color: #FFFFFF;
+  text-shadow: 0 2px 8px rgba(8, 10, 18, 0.8);
+}
+.photo-loc {
+  font-size: 14px;
+  color: rgba(255, 255, 255, 0.78);
+  text-shadow: 0 1px 5px rgba(8, 10, 18, 0.8);
+}
+
+/* ============================================================================
+   RESPONSIVE 1366x768 CHROMEBOOK & REDUCED MOTION
+   ============================================================================ */
+@media (max-height: 800px) {
+  .home-crest { margin-bottom: 28px; }
+  .home-row { height: 46px; font-size: 16px; }
+  .set-row { height: 44px; font-size: 15px; }
+  .radio-row { height: 41px; font-size: 14.5px; }
+  .callout-col { gap: 9px; }
+  .callout-item { font-size: 13.5px; }
+  .diagram-hardware { width: 224px; }
+  .minimap-shell { width: 244px; height: 142px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
