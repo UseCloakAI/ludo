@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.6.0",
+      "date": "2026-12-13",
+      "title": "Cypress Sound",
+      "notes": [
+        "Explore Cypress Sound, with a waterfront walk, new streets and quieter residential blocks. Shops are spaced farther apart and the map shows street names when zoomed in.",
+        "Nearby exits take priority when you press E, even with a body in the doorway.",
+        "Look for new interior details, animated cash exchanges and bystanders who flinch, raise their hands or kneel.",
+        "Blood trails and pools now vary in shape and direction."
+      ]
+    },
+    {
       "version": "0.5.2",
       "date": "2026-12-12",
       "title": "Level satellite camera",

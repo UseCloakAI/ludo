@@ -23,7 +23,7 @@ export const PALETTES = {
   trim: ["#D6D0C4", "#C8C0B2", "#2D3036"]
 };
 
-const SIGNS = {
+export const SIGNS = {
   hotel: ["HOTEL MARISOL", "THE SANDPIPER", "CASA LUNA", "HOTEL CORALINE", "THE GULF ARMS"],
   shop: ["KEYS LIQUOR", "LAVANDERIA", "PHARMACY", "TACOS EL FARO", "SALT & PEPPER DELI", "PAWN & LOAN", "CHECKS CASHED", "SURF SHOP", "SEABREEZE CAFE", "BODEGA", "HARDWARE", "BARBER", "BAR OPEN", "DONUTS", "SODA COLD 75c"]
 };
@@ -270,6 +270,8 @@ export function shopRow(kit, F, W, D, R, o = {}) {
     edges.add(s.a); edges.add(s.b); cur = s.b - pw / 2 - (s.b >= W ? pw / 2 : 0);
     if (b - a < 3) { gapWall(a, b); continue; }
     const du = (a + b) / 2;
+    if (kit.tenant) s.name = kit.tenant(F, du, s.name);
+    if (!s.name) { gapWall(a,b); continue; }
     storefront(F, B, a, b, du, wall, kick);
     if (s.awn) awning(F, B.awning, a + 0.12, b - 0.12, 3.0, 1.4, 0.55, s.col);
     const sw = Math.min(b - a - 0.7, 4.6);
@@ -296,7 +298,7 @@ export function shopRow(kit, F, W, D, R, o = {}) {
   parapetRing(F, B.plain, W, D, H, P, wall);
   if (escape) ironEscape(F, B.plain, (nb - 0.5) * bw, Array.from({ length: nf }, (_, f) => G + f * 3.5 + 0.02));
   // corner neon blade on walk-ups only (it needs a wall to hang on)
-  if (blade && nf) F.vblade(B.blades, B.plain, kit, blade, 0.3, 0, G + 0.3, Math.min(G + 3.4, yT + 0.2), 0.95, C("#ffffff"));
+  if (blade && nf && doors.some(d => d.kind === (blade === "BAR" ? "bar" : "pawn"))) F.vblade(B.blades, B.plain, kit, blade, 0.3, 0, G + 0.3, Math.min(G + 3.4, yT + 0.2), 0.95, C("#ffffff"));
   clutter(kit, F, R, 0.4, W - 0.4, Math.max(0.4, D * 0.3), D - 0.4, H);
   return { h: H + P, solid: [[0, W, 0, D, H + P]], doors };
 }
@@ -305,7 +307,7 @@ export function apartment(kit, F, W, D, R, o = {}) {
   // NOTE: shared-RNG calls (R) are made in exactly the same order/count as before; new detail uses a local RNG
   const B = kit.B, fl = o.floors || 3 + ((R() * 5) | 0);
   const wall = C(pick(R, PALETTES.stucco), R() * 0.14), rail = C(pick(R, PALETTES.trim));
-  const shop = R() < 0.55, upperB = R() < 0.45 ? B.tenement : B.stucco;
+  const shop = R() < 0.12, upperB = R() < 0.45 ? B.tenement : B.stucco;
   const escape = fl >= 3 && W > 12 && R() < 0.55;
   const names = []; if (shop) for (let u = 0.5; u < W - 3; u += 9) names.push(pick(R, SIGNS.shop));
   const tank = R() < 0.65 && W > 7 && D > 7 ? [R(), R()] : null;
@@ -326,7 +328,13 @@ export function apartment(kit, F, W, D, R, o = {}) {
     const groups = [[0, li], [li + 1, nb]], units = [];
     for (const [g0, g1] of groups) { let k = g0; while (k < g1) { const n = g1 - k === 3 || g1 - k === 1 ? g1 - k : 2; units.push([k, k + n]); k += n; } }
     units.forEach(([k0, k1], i) => {
-      const a = k0 * bw, b = k1 * bw, du = (a + b) / 2, name = names[i % names.length];
+      const a = k0 * bw, b = k1 * bw, du = (a + b) / 2, preferred = names[i % names.length];
+      const name = kit.tenant ? kit.tenant(F,du,preferred) : preferred;
+      if (!name) {
+        facade(F, upperB, a, 0, b, 0, .65, 3.6, wall, bw, .65);
+        band(F, B.plain, a, 0, b, 0, 0, .65, kick);
+        return;
+      }
       storefront(F, B, a + 0.2, b - 0.2, du, wall, kick);
       if (L() < 0.6) awning(F, B.awning, a + 0.3, b - 0.3, 3.0, 1.3, 0.5, C(pick(L, PALETTES.awning)));
       const sw = Math.min(b - a - 0.9, 4.6);

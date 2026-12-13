@@ -36,12 +36,21 @@ export function drawMap(world) {
 
   // Slate-navy landmass + crisp shoreline contour
   poly(map.outline, "#172A3D", "#284A66", 2.5);
+  // Tint the waterfront north of North Shore Drive on the cached basemap.
+  g.save();
+  g.clip();
+  poly([{x:-420,z:-580},{x:420,z:-580},{x:420,z:-369},{x:-420,z:-369}], "#214341");
+  g.restore();
   for (const P of map.parks) poly(P, "#16634D");
+  for (const [a,b] of map.paths || []) {
+    g.beginPath(); g.moveTo(X(a.x),Z(a.z)); g.lineTo(X(b.x),Z(b.z));
+    g.lineWidth=3*S; g.strokeStyle="#b5c395"; g.stroke();
+  }
   for (const P of map.lots) poly(P, "#122334");
 
   // Deterministic building footprints (beneath arterials for clean vector clarity)
   for (const b of map.buildings) {
-    poly(b.pts, b.h > 40 ? "#1F3B54" : "#132C40", b.h > 40 ? "rgba(72,112,148,.35)" : null, 1);
+    poly(b.pts, b.h > 40 ? "#36536b" : "#294154", b.h > 40 ? "rgba(72,112,148,.35)" : null, 1);
   }
   for (const P of map.pools) poly(P, "#1E8BA8");
 
@@ -50,7 +59,7 @@ export function drawMap(world) {
   const local = [], arterial = [];
   for (const r of map.roads) (r.w >= 10 ? arterial : local).push(r);
   for (const [list, casing, fill, extra] of [
-    [local, "#102334", "#1E4159", 3.5],
+    [local, "#102334", "#829eab", 2.5],
     [arterial, "#0E2030", "#B9C0C6", 4.5]
   ]) {
     for (const [col, ex] of [[casing, extra], [fill, 0]]) {
@@ -814,6 +823,36 @@ export class Hud {
     ctx.fillStyle = "#0A2236"; ctx.fillRect(0, 0, w, h);
     ctx.imageSmoothingEnabled = z < 2.5;
     ctx.drawImage(m, X(this.map.x0), Y(this.map.z0), m.width / S * sc, m.height / S * sc);
+
+    // At street scale label the longest visible segment of each road.
+    if (z >= 2.3) {
+      const named = new Map(), used = [];
+      ctx.save();
+      ctx.font = "600 12px sans-serif";
+      ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      for (const road of this.world.map.roads) {
+        if (!road.name) continue;
+        const pts = road.pts;
+        // Centerlines are sampled every 3 m. Span several points to
+        // measure a street name against a readable length of road.
+        const span = Math.min(pts.length-1, Math.ceil(55/sc));
+        for (let j=span; j<pts.length; j+=Math.max(1,span>>1)) {
+          const a=pts[j-span], b=pts[j], dx=X(b.x)-X(a.x), dy=Y(b.z)-Y(a.z);
+          const x=X(a.x)+dx/2, y=Y(a.z)+dy/2, len=Math.hypot(dx,dy);
+          if (x<45 || x>w-45 || y<18 || y>h-18 || len < (named.get(road.name)?.len || 88)) continue;
+          named.set(road.name,{x,y,len,angle:Math.atan2(dx<0?-dy:dy,Math.abs(dx))});
+        }
+      }
+      for (const [name,p] of named) {
+        const width = ctx.measureText(name).width;
+        if (width+12>p.len || used.some(q=>Math.hypot(q.x-p.x,q.y-p.y)<100)) continue;
+        used.push(p);
+        ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.angle);
+        ctx.strokeStyle="#162838"; ctx.lineWidth=3; ctx.strokeText(name,0,0);
+        ctx.fillStyle="#f7f2ea"; ctx.fillText(name,0,0); ctx.restore();
+      }
+      ctx.restore();
+    }
 
     // Crisp Barlow Condensed district labels
     ctx.textAlign = "center"; ctx.textBaseline = "middle";

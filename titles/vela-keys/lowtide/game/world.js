@@ -1,4 +1,4 @@
-/* Vela Keys (~860 m x 720 m): expanded open-world island with real 3D elevation
+/* Vela Keys (~860 m x 896 m): expanded open-world island with real 3D elevation
    (Bellwether +10.5 m coastal bluff, Downtown rise, Central Park knoll), carved
    Marlowe Marina Basin with moored boats, Port Salt cargo freighter, drivable
    Mainland Viaduct Bridge, authored landmarks (Marlowe General Hospital, Vela
@@ -16,8 +16,8 @@ import { flat, bakePS1Canvas } from "./ps1.js?v=dev";
 import { pickHome, homeFront } from "./home.js?v=dev";
 export { lanePoint, linkPath, laneEndPos } from "./city/roads.js?v=dev";
 
-// Expanded island bounds (~860 m x 720 m)
-export const EDGE = { w: -430, e: 430, n: -400, s: 320 };
+// Expanded island bounds (~860 m x 896 m)
+export const EDGE = { w: -430, e: 430, n: -576, s: 320 };
 export const PIER = { x0: 36, x1: 48, z0: promenade(42) - 0.5, z1: 520, y: 0.25 };
 export const SHORE = 352;
 export const SEABED = -4.2, MARINA_BED = -3.6;   // depth of open water off the quays, and in the marina
@@ -72,7 +72,7 @@ export function bridgeDeckY(x, z) {
 // Island outline with carved southeast Marlowe Marina Basin (ocean water fills it live!)
 export function islandOutline() {
   const P = [];
-  const north = (x) => -386 + 10 * Math.sin(x * 0.016 + 1.0) + 6 * Math.sin(x * 0.041);
+  const north = (x) => -386 - ss(-396,-100,x) * ss(423,160,x) * 170 - 68 * ss(170,350,x) + 10 * Math.sin(x * 0.016 + 1.0) + 6 * Math.sin(x * 0.041);
   const east = (z) => 414 + 8 * Math.sin(z * 0.014 + 2.0) + 4 * Math.sin(z * 0.044);
   for (let x = -422; x <= 416; x += 14) P.push({ x, z: north(x) });
   for (let z = north(416) + 12; z < promenade(416) - 2; z += 14) P.push({ x: east(z), z });
@@ -91,7 +91,7 @@ function seeded(a) { return function () { a |= 0; a = a + 0x6D2B79F5 | 0; let t 
 
 /* ---------- districts ---------- */
 export const DISTRICT_NAMES = {
-  port: "Port Salt", tideline: "Tideline", downtown: "Downtown", park: "Palm Square",
+  sound: "Cypress Sound", port: "Port Salt", tideline: "Tideline", downtown: "Downtown", park: "Palm Square",
   centralpark: "Marlowe Central Park", marina: "Marlowe Marina", bridge: "Mainland Viaduct",
   midtown: "Midtown", bellwether: "Bellwether Bluff", beach: "Tideline Beach", pier: "Tideline Pier"
 };
@@ -101,6 +101,7 @@ export function districtOf(x, z) {
   if (x > PIER.x0 && x < PIER.x1 && z > promenade(x)) return "pier";
   if (x > MARINA.x0 - 28 && x < MARINA.x1 + 32 && z > MARINA.z0 - 28 && z < promenade(x) + 18) return "marina";
   if (z > promenade(x)) return "beach";
+  if (z < -369) return "sound";
   if (x < -274) return "port";
   if (x > -246 && x < -152 && z > -325 && z < -182) return "centralpark";
   if (Math.hypot(x - 10, z - 14) < 42) return "park";
@@ -194,8 +195,30 @@ export async function buildWorld(scene, opts = {}) {
   await breathe();
 
   const kit = makeKit(R), B = kit.B;
+  // Allocate actual tenants before drawing signs or creating doors.
+  const tenants = new Map(), counts = new Map();
+  const limits = { store:4, liquor:2, pharmacy:3, hardware:2, pawn:2,
+    checks:1, surf:2, laundry:4, barber:4, bar:5, cafe:12 };
+  kit.tenant = (F, u, preferred) => {
+    const [x,,z] = F.p(u, 0, 0);
+    const options = TY.SIGNS.shop;
+    const start = options.indexOf(preferred);
+    for (let i=0; i<options.length; i++) {
+      const name = options[(start+i)%options.length], kind = TY.SHOP_KIND[name];
+      if ((counts.get(kind) || 0) >= limits[kind]) continue;
+      if (kind === "surf" && z < 175) continue;
+      const key = kind === "liquor" ? "store" : kind;
+      const nearby = tenants.get(key) || [];
+      if (nearby.length >= (key === "store" ? 6 : limits[kind]) ||
+          nearby.some(q => Math.hypot(x-q.x,z-q.z) < (key === "store" ? 145 : 90))) continue;
+      counts.set(kind, (counts.get(kind) || 0) + 1);
+      nearby.push({x,z}); tenants.set(key,nearby);
+      return name;
+    }
+    return null;
+  };
   const map = {
-    outline, roads: roads.edges.map((e) => ({ pts: e.pl.pts, w: e.w, kind: e.kind })),
+    outline, roads: roads.edges.map((e) => ({ pts: e.pl.pts, w: e.w, kind: e.kind, name:e.name })),
     buildings: [], parks: [], lots: [], pools: [], labels: [], landmarks: [],
     bridge: BRIDGE, marina: MARINA
   };
@@ -347,6 +370,13 @@ export async function buildWorld(scene, opts = {}) {
     { x: PARK_RECT.x0, z: PARK_RECT.z0 }, { x: PARK_RECT.x1, z: PARK_RECT.z0 },
     { x: PARK_RECT.x1, z: PARK_RECT.z1 }, { x: PARK_RECT.x0, z: PARK_RECT.z1 }
   ]);
+
+  // Reserve a continuous public strip outside Soundside Drive.
+  const strand = [{x:-85,z:-540},{x:105,z:-540},{x:105,z:-518},{x:-85,z:-518}];
+  occ.poly(strand,1);
+  map.parks.push(strand);
+  map.paths = [[{x:-83,z:-526},{x:103,z:-526}]];
+  for (const x of [-67,22,92]) map.paths.push([{x,z:-526},{x,z:-514}]);
 
   /* ---- district helpers ---- */
   const district = districtOf;
@@ -532,10 +562,15 @@ export async function buildWorld(scene, opts = {}) {
   placeOnStreet("Harbor Road", -240, 72, { t: "chopshop", W: 18, D: 16, set: 1.5 }, "port");
 
   function choose(d, e, R) {
+    if (d === "sound") {
+      if (e.name === "Cypress Avenue" && R() < .26) return { t:"shop", W:14, D:13, floors:2, set:1 };
+      return R() < .78 ? { t:"house", W:17 + R()*6, D:21, set:2 } :
+        { t:"apt", W:22, D:16, floors:2, set:2 };
+    }
     if (d === "tideline") {
       if (!specials.has("motel") && e.name === "Tideline Avenue") return { t: "motel", W: 42, D: 30, set: 0 };
       if (!specials.has("diner") && e.name === "Tideline Avenue" && specials.has("motel")) return { t: "diner", W: 18, D: 9, set: 2 };
-      return R() < 0.62 ? { t: "deco", W: 18 + R() * 10, D: 16 + R() * 8, set: R() * 1.5 } : { t: "shop", W: 9 + R() * 6, D: 12 + R() * 4, set: 0, floors: 1 + ((R() * 2) | 0) };
+      return R() < 0.32 ? { t: "deco", W: 18 + R() * 10, D: 16 + R() * 8, set: R() * 1.5 } : { t: "shop", W: 9 + R() * 6, D: 12 + R() * 4, set: 0, floors: 1 + ((R() * 2) | 0) };
     }
     if (d === "downtown") {
       if (!specials.has("ashby") && e.name === "Ashby Boulevard") return { t: "ashby", W: 34, D: 34, set: 1.5 };
@@ -544,13 +579,13 @@ export async function buildWorld(scene, opts = {}) {
     }
     if (d === "port") {
       if (!specials.has("hall") && e.name === "Harbor Road") return { t: "hall", W: 26, D: 18, set: 2 };
-      return R() < 0.8 ? { t: "ware", W: 26 + R() * 20, D: 20 + R() * 15, set: 3 + R() * 3 } : { t: "shop", W: 10 + R() * 6, D: 12, set: 1, floors: 1 };
+      return R() < 0.94 ? { t: "ware", W: 26 + R() * 20, D: 20 + R() * 15, set: 3 + R() * 3 } : { t: "shop", W: 10 + R() * 6, D: 12, set: 1, floors: 1 };
     }
     if (d === "bellwether") return R() < 0.86 ? { t: "house", W: 14 + R() * 4, D: 20 + R() * 6, set: 0.5 } : { t: "apt", W: 16 + R() * 6, D: 14 + R() * 4, set: 2, floors: 2 + ((R() * 2) | 0) };
-    if (d === "marina") return R() < 0.55 ? { t: "shop", W: 10 + R() * 6, D: 12 + R() * 4, set: 0.5, floors: 1 + ((R() * 2) | 0) } : { t: "deco", W: 16 + R() * 8, D: 14 + R() * 6, set: 1, floors: 2 + ((R() * 2) | 0) };
+    if (d === "marina") return R() < 0.24 ? { t: "shop", W: 10 + R() * 6, D: 12 + R() * 4, set: 0.5, floors: 1 + ((R() * 2) | 0) } : { t: "deco", W: 16 + R() * 8, D: 14 + R() * 6, set: 1, floors: 2 + ((R() * 2) | 0) };
     if (d === "park") return !specials.has("theatre") ? { t: "theatre", W: 22, D: 26, set: 1 } : { t: "shop", W: 10 + R() * 6, D: 14, set: 0, floors: 2 + ((R() * 2) | 0) };
     if (!specials.has("gas") && (e.name === "Salt Street" || e.name === "Causeway Road")) return { t: "gas", W: 30, D: 26, set: 0.5 };
-    return R() < 0.55 ? { t: "shop", W: 9 + R() * 8, D: 12 + R() * 6, set: 0 } : { t: "apt", W: 16 + R() * 10, D: 14 + R() * 6, set: 0.5 };
+    return R() < 0.24 ? { t: "shop", W: 9 + R() * 8, D: 12 + R() * 6, set: 0 } : { t: "apt", W: 16 + R() * 10, D: 14 + R() * 6, set: 0.5 };
   }
 
   const C10 = { x: 10, z: 14 };
@@ -562,6 +597,8 @@ export async function buildWorld(scene, opts = {}) {
       let t = e.s0 + 2;
       while (t < e.s1 - 6) {
         const p0 = at(e.pl, t), d = district(p0.x + p0.nx * s * (e.w / 2 + 8), p0.z + p0.nz * s * (e.w / 2 + 8));
+        // Keep the seaward verge public and leave space between gardens.
+        if (d === "sound" && e.name === "Soundside Drive" && s * p0.nz < 0) break;
         if (d === "beach" || d === "pier" || d === "centralpark") { t += 6; continue; }
         const c = choose(d, e, R); let ok = false;
         for (const k of [1, 0.75, 0.55]) {
@@ -570,7 +607,7 @@ export async function buildWorld(scene, opts = {}) {
           const pc = at(e.pl, t + W / 2), nx = pc.nx * s, nz = pc.nz * s, off = e.w / 2 + SIDEWALK + 0.4 + c.set;
           const F = new Frame(pc.x + nx * off - (-nz) * W / 2, pc.z + nz * off - nx * W / 2, nx, nz);
           if (!sideFree(footprint(F, W, D))) continue;
-          place(F, W, D, c, d); t += W + (d === "downtown" ? 3 : d === "bellwether" ? 1.5 : 0.4 + R() * 2); ok = true; break;
+          place(F, W, D, c, d); t += W + (d === "sound" ? 7 : d === "downtown" ? 3 : d === "bellwether" ? 1.5 : 0.4 + R() * 2); ok = true; break;
         }
         if (!ok) t += 3;
       }
@@ -697,11 +734,11 @@ export async function buildWorld(scene, opts = {}) {
         grid.box(x - 6.1, z + r * 2.6 - 1.22, x + 6.1, z + r * 2.6 + 1.22, ty + h * 2.6, ty - 2);
       }
       occ.poly([{ x: x - 7, z: z - 5 }, { x: x + 7, z: z - 5 }, { x: x + 7, z: z + 5 }, { x: x - 7, z: z + 5 }], 1);
-    } else if ((d === "midtown" || d === "downtown" || d === "tideline") && free(7) && R() < 0.52) {
+    } else if ((d === "midtown" || d === "downtown" || d === "tideline") && free(8) && R() < 0.22) {
       const F = new Frame(x + 8, z - 8, 0, 1, ty);
       lotsToPaint.push({ F, u0: 0, u1: 16, v0: 0, v1: 16, cars: true });
       occ.poly([{ x: x - 8, z: z - 8 }, { x: x + 8, z: z - 8 }, { x: x + 8, z: z + 8 }, { x: x - 8, z: z + 8 }], 1);
-    } else if ((d === "bellwether" || d === "midtown" || d === "park") && free(3) && R() < 0.52) {
+    } else if ((d === "sound" || d === "bellwether" || d === "midtown" || d === "park") && free(3) && R() < 0.52) {
       const tx = x + (R() - 0.5) * 4, tz = z + (R() - 0.5) * 4, ts = Math.min(0.8 + R() * 0.55, (room(tx, tz) - 0.3) / 2.4), ta = R() * 6;
       if (ts >= 0.5) trees.push({ x: tx, z: tz, s: ts, a: ta });
       occ.poly([{ x: x - 2, z: z - 2 }, { x: x + 2, z: z - 2 }, { x: x + 2, z: z + 2 }, { x: x - 2, z: z + 2 }], 1);
@@ -733,6 +770,22 @@ export async function buildWorld(scene, opts = {}) {
 
   /* ---- dense street furniture: lamps, palms, trees, signals, benches, bins, hydrants, bus shelters, stop signs, utility boxes, parked cars ---- */
   const lamps = [], benches = [], bins = [], hydrants = [], poles = [], wires = [], signals = [];
+  // A low promenade with three pavement connections. All furniture shares
+  // the existing park meshes and static collision batches.
+  const pathColor = new THREE.Color("#c9b99d");
+  const path = new Frame(103,-527.5,0,1,0);
+  path.slab(B.concrete,B.concrete,0,186,0,3,-.10,.012,pathColor);
+  for (const x of [-67,22,92]) {
+    const spur = new Frame(x+1.5,-524.5,0,1,0);
+    spur.slab(B.concrete,B.concrete,0,3,0,13,-.1,.01,pathColor);
+  }
+  for (let x=-79;x<=100;x+=18) {
+    lamps.push([x,-528.3,0,1]);
+    benches.push({x,z:-523.6,a:0});
+    grid.obb(x,-523.6,.9,.3,0,.6,-1);
+    palms.push([x+5,-532]);
+    trees.push({x:x+7,z:-520,s:1.12,a:x});
+  }
   for (const e of roads.edges) for (const s of [1, -1]) {
     for (let t = e.s0 + 6 + (s > 0 ? 0 : 13); t < e.s1 - 4; t += 26) {
       const p = at(e.pl, t), o = e.w / 2 + 0.6, x = p.x + p.nx * s * o, z = p.z + p.nz * s * o;
@@ -892,7 +945,7 @@ export async function buildWorld(scene, opts = {}) {
   const groundC = canvas(GW, GH, (g) => {
     const img = g.createImageData(GW, GH), D = img.data;
     const BASE = {
-      port: [110, 108, 100], downtown: [130, 126, 118], midtown: [116, 112, 102],
+      sound: [90, 111, 67], port: [110, 108, 100], downtown: [130, 126, 118], midtown: [116, 112, 102],
       tideline: [142, 134, 114], bellwether: [76, 102, 54], park: [74, 102, 52],
       centralpark: [68, 98, 48], marina: [128, 124, 116], beach: [184, 168, 136], pier: [108, 90, 70]
     };
@@ -1303,7 +1356,7 @@ export async function buildWorld(scene, opts = {}) {
   };
 
   map.labels = [
-    ["Downtown", 10, -215], ["Port Salt", -345, -45], ["Midtown", -105, 80],
+    ["Cypress Sound", 12, -464], ["Downtown", 10, -215], ["Port Salt", -345, -45], ["Midtown", -105, 80],
     ["Palm Square", 10, 14], ["Central Park", -198, -254], ["Tideline", -50, 272],
     ["Bellwether Bluff", 275, -10], ["Marlowe Marina", 268, 254], ["Tideline Pier", 42, 420],
     ["Mainland Bridge", 515, -150]

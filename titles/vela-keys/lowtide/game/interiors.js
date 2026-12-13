@@ -8,6 +8,8 @@
    and 2-officer MKPD breach squads). */
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
+import { points, faces } from "./city/tea.js?v=dev";
+import { startle } from "./reactions.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
 import { shotgunModel } from "./weapons.js?v=dev";
@@ -311,6 +313,9 @@ export class Interiors {
     this.list = this.world.entrances || []; this.inside = null; this.fadeT = 0; this.solid = []; this.group = null; this.heightAt0 = this.world.heightAt;
     this.fadeEl = document.createElement("div"); this.fadeEl.className = "fade"; this.root.appendChild(this.fadeEl);
     this.prompt = document.createElement("div"); this.prompt.className = "prompt doorp"; this.prompt.innerHTML = "<kbd>E</kbd><span></span>"; this.root.appendChild(this.prompt);
+    // These small textures are shared across rooms. Start fetching before
+    // the first fade so doors and floors do not flash black on entry.
+    for (const name of IMG) tex(name);
     this.mats = new Map(); this.people = []; this.fans = []; this.tvs = []; this.watch = null;
     this.shopMenu = null; this.breachCops = [];
     this.home = this.list.find((e) => e.home) || null;
@@ -320,9 +325,21 @@ export class Interiors {
     const m = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, map: map || null, toneMapped: !glow, ...flat() });
     this.mats.set(k, m); return m;
   }
+  exitNear() {
+    const ex = this.inside?.exit, p = this.player.pos;
+    return !!ex && Math.hypot(p.x-ex.x, p.z-ex.z) < 1.5;
+  }
+  preferInteraction(at) {
+    const p = this.player.pos;
+    const nearer = q => q && Math.hypot(p.x-q.x, p.z-q.z) <= Math.hypot(p.x-at.x, p.z-at.z) + .25;
+    if (!this.inside) return nearer(this.near());
+    if (this.exitNear() || nearer(this.counterNear()) || nearer(this.grabNear())) return true;
+    const local = this.life?.near() || this.seatNear();
+    return !!local && nearer({ x:this.inside.ox+local.x, z:this.inside.oz+local.z });
+  }
   near() {
     const P = this.player.pos;
-    if (this.inside) { const ex = this.inside.exit; return Math.hypot(P.x - ex.x, P.z - ex.z) < 1.5 ? { exit: true, x: ex.x, z: ex.z } : null; }
+    if (this.inside) { const ex = this.inside.exit; return this.exitNear() ? { exit: true, x: ex.x, z: ex.z } : null; }
     let best = null, bd = 1.9;
     for (const e of this.list) { const d = Math.hypot(P.x - e.x, P.z - e.z); if (d < bd) { bd = d; best = e; } }
     return best;
@@ -352,7 +369,7 @@ export class Interiors {
 
   /* ---- Shop / Service Menu UI ---- */
   counterNear() {
-    const I = this.inside; if (!I || !SHOP_MENUS[I.kind] || this.shopMenu || I.rob) return null;
+    const I = this.inside; if (!I || !SHOP_MENUS[I.kind] || this.shopMenu || I.rob || I.alarmed) return null;
     const wk = this.people.find((q) => q.worker && !q.dead && !q.incap && !q.armed && !q.surrender);
     if (!wk) return null;
     const P = this.player.pos, wp = wk.h.group.position;
@@ -384,6 +401,26 @@ export class Interiors {
       }).join("") +
       `<div style="margin-top:10px;font:600 11px/1.5 Archivo,Arial;opacity:.75"><kbd>W</kbd> <kbd>S</kbd> Browse &nbsp; <kbd>E</kbd> Buy &nbsp; <kbd>Space</kbd> / <kbd>Esc</kbd> Close</div>`;
   }
+  // A completed purchase is charged exactly once. The prop only illustrates
+  // the transaction and cannot award or deduct cash if the room is unloaded.
+  exchange(receiving = false) {
+    const I = this.inside, wk = this.people.find(p => p.worker && !p.dead && !p.incap);
+    if (!I || !wk || !this.group || this.grab) return;
+    this.closeShop();
+    const wp = wk.h.group.position, P = this.player.pos;
+    const target = P.clone().lerp(wp, .5);
+    // Pass beside the register rather than through its display.
+    if (I.till && Math.abs(target.x-I.till.x)<.36) target.x = I.till.x + .38;
+    target.y = Math.max(1.2,(I.till?.y || 0)+.17);
+    if (!I.notes) {
+      I.notes = new THREE.Mesh(new THREE.BoxGeometry(.155,.019,.074), new THREE.MeshLambertMaterial({color:0x98ae81}));
+      const band = new THREE.Mesh(new THREE.BoxGeometry(.038,.021,.076), new THREE.MeshLambertMaterial({color:0xe8deb4}));
+      I.notes.add(band); this.group.add(I.notes);
+    }
+    I.notes.visible = false;
+    this.grab = { t:0, at:.56, dur:1.16, face:wp.clone(), tgt:()=>target.clone(),
+      exchange:wk, faceTarget:target, receiving, notes:I.notes, fire:()=>this.sfx.cash?.() };
+  }
   buyShopItem(it) {
     if (!it || !this.hud) return;
     if (it.price > 0 && this.hud.cash < it.price) {
@@ -400,7 +437,7 @@ export class Interiors {
       this.hud.addCash(140);
       this.hud.subtitle("Pawned loose goods for $140.");
       if (this.sfx.click) this.sfx.click();
-      this.renderShop(); return;
+      this.exchange(true); return;
     }
     if (it.id === "mask" && this.heist && this.heist.hasMask) { this.hud.subtitle("You've already got a mask."); return; }
     // don't take money for something that would do nothing
@@ -446,7 +483,7 @@ export class Interiors {
       this.styleHair(it.id);
     }
     if (this.sfx.click) this.sfx.click();
-    this.renderShop();
+    if (it.price > 0) this.exchange(); else this.renderShop();
   }
   styleHair(cmd) {
     const h = this.player && this.player.human;
@@ -1075,7 +1112,10 @@ export class Interiors {
     let dy = Math.atan2(Math.sin(want - P.yaw), Math.cos(want - P.yaw)); P.yaw += dy * Math.min(1, dt * 10);
     g.t += dt; if (g.step) g.step(g);
     if (!g.got && g.t >= g.at) { g.got = true; g.fire(); }
-    if (g.t >= g.dur) this.grab = null;
+    if (g.t >= g.dur || (g.exchange && (g.exchange.dead || g.exchange.incap || this.inside?.alarmed))) {
+      if (g.notes) g.notes.visible = false;
+      this.grab = null;
+    }
   }
   poseGrab() {
     const g = this.grab; if (!g) return;
@@ -1083,23 +1123,50 @@ export class Interiors {
     const B = Body.of(model); if (!B || !B.ok) return;
     model.position.copy(P.pos); model.rotation.set(0, P.yaw, 0); model.updateMatrixWorld(true);
     B.reset();
-    const k = ss(0, 0.22, g.t) * (1 - ss(g.dur - 0.3, g.dur, g.t));
+    const k = ss(0, g.exchange ? .44 : .22, g.t) * (1 - ss(g.dur - 0.3, g.dur, g.t));
     let tgt = g.tgt(g); const sh = B.pos("upperarm01_R"), d = tgt.clone().sub(sh), L = d.length(); if (L > 0.68) tgt = sh.clone().addScaledVector(d, 0.68 / L);
     B.lean(0.22 * k, 0.7);
     B.arm("R", tgt, B.armPole("R", 0.7), k);
     B.grip("R", ss(g.at - 0.1, g.at, g.t) * k);
+    if (g.exchange) {
+      const clerk = Body.of(g.exchange.h.group);
+      if (!clerk?.ok) return;
+      const reach = ss(.04,.46,g.t) * (1-ss(.68,1.13,g.t));
+      clerk.lean(.21*reach);
+      clerk.arm("L", g.faceTarget, clerk.armPole("L",.7), reach);
+      clerk.grip("L", reach);
+      const u = ss(.36,.74,g.t);
+      g.notes.position.copy(B.hand("R")).lerp(clerk.hand("L"), g.receiving ? 1-u : u);
+      // Guide the bundle around the screen even when the two hands cannot meet.
+      const arc = 4 * u * (1 - u);
+      g.notes.position.lerp(g.faceTarget, arc);
+      g.notes.position.y += .08 * arc;
+      g.notes.rotation.y = P.yaw;
+      g.notes.visible = g.t > .10 && g.t < 1.02;
+      return;
+    }
     const M = this.rm;
     if (M && g.got && g.t < g.dur - 0.15 && g.wad) { M.wad.visible = true; M.wad.position.copy(B.hand("R")).add(new THREE.Vector3(0, -0.02, 0)); }
     else if (M && g.got) M.wad.visible = false;
   }
 
-  update(dt, input, camera, sim) {
+  update(dt, input, camera, sim, pickup = null) {
     this.camera = camera;
     if (this.fadeT > 0) { this.fadeT -= dt; if (this.fadeT <= 0 && this.then) { const f = this.then; this.then = null; f(); } }
     if (this.inside) this.tickInside(sim ?? dt);   // the room runs on world time (slowed with the weapon wheel / hit-stop)
     if (this.shopMenu) { this.showPrompt(null, camera); return this.shopKeys(input); }
     if (this.watch) { this.showPrompt(null, camera); return this.watchKeys(input); }
     if (this.life && this.life.active) { this.showPrompt(null, camera); return this.life.update(dt, input); }
+    if (this.grab) { this.showPrompt(null, camera); return true; }
+    const busy = this.fadeT > 0 || (this.vehicles && this.vehicles.driving);
+    const n = busy ? null : this.near();
+    // Always prioritize leaving when standing right at the exit door
+    if (n && n.exit) {
+      this.showPrompt(n, camera);
+      if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
+      return false;
+    }
+    if (pickup) { this.showPrompt(null, camera); return false; }
     if (this.life && !(this.fadeT > 0)) {
       const u = this.life.near();
       if (u) {
@@ -1108,14 +1175,6 @@ export class Interiors {
         if (input.hit("KeyE")) { this.life.start(u.does); return true; }
         return false;
       }
-    }
-    const busy = this.fadeT > 0 || (this.vehicles && this.vehicles.driving);
-    const n = busy ? null : this.near();
-    // Always prioritize leaving when standing right at the exit door
-    if (n && n.exit) {
-      this.showPrompt(n, camera);
-      if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
-      return false;
     }
     // the bank job's own prompts (vault, drawers, keycard, cameras, back door, alarm panel)
     if (this.heist && !busy) { const h = this.heist.prompt(input, camera); if (h === true || h === false) return h; }
@@ -1126,7 +1185,6 @@ export class Interiors {
       if (input.hit("KeyE")) { grab.go(); return true; }
       return false;
     }
-    if (this.grab) { this.showPrompt(null, camera); return true; }
     // Shop / service counter prompt
     const shop = busy ? null : this.counterNear();
     if (shop) {
@@ -1268,7 +1326,7 @@ export class Interiors {
       pd.h.group.visible = false; pd.inUse = false; pd.indoors = false; pd.breachCop = false;
       pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.ko = null;
       pd.incap = false; pd.limp = null; pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 }; pd.armHurt = 0; pd.headless = false;
-      pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
+      pd.flinch = pd.shock = pd.fearTime = 0; pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
       pd.pose = null; pd.faceYaw = null; pd.shotgun = false;
       pd.hospitalStaff = false; pd.staffRole = null; pd.pleaT = 0;
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
@@ -1287,6 +1345,13 @@ export class Interiors {
     if (this.heist) this.heist.clearRoom();
   }
 
+  startle(source) {
+    if (!this.inside || !source) return;
+    for (const pd of this.people) {
+      const p = pd.h.group.position;
+      startle(pd, Math.hypot(source.x - p.x, source.z - p.z));
+    }
+  }
   tickInside(dt) {
     const I = this.inside; I.t += dt;
     if (this.camera) this.tickTV(dt, this.camera.position);
@@ -1512,10 +1577,10 @@ export class Interiors {
       }
     }
 
-    if (I.rob || (wk && wk.armed)) alarm = true;
-    if (I.rout) { I.rout.playerPos = P; I.rout.tick(dt, P, alarm); }
+    if (I.rob || (wk && wk.armed) || I.alarmed) alarm = true;
+    if (I.rout) { I.rout.playerPos = P; I.rout.tick(dt, P, alarm); I.rout.react(dt); }
     this.robAfterPose();
-    if (wk && !I.greeted && I.t > 0.9) {
+    if (!alarm && wk && !I.greeted && I.t > 0.9) {
       I.greeted = true;
       const L = GREET[I.kind];
       if (L && this.say) this.say(L[(I.R() * L.length) | 0], wk);
@@ -1876,7 +1941,7 @@ export class Interiors {
         return;
       }
       emitV(a, uv[0]); emitV(b, uv[1]); emitV(c, uv[2]);
-      emitV(a, uv[0]); emitV(c, uv[2]); emitV(e, uv[3]);
+      if (c !== e) { emitV(a, uv[0]); emitV(c, uv[2]); emitV(e, uv[3]); }
     };
 
     const solid = (x0, x1, z0, z1, h = 2) => { this.solid.push(this.world.grid.box(ox + x0, oz + z0, ox + x1, oz + z1, h)); };
@@ -1978,6 +2043,16 @@ export class Interiors {
     if (!woodDoor) box(DX - 0.4, DX + 0.4, 1.0, 1.06, 0.06, 0.12, "#b8b8bc", { tex: "steel", solid: false });
     else box(DX + 0.42, DX + 0.5, 0.96, 1.04, 0.04, 0.1, "#c9a14a", { solid: false });
     // Glowing green EXIT sign above commercial doors
+    // Recessed threshold and woven mat, merged into the existing room layers.
+    if (!conv) {
+      const trim = woodDoor ? "#795035" : "#434b50";
+      const matColor = woodDoor ? "#b38a62" : kind === "hospital" ? "#44837b" : "#586372";
+      const detail = {solid:false,zf:false};
+      box(DX-.78,DX+.78,.004,.012,.14,.24,"#ada799",detail);
+      box(DX-.74,DX+.74,.004,.013,.31,1.14,trim,detail);
+      box(DX-.69,DX+.69,.013,.016,.36,1.09,matColor,detail);
+      for (let i=0;i<8;i++) box(DX-.62,DX+.62,.016,.019,.42+i*.085,.435+i*.085,trim,detail);
+    }
     if (!woodDoor) plaque("f", DX, 0.52, 0.22, 2.42, board(["EXIT"], { bg: "#142218", fg: "#4eff88", big: 12 }), true);
 
     // Front windows
@@ -2017,6 +2092,42 @@ export class Interiors {
     const act = (type, x, z, opt = {}) => { const y = opt.y ?? 0.4; rec.push(["s", [x - 0.02, x + 0.02, y, y + 0.04, z - 0.02, z + 0.02, { type, ...opt }]]); };
     F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand });
     keepDoorClear(rec, spots, w, d, DX);
+    // Build folded leaves on the final pot location, in the existing flat batch.
+    for (const [type, a] of rec) if (type === "b" && a[7]?.planter) {
+      const x = (a[0]+a[1])/2, z = (a[4]+a[5])/2;
+      box(x-.23,x+.23,.36,.44,z-.23,z+.23,"#b76f4e",{solid:false});
+      box(x-.19,x+.19,.44,.45,z-.19,z+.19,"#362822",{solid:false});
+      for (let j=0; j<13; j++) {
+        const angle = j*2.4 + x, r = .39 - j*.023, h = .56 + j*.049;
+        const u = Math.cos(angle), v = Math.sin(angle);
+        const point = (d,y,w) => [x+u*d-v*w, .45+y, z+v*d+u*w];
+        const root = point(.035,0,0), tip = point(r,h,0), fold = point(.62*r,.67*h,0);
+        const leaf = C(["#3c7849","#5a9156","#29604e"][j%3]);
+        for (const side of [-1,1]) {
+          const edge = point(.68*r,.58*h,side*.067);
+          quad(root,edge,tip,fold,leaf,{zf:false,shade:side < 0 ? .76 : 1.1});
+        }
+      }
+    }
+    // Dress the actual post-clearance table, so the service moves with it.
+    const teaTable = rec.find(([type,a]) => type === "b" && a[7]?.tea);
+    if (teaTable) {
+      const [x0,x1,,h,z0,z1] = teaTable[1];
+      const x = (x0+x1)/2, z = (z0+z1)/2;
+      const glaze = C(kind === "cafe" ? "#347d76" : "#e6c590");
+      const vertex = i => [x+points[i*3]/1000,h+.1+points[i*3+1]/1000,z+points[i*3+2]/1000];
+      for (let i=0;i<faces.length;i+=3) {
+        const a = vertex(faces[i]), b = vertex(faces[i+1]), c = vertex(faces[i+2]);
+        const n = new THREE.Vector3().fromArray(b).sub(new THREE.Vector3().fromArray(a))
+          .cross(new THREE.Vector3().fromArray(c).sub(new THREE.Vector3().fromArray(a))).normalize();
+        quad(a,b,c,c,glaze,{zf:false,shade:.82+.27*n.y-.14*n.x});
+      }
+      for (const side of [-1,1]) {
+        const cx = x + side*.235;
+        box(cx-.05,cx+.05,h,h+.09,z-.05,z+.05,"#f8ecd8",{solid:false});
+        box(cx-.038,cx+.038,h+.09,h+.096,z-.038,z+.038,"#613726",{solid:false});
+      }
+    }
     const screens = [], acts = [], walls = [];
     // boxes before loose quads: a quad laid on a box face is detail and must be the one stood off it
     for (const [t, a] of [...rec.filter((r) => r[0] !== "q"), ...rec.filter((r) => r[0] === "q")]) {
@@ -2064,7 +2175,8 @@ export class Interiors {
       if (spot && (spot[0] < 0.4 || spot[0] > w - 0.4 || spot[1] < 0.4 || spot[1] > d - 0.4)) return null;
       const pd = this.npcs && this.npcs.find((q) => !q.inUse && !q.dead); if (!pd) return null;
       pd.inUse = true; pd.indoors = true; pd.worker = worker; pd.spotKey = key; pd.face = spot ? spot[2] ?? Math.PI : 0; this.people.push(pd);
-      const g2 = pd.h.group; if (spot) g2.position.set(ox + spot[0], 0, oz + spot[1]); g2.rotation.y = pd.face; g2.visible = true; pd.hp = 100; pd.mode = null; pd.sitK = 0; pd.surrender = false; pd.armed = false;
+      pd.flinch = pd.shock = pd.fearTime = 0;
+      const g2 = pd.h.group; g2.matrixWorldAutoUpdate = true; g2.position.y = 0; if (spot) g2.position.set(ox + spot[0], 0, oz + spot[1]); g2.rotation.y = pd.face; g2.visible = true; pd.hp = 100; pd.mode = null; pd.sitK = 0; pd.surrender = false; pd.armed = false;
       return pd;
     };
 
@@ -2185,7 +2297,7 @@ function table4(o, x0, x1, z0, z1, h = 0.76, topCol = "#dfd8cc", legCol = "#3a38
   for (const [lx, lz] of [[x0 + 0.04, z0 + 0.04], [x1 - 0.04 - t, z0 + 0.04], [x0 + 0.04, z1 - 0.04 - t], [x1 - 0.04 - t, z1 - 0.04 - t]]) {
     o.box(lx, lx + t, 0, h - 0.05, lz, lz + t, legCol, { solid: false });
   }
-  o.box(x0, x1, h - 0.05, h, z0, z1, topCol, { tex: texTop, solid: true });
+  o.box(x0, x1, h - 0.05, h, z0, z1, topCol, { tex: texTop, solid: true, tea: ["cafe","diner","house","apartment","home"].includes(o.kind) && x1-x0>.72 && z1-z0>.45 });
 }
 // Grounded 4-legged chair
 function chair4(o, x, z, face = 0, col = "#6a4a32", does = "wait") {
@@ -2237,7 +2349,9 @@ function sofa(o, x, z, len, col, back, does = "wait") {
   o.box(x, x + len, 0.3, 0.95, bz0, bz1, c, { tex: "fabric", uvs: 3, shade: 0.9, solid: false });
   for (const ax of [x, x + len - 0.12]) o.box(ax, ax + 0.12, 0.3, 0.62, z, z + 0.85, c, { tex: "fabric", uvs: 3, shade: 0.95, solid: false });
 }
-function plant(o, x, z) { o.box(x - 0.22, x + 0.22, 0, 0.42, z - 0.22, z + 0.22, "#6a4a32"); o.box(x - 0.32, x + 0.32, 0.42, 1.25, z - 0.32, z + 0.32, "#34643c", { solid: false }); o.box(x - 0.2, x + 0.2, 1.25, 1.55, z - 0.2, z + 0.2, "#44784c", { solid: false }); }
+function plant(o, x, z) {
+  o.box(x-.22, x+.22, 0, .42, z-.22, z+.22, "#915339", { planter:true });
+}
 function rug(o, x0, x1, z0, z1, col) { o.quad([x0, 0.012, z0], [x1, 0.012, z0], [x1, 0.012, z1], [x0, 0.012, z1], o.C(col)); }
 function counter(o, x0, x1, z0, z1, top = "#2a2a2e", body = "#6a4a32") {
   o.box(x0 + 0.04, x1 - 0.04, 0, 0.1, z0 + 0.04, z1 - 0.04, "#1e1c1a", { solid: false });

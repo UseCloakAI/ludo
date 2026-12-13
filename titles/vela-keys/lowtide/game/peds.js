@@ -15,6 +15,7 @@
    They are recycled out of sight as the player moves. Animation only runs near
    the camera, and the crowd shrinks if the machine is struggling. */
 import { gait } from "./motion.js?v=dev";
+import { startle, flinch } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
@@ -141,7 +142,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function revive(pd, near) {
     clearPhone(pd);
     resetInjury(pd);
-    pd.dead = false; pd.rag = null; pd.carried = false; pd.stowedIn = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.stare = null; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
+    pd.flinch = 0; pd.dead = false; pd.rag = null; pd.carried = false; pd.stowedIn = null; pd.hp = 100; pd.fear = null; pd.cower = 0; pd.stagger = 0; pd.pause = 0; pd.stare = null; pd.st = null; pd.down = 0; pd.free = null; pd.anger = 0;
     pd.calling = null; pd.hands = 0; pd.gunK = 0; pd.noPoliceCall = false; pd.wokeFromKo = false; pd.helpCallT = 0; pd.helpCd = 0; pd.leaving = 0; pd.defuseTries = 0; pd.mentalCounted = false; pd.mentalDefused = false;
     if (pd.baseSpeed) pd.speed = pd.baseSpeed;
     place(pd, near); pd.h.group.visible = false;
@@ -1000,6 +1001,7 @@ export async function spawnPeds(scene, world, o = {}) {
           pd.mixed = false; if (stepAnim) { gait(pd.act, vs, pd.rW, pd.h.height); pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
           const facing = glance(pd, g, toP.x, toP.z, d, dt);
           poseExtras(pd, g, dt);
+          if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
           // now and then, someone close says something
           if (quiet <= 0 && d < 4.5 && facing > 0.3 && !pd.spoke && R() < dt * 0.6) { pd.spoke = 40; say(lineFor(world.districtAt(x, z)), pd); }
           if (pd.spoke) pd.spoke = Math.max(0, pd.spoke - dt);
@@ -1376,6 +1378,7 @@ export async function spawnPeds(scene, world, o = {}) {
         if (d > r || pd.dead || pd.incap || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
         if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
+        if (kind === "gun") startle(pd, d);
         const fresh = !pd.fear;
         pd.fear = { x, z, t: 9 + R() * 8 }; pd.pause = fresh ? (d > 12 && pd.brave > 0.6 ? 0.8 + R() * 1.6 : d > 6 ? 0.3 + R() * 0.8 : 0.15 + R() * 0.35) : 0;   // a beat to register it (the far and the bold take longer)
         if (fresh && pd.pause > 0.3) pd.stare = { x, z, t: pd.pause };

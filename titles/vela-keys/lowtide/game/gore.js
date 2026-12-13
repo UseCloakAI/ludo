@@ -27,15 +27,37 @@ const CUTS = {
 };
 const PH = 1 / 60;
 
-function splatTex(seed) {
-  const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d");
-  let s = seed; const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < 14; i++) {
-    const r = 2 + R() * (i < 3 ? 9 : 4), a = R() * 6.28, d = i < 3 ? R() * 3 : 4 + R() * 10;
-    g.fillStyle = `rgba(${70 + R() * 30 | 0},${4 + R() * 8 | 0},${6 + R() * 8 | 0},${0.75 + R() * 0.25})`;
-    g.beginPath(); g.arc(16 + Math.cos(a) * d, 16 + Math.sin(a) * d, r, 0, 6.29); g.fill();
+// Paint once at load. A darker rim, translucent edges and satellite
+// droplets stay readable at close range without extra particle draws.
+function splatTex(seed, pool = false) {
+  const c = document.createElement("canvas"); c.width = c.height = 128;
+  const g = c.getContext("2d");
+  let s = seed;
+  const R = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  g.translate(64,64);
+  const fill = g.createRadialGradient(-6,-8,2,0,0,54);
+  fill.addColorStop(0,"#420509"); fill.addColorStop(.65,"#790d11");
+  fill.addColorStop(1,"#3e0508d0");
+  g.fillStyle = fill;
+  g.beginPath();
+  for (let i=0;i<96;i++) {
+    const a = i*Math.PI/48;
+    const r = (pool ? 45 : 22) + 4*Math.sin(3*a) + 4*Math.cos(7*a) + R()*(pool ? 4 : 18);
+    g.lineTo(Math.cos(a)*r,Math.sin(a)*r*.84);
   }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+  g.closePath(); g.fill();
+  for (let i=0;i<(pool ? 22 : 72);i++) {
+    const a = R()*Math.PI*2, d = pool ? 42+R()*16 : 21+R()*37;
+    g.fillStyle = i%3 ? "#71090dda" : "#49060adc";
+    g.beginPath(); g.ellipse(Math.cos(a)*d,Math.sin(a)*d,.7+R()*4,.6+R()*1.4,a,0,Math.PI*2); g.fill();
+  }
+  if (pool) {
+    g.strokeStyle="#d992794f"; g.lineWidth=1.4;
+    for (let i=0;i<5;i++) {
+      g.beginPath(); g.ellipse(-12+i*6,-14+R()*12,12,4,.15,3.4,4.35); g.stroke();
+    }
+  }
+  return new THREE.CanvasTexture(c);
 }
 
 function woundTex(isHead) {
@@ -143,7 +165,8 @@ export class Gore {
     this.maxSplats = 200;
     this.splats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: splatTex(7), transparent: true, depthWrite: false, ...flat(-4) }), this.maxSplats);
     this.splats.count = 0; this.si = 0; this.splats.frustumCulled = false; this.splats.renderOrder = 2; scene.add(this.splats);
-    this.poolMat = new THREE.MeshLambertMaterial({ map: splatTex(31), transparent: true, depthWrite: false, ...flat(-5) });
+    this.poolMat = new THREE.MeshLambertMaterial({ map: splatTex(31, true), transparent: true, depthWrite: false, ...flat(-5) });
+    this.poolGeo = new THREE.PlaneGeometry(2,2).rotateX(-Math.PI/2);
     this.pools = [];
     this.fountains = []; // active arterial neck/limb/waist spurts { pd, bone, t, cd }
     this.smokers = [];   // smoking charred/exploded bodies { pd, t, cd }
@@ -562,7 +585,7 @@ export class Gore {
     this.smokers = this.smokers.filter((s) => s.pd !== pd);
   }
 
-  splat(p, n, size) {
+  splat(p, n, size, flow) {
     const M = this.M; if (M.off || Math.random() > M.splat) return;
     if (M.conf) {   // a scatter of confetti on the wall / the ground
       const m = this._m, q = this._q.setFromUnitVectors(this._z, n.lengthSq() ? n.normalize() : n.set(0, 1, 0));
@@ -572,16 +595,20 @@ export class Gore {
     }
     const maxS = this.maxSplats || 110;
     const m = this._m, q = this._q.setFromUnitVectors(this._z, n.lengthSq() ? n.normalize() : n.set(0, 1, 0));
-    q.multiply(new THREE.Quaternion().setFromAxisAngle(this._z, Math.random() * 6.28));
-    m.compose(p.clone().addScaledVector(n, 0.02), q, new THREE.Vector3(size, size, size));
+    const streak = flow && Math.hypot(flow.x, flow.z) > 1;
+    const angle = streak ? Math.atan2(-flow.z, flow.x) : Math.random() * 6.28;
+    q.multiply(new THREE.Quaternion().setFromAxisAngle(this._z, angle));
+    const width = streak ? .32 : .55 + Math.random() * .45;
+    m.compose(p.clone().addScaledVector(n, .02), q, new THREE.Vector3(size, size * width, size));
     this.splats.setMatrixAt(this.si % maxS, m); this.si++; this.splats.count = Math.min(maxS, this.si); this.splats.instanceMatrix.needsUpdate = true;
   }
 
   pool(at) {
     const M = this.M; if (M.off || M.pool <= 0) return;
-    const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), M.conf ? this.confPoolMat : this.poolMat); mesh.scale.setScalar(0.01); mesh.renderOrder = 2; this.scene.add(mesh);
+    const mesh = new THREE.Mesh(this.poolGeo, M.conf ? this.confPoolMat : this.poolMat); mesh.scale.setScalar(0.01); mesh.renderOrder = 2; this.scene.add(mesh);
+    mesh.rotation.y = Math.random()*Math.PI*2;
     this.pools.push({ mesh, at, t: 0, size: (0.9 + Math.random() * 0.65) * M.pool });
-    if (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); }
+    if (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); }
   }
 
   snapshotNear(x, z, r) {
@@ -591,17 +618,18 @@ export class Gore {
       const e = m.elements, sc = Math.hypot(e[0], e[1], e[2]);
       if (sc > 1e-4 && Math.hypot(p.x - x, p.z - z) < r) splats.push(m.clone());
     }
-    for (const P of this.pools) { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) pools.push({ x: q.x, y: q.y, z: q.z, s: P.size }); }
+    for (const P of this.pools) { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) pools.push({ x: q.x, y: q.y, z: q.z, angle: P.mesh.rotation.y, s: P.size }); }
     return { splats, pools };
   }
 
   restore(snap) {
+    if (this.M.off || this.M.conf) return;
     const maxS = this.maxSplats || 110;
     for (const m of snap.splats) { this.splats.setMatrixAt(this.si % maxS, m); this.si++; }
     this.splats.count = Math.min(maxS, this.si); this.splats.instanceMatrix.needsUpdate = true;
     for (const q of snap.pools) {
-      const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 14).rotateX(-Math.PI / 2), this.poolMat); mesh.position.set(q.x, q.y, q.z); mesh.scale.setScalar(q.s); mesh.renderOrder = 2; this.scene.add(mesh); this.pools.push({ mesh, at: null, t: 99, size: q.s });
-      while (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); o.mesh.geometry.dispose(); }
+      const mesh = new THREE.Mesh(this.poolGeo, this.poolMat); mesh.position.set(q.x, q.y, q.z); mesh.rotation.y = q.angle || 0; mesh.scale.setScalar(q.s); mesh.renderOrder = 2; this.scene.add(mesh); this.pools.push({ mesh, at: null, t: 99, size: q.s });
+      while (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); }
     }
   }
 
@@ -611,7 +639,7 @@ export class Gore {
     for (let i = 0; i < this.confSplats.count; i++) { this.confSplats.getMatrixAt(i, m); p.setFromMatrixPosition(m); if (Math.hypot(p.x - x, p.z - z) < r) this.confSplats.setMatrixAt(i, zero); }
     this.confSplats.instanceMatrix.needsUpdate = true;
     this.splats.instanceMatrix.needsUpdate = true;
-    this.pools = this.pools.filter((P) => { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) { this.scene.remove(P.mesh); P.mesh.geometry.dispose(); return false; } return true; });
+    this.pools = this.pools.filter((P) => { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) { this.scene.remove(P.mesh); return false; } return true; });
     for (const q of this.drops.list) if (Math.hypot(q.p.x - x, q.p.z - z) < r) { q.life = 0; q.p.y = -999; }
     for (let i = 0; i < this.gibs.N; i++) {
       const g = this.gibs.list[i];
@@ -633,7 +661,7 @@ export class Gore {
         else q.v.y -= 9.8 * dt;
         q.p.addScaledVector(q.v, dt);
         const g = this.world.heightAt(q.p.x, q.p.z);
-        if (q.p.y <= g) { if (Math.random() < (q.conf ? 0.12 : 0.22)) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24); q.life = 0; }
+        if (q.p.y <= g) { if (Math.random() < (q.conf ? 0.12 : 0.22)) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24, q.v); q.life = 0; }
         if (q.life <= 0) q.p.y = -999;
         pa.setXYZ(i, q.p.x, q.p.y, q.p.z);
       }
@@ -748,9 +776,12 @@ export class Gore {
 
     // 6. spreading blood pools
     for (const P of this.pools) {
+      if (P.t >= 12.2) continue;
       P.t += dt; const p = P.at && P.at();
+      if (P.t >= 3) P.at = null;
       if (p && P.t < 3.0) P.mesh.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.03, p.z);
-      const k = Math.max(0, Math.min(1, (P.t - 1.2) / 11)); P.mesh.scale.setScalar(0.01 + P.size * Math.sqrt(k));
+      const k = Math.max(0, Math.min(1, (P.t - 1.2) / 11)); const radius = .01 + P.size*Math.sqrt(k);
+      P.mesh.scale.set(radius,1,radius*(.75+.25*k));
     }
   }
 }

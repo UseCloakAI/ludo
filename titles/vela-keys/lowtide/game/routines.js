@@ -11,6 +11,7 @@
 
    Sitting is a real move (body.js): walk up to the seat, turn, sit down with the weight going back over planted
    feet, settle, breathe; stand up leaning into it. Anything violent and they all get up and watch you. */
+import { flinch } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
 
@@ -158,6 +159,9 @@ export class Routines {
     if (p.pd.mode === "sit" || p.pd.mode === "sitdown") this.standUp(p, go); else go();
   }
   standUp(p, then) { const pd = p.pd; pd.mode = "standup"; pd.st = 0; pd.then = then; }
+  react(dt) {
+    for (const { pd } of this.people) flinch(pd, dt);
+  }
   tick(dt, player, alarm) {
     if (alarm && !this.alarm) { this.alarm = true; for (const p of this.people) if (!p.pd.dead && (p.pd.mode === "sit" || p.pd.mode === "sitdown")) this.standUp(p, () => { p.pd.mode = "watch"; }); }
     for (const p of this.people) {
@@ -271,23 +275,40 @@ export class Routines {
     this.anim(pd, dt, 0);
     const B = this.body(pd); if (!B || !B.ok) return;
     B.reset();
+    pd.fearTime = (pd.fearTime || 0) + dt;
+    const age = pd.fearTime;
     const { f, r } = B.dirs(), shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
     if (pd.pose) { g.position.y = 0; g.updateMatrixWorld(true); pd.pose(B, f, r, dt); return; }   // scripted (hold-up) poses from the interior
     if (pd.armed || pd.breachCop) {
       g.position.y = 0;
       B.arm("R", shR.clone().addScaledVector(f, 0.56).add(new THREE.Vector3(0, 0.04, 0)), B.armPole("R", 0.6), 1);
       B.arm("L", shL.clone().addScaledVector(f, 0.42).addScaledVector(r, 0.14).add(new THREE.Vector3(0, -0.02, 0)), B.armPole("L", 0.6), 0.9);
-    } else if (pd.surrender) {
-      g.position.y = 0;
-      // Both hands raised high in surrender
-      B.arm("R", shR.clone().addScaledVector(r, 0.18).addScaledVector(f, 0.12).add(new THREE.Vector3(0, 0.42, 0)), B.armPole("R", 0.9), 1);
-      B.arm("L", shL.clone().addScaledVector(r, -0.18).addScaledVector(f, 0.12).add(new THREE.Vector3(0, 0.42, 0)), B.armPole("L", 0.9), 1);
     } else {
-      // Cower & shield head (ducking low instead of blankly staring!)
-      g.position.y = -0.22;
-      B.lean(0.35, 0.7);
-      B.arm("R", B.pos("head").addScaledVector(r, 0.14).addScaledVector(f, 0.12), B.armPole("R", 0.8), 0.95);
-      B.arm("L", B.pos("head").addScaledVector(r, -0.14).addScaledVector(f, 0.12), B.armPole("L", 0.8), 0.95);
+      // Keep the feet grounded as the hips drop. Customers stagger their
+      // descent, while staff remain high enough to reach the counter.
+      const phase = pd.face || 0;
+      const k = pd.worker ? 0 : ss(.52, 1.62, age - .22*Math.sin(phase));
+      const raised = pd.surrender || pd.worker;
+      const start = ss(0,.32,age), breath = Math.sin(age*5+phase);
+      g.position.y = 0;
+      const root = B.B.root, rest = B.root0;
+      const crouch = raised ? 0 : .13 * start * (1-k);
+      root.position.set(rest.x, rest.y * (1-.47*k) - crouch, rest.z - .09*k);
+      g.updateMatrixWorld(true);
+      B.lean(.08*start + .24*k + .026*breath, .36);
+      for (const side of ["L","R"]) {
+        const sign = side === "R" ? 1 : -1;
+        const ankle = g.position.clone().addScaledVector(r, sign*.15).addScaledVector(f,-.48*k);
+        ankle.y = .095;
+        B.solve("upperleg01_"+side,"lowerleg01_"+side,"foot_"+side,ankle,
+          f.clone().addScaledVector(r,.14*sign),start);
+        B.B["foot_"+side].rotateX(.25*k);
+        const hand = raised
+          ? B.pos("upperarm01_"+side).addScaledVector(r,sign*.19).addScaledVector(UP,.41+.021*breath)
+          : B.pos("head").addScaledVector(r,sign*.14);
+        hand.addScaledVector(f,.12);
+        B.arm(side, hand, B.armPole(side,.8), ss(0,.35,age-(sign+1)*.04));
+      }
     }
   }
 }

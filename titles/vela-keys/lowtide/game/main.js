@@ -245,7 +245,10 @@ export async function start(o) {
   arsenal.onShot = (pos, hit) => {
     stats.shots++;
     shot0(pos, hit);
-    if (interiors && interiors.inside) interiors.reportCrime("shots");
+    if (interiors && interiors.inside) {
+      interiors.startle(pos);
+      interiors.reportCrime("shots");
+    }
     else if (police) police.crime("shots", pos, { weapon: arsenal.weapon ? arsenal.weapon.id : "gun" });
   };
   wrap(vehicles, "explode", () => stats.wrecks++);
@@ -772,13 +775,13 @@ export async function start(o) {
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
     homeGarage.update(dw);
-    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0));
+    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), interiors);
     holdup.update(dw, input);
     const hands = carry.holding || holdup.busy;
     // hold G to talk to someone (now works on indoor patrons & clerks too)
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
     encounters.update(dw, input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !(police && police.wanted));
-    const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw);
+    const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw, carry.offer);
     const down = life.down;
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu || (input.locked && !down && !indoors && customs.update(dt, input));

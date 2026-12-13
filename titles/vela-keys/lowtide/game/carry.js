@@ -65,7 +65,8 @@ export class Carry {
   get B() { return this.arsenal && this.arsenal.B; }
 
   // free: on foot and nothing else has the controls (not driving, talking, in a menu, down)
-  update(dt, input, free) {
+  update(dt, input, free, interiors) {
+    this.offer = null;
     this.tickFlying(dt);
     this.syncStowed();
     this.tickBound(dt);
@@ -121,7 +122,11 @@ export class Carry {
       return true;
     }
     // what's in reach (parts, dead/KO/incap bodies, or a car trunk with stowed contents)
-    const t = this.find();
+    // Don't advertise or consume a pickup when the doorway owns E.
+    const t = interiors?.exitNear() ? null : this.find();
+    if (t && interiors?.preferInteraction(t.at)) {
+      this.offer = null; this.showPrompt(null); return false;
+    }
     this.offer = t; this.showPrompt(t);
     if (t && input.hit("KeyE")) { this.pick(t); return true; }
     return false;

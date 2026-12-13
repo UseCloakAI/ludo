@@ -1,4 +1,4 @@
-/* Vela Keys' streets (expanded ~860 m x 720 m island).
+/* Vela Keys' streets (expanded ~860 m x 896 m island).
    An authored network of named roads that curve with the coast, climb Bellwether
    Bluff, wrap the carved Marina Basin, thread through Midtown alleys, and connect
    directly onto the Mainland Viaduct Bridge.
@@ -161,6 +161,26 @@ function author() {
   road("R4", "E2", 8, "Heron Court", [[326, 56]]);
   road("R4", "MQ2", 8, "Marina Overlook", [[270, 128]]);
 
+  // A connected waterfront loop with three approaches and a quiet inner street.
+  node("NW1", -185, -475);
+  node("NW2", 5, -510);
+  node("NW3", 208, -481);
+  node("NW4", 324, -439);
+  node("CW1", -165, -419);
+  node("CW2", 8, -433);
+  node("CW3", 184, -418);
+  road("N1", "CW1", 8, "Juniper Lane");
+  road("CW1", "NW1", 8, "Juniper Lane");
+  road("N2", "CW2", 10, "Cypress Avenue");
+  road("CW2", "NW2", 10, "Cypress Avenue");
+  road("N3", "CW3", 8, "Egret Road");
+  road("CW3", "NW3", 8, "Egret Road");
+  road("CW1", "CW2", 7, "Lantern Street", [[-84,-415]]);
+  road("CW2", "CW3", 7, "Lantern Street", [[105,-435]]);
+  road("NW1", "NW2", 9, "Soundside Drive", [[-108,-502]]);
+  road("NW2", "NW3", 9, "Soundside Drive", [[115,-507]]);
+  road("NW3", "NW4", 9, "Soundside Drive", [[272,-469]]);
+  road("NW4", "NE", 9, "Soundside Drive", [[347,-388]]);
   return { N, E };
 }
 

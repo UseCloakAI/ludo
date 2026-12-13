@@ -236,3 +236,62 @@ test("fast travel lands once, restores the camera and stops the audio at 30 and 
     assert.ok(travel.cooldown > 0);
   }
 });
+
+import { districtOf, islandOutline } from "../lowtide/game/world.js?v=dev";
+import { Mask, buildRoads, inPoly } from "../lowtide/game/city/roads.js?v=dev";
+import { Interiors } from "../lowtide/game/interiors.js?v=dev";
+import { Carry } from "../lowtide/game/carry.js?v=dev";
+import { startle, flinch } from "../lowtide/game/reactions.js?v=dev";
+
+test("Cypress Sound has connected streets on dry land", () => {
+  const outline = islandOutline();
+  const { edges, nodes } = buildRoads(new Mask(-450, -596, 450, 336));
+  assert.equal(districtOf(0, -460), "sound");
+  const north = nodes.filter(n => n.z < -380);
+  assert.ok(north.length >= 7);
+  for (const n of north) assert.ok(n.deg >= 2);
+  for (const e of edges) for (const p of e.pl.pts) {
+    if (p.z < -380) assert.ok(inPoly(p.x, p.z, outline), e.name);
+  }
+});
+
+test("a body at an interior exit cannot consume E or obscure the exit prompt", () => {
+  const player = { pos: new Vector3(0, 0, 1) };
+  const noop = () => {};
+  const room = Object.assign(Object.create(Interiors.prototype), {
+    player, inside: { exit: { x: 0, z: 0 } }, tickInside: noop, showPrompt: noop,
+    cut: callback => callback(), leave() { this.inside = null; }
+  });
+  const carry = Object.assign(Object.create(Carry.prototype), {
+    player, tickFlying: noop, syncStowed: noop, tickBound: noop, showPrompt: noop,
+    find: () => ({ kind: "body", at: player.pos }), pick: () => assert.fail("picked up body")
+  });
+  let presses = 1;
+  const input = { hit: key => key === "KeyE" && presses-- === 1 };
+  carry.update(.016, input, true, room);
+  assert.equal(carry.offer, null);
+  assert.equal(room.update(.016, input, null, .016, carry.offer), true);
+  assert.equal(room.inside, null);
+});
+
+test("outside exit range a closer pickup wins over a distant counter", () => {
+  const room = Object.assign(Object.create(Interiors.prototype), {
+    player: { pos: new Vector3() }, inside: { exit: { x: 3, z: 0 } },
+    counterNear: () => ({ x: 1.8, z: 0 }), seatNear: () => null, grabNear: () => null
+  });
+  assert.equal(room.preferInteraction({ x: .3, z: 0 }), false);
+  assert.equal(room.preferInteraction({ x: 2, z: 0 }), true);
+});
+
+test("startle respects distance, recovery, and skipped animation frames", () => {
+  const pd = { h: { group: { visible: true } } };
+  startle(pd, 25);
+  assert.equal(pd.flinch, undefined);
+  startle(pd, 2);
+  assert.ok(pd.shock > .9);
+  flinch(pd, .1, false);
+  startle(pd, 2);
+  assert.ok(pd.flinch < .5);
+  flinch(pd, 1, false);
+  assert.equal(pd.flinch, 0);
+});
