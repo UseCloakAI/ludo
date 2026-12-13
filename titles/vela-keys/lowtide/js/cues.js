@@ -3,6 +3,8 @@
 (function () {
   "use strict";
   var C = {
+    // Film only. The original live slate and WebAudio fallback start at zero.
+    keys: 138 / 30,
     // Cloak Studios: a cold open in the dark
     tone: 0.05,       // room tone in the black
     rise: 0.30,       // the suck-in starts

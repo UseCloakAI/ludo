@@ -508,3 +508,20 @@ test("a lamp follows its mount, goes dark, then comes loose only once",()=>{
   assert.ok(!d.hit(p,n,18).parts.some(part=>part.tag==="head0"));
   fleet.drop(car);
 });
+
+import { BRANDS as islandBrands, brandForSign } from "../lowtide/game/city/brands.js?v=dev";
+import { SIGNS, SHOP_KIND } from "../lowtide/game/city/types.js?v=dev";
+import { sign, svg } from "./ident/ink.mjs";
+
+test("the studio film, storefronts and exported trade signs share the island brands",()=>{
+  assert.equal(brandForSign.size,Object.keys(islandBrands).length);
+  for (const [key,b] of Object.entries(islandBrands)) {
+    assert.equal(brandForSign.get(b.lines.join(" ")),b);
+    if (key!=="sawgrass") {
+      assert.ok(SIGNS.shop.includes(b.sign));
+      assert.equal(SHOP_KIND[b.sign],b.kind);
+    }
+    const art=readFileSync(new URL("./ident/signs/"+key+".svg",import.meta.url),"utf8");
+    assert.equal(art,svg(sign(key),"-168 -64 336 128"));
+  }
+});

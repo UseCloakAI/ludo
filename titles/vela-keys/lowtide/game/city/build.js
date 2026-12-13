@@ -3,6 +3,7 @@
    baked ground-contact AO, plus a Frame builder laying walls, rounded deco corners, roofs,
    foundation skirts for hills, fire escapes, awnings, 3D framed signs, and true vertical
    neon blade signs. All merged per material & chunked for 60fps browser rendering. */
+import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
 import { bakePS1Canvas } from "../ps1.js?v=dev";
 
@@ -317,11 +318,11 @@ const SIGN_TEXT = [
   ["SEAGRAPE", "MOTOR INN"], ["HOTEL", "MARISOL"], ["THE", "SANDPIPER"], ["CASA", "LUNA"],
   ["HOTEL", "CORALINE"], ["THE GULF", "ARMS"], ["NITE OWL", "DINER"], ["KEYS", "LIQUOR"],
   ["LAVANDERIA", ""], ["PHARMACY", ""], ["TACOS", "EL FARO"], ["SALT & PEPPER", "DELI"],
-  ["PAWN", "& LOAN"], ["CHECKS", "CASHED"], ["SURF", "SHOP"], ["SEABREEZE", "CAFE"],
+  ["PAWN", "& LOAN"], ["CHECKS", "CASHED"], BRANDS.brinebird.lines, ["SEABREEZE", "CAFE"],
   ["LONGSHORE", "HALL"], ["ASHBY", "TIDEWATER"], ["KEYS", "FEDERAL"], ["PALM SQUARE", "THEATRE"],
   ["RUELAS BAIT", "& ICE"], ["BODEGA", ""], ["HARDWARE", ""], ["BARBER", ""],
-  ["PORT SALT COMMONS", "LIVE WHERE THE CITY BEGAN"], ["SODA", "COLD 75c"], ["GAS", "OPEN 24"], ["MOTEL", "VACANCY"],
-  ["BAR", "OPEN"], ["CHURCH", "OF ST. JUDE"], ["PIER 9", ""], ["DONUTS", ""],
+  ["PORT SALT COMMONS", "LIVE WHERE THE CITY BEGAN"], BRANDS.sunspoke.lines, BRANDS.sawgrass.lines, ["MOTEL", "VACANCY"],
+  ["BAR", "OPEN"], ["CHURCH", "OF ST. JUDE"], ["PIER 9", ""], BRANDS.moonwake.lines,
   ["MARLOWE GENERAL", "EMERGENCY"], ["VELA KEYS", "POLICE DEPT"], ["KEYS GUN", "& TACKLE"], ["CLUB", "VELVET"],
   ["SALT LINE", "CUSTOMS"], ["MARLOWE", "MARINA"], ["BRIDGE CLOSED", "DETOUR"], ["MAINLAND", "VIADUCT"]
 ];
@@ -337,6 +338,12 @@ function signAtlas(R) {
       const x = (k % 4) * cw, y = ((k / 4) | 0) * ch;
       const forceNeon = k < 7 || k === 27 || k === 28 || k === 32 || k === 33 || k === 34 || k === 35 || k === 36;
       const neon = forceNeon || R() < 0.25;
+      const brand=brandForSign.get(a+" "+b);
+      if (brand) {
+        paintSign(g,brand,x,y);
+        if (neon || brand===BRANDS.moonwake) glows.push([k,brand.ink,a,b,brand]);
+        return;
+      }
       let [bg, fg] = neon ? PAL[5 + (k % 2)] : PAL[k % 5];
       if (k === 32) { bg = "#e8ecee"; fg = "#c62828"; }
       else if (k === 33) { bg = "#14243e"; fg = "#72b4ff"; }
@@ -355,8 +362,9 @@ function signAtlas(R) {
   });
   const glow = canvas(W, H, (g) => {
     g.fillStyle = "#000"; g.fillRect(0, 0, W, H);
-    for (const [k, fg, a, b] of glows) {
+    for (const [k, fg, a, b, brand] of glows) {
       const x = (k % 4) * cw, y = ((k / 4) | 0) * ch; g.fillStyle = fg; g.textAlign = "center"; g.textBaseline = "middle";
+      if (brand) { paintSign(g,brand,x,y,true); continue; }
       g.font = `bold ${b ? 13 : 17}px Arial Narrow, Arial, sans-serif`; g.fillText(a, x + cw / 2, y + (b ? 11 : 16), cw - 8);
       if (b) { g.font = "bold 9px Arial, sans-serif"; g.fillText(b, x + cw / 2, y + 24, cw - 8); }
     }

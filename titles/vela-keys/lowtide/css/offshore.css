@@ -58,6 +58,7 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 
 /* ── the film ─────────────────────────── */
 #film{background:#000}
+#film.on ~ #ludo-move,#studio.on ~ #ludo-move{display:none}
 #film video,#bgv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #bgv{display:none;transform-origin:50% 57%}
 #title.filmed #bgv{display:block}

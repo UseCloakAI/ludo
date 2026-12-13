@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.9.0",
+      "date": "2026-12-13",
+      "title": "Night Run",
+      "notes": [
+        "A ten-second opening follows a Manta GT down Tideline Avenue into the Cloak Studios logo. Shorter cuts rotate on repeat visits. Press Space, Enter or Escape to skip it.",
+        "Look for Brinebird Surf Shop, Sawgrass Gas, Sunspoke Orange Soda and Moonwake Donuts around Vela Keys."
+      ]
+    },
+    {
       "version": "0.8.0",
       "date": "2026-12-13",
       "title": "Crumple Zones",

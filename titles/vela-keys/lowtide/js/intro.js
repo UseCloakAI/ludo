@@ -1,7 +1,7 @@
 /* Offshore intro: Cloak Studios cold open, title, menus.
    Live, the slate and the opening ocean play as a pre-rendered film with a
    baked soundtrack (cheap on any device); the logo, menus and UI stay live.
-   The same choreography below renders that film: ?render=intro|ocean puts
+   tools/ident prepends the island film to this slate. ?render=intro|ocean puts
    the page on a virtual clock that tools/render-intro.js steps frame by frame.
    Every visual beat sits on the cue sheet (cues.js). */
 (function () {
@@ -227,14 +227,14 @@
 
 
   /* ---- the film: pre-rendered slate + opening ocean, baked soundtrack ---- */
-  var V = { film: $("#film"), intro: $("#introVid"), bg: $("#bgv") }, FILM = { T: 0, armed: false, ok: false };
+  var V = { film: $("#film"), intro: $("#introVid"), bg: $("#bgv") }, FILM = { T: 0, armed: false, ok: false, lastSeek: -1 };
   var MEDIA = "media/";   // desktop only: one 1920x1080 film
   var ready = Promise.resolve(false);
   function prepMedia() {
-    V.intro.src = MEDIA + "intro.mp4"; V.bg.src = MEDIA + "ocean.mp4";
+    V.intro.src = MEDIA + "intro.mp4?v=dev"; V.bg.src = MEDIA + "ocean.mp4";
     V.intro.load(); V.bg.load();
     try { LT.init(); } catch (e) { console.warn("Offshore: audio", e); }   // created suspended; resumed by the key press
-    var aud = LT.ctx ? LT.loadBaked({ intro: MEDIA + "intro.flac", loop: MEDIA + "theme.mp3?v=dev" }) : Promise.resolve();
+    var aud = LT.ctx ? LT.loadBaked({ intro: MEDIA + "intro.flac?v=dev", loop: MEDIA + "theme.mp3?v=dev" }) : Promise.resolve();
     // the loading screen's song, stinger, pause music, and art: fetched behind the intro, never holding it up
     aud.then(function () { preloadSlides(); return LT.loadBaked({ song: MEDIA + "loading.mp3?v=dev" }); })
       .then(function () { if (LT.song.wanted) LT.song.play(1); }).catch(function (e) { console.warn("Offshore: loading song", e); })
@@ -276,14 +276,24 @@
   function playFilm() {
     state = "intro"; show("film");
     var v = V.intro, started = false;
-    try { v.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    // Alternate entry points use the same encode and synchronized soundtrack.
+    // A server without byte ranges can always play the full cut.
+    try {
+      var starts = [0, C.keys + 0.8, 116 / 30];
+      var index = Number(localStorage.getItem("vela.pursuit.entry")) || 0;
+      var start = starts[index] || 0;
+      if (start && v.seekable.length && v.seekable.start(0) <= start && v.seekable.end(0) >= start) {
+        v.currentTime = start;
+      }
+      localStorage.setItem("vela.pursuit.entry", String((index + 1) % starts.length));
+    } catch (e) { /* private browsing or sequential media */ }
     // ChromeOS hardware decode rejects H.264 above level 4.1 and never fires "playing",
     // which used to leave this black frame up forever.
     var giveUp = setTimeout(function () { if (started) return; started = true; beginLive(); }, 8000);
     v.addEventListener("playing", function go() {
       v.removeEventListener("playing", go);
       clearTimeout(giveUp);
-      if (started) return;
+      if (started || state !== "intro") return;
       started = true;
       if (!LT.ctx) return beginLive();
       var n = LT.ctx.currentTime, L = lat();
@@ -298,10 +308,27 @@
   function filmTick() {
     if (state !== "intro" || !LT.ctx) return;
     var v = V.intro, want = LT.ctx.currentTime - lat() - FILM.T;
-    if (!FILM.armed && want >= C.hit - 0.3) { FILM.armed = true; LT.startTitle(FILM.T + C.hit + lat()); }
-    if (want >= C.hit - 0.008 || v.ended) return toTitleFromFilm();
+    var drop = C.keys + C.hit;
+    if (!FILM.armed && (want >= drop - 0.3 || v.ended)) {
+      FILM.armed = true;
+      LT.startTitle(v.ended ? undefined : FILM.T + drop + lat());
+    }
+    if (want >= drop - 0.008 || v.ended) return toTitleFromFilm();
     var d = want - v.currentTime;
-    if (Math.abs(d) > 0.12) v.currentTime = want; else v.playbackRate = 1 + Math.max(-0.05, Math.min(0.05, d));
+    // Some local hosts serve only sequential video. Seeking outside the
+    // available range sends Chrome back to frame zero. Let the decoder
+    // catch up between corrections, especially during a slow first paint.
+    if (!v.seeking && v.readyState >= 2) {
+      var range = v.seekable;
+      if (Math.abs(d) > 0.22 && want - FILM.lastSeek > 0.75 && range.length &&
+          range.start(0) <= want && want <= range.end(0)) {
+        FILM.lastSeek = want;
+        v.currentTime = want;
+      } else {
+        var rate = 1 + Math.max(-0.09, Math.min(0.09, d));
+        if (Math.abs(rate - v.playbackRate) > 0.01) v.playbackRate = rate;
+      }
+    }
     requestAnimationFrame(filmTick);
   }
   // the drop: the cut to the live title is hidden under a short dip from dark and a camera punch (no white flash)
@@ -1046,6 +1073,14 @@
     var k = e.key;
     if (state !== "gate" && !document.fullscreenElement && !fullscreen.tried) { fullscreen.tried = true; fullscreen(); }
     if (state === "gate") { if (!e.repeat) begin(); return; }
+    if (state === "intro" && el.film.classList.contains("on") && !V.intro.paused &&
+        !e.repeat && (k === "Escape" || k === " " || k === "Enter")) {
+      e.preventDefault();
+      LT.cutIntro();
+      if (!FILM.armed) LT.startTitle();
+      toTitleFromFilm();
+      return;
+    }
     if (state === "title") { if (k === "Enter" || k === " ") openMenu(); return; }
     if (state === "menu") {
       if (k === "ArrowDown" || k === "s" || k === "S") { e.preventDefault(); setSel(sel + 1); }

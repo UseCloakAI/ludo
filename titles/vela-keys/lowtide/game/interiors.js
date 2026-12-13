@@ -1,3 +1,4 @@
+import { BRANDS } from "./city/brands.js?v=dev";
 /* Interiors (Overhauled): 20+ distinct venues + 6 new authored landmarks
    (Keys Gun & Tackle, Club Velvet, Vela Keys PD, Marlowe General ER, Salt Line
    Chop Shop, Ruelas Bait & Ice), subdivided per-vertex multi-color baked light
@@ -95,7 +96,7 @@ const SHOP_MENUS = {
     ]
   },
   surf: {
-    title: "SURF SHOP",
+    title: BRANDS.brinebird.sign,
     items: [
       { id: "mask", label: "Neoprene Face Mask (goes on by itself when you're up to no good)", price: 55 },
       { id: "heal_18", label: "Coconut Water (+18 HP)", price: 6 }
@@ -131,7 +132,7 @@ const SHOP_MENUS = {
   baitshop: {
     title: "RUELAS BAIT & ICE",
     items: [
-      { id: "heal_18", label: "Iced Soda (+18 HP)", price: 8 },
+      { id: "heal_18", label: BRANDS.sunspoke.label+" (+18 HP)", price: 8 },
       { id: "heal_40", label: "Smoked Fish Melt (+40 HP)", price: 18 },
       { id: "ammo_shotgun", label: "Marine Flare / 12G Shells (+12)", price: 55 }
     ]
@@ -2406,7 +2407,7 @@ function serviceCounter(o, x0, x1, top, body, pay = true) {
    stripe, drop ceiling with 2x4 troffers, reach-in coolers, stocked gondolas with end caps and
    price channels, a coffee + roller-grill bar, a chip wall, and a checkout with a real POS, a
    cash drawer (its own mesh, so it can slide open), a tobacco power wall, lotto and impulse racks. */
-const BRANDS = ["#c4262c", "#e0b040", "#2f5d8c", "#3f7a4a", "#d9772a", "#8a3b6a", "#56a0c0", "#e8e2d6", "#1a1a1a", "#ff6fa8"];
+const PACKAGE_COLORS = ["#c4262c", "#e0b040", "#2f5d8c", "#3f7a4a", "#d9772a", "#8a3b6a", "#56a0c0", "#e8e2d6", "#1a1a1a", "#ff6fa8"];
 function signQuad(o, x0, x1, y0, y1, z, lines, opt, both = false) {   // sign facing -z (customers); both: a second face reads right from behind
   const map = o.board(lines, opt), k = "board" + Math.random(), uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
   o.quad([x1, y0, z], [x0, y0, z], [x0, y1, z], [x1, y1, z], o.C("#ffffff"), { tex: k, map, glow: true, uv });
@@ -2444,7 +2445,7 @@ function gondolaC(o, x0, x1, z, cats, title) {
       const facing = cat === "can" ? 0.075 : cat === "chips" ? 0.2 : cat === "cereal" ? 0.19 : cat === "jug" ? 0.13 : 0.1;
       let x = x0 + 0.08;
       while (x < x1 - 0.12) {
-        const tint = BRANDS[(R() * BRANDS.length) | 0], n = 2 + ((R() * 4) | 0), dz = deep - 0.06 - R() * 0.08;
+        const tint = PACKAGE_COLORS[(R() * PACKAGE_COLORS.length) | 0], n = 2 + ((R() * 4) | 0), dz = deep - 0.06 - R() * 0.08;
         for (let k = 0; k < n && x + facing < x1 - 0.08; k++, x += facing + 0.012) {
           if (R() < 0.05) continue;   // an empty facing here and there: real shelves are never perfect
           product(o, cat, x, facing, y, sd < 0 ? z - 0.04 - dz : z + 0.04, sd < 0 ? z - 0.04 : z + 0.04 + dz, tint);
@@ -2456,7 +2457,7 @@ function gondolaC(o, x0, x1, z, cats, title) {
 }
 function endCap(o, x0, x1, z0, z1) {   // stacked soda / beer cases on a pallet skirt
   o.box(x0, x1, 0, 0.1, z0, z1, "#6a5a48", { tex: "cs_laminate" });
-  const tint = BRANDS[(o.R() * 6) | 0];
+  const tint = PACKAGE_COLORS[(o.R() * 6) | 0];
   for (let y = 0.1, k = 0; y < 1.0; y += 0.26, k++) {
     const sh = k % 2 ? 0.03 : 0;
     o.box(x0 + 0.03 + sh, x1 - 0.03 - sh, y, y + 0.25, z0 + 0.03, z1 - 0.03, lift(tint, 0.1), { tex: "case", fit: true, solid: k === 0 });
@@ -2474,7 +2475,7 @@ function wallShelf(o, z0, z1, cats) {   // single-sided chip / snack wall on the
     const L = z1 - z0 - 0.1; o.quad([0.603, y - 0.07, z0 + 0.05], [0.603, y - 0.07, z1 - 0.05], [0.603, y, z1 - 0.05], [0.603, y, z0 + 0.05], o.C("#ffffff"), { tex: "price", uv: [[0, 0], [L / 0.45, 0], [L / 0.45, 1], [0, 1]] });
     const cat = cats[(R() * cats.length) | 0], f = cat === "chips" ? 0.2 : cat === "can" ? 0.075 : 0.16;
     for (let z = z0 + 0.1; z < z1 - 0.1 - f;) {
-      const tint = BRANDS[(R() * BRANDS.length) | 0], n = 2 + ((R() * 3) | 0);
+      const tint = PACKAGE_COLORS[(R() * PACKAGE_COLORS.length) | 0], n = 2 + ((R() * 3) | 0);
       for (let k = 0; k < n && z + f < z1 - 0.1; k++, z += f + 0.012) {
         const h = cat === "chips" ? 0.28 : cat === "can" ? 0.12 : 0.22;
         o.box(0.12, 0.5, y, y + h, z, z + f, lift(tint, 0.12), { tex: cat === "candy" ? "pack" : cat, fit: true, solid: false });

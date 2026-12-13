@@ -2,6 +2,7 @@
    proper 3D detail (porch posts, fire escapes, 4-leg water towers, true vertical
    neon blades, hill foundation skirts, walkable Bellwether backyards), and 5
    authored landmark builders (Hospital, Precinct, Club Velvet, Gun Shop, Chop Shop). */
+import { BRANDS, brandForSign } from "./brands.js?v=dev";
 import * as THREE from "three";
 import { suburbHouse } from "./ext_suburb.js?v=dev";
 import * as XP from "./ext_port.js?v=dev";
@@ -25,21 +26,21 @@ export const PALETTES = {
 
 export const SIGNS = {
   hotel: ["HOTEL MARISOL", "THE SANDPIPER", "CASA LUNA", "HOTEL CORALINE", "THE GULF ARMS"],
-  shop: ["KEYS LIQUOR", "LAVANDERIA", "PHARMACY", "TACOS EL FARO", "SALT & PEPPER DELI", "PAWN & LOAN", "CHECKS CASHED", "SURF SHOP", "SEABREEZE CAFE", "BODEGA", "HARDWARE", "BARBER", "BAR OPEN", "DONUTS", "SODA COLD 75c"]
+  shop: ["KEYS LIQUOR", "LAVANDERIA", "PHARMACY", "TACOS EL FARO", "SALT & PEPPER DELI", "PAWN & LOAN", "CHECKS CASHED", BRANDS.brinebird.sign, "SEABREEZE CAFE", "BODEGA", "HARDWARE", "BARBER", "BAR OPEN", BRANDS.moonwake.sign, BRANDS.sunspoke.sign]
 };
 const sign = (kit, name) => Math.max(0, kit.signs.index(name));
 
 export const SHOP_KIND = {
   "KEYS LIQUOR": "liquor", "LAVANDERIA": "laundry", "PHARMACY": "pharmacy",
   "TACOS EL FARO": "cafe", "SALT & PEPPER DELI": "cafe", "PAWN & LOAN": "pawn",
-  "CHECKS CASHED": "checks", "SURF SHOP": "surf", "SEABREEZE CAFE": "cafe",
+  "CHECKS CASHED": "checks", [BRANDS.brinebird.sign]: BRANDS.brinebird.kind, "SEABREEZE CAFE": "cafe",
   "BODEGA": "store", "HARDWARE": "hardware", "BARBER": "barber",
-  "BAR OPEN": "bar", "DONUTS": "cafe", "SODA COLD 75c": "store",
+  "BAR OPEN": "bar", [BRANDS.moonwake.sign]: BRANDS.moonwake.kind, [BRANDS.sunspoke.sign]: BRANDS.sunspoke.kind,
   "KEYS GUN & TACKLE": "gunshop", "CLUB VELVET": "club",
   "SALT LINE CUSTOMS": "garage", "MARLOWE GENERAL EMERGENCY": "hospital",
   "VELA KEYS POLICE DEPT": "precinct", "KEYS FEDERAL": "bank"
 };
-const title = (s) => s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
+const title = (s) => brandForSign.get(s)?.label ?? s.toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase()).replace(" C", " c");
 
 function clutter(kit, F, R, u0, u1, v0, v1, y) {
   const B = kit.B, n = 1 + ((R() * 3) | 0);
@@ -451,7 +452,7 @@ export function gasStation(kit, F, W, D, R, o = {}) {
   for (const [a0, b0, a1, b1] of [[k1, kv, k1, D - 1], [k1, D - 1, k0, D - 1], [k0, D - 1, k0, kv]]) band(F, B.plain, a0, b0, a1, b1, 3.6, 4.4, red);
   F.top(B.roof, k0, k1, kv, D - 1, 4.4, C("#6e6a64"));
   F.box(B.plain, B.plain, k0 - 0.3, k1 + 0.3, kv - 1.0, kv, 4.4, 4.62, white, white, 4, 4, "flr"); F.under(B.plain, k0 - 0.3, k1 + 0.3, kv - 1.0, kv, 4.4, white);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), du - 3.0, du + 3.0, kv - 0.2, 3.7, 4.3, C("#ffffff"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, BRANDS.sawgrass.sign), du - 3.0, du + 3.0, kv - 0.2, 3.7, 4.3, C("#ffffff"));
   F.box(B.plain, B.plain, k0 + 1.0, k0 + 2.6, kv - 0.9, kv, 0, 1.1, C("#e8ecee"), C("#c8ccd0"), 4, 4, "flr");
   F.box(B.plain, B.plain, k1 - 2.4, k1 - 0.8, kv - 1.0, kv, 0, 1.7, C("#3a4a3c"), C("#3a4a3c"), 4, 4, "flr");
   const solid = [[k0, k1, kv, D - 1, 4.62], [k0 + 1.0, k0 + 2.6, kv - 0.9, kv, 1.1], [k1 - 2.4, k1 - 0.8, kv - 1.0, kv, 1.7]], avoid = [];
@@ -484,12 +485,12 @@ export function gasStation(kit, F, W, D, R, o = {}) {
   for (const lu of [0.45, 3.15]) { F.box(B.plain, null, lu, lu + 0.3, 0.6, 0.9, -sk, 4.4, C("#2a2d32"), null, 4, 4); solid.push([lu, lu + 0.3, 0.6, 0.9, 6.3]); }
   F.box(B.plain, B.plain, 0.3, 3.6, 0.55, 0.95, 2.4, 4.4, C("#1e2024"), C("#1e2024"), 4, 4);
   for (const y of [2.65, 3.25, 3.85]) quad(F, B.lamp, 0.6, 0.53, 3.3, 0.53, y, y + 0.35, C("#ffb040"), 0, 1, 0, 1, false);
-  F.sign3D(B.signs, B.plain, kit, sign(kit, "GAS OPEN 24"), 0.3, 3.6, 0.5, 4.5, 6.15, C("#ffffff"));
+  F.sign3D(B.signs, B.plain, kit, sign(kit, BRANDS.sawgrass.sign), 0.3, 3.6, 0.5, 4.5, 6.15, C("#ffffff"));
   F.box(B.plain, B.plain, 0.2, 3.7, 0.5, 0.92, 6.23, 6.4, red, red, 4, 4);
   avoid.push([0.1, 3.8, 0.3, 1.2]);
   return {
     h: 5.45, lot: { u0: 1, u1: W - 1, v0: 1, v1: kv - 1.5, avoid }, solid,
-    doors: [{ u: du, v: kv, kind: "store", name: "Gas Open 24", u0: 2, u1: W - 2, depth: sh - 1, face: "shop", ws: 2 }]
+    doors: [{ u: du, v: kv, kind: "store", name: BRANDS.sawgrass.label, u0: 2, u1: W - 2, depth: sh - 1, face: "shop", ws: 2 }]
   };
 }
 

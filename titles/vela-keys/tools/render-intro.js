@@ -7,12 +7,14 @@
    Picture: the page runs on a virtual clock (?render=intro|ocean) and is
    stepped one frame at a time, so output is frame-exact on any machine,
    however slow. Sound: the same WebAudio engine runs on an
-   OfflineAudioContext. Everything lands in lowtide/media/. */
+   OfflineAudioContext. Intro masters go to ident/slate. Run ident/build.py
+   to add the world sequence and check the splice before shipping. */
 const http = require("http"), fs = require("fs"), path = require("path"), os = require("os");
 const { execFileSync } = require("child_process");
 const { chromium } = require("playwright");
 
 const ROOT = path.join(__dirname, "..", "lowtide"), OUT = path.join(ROOT, "media");
+const SLATE = path.join(__dirname,"ident","slate");
 const arg = (k, d) => (process.argv.find(a => a.startsWith("--" + k + "=")) || "").split("=")[1] || d;
 const FPS = +arg("fps", 30), WORKERS = +arg("workers", 4), ONLY = arg("only", ""), KINDS = arg("kinds", "audio,intro,ocean").split(",");
 const VARIANTS = { land: { w: 1920, h: 1080, crf: 21 } };   // desktop only
@@ -92,7 +94,7 @@ async function bakeAudio(browser, base) {
   for (const what of ["intro", "loop"].filter(w => w === "intro" || KINDS.includes("loop"))) {
     const wav = path.join(os.tmpdir(), `lt-${what}.wav`);
     fs.writeFileSync(wav, Buffer.from(await pcm(what), "base64"));
-    ff(["-i", wav, "-c:a", "flac", "-compression_level", "8", path.join(OUT, `${what}.flac`)]);
+    ff(["-i", wav, "-c:a", "flac", "-compression_level", "8", path.join(what === "intro" ? SLATE : OUT, `${what}.flac`)]);
     console.log(`  audio: ${what}.flac`);
   }
   await p.close();
@@ -112,7 +114,7 @@ async function bakeAudio(browser, base) {
       if (KINDS.includes("intro")) {
       const di = path.join(tmp, name + "-intro");
       await frames(browser, base, "intro", v, di);
-      ff(["-framerate", String(FPS), "-i", path.join(di, "%05d.png"), ...x264, path.join(OUT, "intro.mp4")]);
+      ff(["-framerate", String(FPS), "-i", path.join(di, "%05d.png"), ...x264, path.join(SLATE, "intro.mp4")]);
       }
       if (KINDS.includes("ocean")) {
       // the title background: 12 s rendered, folded into a seamless 10 s loop
