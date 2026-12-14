@@ -1,9 +1,21 @@
+const KEY_BIAS = 1048576;
+const KEY_SPAN = 2097152;
+function cellKey(i, k) {
+  const bi = i + KEY_BIAS, bk = k + KEY_BIAS;
+  return (bi >= 0 && bi < KEY_SPAN && bk >= 0 && bk < KEY_SPAN) ? bi * KEY_SPAN + bk : i + "," + k;
+}
+
 export class CollisionGrid {
-  constructor(cell = 16) { if (!Number.isFinite(cell) || cell <= 0) throw new RangeError("Invalid grid cell size"); this.c = cell; this.m = new Map(); this.all = []; }
+  constructor(cell = 16) {
+    if (!Number.isFinite(cell) || cell <= 0) throw new RangeError("Invalid grid cell size");
+    this.c = cell; this.m = new Map(); this.all = []; this._stamp = 0;
+  }
   _cells(x0, z0, x1, z1, fn) {
     const c = this.c;
-    for (let i = Math.floor(x0 / c); i <= Math.floor(x1 / c); i++)
-      for (let k = Math.floor(z0 / c); k <= Math.floor(z1 / c); k++) fn(i + "," + k);
+    const i0 = Math.floor(x0 / c), i1 = Math.floor(x1 / c);
+    const k0 = Math.floor(z0 / c), k1 = Math.floor(z1 / c);
+    for (let i = i0; i <= i1; i++)
+      for (let k = k0; k <= k1; k++) fn(cellKey(i, k));
   }
   add(o) {
     this.all.push(o);
@@ -25,11 +37,41 @@ export class CollisionGrid {
     this._cells(x0, z0, x1, z1, (k) => { const a = this.m.get(k); if (a) for (const o of a) out.add(o); });
     return out;
   }
+  // Zero-allocation non-reentrant spatial query with single-cell fast path and stamp deduplication.
+  forEachNear(x0, z0, x1, z1, fn) {
+    const c = this.c;
+    const i0 = Math.floor(x0 / c), i1 = Math.floor(x1 / c);
+    const k0 = Math.floor(z0 / c), k1 = Math.floor(z1 / c);
+    if (i0 === i1 && k0 === k1) {
+      const a = this.m.get(cellKey(i0, k0));
+      if (!a) return;
+      for (let idx = 0; idx < a.length; idx++) if (fn(a[idx]) === false) return;
+      return;
+    }
+    let stamp = (this._stamp + 1) | 0;
+    if (stamp === 0) {
+      stamp = 1;
+      for (let idx = 0; idx < this.all.length; idx++) this.all[idx]._qs = 0;
+    }
+    this._stamp = stamp;
+    for (let i = i0; i <= i1; i++) {
+      for (let k = k0; k <= k1; k++) {
+        const a = this.m.get(cellKey(i, k));
+        if (!a) continue;
+        for (let idx = 0; idx < a.length; idx++) {
+          const o = a[idx];
+          if (o._qs === stamp) continue;
+          o._qs = stamp;
+          if (fn(o) === false) return;
+        }
+      }
+    }
+  }
   resolve(p, r, y = 0, tall = 1.8, skip) {
     // Most point contacts fit in one cell. Only deduplicate across cell boundaries.
     const i = Math.floor((p.x - r) / this.c), j = Math.floor((p.z - r) / this.c);
     const candidates = i === Math.floor((p.x + r) / this.c) && j === Math.floor((p.z + r) / this.c)
-      ? this.m.get(i + "," + j) : this.near(p.x - r, p.z - r, p.x + r, p.z + r);
+      ? this.m.get(cellKey(i, j)) : this.near(p.x - r, p.z - r, p.x + r, p.z + r);
     if (!candidates) return;
     for (const o of candidates) {
       if (y > o.h || y + tall < (o.y0 ?? -20) || (skip && skip(o))) continue;

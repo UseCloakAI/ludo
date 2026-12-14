@@ -14,10 +14,12 @@
 import { flinch } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
+import { GridAStar } from "../lge/ai.js?v=dev";
 
 const CELL = 0.25, BODY = 0.3;
 const UP = new THREE.Vector3(0, 1, 0), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
-const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _pi = new THREE.Quaternion(), _a = new THREE.Vector3(), _v = new THREE.Vector3();
+const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _pi = new THREE.Quaternion();
+const _a = new THREE.Vector3(), _v = new THREE.Vector3(), _v2 = new THREE.Vector3(), _v3 = new THREE.Vector3(), _v4 = new THREE.Vector3();
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------------- the floor plan ---------------- */
@@ -35,43 +37,20 @@ export class Nav {
       const j0 = Math.max(0, Math.floor((z0 - BODY) / CELL)), j1 = Math.min(this.nz - 1, Math.floor((z1 + BODY) / CELL));
       for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) g[j * this.nx + i] = 1;
     }
+    this.astar = new GridAStar(this.nx, this.nz, CELL, (i, j) => this.free(i, j), 0, 0);
   }
   cell(x, z) { return [Math.max(0, Math.min(this.nx - 1, Math.floor(x / CELL))), Math.max(0, Math.min(this.nz - 1, Math.floor(z / CELL)))]; }
   free(i, j) { return i >= 0 && j >= 0 && i < this.nx && j < this.nz && !this.g[j * this.nx + i]; }
   // the nearest free cell to a point (a seat's in the furniture; you walk to the floor in front of it)
   near(x, z) {
-    let [ci, cj] = this.cell(x, z); if (this.free(ci, cj)) return [ci, cj];
-    for (let r = 1; r < 12; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di++) if (Math.max(Math.abs(di), Math.abs(dj)) === r && this.free(ci + di, cj + dj)) return [ci + di, cj + dj];
-    return null;
+    const idx = this.astar.nearestFree(x, z, 12);
+    return idx >= 0 ? [idx % this.nx, (idx / this.nx) | 0] : null;
   }
-  // A*, 8 ways, then pulled tight (straight runs wherever the line is clear)
+  // Binary-heap zero-alloc A*, 8 ways, corner-safe, string-pulled tight
   path(x0, z0, x1, z1) {
-    const a = this.near(x0, z0), b = this.near(x1, z1); if (!a || !b) return null;
-    const N = this.nx * this.nz, gs = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
-    const start = a[1] * this.nx + a[0], goal = b[1] * this.nx + b[0], open = [start]; gs[start] = 0;
-    const h = (k) => { const dx = Math.abs(k % this.nx - b[0]), dz = Math.abs(((k / this.nx) | 0) - b[1]); return Math.max(dx, dz) + 0.414 * Math.min(dx, dz); };
-    const f = new Float32Array(N).fill(Infinity); f[start] = h(start);
-    let guard = 0;
-    while (open.length && guard++ < 20000) {
-      let bi = 0; for (let k = 1; k < open.length; k++) if (f[open[k]] < f[open[bi]]) bi = k;
-      const cur = open[bi]; open[bi] = open[open.length - 1]; open.pop();
-      if (cur === goal) break; if (closed[cur]) continue; closed[cur] = 1;
-      const ci = cur % this.nx, cj = (cur / this.nx) | 0;
-      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) {
-        if (!di && !dj) continue; const ni = ci + di, nj = cj + dj; if (!this.free(ni, nj)) continue;
-        if (di && dj && (!this.free(ci + di, cj) || !this.free(ci, cj + dj))) continue;   // no cutting corners
-        const nk = nj * this.nx + ni, ng = gs[cur] + (di && dj ? 1.414 : 1);
-        if (ng < gs[nk]) { gs[nk] = ng; from[nk] = cur; f[nk] = ng + h(nk); open.push(nk); }
-      }
-    }
-    if (from[goal] < 0 && goal !== start) return null;
-    const cells = []; for (let k = goal; k >= 0; k = from[k]) { cells.push(k); if (k === start) break; } cells.reverse();
-    const pts = cells.map((k) => [(k % this.nx + 0.5) * CELL, (((k / this.nx) | 0) + 0.5) * CELL]);
-    const out = [pts[0]]; let i = 0;
-    while (i < pts.length - 1) { let j = pts.length - 1; while (j > i + 1 && !this.clear(pts[i], pts[j])) j--; out.push(pts[j]); i = j; }
-    out.push([x1, z1]); return out;
+    return this.astar.findPath(x0, z0, x1, z1, { maxExpansions: 6000 });
   }
-  clear(p, q) { const n = Math.ceil(Math.hypot(q[0] - p[0], q[1] - p[1]) / (CELL * 0.5)); for (let k = 1; k < n; k++) { const [i, j] = this.cell(p[0] + (q[0] - p[0]) * k / n, p[1] + (q[1] - p[1]) * k / n); if (!this.free(i, j)) return false; } return true; }
+  clear(p, q) { return this.astar.clearLine(p[0], p[1], q[0], q[1]); }
 }
 
 /* ---------------- the people ---------------- */
@@ -80,11 +59,12 @@ const PAY = {
   pawn: ["Final offer.", "I'll write you a ticket."], surf: ["Twenty two fifty, wax is free.", "Enjoy the swell."], checks: ["Fee's three percent.", "Next."]
 };
 const WAIT = { diner: ["More coffee, hon?", "Pie's fresh. Ish.", "You need a minute?"], cafe: ["Refill?", "Anything else?"], bar: ["Another one?", "Tab's open."] };
+const EXCUSE = ["Excuse me...", "Pardon me.", "Just squeezing past."];
 
 export class Routines {
   /* o: { room: {w, d, door:[x,z]}, nav, acts, kind, R, ox, oz, say(text, pd), people: [{pd, role, act}] } */
   constructor(o) {
-    Object.assign(this, o); this.busy = new Set(); this.alarm = false;
+    Object.assign(this, o); this.busy = new Set(); this.alarm = false; this.queueBusy = null;
     for (const p of this.people) this.start(p);
   }
   pos(pd) { const g = pd.h.group.position; return [g.x - this.ox, g.z - this.oz]; }
@@ -94,8 +74,9 @@ export class Routines {
   free(type) { const L = this.acts.filter((a) => a.type === type && !this.busy.has(a)); return L.length ? L[(this.R() * L.length) | 0] : null; }
   body(pd) { return pd.body || (pd.body = Body.of(pd.h.group, pd.h.bones)); }
   start(p) {
-    const pd = p.pd; pd.mode = "idle"; pd.wait = 0; pd.path = null; pd.gest = null; pd.gT = 0; pd.st = 0; pd.tSeat = Math.random() * 20;
+    const pd = p.pd; pd.mode = "idle"; pd.wait = 0; pd.path = null; pd.gest = null; pd.gT = 0; pd.st = 0; pd.tSeat = this.R() * 20;
     pd.paying = false; pd.paid = false; pd.paidT = 0; pd.chatT = 0; pd.chatDone = null;
+    pd.alarmKind = null; pd.blockT = 0; pd.excused = false; pd.queuedPay = false;
     pd.h.group.position.y = 0;
     if (p.act) { this.take(p, p.act, true); return; }
     this.next(p, true);
@@ -103,6 +84,8 @@ export class Routines {
   // a seat or a spot: now (the room starts mid-scene) or by walking there, turning, and (for a seat) sitting down
   take(p, act, now) {
     if (p.act && p.act !== act) this.busy.delete(p.act);
+    if (this.queueBusy === p) this.queueBusy = null;
+    p.pd.queuedPay = false;
     p.act = act; this.busy.add(act); const pd = p.pd, g = pd.h.group;
     const [x, z] = act.type === "sit" ? this.stand(act) : this.at(act);
     const settle = () => { if (act.type === "sit") { pd.mode = "sitdown"; pd.st = 0; } else this.arrive(p); };
@@ -126,11 +109,23 @@ export class Routines {
     return best;
   }
   walk(p, x, z, then, last) {
-    const [sx, sz] = this.pos(p.pd); let path = this.nav.path(sx, sz, x, z);
-    // no way through: walk straight there rather than appear there
-    if (!path) path = [[sx, sz], [x, z]];
+    const [sx, sz] = this.pos(p.pd);
+    let path = this.nav.path(sx, sz, x, z);
+    // Never ghost-walk through solid furniture or partitions if unreachable
+    if (!path) {
+      if (this.nav.clear([sx, sz], [x, z])) path = [[sx, sz], [x, z]];
+      else {
+        if (p.act) { this.busy.delete(p.act); p.act = null; }
+        if (this.queueBusy === p) this.queueBusy = null;
+        p.pd.path = null; p.pd.then = null; p.pd.queuedPay = false;
+        p.pd.mode = "stand"; p.pd.wait = 2 + this.R() * 3;
+        return false;
+      }
+    }
     if (last) path.push(last);
     p.pd.path = path; p.pd.pi = 1; p.pd.mode = "walk"; p.pd.then = then;
+    p.pd.blockT = 0; p.pd.excused = false;
+    return true;
   }
   turnTo(p, yaw, then) { p.pd.mode = "turn"; p.pd.turnTo = yaw; p.pd.then = then; }
   arrive(p) { const pd = p.pd, a = p.act; pd.mode = a && a.type === "sit" ? "sit" : "stand"; pd.wait = a && a.type === "sit" ? 25 + this.R() * 60 : 4 + this.R() * 6; }
@@ -138,8 +133,32 @@ export class Routines {
   next(p, now) {
     const pd = p.pd, R = this.R;
     if (p.role === "shopper") {
+      const pay = this.acts.find((a) => a.type === "pay");
+      if (pd.queuedPay && pay) {
+        if (!this.busy.has(pay)) {
+          p.n = 0; this.take(p, pay, false); pd.paying = true; return;
+        }
+        pd.qWaits = (pd.qWaits || 0) + 1;
+        if (pd.qWaits < 2) { pd.mode = "stand"; pd.wait = 2.5 + R() * 2; return; }
+        if (this.queueBusy === p) this.queueBusy = null;
+        pd.queuedPay = false; pd.qWaits = 0;
+      }
       p.n = (p.n || 0) + 1;
-      if (p.n > 2 + ((R() * 3) | 0) && this.acts.some((a) => a.type === "pay")) { const pay = this.acts.find((a) => a.type === "pay"); if (!this.busy.has(pay)) { p.n = 0; this.take(p, pay, now); pd.paying = true; return; } }
+      if (p.n > 2 + ((R() * 3) | 0) && pay) {
+        if (!this.busy.has(pay)) { p.n = 0; this.take(p, pay, now); pd.paying = true; return; }
+        // 2-slot checkout queue behind the register
+        if (!now && !this.queueBusy) {
+          const [px, pz] = this.at(pay), pf = pay.face || 0;
+          const qx = px - Math.sin(pf) * 1.05, qz = pz - Math.cos(pf) * 1.05;
+          const nc = this.nav.near(qx, qz);
+          if (nc) {
+            if (p.act) { this.busy.delete(p.act); p.act = null; }
+            this.queueBusy = p; pd.queuedPay = true; pd.qWaits = 0;
+            const wx = (nc[0] + 0.5) * CELL, wz = (nc[1] + 0.5) * CELL;
+            if (this.walk(p, wx, wz, () => this.turnTo(p, pf, () => { pd.mode = "stand"; pd.wait = 3 + R() * 2.5; }))) return;
+          }
+        }
+      }
       const a = this.free("shelf") || this.free("stand"); if (a) { this.take(p, a, now); return; }
     }
     if (p.role === "sitter") { const a = this.free("sit"); if (a) { this.take(p, a, now); return; } }
@@ -155,25 +174,70 @@ export class Routines {
     pd.mode = "stand"; pd.wait = 3 + R() * 4;
   }
   leave(p) {
-    const go = () => { if (p.act) this.busy.delete(p.act); p.act = null; const [dx, dz] = this.room.door; this.walk(p, dx, dz + 0.4, () => { p.pd.h.group.visible = false; p.pd.mode = "away"; p.pd.wait = 8 + this.R() * 14; }); };
+    const go = () => {
+      if (p.act) this.busy.delete(p.act);
+      if (this.queueBusy === p) this.queueBusy = null;
+      p.act = null; p.pd.queuedPay = false;
+      const [dx, dz] = this.room.door;
+      this.walk(p, dx, dz + 0.4, () => { p.pd.h.group.visible = false; p.pd.mode = "away"; p.pd.wait = 8 + this.R() * 14; });
+    };
     if (p.pd.mode === "sit" || p.pd.mode === "sitdown") this.standUp(p, go); else go();
   }
   standUp(p, then) { const pd = p.pd; pd.mode = "standup"; pd.st = 0; pd.then = then; }
   react(dt) {
     for (const { pd } of this.people) flinch(pd, dt);
   }
+  triggerAlarm(player) {
+    this.alarm = true;
+    this.queueBusy = null;
+    const door = this.room.door;
+    for (const p of this.people) {
+      const pd = p.pd;
+      if (!pd || pd.dead || pd.ko || pd.incap || pd.down > 0 || !pd.h || pd.mode === "away") continue;
+      if (pd.bankControl || pd.breachCop || pd.armed || pd.worker) continue;
+      pd.queuedPay = false; pd.paying = false; pd.chatT = 0; pd.chatDone = null;
+      // Seated patrons duck under tables/booths instead of all robotically standing up in unison
+      if (pd.mode === "sit" || pd.mode === "sitdown") {
+        pd.mode = "sit"; pd.alarmKind = "duck"; pd.fearTime = 0;
+        continue;
+      }
+      // Customers near the doorway bolt out the exit if the player isn't directly blocking the door
+      if (door && p.role !== "clerk" && p.role !== "waiter" && !pd.hospitalStaff && !pd.calling911 && !pd.triggeringAlarm) {
+        const g = pd.h.group.position;
+        const doorWX = this.ox + door[0], doorWZ = this.oz + door[1];
+        const distDoor = Math.hypot(g.x - doorWX, g.z - doorWZ);
+        const pDistDoor = player ? Math.hypot(player.x - doorWX, player.z - doorWZ) : 99;
+        if (distDoor < 5.2 && pDistDoor > 1.7 && this.R() < 0.72) {
+          if (p.act) { this.busy.delete(p.act); p.act = null; }
+          pd.alarmKind = "bolt";
+          const ok = this.walk(p, door[0], door[1] + 0.35, () => {
+            pd.h.group.visible = false; pd.mode = "away"; pd.wait = 999; pd.alarmKind = null;
+          });
+          if (ok) continue;
+        }
+      }
+      pd.alarmKind = "cower";
+      pd.path = null; pd.then = null;
+      pd.mode = "watch";
+    }
+  }
   tick(dt, player, alarm) {
-    if (alarm && !this.alarm) { this.alarm = true; for (const p of this.people) if (!p.pd.dead && (p.pd.mode === "sit" || p.pd.mode === "sitdown")) this.standUp(p, () => { p.pd.mode = "watch"; }); }
+    if (alarm && !this.alarm) this.triggerAlarm(player);
     for (const p of this.people) {
       const pd = p.pd; if (pd.dead || pd.ko || pd.incap || pd.down > 0 || !pd.h) continue;   // out cold / down: the ragdoll has them, not the routine
+      // Bank heist HFSM guards own movement & animation while repositioning
+      if (pd.bankControl && pd.bankMoving) continue;
       const g = pd.h.group;
       if (pd.paidT > 0 && (pd.paidT -= dt) <= 0) pd.paid = false;
       if (pd.mode === "chat") {
         if (this.alarm) { pd.chatT = 0; pd.chatDone = null; pd.mode = "watch"; }
         else { this.standing(p, dt, player); if ((pd.chatT -= dt) <= 0) { const fn = pd.chatDone; pd.chatDone = null; if (fn) fn(); else pd.mode = "stand"; } continue; }
       }
-      if (pd.mode === "away") { if (this.alarm) continue; pd.wait -= dt; if (pd.wait <= 0) { const [dx, dz] = this.room.door; g.position.set(this.ox + dx, 0, this.oz + dz + 0.2); g.rotation.y = 0; g.visible = true; pd.mode = "idle"; this.next(p); } continue; }
-      if (pd.mode === "walk") { if (this.alarm) { pd.mode = "watch"; } else { this.step(p, dt, player); continue; } }
+      if (pd.mode === "away") { if (this.alarm) continue; pd.wait -= dt; if (pd.wait <= 0) { const [dx, dz] = this.room.door; g.position.set(this.ox + dx, 0, this.oz + dz + 0.2); g.rotation.y = 0; g.visible = true; pd.mode = "idle"; pd.alarmKind = null; this.next(p); } continue; }
+      if (pd.mode === "walk") {
+        if (this.alarm && pd.alarmKind !== "bolt") { pd.path = null; pd.then = null; pd.mode = "watch"; }
+        else { this.step(p, dt, player); continue; }
+      }
       if (pd.mode === "turn") { if (this.alarm) { pd.then = null; pd.mode = "watch"; } else { this.anim(pd, dt, 0); const d = wrap(pd.turnTo - g.rotation.y); g.rotation.y += Math.sign(d) * Math.min(Math.abs(d), dt * (1.2 + Math.abs(d) * 3)); if (Math.abs(d) < 0.02) { g.rotation.y = pd.turnTo; const t = pd.then; pd.then = null; t && t(); } continue; } }
       if (pd.mode === "sitdown" || pd.mode === "sit" || pd.mode === "standup") { this.sitting(p, dt, player); continue; }
       if (this.alarm || pd.mode === "watch") { this.watch(pd, dt, player); continue; }
@@ -193,30 +257,78 @@ export class Routines {
     const L = PAY[this.kind] || PAY.store; if (this.say && this.near(w, 9)) this.say(L[(this.R() * L.length) | 0], w);
   }
   rounds(p) {   // the waitress: out to someone seated, a word, back behind the counter
-    const pd = p.pd, seated = this.people.filter((q) => q !== p && q.pd.mode === "sit" && !q.pd.dead);
+    const pd = p.pd, seated = this.people.filter((q) => q !== p && q.pd.mode === "sit" && !q.pd.dead && !q.pd.ko && !q.pd.incap);
     if (!seated.length || !this.home) { pd.wait = 10; return; }
     const q = seated[(this.R() * seated.length) | 0], [qx, qz] = this.pos(q.pd), [hx, hz] = this.home;
     const back = () => this.walk(p, hx, hz, () => this.turnTo(p, this.homeFace || 0, () => { pd.mode = "stand"; pd.wait = 12 + this.R() * 15; }));
     const fy = q.pd.h.group.rotation.y;
-    this.walk(p, qx + Math.sin(fy) * 0.75, qz + Math.cos(fy) * 0.75, () => this.turnTo(p, fy + Math.PI, () => { pd.mode = "chat"; pd.chatT = 3.2; pd.chatDone = back; this.gesture(pd, "agree", 1); const L = WAIT[this.kind]; if (L && this.say && this.near(pd, 7)) this.say(L[(this.R() * L.length) | 0], pd); }));
+    this.walk(p, qx + Math.sin(fy) * 0.75, qz + Math.cos(fy) * 0.75, () => {
+      // Verify patron is still seated before chatting to an empty booth
+      if (q.pd.dead || q.pd.ko || q.pd.incap || q.pd.mode !== "sit") { back(); return; }
+      this.turnTo(p, fy + Math.PI, () => { pd.mode = "chat"; pd.chatT = 3.2; pd.chatDone = back; this.gesture(pd, "agree", 1); const L = WAIT[this.kind]; if (L && this.say && this.near(pd, 7)) this.say(L[(this.R() * L.length) | 0], pd); });
+    });
   }
   near(pd, r) { const g = pd.h.group.position, P = this.playerPos; return P && Math.hypot(P.x - g.x, P.z - g.z) < r; }
   gesture(pd, clip, sec) { if (pd.act && pd.act[clip]) { pd.gest = clip; pd.gT = sec; pd.act[clip].time = 0; } }
-  // walking a path, turning into it
+  // walking a path, turning into it, polite yielding around the player
   step(p, dt, player) {
-    const pd = p.pd, g = pd.h.group, path = pd.path, tgt = path[pd.pi], tx = this.ox + tgt[0], tz = this.oz + tgt[1];
-    const dx = tx - g.position.x, dz = tz - g.position.z, dist = Math.hypot(dx, dz), sp = 1.15;
-    const blocked = Math.hypot(player.x - g.position.x, player.z - g.position.z) < 0.7 && (player.x - g.position.x) * dx + (player.z - g.position.z) * dz > 0;
+    const pd = p.pd, g = pd.h.group, path = pd.path;
+    if (!path || pd.pi >= path.length) { pd.path = null; pd.mode = "idle"; const t = pd.then; pd.then = null; if (t) t(); return this.anim(pd, dt, 0); }
+    const tgt = path[pd.pi], tx = this.ox + tgt[0], tz = this.oz + tgt[1];
+    const dx = tx - g.position.x, dz = tz - g.position.z, dist = Math.hypot(dx, dz);
+    const bolting = pd.alarmKind === "bolt";
+    const sp = bolting ? 2.85 : 1.15;
+    const pdx = player.x - g.position.x, pdz = player.z - g.position.z, pDist = Math.hypot(pdx, pdz);
+    const blocked = pDist < (bolting ? 0.55 : 0.72) && pdx * dx + pdz * dz > 0;
     if (!blocked) {
-      if (dist < 0.06) { pd.pi++; if (pd.pi >= path.length) { pd.path = null; pd.mode = "idle"; const t = pd.then; pd.then = null; if (t) t(); return this.anim(pd, dt, 0); } }
-      else { const k = Math.min(dist, sp * dt) / dist; g.position.x += dx * k; g.position.z += dz * k; g.rotation.y += wrap(Math.atan2(dx, dz) - g.rotation.y) * Math.min(1, dt * 7); }
+      pd.blockT = 0;
+      if (dist < (bolting ? 0.16 : 0.06)) {
+        pd.pi++;
+        if (pd.pi >= path.length) { pd.path = null; pd.mode = "idle"; const t = pd.then; pd.then = null; if (t) t(); return this.anim(pd, dt, 0); }
+      } else {
+        const k = Math.min(dist, sp * dt) / dist;
+        g.position.x += dx * k; g.position.z += dz * k;
+        g.rotation.y += wrap(Math.atan2(dx, dz) - g.rotation.y) * Math.min(1, dt * (bolting ? 11 : 7));
+      }
+    } else {
+      pd.blockT = (pd.blockT || 0) + dt;
+      if (bolting && pDist < 0.9 && pd.blockT > 0.6) {
+        // Cornered at the door while fleeing: drop into cower instead of running into the player
+        pd.alarmKind = "cower"; pd.path = null; pd.then = null; pd.mode = "watch";
+        return this.anim(pd, dt, 0);
+      }
+      if (!bolting && pd.blockT > 1.2) {
+        if (!pd.excused) {
+          pd.excused = true;
+          if (this.say && this.near(pd, 5)) this.say(EXCUSE[(this.R() * EXCUSE.length) | 0], pd);
+          // Try a quick lateral sidestep around the player if floor space is clear
+          if (dist > 0.1) {
+            const lx = -dz / dist, lz = dx / dist;
+            for (const s of [1, -1]) {
+              const sx = (g.position.x - this.ox) + lx * 0.72 * s, sz = (g.position.z - this.oz) + lz * 0.72 * s;
+              const [ci, cj] = this.nav.cell(sx, sz);
+              if (this.nav.free(ci, cj)) {
+                path.splice(pd.pi, 0, [sx, sz]);
+                pd.blockT = 0;
+                break;
+              }
+            }
+          }
+        } else if (pd.blockT > 3.6) {
+          // Give up gracefully instead of freezing in an aisle forever
+          if (p.act) { this.busy.delete(p.act); p.act = null; }
+          if (this.queueBusy === p) this.queueBusy = null;
+          pd.path = null; pd.then = null; pd.queuedPay = false; pd.mode = "stand"; pd.wait = 2 + this.R() * 2;
+          return this.anim(pd, dt, 0);
+        }
+      }
     }
-    this.anim(pd, dt, blocked ? 0 : 1);
+    this.anim(pd, dt, blocked ? 0 : 1, bolting);
   }
   standing(p, dt, player) {
     const pd = p.pd, g = pd.h.group, a = p.act;
     let want = a ? a.face ?? g.rotation.y : g.rotation.y;
-    if (p.role === "waiter" || (this.near(pd, 2.2) && !a)) want = Math.atan2(player.x - g.position.x, player.z - g.position.z);
+    if (p.role === "waiter" || (this.near(pd, 2.2) && !a && !pd.queuedPay)) want = Math.atan2(player.x - g.position.x, player.z - g.position.z);
     g.rotation.y += wrap(want - g.rotation.y) * Math.min(1, dt * 3);
     this.anim(pd, dt, 0);
     const B = this.body(pd); if (!B || !B.ok) return;
@@ -226,42 +338,70 @@ export class Routines {
       const c = (pd.wait * 0.7) % 1, thrust = Math.sin(c * Math.PI * 2) * 0.08;
       const { f, r } = B.dirs(), shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
       B.lean(0.32, 0.55);
-      B.arm("L", shL.clone().addScaledVector(f, 0.45).add(new THREE.Vector3(0, -0.18, 0)), B.armPole("L", 0.8), 0.9);
-      B.arm("R", shR.clone().addScaledVector(f, 0.16 + thrust).addScaledVector(r, 0.08).add(new THREE.Vector3(0, -0.22, 0)), B.armPole("R", 0.8), 0.9);
+      _v.copy(shL).addScaledVector(f, 0.45); _v.y -= 0.18;
+      B.arm("L", _v, B.armPole("L", 0.8), 0.9);
+      _v2.copy(shR).addScaledVector(f, 0.16 + thrust).addScaledVector(r, 0.08); _v2.y -= 0.22;
+      B.arm("R", _v2, B.armPole("R", 0.8), 0.9);
       return;
     }
     if (a && (a.type === "shelf" || a.type === "stand")) {
       const c = (pd.wait * 0.45) % 1, u = ss(0.0, 0.25, c) - ss(0.55, 0.85, c);
-      if (u > 0.001) { const { f, r } = B.dirs(), hand = B.pos("upperarm01_R").addScaledVector(f, 0.55).addScaledVector(r, 0.08).add(new THREE.Vector3(0, a.hi ? 0.35 : -0.45, 0)); B.arm("R", hand, B.armPole("R", 1), u); B.grip("R", u * 0.5); B.lean(a.hi ? -0.04 * u : 0.25 * u, 0.4); }
+      if (u > 0.001) {
+        const { f, r } = B.dirs();
+        _v.copy(B.pos("upperarm01_R")).addScaledVector(f, 0.55).addScaledVector(r, 0.08);
+        _v.y += a.hi ? 0.35 : -0.45;
+        B.arm("R", _v, B.armPole("R", 1), u); B.grip("R", u * 0.5); B.lean(a.hi ? -0.04 * u : 0.25 * u, 0.4);
+      }
     }
   }
   sitting(p, dt, player) {
-    const pd = p.pd, a = p.act, g = pd.h.group;
+    const pd = p.pd, a = p.act;
     this.anim(pd, dt, 0);
     const B = this.body(pd); if (!B || !B.ok || !a) { if (pd.mode !== "sit") { pd.mode = "stand"; } return; }
     pd.st += dt; pd.tSeat += dt;
     const back = this.stand(a)[2], phase = pd.mode === "sitdown" ? "down" : pd.mode === "standup" ? "up" : "seated";
-    const busyHands = a.does === "eat" || a.does === "drink";
+    const ducking = this.alarm && pd.alarmKind === "duck";
+    const busyHands = !ducking && (a.does === "eat" || a.does === "drink");
     B.reset();
-    B.sit({ phase, t: pd.st, seat: a.seat ?? 0.45, back, hands: busyHands ? 0.35 : 1, tSeated: pd.tSeat, recline: a.does === "watch" ? -0.1 : -0.04 });
+    B.sit({ phase, t: pd.st, seat: a.seat ?? 0.45, back, hands: ducking ? 0 : (busyHands ? 0.35 : 1), tSeated: pd.tSeat, recline: ducking ? 0.1 : (a.does === "watch" ? -0.1 : -0.04) });
+    if (ducking) {
+      pd.fearTime = (pd.fearTime || 0) + dt;
+      const dK = ss(0, 0.45, pd.fearTime), shiv = Math.sin(pd.fearTime * 9 + (pd.face || 0)) * 0.015;
+      B.lean(0.55 * dK + shiv, 0.5);
+      const { f, r } = B.dirs(), hd = B.pos("head");
+      _v.copy(hd).addScaledVector(r, -0.14).addScaledVector(f, 0.08); _v.y += 0.04;
+      B.arm("L", _v, B.armPole("L", 0.8), dK);
+      _v2.copy(hd).addScaledVector(r, 0.14).addScaledVector(f, 0.08); _v2.y += 0.04;
+      B.arm("R", _v2, B.armPole("R", 0.8), dK);
+      return;
+    }
     if (phase === "seated") {
       if (busyHands) {
         const per = a.does === "eat" ? 5.5 : 9, c = (pd.tSeat % per) / per, u = ss(0.0, 0.12, c) - ss(0.2, 0.34, c);
-        const { f, r } = B.dirs(), rest = B.pos("upperleg01_R").lerp(B.pos("lowerleg01_R"), 0.9).add(new THREE.Vector3(0, 0.32, 0)).addScaledVector(f, 0.08);
-        B.arm("R", rest.lerp(B.mouth().addScaledVector(f, 0.06).addScaledVector(r, 0.04), u), B.armPole("R", 0.7), 1); B.grip("R", 0.7);
+        const { f, r } = B.dirs();
+        _v.copy(B.pos("upperleg01_R")).lerp(B.pos("lowerleg01_R"), 0.9).addScaledVector(f, 0.08); _v.y += 0.32;
+        _v2.copy(B.mouth()).addScaledVector(f, 0.06).addScaledVector(r, 0.04);
+        _v.lerp(_v2, u);
+        B.arm("R", _v, B.armPole("R", 0.7), 1); B.grip("R", 0.7);
         if (a.does === "eat") B.lean(0.12 * (1 - u), 0.5);
       }
-      if (a.does === "watch") { const c = pd.tSeat % 23; if (c < 1.4) B.turn("spine03", new THREE.Vector3(1, 0, 0), Math.sin(c * 14) * 0.035 * (1.4 - c)); }
-      if (a.does === "wait") B.turn("head", new THREE.Vector3(1, 0, 0), 0.18 + 0.05 * Math.sin(pd.tSeat * 0.3));
+      if (a.does === "watch") { const c = pd.tSeat % 23; if (c < 1.4) B.turn("spine03", X, Math.sin(c * 14) * 0.035 * (1.4 - c)); }
+      if (a.does === "wait") B.turn("head", X, 0.18 + 0.05 * Math.sin(pd.tSeat * 0.3));
       pd.wait -= dt;
       if (pd.wait <= 0) { if (p.role === "sitter" && this.R() < 0.25 && this.room.leaves && !this.alarm) this.leave(p); else pd.wait = 20 + this.R() * 40; }
     }
     if (pd.mode === "sitdown" && pd.st >= SIT_DOWN) { pd.mode = "sit"; pd.st = 0; if (!(pd.wait > 0)) pd.wait = 25 + this.R() * 60; }
     if (pd.mode === "standup" && pd.st >= STAND_UP) { pd.mode = "idle"; pd.st = 0; const t = pd.then; pd.then = null; if (t) t(); else this.next(p); }
   }
-  anim(pd, dt, walk) {
+  anim(pd, dt, walk, run = false) {
     pd.wW = (pd.wW ?? 0) + (walk - (pd.wW ?? 0)) * Math.min(1, dt * 6);
-    pd.act.walk.setEffectiveWeight(pd.wW); pd.act.walk.timeScale = 0.9; pd.act.idle.setEffectiveWeight(1 - pd.wW); pd.act.run.setEffectiveWeight(0);
+    if (run && pd.act.run) {
+      pd.act.run.setEffectiveWeight(pd.wW); pd.act.run.timeScale = 1.05;
+      pd.act.walk.setEffectiveWeight(0); pd.act.idle.setEffectiveWeight(1 - pd.wW);
+    } else {
+      pd.act.walk.setEffectiveWeight(pd.wW); pd.act.walk.timeScale = 0.9;
+      pd.act.idle.setEffectiveWeight(1 - pd.wW); if (pd.act.run) pd.act.run.setEffectiveWeight(0);
+    }
     for (const c of ["agree", "headShake"]) if (pd.act[c]) pd.act[c].setEffectiveWeight(pd.gest === c && pd.gT > 0 ? Math.min(1, pd.gT * 2) * 0.8 : 0);
     if (pd.gT > 0) { pd.gT -= dt; if (pd.gT <= 0) pd.gest = null; }
     pd.mixer.update(dt);
@@ -281,8 +421,10 @@ export class Routines {
     if (pd.pose) { g.position.y = 0; g.updateMatrixWorld(true); pd.pose(B, f, r, dt); return; }   // scripted (hold-up) poses from the interior
     if (pd.armed || pd.breachCop) {
       g.position.y = 0;
-      B.arm("R", shR.clone().addScaledVector(f, 0.56).add(new THREE.Vector3(0, 0.04, 0)), B.armPole("R", 0.6), 1);
-      B.arm("L", shL.clone().addScaledVector(f, 0.42).addScaledVector(r, 0.14).add(new THREE.Vector3(0, -0.02, 0)), B.armPole("L", 0.6), 0.9);
+      _v.copy(shR).addScaledVector(f, 0.56); _v.y += 0.04;
+      B.arm("R", _v, B.armPole("R", 0.6), 1);
+      _v2.copy(shL).addScaledVector(f, 0.42).addScaledVector(r, 0.14); _v2.y -= 0.02;
+      B.arm("L", _v2, B.armPole("L", 0.6), 0.9);
     } else {
       // Keep the feet grounded as the hips drop. Customers stagger their
       // descent, while staff remain high enough to reach the counter.
@@ -298,16 +440,15 @@ export class Routines {
       B.lean(.08*start + .24*k + .026*breath, .36);
       for (const side of ["L","R"]) {
         const sign = side === "R" ? 1 : -1;
-        const ankle = g.position.clone().addScaledVector(r, sign*.15).addScaledVector(f,-.48*k);
-        ankle.y = .095;
-        B.solve("upperleg01_"+side,"lowerleg01_"+side,"foot_"+side,ankle,
-          f.clone().addScaledVector(r,.14*sign),start);
+        _v.copy(g.position).addScaledVector(r, sign*.15).addScaledVector(f,-.48*k);
+        _v.y = .095;
+        _v2.copy(f).addScaledVector(r,.14*sign);
+        B.solve("upperleg01_"+side,"lowerleg01_"+side,"foot_"+side,_v,_v2,start);
         B.B["foot_"+side].rotateX(.25*k);
-        const hand = raised
-          ? B.pos("upperarm01_"+side).addScaledVector(r,sign*.19).addScaledVector(UP,.41+.021*breath)
-          : B.pos("head").addScaledVector(r,sign*.14);
-        hand.addScaledVector(f,.12);
-        B.arm(side, hand, B.armPole(side,.8), ss(0,.35,age-(sign+1)*.04));
+        if (raised) _v3.copy(B.pos("upperarm01_"+side)).addScaledVector(r,sign*.19).addScaledVector(UP,.41+.021*breath);
+        else _v3.copy(B.pos("head")).addScaledVector(r,sign*.14);
+        _v3.addScaledVector(f,.12);
+        B.arm(side, _v3, B.armPole(side,.8), ss(0,.35,age-(sign+1)*.04));
       }
     }
   }

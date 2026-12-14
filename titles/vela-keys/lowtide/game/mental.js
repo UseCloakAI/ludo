@@ -14,6 +14,11 @@
        a voice: at Fractured only, a quiet line about what you did
    - Cheap: one pooled silhouette (8 meshes), a line-of-sight ray every 0.3 s while it stands, no per-frame DOM writes */
 import * as THREE from "three";
+import { UtilityScorer, Curves, clamp01 } from "../lge/ai.js?v=dev";
+import { lanePoint } from "./world.js?v=dev";
+
+const _hitRes = { t: 1, n: null, box: null };
+const _qPt = { x: 0, z: 0 };
 
 const STORAGE_KEY = "lowtide_mental";
 const MEM_KEY = "lowtide_mental_mem";
@@ -84,6 +89,44 @@ const LINES_FRACTURED = [
 
 const pick = (arr) => arr[(Math.random() * arr.length) | 0];
 
+// Context-aware Utility AI for the Horror Director (isolation, night, stillness, dread depth)
+const DIRECTOR_SCORER = new UtilityScorer([
+  {
+    name: "watcher", weight: 1.15,
+    considerations: [
+      { input: (c) => (c.watcherReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.9, 0.08) },
+      { input: (c) => 0.4 + 0.6 * c.isolation },
+      { input: (c) => 0.55 + 0.45 * c.night }
+    ]
+  },
+  {
+    name: "psst", weight: 1.0,
+    considerations: [
+      { input: (c) => (c.psstReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.85, 0.15) },
+      { input: (c) => 0.45 + 0.55 * c.stillness }
+    ]
+  },
+  {
+    name: "follow", weight: 1.05,
+    considerations: [
+      { input: (c) => (c.followReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.8, 0.2) },
+      { input: (c) => 0.35 + 0.65 * c.isolation },
+      { input: (c) => 0.45 + 0.55 * c.night }
+    ]
+  },
+  {
+    name: "voice", weight: 1.1,
+    considerations: [
+      { input: (c) => (c.voiceReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 1.6) },
+      { input: (c) => 0.5 + 0.5 * c.isolation }
+    ]
+  }
+]);
+
 export function mentalTier(score) {
   for (const t of TIERS) if (score >= t.min) return t;
   return TIERS[TIERS.length - 1];
@@ -102,19 +145,23 @@ export class MentalState {
       if (Number.isFinite(saved)) this.score = Math.max(-100, Math.min(100, saved));
     } catch (e) { /* private mode */ }
 
-    this.mem = { innocents: 0, decaps: 0, dismembers: 0, stowed: 0, helpless: 0, roadkills: 0, headshots: 0 };
+    this.mem = { innocents: 0, decaps: 0, dismembers: 0, stowed: 0, helpless: 0, roadkills: 0, headshots: 0, last: {} };
     try {
       const m = JSON.parse(localStorage.getItem(MEM_KEY) || "null");
       if (m && typeof m === "object") Object.assign(this.mem, m);
+      if (!this.mem.last || typeof this.mem.last !== "object") this.mem.last = {};
     } catch (e) { /* */ }
 
     this.shown = this.score;
     this.vel = 0;
     this.hideT = 0;
-    this.raf = 0;
-    this.lastT = 0;
+    this._meterActive = false;
+    this._bumpT = 0;
+    this._dreadPulseT = 0;
+    this._saveDirty = false;
+    this._saveT = 0;
 
-    // Dynamic streak & agitation state
+    // Dynamic streak & agitation state (sim-time based so pausing never breaks streaks/cooldowns)
     this.headStreak = 0;
     this.lastHeadAt = -99;
     this.lastHeadPd = null;
@@ -139,14 +186,18 @@ export class MentalState {
     this._later = null;        // one delayed beat (a whisper after the last watcher)
     this._lastLine = "";
     this._vig = -1;            // last vignette opacity written (writes only on change)
-    this._deadT = 0; this._nearDead = false;
+    this._deadT = 0; this._nearDead = false; this._isolated = 0.5;
     this._fig = null;          // lazily built watcher silhouette
     this._follow = null;       // footsteps following yours
     this._vFwd = new THREE.Vector3();
     this._vA = new THREE.Vector3();
     this._vB = new THREE.Vector3();
+    this._dirCtx = { watcherReady: false, psstReady: false, followReady: false, voiceReady: false, depth: 0, isolation: 0.5, night: 0, stillness: 0.5 };
     if (this.canvas && this.canvas.style.filter) this.canvas.style.filter = "";
 
+    if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("pagehide", () => this._flushSave());
+    }
     this._buildDom();
   }
 
@@ -200,6 +251,12 @@ export class MentalState {
   }
 
   _save() {
+    this._saveDirty = true;
+  }
+  _flushSave() {
+    if (!this._saveDirty) return;
+    this._saveDirty = false;
+    this._saveT = 0;
     try {
       localStorage.setItem(STORAGE_KEY, this.score.toFixed(2));
       localStorage.setItem(MEM_KEY, JSON.stringify(this.mem));
@@ -220,11 +277,33 @@ export class MentalState {
     }
   }
 
+  // Shared social aura (-1 fractured/unhinged .. +1 lucid/composed) read by peds, police, streetlife, gunpoint, homelife
+  getSocialAura() {
+    const base = Math.max(-1, Math.min(1, this.score / 100));
+    return Math.max(-1, Math.min(1, base - this.agitation * 0.25));
+  }
+
+  // Sleeping / genuine calm at home clears agitation, gently steadies composure, and settles old crime memory
+  rest(calmBonus = 1.6) {
+    this.agitation = 0;
+    this.calmAccum = 0;
+    if (this.score < 20) this.shift(calmBonus, { reason: "Rested — mind steadied", severity: 1, silent: false });
+    // Gentle reform decay on old memory counts when living steadily
+    if (this.score > -20 && this.mem) {
+      for (const k of ["innocents", "roadkills", "helpless", "stowed"]) {
+        if (this.mem[k] > 0) this.mem[k] = Math.max(0, this.mem[k] - 1);
+      }
+      this._save();
+    }
+    this._flushSave();
+  }
+
   getState() {
     const tier = mentalTier(this.score);
     return {
       score: Math.round(this.score),
       raw: this.score,
+      aura: this.getSocialAura(),
       label: tier.label,
       color: tier.color,
       pct: Math.max(0, Math.min(100, Math.round(((this.score + 100) / 200) * 100)))
@@ -244,7 +323,7 @@ export class MentalState {
     this._save();
 
     const isNeg = delta < 0;
-    const nowSec = performance.now() / 1000;
+    const nowSec = this._t;
     if (isNeg) {
       this.lastViolenceAt = nowSec;
       this.calmAccum = 0;
@@ -278,17 +357,16 @@ export class MentalState {
       this.rig.shake = Math.max(this.rig.shake || 0, 0.3);
     }
 
-    // Dread edge vignette pulse for the worst acts only
+    // Dread edge vignette pulse (no synchronous layout reflow; toggled cleanly by sim timer)
     if (isNeg && severity >= 4 && this.dreadEl) {
-      this.dreadEl.classList.remove("pulse", "extreme");
-      void this.dreadEl.offsetWidth;
       this.dreadEl.classList.add("pulse");
+      this._dreadPulseT = 0.85;
     }
 
     if (!this.el) return;
-    this.el.classList.remove("pos", "neg", "sev3", "sev4", "bump");
-    void this.el.offsetWidth;
+    this.el.classList.remove("pos", "neg", "sev3", "sev4");
     this.el.classList.add("on", "bump", isNeg ? "neg" : "pos");
+    this._bumpT = 0.22;
     if (isNeg && severity >= 3) this.el.classList.add("sev3");
     if (isNeg && severity >= 4) this.el.classList.add("sev4");
     this.el.style.setProperty("--m-col", tier.color);
@@ -312,36 +390,39 @@ export class MentalState {
     }
 
     this.hideT = severity >= 3 ? 4.8 : 3.8;
-    if (!this.raf) {
-      this.lastT = performance.now();
-      this.raf = requestAnimationFrame((now) => this._tick(now));
-    }
+    this._meterActive = true;
   }
 
-  _tick(now) {
-    const dt = Math.min(0.05, Math.max(0.001, (now - this.lastT) / 1000));
-    this.lastT = now;
+  _stepMeter(dt) {
+    if (this._bumpT > 0) {
+      this._bumpT -= dt;
+      if (this._bumpT <= 0 && this.el) this.el.classList.remove("bump");
+    }
+    if (this._dreadPulseT > 0) {
+      this._dreadPulseT -= dt;
+      if (this._dreadPulseT <= 0 && this.dreadEl) this.dreadEl.classList.remove("pulse", "extreme");
+    }
+    if (!this._meterActive) return;
+    const step = Math.min(0.05, Math.max(0.001, dt));
     // Critically-damped spring toward target score
     const diff = this.score - this.shown;
-    this.vel += diff * 120 * dt;
-    this.vel *= Math.exp(-15 * dt);
-    this.shown += this.vel * dt;
+    this.vel += diff * 120 * step;
+    this.vel *= Math.exp(-15 * step);
+    this.shown += this.vel * step;
     if (Math.abs(diff) < 0.04 && Math.abs(this.vel) < 0.04) { this.shown = this.score; this.vel = 0; }
     this._placePin(this.shown);
 
     // Fade trail smoothly once pin catches up
     if (this.trailEl && Math.abs(diff) < 0.8) {
-      const op = Math.max(0, (parseFloat(this.trailEl.style.opacity) || 0) - dt * 1.6);
+      const op = Math.max(0, (parseFloat(this.trailEl.style.opacity) || 0) - step * 1.6);
       this.trailEl.style.opacity = op.toFixed(3);
     }
 
-    this.hideT -= dt;
+    this.hideT -= step;
     if (this.hideT <= 0 && Math.abs(diff) < 0.1) {
-      this.raf = 0;
+      this._meterActive = false;
       if (this.el) this.el.classList.remove("on", "sev3", "sev4");
-      return;
     }
-    this.raf = requestAnimationFrame((n) => this._tick(n));
   }
 
   /* ---- gameplay event hooks ---- */
@@ -357,8 +438,12 @@ export class MentalState {
     this.shift(1.8, { reason: "De-escalated — talked them down", severity: 1 });
   }
 
+  recordCharity(reason = "Kindness — helped someone on the street") {
+    this.shift(2.0, { reason, severity: 1 });
+  }
+
   recordHeadshot(pd) {
-    const now = performance.now() / 1000;
+    const now = this._t;
     if (now - this.lastHeadAt > 24) this.headStreak = 0;
     this.lastHeadAt = now;
     this.lastHeadPd = pd || null;
@@ -373,7 +458,8 @@ export class MentalState {
 
   recordGore(pd, kind, hackCount = 1) {
     this.lastGorePd = pd || null;
-    this.lastGoreAt = performance.now() / 1000;
+    this.lastGoreAt = this._t;
+    this.mem.last.gore = Date.now();
     if (kind === "shotgun_decap") {
       this.mem.decaps++;
       this.shift(-6.5, { reason: "Brutal — head blown clean off", severity: 3 });
@@ -396,16 +482,17 @@ export class MentalState {
 
   recordKill(pd, { hostile = false, helpless = false, car = false } = {}) {
     if (!pd) return;
-    const now = performance.now() / 1000;
+    const now = this._t;
     if (now - this.lastKillAt > 30) this.killSpree = 0;
 
     if (!hostile) {
       this.killSpree++;
       this.lastKillAt = now;
       this.mem.innocents++;
-      if (car) this.mem.roadkills++;
+      this.mem.last.innocents = Date.now();
+      if (car) { this.mem.roadkills++; this.mem.last.roadkills = Date.now(); }
     }
-    if (helpless) this.mem.helpless++;
+    if (helpless) { this.mem.helpless++; this.mem.last.helpless = Date.now(); }
 
     // Keep spree & memory updated without overwriting a simultaneous severe gore ding
     if (this.lastGorePd === pd && now - this.lastGoreAt < 0.2) { this._save(); return; }
@@ -441,20 +528,31 @@ export class MentalState {
 
   recordStow(kind) {
     this.mem.stowed++;
+    this.mem.last.stowed = Date.now();
     if (kind === "body") this.shift(-1.2, { reason: "Calculated — body stowed in trunk", severity: 1 });
     else if (kind === "part") this.shift(-0.8, { reason: "Cold — remains stowed in trunk", severity: 1 });
   }
 
-  /* ---- frame update: dread, the screen edges, and the horror director ---- */
+  /* ---- frame update: spring meter, debounced save, dread, and utility-scored horror director ---- */
   update(dt, { indoors = false, paused = false, inCar = false, night = 0, swimming = false } = {}) {
     if (!dt || dt <= 0) return;
+    this._stepMeter(dt);
+    if (this._saveDirty) {
+      this._saveT += dt;
+      if (this._saveT >= 5) this._flushSave();
+    }
+    if (paused) {
+      if (this.psycheEl && this._vig !== 0) { this._vig = 0; this.psycheEl.style.opacity = "0"; }
+      this._hideFig(); this._follow = null;
+      return;
+    }
+
     this._t += dt;
     this._night = night;
 
     // 1. Decay temporary agitation and allow very slow passive steadying after long calm periods
     this.agitation = Math.max(0, this.agitation - dt * 0.028);
-    const nowSec = performance.now() / 1000;
-    if (!paused && nowSec - this.lastViolenceAt > 50 && this.score < -18) {
+    if (this._t - this.lastViolenceAt > 50 && this.score < -18) {
       this.calmAccum += dt;
       if (this.calmAccum >= 28) {
         this.calmAccum = 0;
@@ -462,11 +560,13 @@ export class MentalState {
       }
     }
 
-    // 2. How far gone (0 above -30, 1 at -100), and dread, which follows it slowly: more in the dark,
-    //    more with a body nearby, a little more while something is watching you
+    // 2. How far gone (0 above -30, 1 at -100), and dread, which follows it slowly
     const depth = clamp01((-this.score - 30) / 70);
     this._deadT -= dt;
-    if (this._deadT <= 0) { this._deadT = 2; this._nearDead = depth > 0 && this._nearCorpse(); }
+    if (this._deadT <= 0) {
+      this._deadT = 2;
+      this._scanEnv(depth > 0);
+    }
     let target = depth > 0 ? depth * (0.5 + 0.3 * night + (this._nearDead ? 0.15 : 0)) + this.agitation * 0.12 * depth : 0;
     if (this._fig && this._fig.active && this._fig.noticed) target += 0.12;
     target = Math.min(1, target);
@@ -474,19 +574,16 @@ export class MentalState {
 
     // 3. The screen edges darken with it. No pulsing, and the style is only written when the value moves
     if (this.psycheEl) {
-      const v = paused ? 0 : Math.round(Math.min(0.5, this.dread * 0.55) * 50) / 50;
+      const v = Math.round(Math.min(0.5, this.dread * 0.55) * 50) / 50;
       if (v !== this._vig) { this._vig = v; this.psycheEl.style.opacity = String(v); }
     }
-
-    if (paused) { this._hideFig(); this._follow = null; return; }
 
     const outside = !indoors && !inCar && !swimming;
     if (this._fig && this._fig.active) this._updateFig(dt, !outside);
     this._tickFollow(dt);
     if (this._later) { this._later.t -= dt; if (this._later.t <= 0) { const fn = this._later.fn; this._later = null; fn(); } }
 
-    // 4. The director. Nothing in a sound mind, nothing early in a session, one thing at a time,
-    //    and a long quiet after each. Night and a deeper fall make things come sooner.
+    // 4. Context-aware Utility Horror Director
     if (depth <= 0) { this._next = null; return; }
     if (this._grace > 0) { this._grace -= dt; return; }
     // a watcher you looked away from, standing closer this time
@@ -504,14 +601,21 @@ export class MentalState {
     for (const k in this._cd) this._cd[k] = Math.max(0, this._cd[k] - dt * rate);
     if (this._gap > 0) { this._gap -= dt; return; }
     if ((this._fig && this._fig.active) || this._follow || this._later) return;
-    // whichever are ready, one picked at random, so it isn't always the same thing first
-    const ready = [];
-    if (this._cd.watcher <= 0 && outside && this.score <= -35) ready.push("watcher");
-    if (this._cd.psst <= 0 && this.score <= -45 && !inCar) ready.push("psst");
-    if (this._cd.follow <= 0 && this.score <= -55 && !inCar && !swimming && this.player && this.player.speed > 0.8) ready.push("follow");
-    if (this._cd.voice <= 0 && this.score <= -70) ready.push("voice");
-    if (!ready.length) return;
-    let fired = ready[(Math.random() * ready.length) | 0];
+
+    const spd = (this.player && this.player.speed) || 0;
+    const dctx = this._dirCtx;
+    dctx.watcherReady = this._cd.watcher <= 0 && outside && this.score <= -35;
+    dctx.psstReady = this._cd.psst <= 0 && this.score <= -45 && !inCar;
+    dctx.followReady = this._cd.follow <= 0 && this.score <= -55 && !inCar && !swimming && spd > 0.8;
+    dctx.voiceReady = this._cd.voice <= 0 && this.score <= -70;
+    if (!dctx.watcherReady && !dctx.psstReady && !dctx.followReady && !dctx.voiceReady) return;
+    dctx.depth = depth;
+    dctx.isolation = this._isolated;
+    dctx.night = night;
+    dctx.stillness = clamp01(1 - spd / 3.5);
+
+    const best = DIRECTOR_SCORER.evaluate(dctx);
+    let fired = best && best.score > 0 ? best.name : null;
     if (fired === "watcher" && !this._spawnFig(depth, null)) { this._cd.watcher = 5; fired = null; }
     else if (fired === "psst") this._psst(depth);
     else if (fired === "follow") this._startFollow(depth);
@@ -536,27 +640,43 @@ export class MentalState {
     if (kind === "voice") return this._whisper(depth, null);
   }
 
-  _nearCorpse() {
-    if (!this.peds || !this.peds.peds || !this.player) return false;
+  _scanEnv(checkCorpse) {
+    this._nearDead = false;
+    if (!this.peds || !this.peds.peds || !this.player) { this._isolated = 0.7; return; }
     const px = this.player.pos.x, pz = this.player.pos.z, list = this.peds.peds;
+    let liveNear = 0;
     for (let i = 0; i < list.length; i++) {
       const pd = list[i];
-      if (!pd || !pd.dead || pd.stowedIn) continue;
-      const g = pd.rag ? pd.rag.p[0] : pd.h && pd.h.group && pd.h.group.position;
-      if (!g) continue;
-      const dx = g.x - px, dz = g.z - pz;
-      if (dx * dx + dz * dz < 100) return true;
+      if (!pd || pd.stowedIn || pd.inCar) continue;
+      if (pd.dead) {
+        if (!checkCorpse || this._nearDead) continue;
+        const g = pd.rag ? pd.rag.p[0] : pd.h && pd.h.group && pd.h.group.position;
+        if (!g) continue;
+        const dx = g.x - px, dz = g.z - pz;
+        if (dx * dx + dz * dz < 100) this._nearDead = true;
+      } else if (!pd.incap && !pd.ko && pd.h && pd.h.group && pd.h.group.visible) {
+        const g = pd.h.group.position;
+        const dx = g.x - px, dz = g.z - pz;
+        if (dx * dx + dz * dz < 225) liveNear++;   // within 15 m
+      }
     }
-    return false;
+    this._isolated = liveNear === 0 ? 1 : liveNear === 1 ? 0.55 : 0.15;
   }
 
   _pickHallucinationLine() {
     const pool = [...LINES_PARANOIA];
-    if (this.mem.innocents > 0) pool.push(...LINES_INNOCENT);
-    if (this.mem.dismembers > 0 || this.mem.decaps > 0) pool.push(...LINES_GORE);
-    if (this.mem.stowed > 0) pool.push(...LINES_STOWED);
-    if (this.mem.helpless > 0) pool.push(...LINES_HELPLESS);
-    if (this.mem.roadkills > 0) pool.push(...LINES_ROADKILL);
+    const now = Date.now(), last = this.mem.last || {};
+    const addWeighted = (count, ts, lines) => {
+      if (count <= 0) return;
+      pool.push(...lines);
+      // Recent atrocities (< 15 min) weigh twice as heavily in the player's mind
+      if (ts && now - ts < 900000) pool.push(...lines);
+    };
+    addWeighted(this.mem.innocents, last.innocents, LINES_INNOCENT);
+    addWeighted(this.mem.dismembers + this.mem.decaps, last.gore, LINES_GORE);
+    addWeighted(this.mem.stowed, last.stowed, LINES_STOWED);
+    addWeighted(this.mem.helpless, last.helpless, LINES_HELPLESS);
+    addWeighted(this.mem.roadkills, last.roadkills, LINES_ROADKILL);
     if (this.score <= -78) pool.push(...LINES_FRACTURED);
     let line = pick(pool);
     if (line === this._lastLine && pool.length > 1) line = pick(pool);
@@ -624,7 +744,11 @@ export class MentalState {
     head.add(eL, eR);
     g.add(head);
     this.scene.add(g);
-    this._fig = { group: g, head, mat, eyeMat, active: false, x: 0, y: 0, z: 0, life: 0, seenT: 0, awayT: 0, noticed: false, los: false, losT: 0, fade: -1, eyes: 0, depth: 0.5, chain: 0 };
+    this._fig = {
+      group: g, head, mat, eyeMat, active: false, x: 0, y: 0, z: 0,
+      retreatX: 0, retreatZ: 0,
+      life: 0, seenT: 0, awayT: 0, noticed: false, los: false, losT: 0, fade: -1, eyes: 0, depth: 0.5, chain: 0
+    };
     return this._fig;
   }
 
@@ -636,18 +760,68 @@ export class MentalState {
 
   _inView(x, y, z) {
     const v = this._vA.set(x, y + 1.2, z).project(this.camera);
-    return v.z < 1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.05;
+    return v.z > -1 && v.z < 1 && Math.abs(v.x) < 1.02 && Math.abs(v.y) < 1.05;
   }
 
   // nothing solid between the camera and its chest
   _clear(x, y, z) {
     this.camera.getWorldPosition(this._vB);
     this._vA.set(x, y + 1.5, z);
-    return this.world.grid.hit(this._vB, this._vA).t >= 0.98;
+    return this.world.grid.hitInto(this._vB, this._vA, false, _hitRes).t >= 0.98;
   }
 
-  // stand it somewhere you can't see right now but would if you turned: off to the side or behind,
-  // 30–60 m out (a follow-up comes closer, in the direction the last one stood)
+  // Prefer sidewalk building-side corners / alley mouths instead of standing in open traffic lanes
+  _pickArchitecturalSpot(px, pz, camA, depth, from) {
+    const lanes = this.world.lanes;
+    if (!from && lanes && lanes.length) {
+      let best = null, bestScore = -1;
+      for (let t = 0; t < 10; t++) {
+        const l = lanes[(Math.random() * lanes.length) | 0];
+        if (!l || l.L < 4) continue;
+        // Prefer lane ends (street corners / alley mouths)
+        const s = Math.random() < 0.7 ? (Math.random() < 0.5 ? 1.2 : Math.max(0, l.L - 1.2)) : Math.random() * l.L;
+        const p = lanePoint(l, s);
+        const x = p.x + p.ox * 1.05, z = p.z + p.oz * 1.05;
+        const dx = x - px, dz = z - pz, dist = Math.hypot(dx, dz);
+        if (dist < 24 || dist > 58) continue;
+        // Must be behind or to the side of the camera
+        const ang = Math.atan2(dx, dz);
+        const dAng = Math.abs(Math.atan2(Math.sin(ang - camA), Math.cos(ang - camA)));
+        if (dAng < 1.05) continue;
+        if (this.world.waterAt && this.world.waterAt(x, z)) continue;
+        const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;
+        if (Math.abs(y - this.player.pos.y) > 6) continue;
+        _qPt.x = x; _qPt.z = z;
+        this.world.grid.resolve(_qPt, 0.35, y + 0.5, 2.0);
+        if (Math.hypot(_qPt.x - x, _qPt.z - z) > 0.12) continue;
+        if (this._inView(x, y, z) || !this._clear(x, y, z)) continue;
+        const score = 1 - Math.abs(dist - (38 - depth * 6)) / 30;
+        if (score > bestScore) { bestScore = score; best = { x, y, z, rx: p.ox, rz: p.oz }; }
+      }
+      if (best) return best;
+    }
+    // Fallback radial placement (used for closer follow-up chains or open areas)
+    for (let tries = 0; tries < 6; tries++) {
+      let ang, dist;
+      if (from) { ang = from.ang + (Math.random() - 0.5) * 0.3; dist = from.dist; }
+      else { ang = camA + (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 1.9); dist = 32 + Math.random() * 26 - depth * 6; }
+      const x = px + Math.sin(ang) * dist, z = pz + Math.cos(ang) * dist;
+      if (this.world.waterAt && this.world.waterAt(x, z)) continue;
+      const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;
+      if (Math.abs(y - this.player.pos.y) > 6) continue;
+      _qPt.x = x; _qPt.z = z;
+      this.world.grid.resolve(_qPt, 0.35, y + 0.5, 2.0);
+      if (Math.hypot(_qPt.x - x, _qPt.z - z) > 0.05) continue;
+      if (this._inView(x, y, z)) continue;
+      if (!this._clear(x, y, z)) continue;
+      // Retreat laterally perpendicular to camera sightline
+      const side = Math.random() < 0.5 ? 1 : -1;
+      return { x, y, z, rx: -Math.cos(ang) * side, rz: Math.sin(ang) * side };
+    }
+    return null;
+  }
+
+  // stand it somewhere you can't see right now but would if you turned: anchored near a sidewalk corner or alley
   _spawnFig(depth, from) {
     if (!this.scene || !this.player || !this.camera || !this.world || !this.world.grid) return false;
     const f = this._ensureFig();
@@ -657,31 +831,19 @@ export class MentalState {
     if (this._vFwd.lengthSq() < 1e-4) return false;
     this._vFwd.normalize();
     const camA = Math.atan2(this._vFwd.x, this._vFwd.z), px = this.player.pos.x, pz = this.player.pos.z;
-    for (let tries = 0; tries < 6; tries++) {
-      let ang, dist;
-      if (from) { ang = from.ang + (Math.random() - 0.5) * 0.3; dist = from.dist; }
-      else { ang = camA + (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 1.9); dist = 32 + Math.random() * 26 - depth * 6; }
-      const x = px + Math.sin(ang) * dist, z = pz + Math.cos(ang) * dist;
-      if (this.world.waterAt && this.world.waterAt(x, z)) continue;
-      const y = this.world.heightAt ? this.world.heightAt(x, z) : this.player.pos.y;
-      if (Math.abs(y - this.player.pos.y) > 6) continue;              // not up on a roof or down a drop
-      const q = { x, z };
-      this.world.grid.resolve(q, 0.35, y + 0.5, 2.0);
-      if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;             // inside a wall or a car
-      if (this._inView(x, y, z)) continue;                           // never pops in where you're looking
-      if (!this._clear(x, y, z)) continue;                           // you'd see it if you turned
-      f.x = x; f.y = y; f.z = z;
-      f.group.position.set(x, y, z);
-      f.group.rotation.y = Math.atan2(px - x, pz - z);
-      f.head.rotation.set(0.12, 0, (Math.random() - 0.5) * 0.3);
-      f.active = true; f.life = 0; f.seenT = 0; f.awayT = 0; f.noticed = false; f.los = false; f.losT = 0; f.fade = -1;
-      f.depth = depth; f.chain = from ? from.chain : 0;
-      f.eyes = this._night > 0.45 ? 0.5 : 0;   // faint eyes only after dark
-      f.mat.opacity = 1; f.eyeMat.opacity = f.eyes;
-      f.group.visible = true;
-      return true;
-    }
-    return false;
+    const spot = this._pickArchitecturalSpot(px, pz, camA, depth, from);
+    if (!spot) return false;
+    f.x = spot.x; f.y = spot.y; f.z = spot.z;
+    f.retreatX = spot.rx; f.retreatZ = spot.rz;
+    f.group.position.set(spot.x, spot.y, spot.z);
+    f.group.rotation.y = Math.atan2(px - spot.x, pz - spot.z);
+    f.head.rotation.set(0.12, 0, (Math.random() - 0.5) * 0.3);
+    f.active = true; f.life = 0; f.seenT = 0; f.awayT = 0; f.noticed = false; f.los = false; f.losT = 0; f.fade = -1;
+    f.depth = depth; f.chain = from ? from.chain : 0;
+    f.eyes = this._night > 0.45 ? 0.5 : 0;   // faint eyes only after dark
+    f.mat.opacity = 1; f.eyeMat.opacity = f.eyes;
+    f.group.visible = true;
+    return true;
   }
 
   _updateFig(dt, forceHide) {
@@ -690,9 +852,12 @@ export class MentalState {
     f.life += dt;
     const dx = f.x - this.player.pos.x, dz = f.z - this.player.pos.z, dist = Math.hypot(dx, dz);
     f.group.rotation.y = Math.atan2(-dx, -dz);   // it always faces you
-    if (f.fade >= 0) {                          // walked up on it: it just isn't there anymore
+    if (f.fade >= 0) {                          // walked up on it: slips sideways behind the corner as it fades
       f.fade += dt;
-      const k = Math.max(0, 1 - f.fade / 1.4);
+      f.x += f.retreatX * dt * 1.15;
+      f.z += f.retreatZ * dt * 1.15;
+      f.group.position.set(f.x, f.y, f.z);
+      const k = Math.max(0, 1 - f.fade / 1.1);
       f.mat.opacity = k; f.eyeMat.opacity = k * f.eyes;
       if (k <= 0) this._hideFig();
       return;
@@ -726,5 +891,3 @@ export class MentalState {
     }
   }
 }
-
-function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }

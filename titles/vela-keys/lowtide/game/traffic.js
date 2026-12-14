@@ -63,6 +63,7 @@ import { at } from "./city/roads.js?v=dev";
 import { MODEL, pickModel, pickPaint } from "./carmodels.js?v=dev";
 import { kin, ride, boxBox, tune } from "./carphys.js?v=dev";
 import { Nav } from "./nav.js?v=dev";
+import { difficulty, perfProfile } from "./dispatch.js?v=dev";
 
 const POOL = 44, NEAR_SPAWN = 80, FAR_SPAWN = 190, RECYCLE = 245, WB = 2.6, STEP = 2;
 const CRUISE = { avenue: 13.5, ring: 8.5, street: 10, port: 8.5 };
@@ -71,6 +72,8 @@ const STYLE = {   // v0, headway T, accel, patience (s) before honking or passin
   calm: [0.9, 1.5, 1.0, 5, 3.0, 1.7], hurried: [1.04, 1.15, 1.2, 3, 3.5, 2.1], aggro: [1.16, 0.85, 1.45, 1.4, 4.2, 2.6] };
 const UP = new THREE.Vector3(0, 1, 0), PARK = 0.03, NAVY = 0x1d2a4a;
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3();
+const _hitTmp = { t: 1, nx: 0, ny: 0, nz: 0 };
+const _usedLanes = new Map();
 // a smooth curve from one pose to another (cubic, its ends along each heading), as a path
 function curve(x0, z0, a0, x1, z1, a1, k0 = 4, k1 = 4, n = 14) {
   const P1 = { x: x0 + Math.sin(a0) * k0, z: z0 + Math.cos(a0) * k0 }, P2 = { x: x1 - Math.sin(a1) * k1, z: z1 - Math.cos(a1) * k1 }, pts = [];
@@ -235,7 +238,20 @@ export class Traffic {
     if (c.dest === l) c.dest = null;
     if (!c.dest) { c.dest = this.nav.destination(l, this.R, 200, 700); c.route = null; }
     let i = c.route ? c.route.indexOf(l) : -1;
-    if (i < 0 || i + 1 >= c.route.length) { c.route = this.nav.route(l, c.dest, { turn: c.turnK || 2 }); i = 0; if (!c.route || c.route.length < 2) { c.dest = c.route = null; return null; } }
+    if (i < 0 || i + 1 >= c.route.length) {
+      if (this.nav.requestRoute) {
+        const dest = c.dest;
+        this.nav.requestRoute("civ:" + c.i, 1, l, dest, { turn: c.turnK || 2 }, (r) => {
+          if (c.active && !c.cop && c.dest === dest) {
+            c.route = r && r.length >= 2 ? r : null;
+            if (!c.route) c.dest = null;
+          }
+        });
+        return null;
+      }
+      c.route = this.nav.route(l, c.dest, { turn: c.turnK || 2 }); i = 0;
+      if (!c.route || c.route.length < 2) { c.dest = c.route = null; return null; }
+    }
     const m = c.route[i + 1]; return l.out.includes(m) ? m : null;
   }
   // the way through the junction after this lane along the route the car's on (for the horizon), if it's planned
@@ -353,16 +369,48 @@ export class Traffic {
   canStop(c, uLine, k = 1.3) { const d = uLine - (c.S ? c.S.hl : 2.2) - 0.4; return d > 0.5 && c.speed * c.speed / (2 * d) < Math.max(2.4 * k / 1.3, (c.brk || 2) * k); }
   // a siren car coming up to a junction: anything already in it that crosses its way
   busy(c) { const w = c.next; return !!w && this.boxed(c, w); }
-  // everything a driver might brake for: other cars, yours, you, people in the road
+  // everything a driver might brake for: other cars, yours, you, people in the road (pooled zero-alloc)
   obstacles(player, vehicles, peds) {
-    const o = [];
-    const hw = (c) => c.S ? c.S.hw : 0.95, hl = (c) => c.S ? c.S.hl : 2.2;
-    for (const c of this.cars) if (c.active && !c.hidden) o.push({ x: c.x, z: c.z, hw: hw(c), hl: hl(c), v: c.speed, a: c.a, car: c, key: c });
-    if (vehicles) for (const p of vehicles.cars) if (p !== vehicles.car && !p.ai && !p.hidden && (p.obb || p.wreck || vehicles.dyn.has(p)) && Math.abs(p.x - player.pos.x) < 200 && Math.abs(p.z - player.pos.z) < 200) o.push({ x: p.x, z: p.z, hw: hw(p), hl: hl(p), v: 0, a: p.a, car: p, key: p });
-    if (vehicles && vehicles.car) o.push({ x: vehicles.car.x, z: vehicles.car.z, hw: hw(vehicles.car), hl: hl(vehicles.car), v: vehicles.car.speed, a: vehicles.car.a, player: true, key: vehicles.car });
-    else if (!(this.life && this.life.dead)) o.push({ x: player.pos.x, z: player.pos.z, hw: 0.45, hl: 0.45, v: 0, player: true, foot: true, shooter: this.threat > 0, key: player });
+    const o = this._obs || (this._obs = []);
+    const pool = this._obsPool || (this._obsPool = []);
+    let len = 0;
+    const put = (x, z, hw, hl, v, a, car, playerFlag, foot, shooter, key) => {
+      let e = pool[len];
+      if (!e) e = pool[len] = { x: 0, z: 0, hw: 0, hl: 0, v: 0, a: 0, car: null, player: false, foot: false, shooter: false, key: null };
+      e.x = x; e.z = z; e.hw = hw; e.hl = hl; e.v = v; e.a = a;
+      e.car = car; e.player = playerFlag; e.foot = foot; e.shooter = shooter; e.key = key;
+      o[len++] = e;
+    };
+    for (let i = 0; i < this.cars.length; i++) {
+      const c = this.cars[i];
+      if (c.active && !c.hidden) put(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, c.speed, c.a, c, false, false, false, c);
+    }
+    if (vehicles) {
+      const vc = vehicles.cars;
+      for (let i = 0; i < vc.length; i++) {
+        const p = vc[i];
+        if (p !== vehicles.car && !p.ai && !p.hidden && (p.obb || p.wreck || vehicles.dyn.has(p)) && Math.abs(p.x - player.pos.x) < 200 && Math.abs(p.z - player.pos.z) < 200) {
+          put(p.x, p.z, p.S ? p.S.hw : 0.95, p.S ? p.S.hl : 2.2, 0, p.a, p, false, false, false, p);
+        }
+      }
+    }
+    if (vehicles && vehicles.car) {
+      const vc = vehicles.car;
+      put(vc.x, vc.z, vc.S ? vc.S.hw : 0.95, vc.S ? vc.S.hl : 2.2, vc.speed, vc.a, null, true, false, false, vc);
+    } else if (!(this.life && this.life.dead)) {
+      put(player.pos.x, player.pos.z, 0.45, 0.45, 0, 0, null, true, true, this.threat > 0, player);
+    }
     // people in the road (not on the pavement, and not whoever's sitting at the wheel of a car: that's not someone to brake for)
-    if (peds) for (const pd of peds.peds) { if (pd.dead || pd.inCar || !pd.h.group.visible) continue; const g = pd.h.group.position; if (this.world.mask.get(g.x, g.z) !== 1) o.push({ x: g.x, z: g.z, hw: 0.45, hl: 0.45, v: 0, foot: true, key: pd }); }
+    if (peds) {
+      const ps = peds.peds;
+      for (let i = 0; i < ps.length; i++) {
+        const pd = ps[i];
+        if (pd.dead || pd.inCar || !pd.h.group.visible) continue;
+        const g = pd.h.group.position;
+        if (this.world.mask.get(g.x, g.z) !== 1) put(g.x, g.z, 0.45, 0.45, 0, 0, null, false, true, false, pd);
+      }
+    }
+    o.length = len;
     return o;
   }
   // something frightening at (x, z): drivers within r panic
@@ -375,12 +423,13 @@ export class Traffic {
   // a pool car made over as a new one: a model, a paint, no dents, nobody's yet
   fresh(c, m) {
     this.uncommit(c);
+    if (this.nav) { this.nav.cancel("civ:" + c.i); this.nav.cancel("cop:" + c.i); }
     if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;
     if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); this.V.init(c, m, pickPaint(m, this.R)); }
-    Object.assign(c, { route: null, dest: null, croute: null, planT: 0, hidden: false, charred: false, camber: null, bent: null, flip: 0, flipV: 0, held: false, park: null, unpark: null, occ: null, door: 0, door2: 0, coast: false, wasAi: false, aimed: false, rage: false, swerve: 0 });
+    Object.assign(c, { route: null, dest: null, croute: null, planT: 0, honk2: 0, hidden: false, charred: false, camber: null, bent: null, flip: 0, flipV: 0, held: false, park: null, unpark: null, occ: null, door: 0, door2: 0, coast: false, wasAi: false, aimed: false, rage: false, swerve: 0 });
   }
   // out of the pool (parked for good, or gone)
-  release(c) { this.uncommit(c); if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null; if (c.cop) this.uncop(c); if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); } Object.assign(c, { active: false, ai: false, taken: false, hidden: true, occ: null, park: null, unpark: null, held: false }); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } }
+  release(c) { this.uncommit(c); if (this.nav) { this.nav.cancel("civ:" + c.i); this.nav.cancel("cop:" + c.i); } if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null; if (c.cop) this.uncop(c); if (this.V) { this.V.fleet.drop(c); this.V.dyn.delete(c); } Object.assign(c, { active: false, ai: false, taken: false, hidden: true, occ: null, park: null, unpark: null, held: false, honk2: 0 }); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } }
   // a parked car pulled out by someone from the crowd: into the pool, off the kerb on a curve onto its lane
   adopt(src) {
     const c = this.cars.find((k) => !k.active && !k.taken && !k.wreck && !k.cop); if (!c) return null;
@@ -397,7 +446,12 @@ export class Traffic {
   }
   setPerf(tier = 0) {
     this.perfTier = tier | 0;
-    this.copPlanInterval = tier >= 2 ? 1.45 : tier >= 1 ? 1.1 : 0.75;
+    const prof = perfProfile(this.perfTier);
+    this.copPlanInterval = prof.planInterval;
+    if (this.nav && this.nav.budget) {
+      this.nav.budget.maxPerFrame = this.perfTier >= 2 ? 1 : this.perfTier >= 1 ? 2 : 3;
+      this.nav.budget.maxMs = this.perfTier >= 2 ? 0.8 : this.perfTier >= 1 ? 1.1 : 1.5;
+    }
   }
   // back on the road after being knocked about (if it's anywhere near one)
   resume(c) {
@@ -462,6 +516,7 @@ export class Traffic {
 
   update(dt, player, vehicles, peds) {
     this.t += dt;
+    if (this.nav && this.nav.stepBudget) this.nav.stepBudget();
     const P = player.pos, obs = this.obstacles(player, vehicles, peds), W = this.world, V = this.V;
     this.obs = obs; this.P = P;
     let n = 0; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
@@ -486,21 +541,27 @@ export class Traffic {
     this.sirens.length = 0; for (const c of this.cars) if (c.active && c.cop && c.siren && c.speed > 3) this.sirens.push(c);
     for (const c of this.cars) {
       if (!c.active || !c.ai || c.held || (V && V.dyn.has(c))) continue;
+      if (c.honk2 > 0) { c.honk2 -= dt; if (c.honk2 <= 0 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); }
       if (c.unpark) { this.unparking(c, dt, c.unpark.s < 2 && this.traffic(c)); continue; }
       if (c.park && c.park.w) { this.parking(c, dt); continue; }
       if (c.stun > 0) {   // just been hit: sit there, then lean on the horn
         c.stun -= dt; c.speed *= 1 - Math.min(1, dt * 2.5); c.brake = true; c.ind = 0; this.move(c, dt, 0);
-        if (c.stun <= 0 && this.sfx.horn) { const d = Math.hypot(c.x - P.x, c.z - P.z); this.sfx.horn(d); if (c.style !== "calm") setTimeout(() => this.sfx.horn(d), 380); }
+        if (c.stun <= 0 && this.sfx.horn) { const d = Math.hypot(c.x - P.x, c.z - P.z); this.sfx.horn(d); if (c.style !== "calm") c.honk2 = 0.38; }
         continue;
       }
       if (c.cop && c.pursue) { this.pursue(c, dt, P, vehicles); continue; }
-      // a gun pointed at the driver: a slow car's driver gets out with their hands up and runs; anyone else floors it
+      // a gun pointed at the driver (LOS-verified so walls block aiming): slow drivers bail out, others floor it
       if (!c.cop && c.occ && !c.occ.dead && this.armed && this.armed() && player.aimYaw !== null && !(vehicles && vehicles.driving)) {
         const dx = c.x - P.x, dz = c.z - P.z, dd = Math.hypot(dx, dz);
         if (dd < 16 && Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - player.aimYaw), Math.cos(Math.atan2(dx, dz) - player.aimYaw))) < 0.25 + 1.5 / Math.max(2, dd) && !c.aimed) {
-          c.aimed = true;
-          if (c.speed < 3.5 && c.occ.pd && this.V && Math.random() < 0.6) { c.ai = false; c.held = true; c.speed = 0; this.V.npcExit(c, true); continue; }
-          c.panic = 12; if (this.sfx.horn) this.sfx.horn(dd);
+          _cA.set(P.x, P.y + 1.45, P.z);
+          _cB.set(c.x, (c.y || 0) + 1.15, c.z);
+          const losOk = (W.grid.hitInto ? W.grid.hitInto(_cA, _cB, true, _hitTmp).t : W.grid.hit(_cA, _cB, true).t) >= 0.95;
+          if (losOk) {
+            c.aimed = true;
+            if (c.speed < 3.5 && c.occ.pd && this.V && this.R() < 0.6) { c.ai = false; c.held = true; c.speed = 0; this.V.npcExit(c, true); continue; }
+            c.panic = 12; if (this.sfx.horn) this.sfx.horn(dd);
+          }
         }
       }
       if (c.panic > 0) c.panic -= dt;
@@ -841,24 +902,29 @@ export class Traffic {
     for (const l of this.lanes) for (let i = 0; i < l.pts.length - 1; i += 2) { const p = l.pts[i], n = l.pts[i + 1], d = Math.hypot(p.x - c.x, p.z - c.z) - ((n.x - p.x) * fx + (n.z - p.z) * fz) * 2; if (d < bd) { bd = d; best = { l, s: l.cum[i] }; } }
     if (best) { this.uncommit(c); c.w = best.l; c.s = best.s; c.next = null; c.arrT = null; c.off = c.offT = 0; }
   }
-  /* a cop's route to you (A* over the lanes, nav.js), planned again every ~0.75-1.45 s depending on quality tier.
+  /* a cop's route to you (A* over the lanes, nav.js), budgeted via PathBudget so multi-unit replans never spike frames.
      Flankers aim further ahead of where you're driving and penalize streets other units are on to cut you off. */
-  planCop(c, tx, tz, driving) {
-    const base = this.copPlanInterval || 0.9;
-    c.planT = base + this.R() * (base * 0.4);
+  _computeCopRoute(c, tx, tz, driving) {
+    if (!c.active || !c.cop || !c.pursue || !c.w || !this.nav) return null;
     if (driving && !c.target) {
       const dist = Math.hypot(tx - c.x, tz - c.z);
       const lead = c.role === "flank" ? Math.min(5.5, 2.4 + dist / 42) : c.role === "box" ? Math.min(3.5, 1.4 + dist / 55) : Math.min(2.4, 0.7 + dist / 65);
       tx += (driving.vx ?? Math.sin(driving.a) * driving.speed) * lead;
       tz += (driving.vz ?? Math.cos(driving.a) * driving.speed) * lead;
     }
-    const from = c.w.turn ? c.w.lane : c.w, near = this.nav.nearest(tx, tz); if (!from || !near) return;
-    const used = new Map();
-    for (const o of this.cars) if (o !== c && o.active && o.cop && o.pursue && o.croute) o.croute.slice(0, -2).forEach((l) => used.set(l, (used.get(l) || 0) + 1));
+    const from = c.w.turn ? c.w.lane : c.w, near = this.nav.nearest(tx, tz); if (!from || !near) return null;
+    const used = _usedLanes; used.clear();
+    for (let i = 0; i < this.cars.length; i++) {
+      const o = this.cars[i];
+      if (o === c || !o.active || !o.cop || !o.pursue || !o.croute) continue;
+      const lim = Math.max(0, o.croute.length - 2);
+      for (let k = 0; k < lim; k++) { const l = o.croute[k]; used.set(l, (used.get(l) || 0) + 1); }
+    }
     const spread = c.role === "flank" ? 8 : c.role === "box" ? 6 : 4;
     const opt = { turn: 0.45, bias: (l) => (used.get(l) || 0) * spread + ((l.nid * 7 + c.i * 13) % 5) * 0.35 };
     let r = null, best = Infinity;
-    for (const goal of this.lanes) {
+    for (let i = 0; i < this.lanes.length; i++) {
+      const goal = this.lanes[i];
       if (goal.e !== near.e) continue;
       if (goal === from) {
         // Only treat staying on the current lane as optimal if the target is actually AHEAD of us on this lane!
@@ -874,9 +940,28 @@ export class Traffic {
       if (q.length > 1) t += laneS(goal, tx, tz).s / Math.max(1, goal.cruise);   // into the last lane only as far as you
       if (t < best) { best = t; r = q; }
     }
-    c.croute = r;
-    // changed our mind about the next junction while there's still room to: take the new way
-    if (r && !c.w.turn && c.w.L - c.s > 8) { const m = r[r.indexOf(from) + 1]; if (m && c.w.out.includes(m) && (!c.next || c.next.lane !== m)) c.next = this.mv(c.w, m); }
+    return { r, from };
+  }
+  planCop(c, tx, tz, driving) {
+    const base = this.copPlanInterval || 0.9;
+    c.planT = base + this.R() * (base * 0.4);
+    const dist = Math.hypot(tx - c.x, tz - c.z);
+    const pri = (c.target ? 6 : 12) + Math.max(0, 120 - dist) * 0.04;
+    const apply = (res) => {
+      if (!res || !c.active || !c.cop || !c.pursue) return;
+      const { r, from } = res;
+      c.croute = r;
+      if (r && c.w && !c.w.turn && c.w === from && c.w.L - c.s > 8) {
+        const idx = r.indexOf(from);
+        const m = idx >= 0 ? r[idx + 1] : null;
+        if (m && c.w.out.includes(m) && (!c.next || c.next.lane !== m)) c.next = this.mv(c.w, m);
+      }
+    };
+    if (this.nav && this.nav.requestTask) {
+      this.nav.requestTask("cop:" + c.i, pri, () => this._computeCopRoute(c, tx, tz, driving), apply);
+    } else {
+      apply(this._computeCopRoute(c, tx, tz, driving));
+    }
   }
   // no plan: whichever way out of the junction ends up nearest (x, z)
   towards(c, x, z) {
@@ -887,7 +972,7 @@ export class Traffic {
   /* a car in pursuit, local suspicious investigation, or LKP grid search.
      - Never passes/overtakes the player: begins braking on road approach, switches early to direct intercept
        with exact kinematic stopping distance, fans out laterally, and parks at a slight tactical angle.
-     - Vehicle chases use Lead (PIT), Flank (cut-off), and Box (lane pin) roles with corner memory. */
+     - Vehicle chases use Lead (PIT), Flank (cut-off), and Box (lane pin) roles scaled by DIFFS.pitAggro. */
   pursue(c, dt, P, vehicles) {
     const W = this.world, fx = Math.sin(c.a), fz = Math.cos(c.a);
     c.maneuver = null;
@@ -936,7 +1021,7 @@ export class Traffic {
       c.losT = this.perfTier >= 2 ? 0.25 : 0.16;
       _cA.set(c.x, (c.y || 0) + 1.2, c.z);
       _cB.set(tx0, ty0, tz0);
-      c.los = d < 62 && W.grid.hit(_cA, _cB, true).t >= 1;
+      c.los = d < 62 && (W.grid.hitInto ? W.grid.hitInto(_cA, _cB, true, _hitTmp).t : W.grid.hit(_cA, _cB, true).t) >= 1;
       if (c.los) {
         if (!c.lastSight) c.lastSight = { x: tx0, z: tz0, t: this.t };
         else { c.lastSight.x = tx0; c.lastSight.z = tz0; c.lastSight.t = this.t; }
@@ -964,7 +1049,8 @@ export class Traffic {
     const aimZ = c.los ? tz0 : c.lastSight.z;
     const aimD = Math.hypot(aimX - c.x, aimZ - c.z);
     let tx = aimX, tz = aimZ, want = 18;
-    const maxV = c.flats ? 11 : (c.swat ? 23 : 31);
+    const pitAggro = difficulty().pitAggro || 1.0;
+    const maxV = c.flats ? 11 : (c.swat ? 23 : (28 + 3 * pitAggro));
 
     if (driving && c.los) {
       const vx = driving.vx ?? Math.sin(driving.a) * driving.speed;
@@ -989,25 +1075,28 @@ export class Traffic {
         if (c.stopT > 1.05 && (c.speed < 2.4 || c.stopT > 1.8)) { want = 0; c.deployed = true; }
       } else {
         c.stopT = Math.max(0, (c.stopT || 0) - dt * 2);
-        if (sp > 6.5 && along < -0.3 && along > -6.5 && Math.abs(lat) < 4.2 && c.role !== "box") {
-          // PIT maneuver: pull alongside rear quarter and nudge inward at sp + 4 m/s
-          tx = driving.x - bx * 1.55 + bz * side * 0.35;
-          tz = driving.z - bz * 1.55 - bx * side * 0.35;
-          want = Math.min(maxV, sp + 4.5);
+        const pitMinSp = 7.5 - pitAggro;
+        const pitLatLim = 3.6 + pitAggro * 0.7;
+        if (sp > pitMinSp && along < -0.25 && along > -(5.8 + pitAggro * 0.9) && Math.abs(lat) < pitLatLim && c.role !== "box") {
+          // PIT maneuver: pull alongside rear quarter and nudge inward scaled by difficulty pitAggro
+          const nudge = Math.max(0.15, 0.5 - pitAggro * 0.16);
+          tx = driving.x - bx * 1.55 + bz * side * nudge;
+          tz = driving.z - bz * 1.55 - bx * side * nudge;
+          want = Math.min(maxV, sp + 3.6 + pitAggro * 1.2);
           c.maneuver = "pit";
-        } else if (c.role === "box" && sp > 5 && aimD < 26) {
+        } else if (c.role === "box" && sp > 5 && aimD < 22 + pitAggro * 6) {
           // Box-in unit: pull beside/ahead of player's nose to cut off their lane
-          tx = driving.x + bx * 3.8 + bz * side * 2.6;
-          tz = driving.z + bz * 3.8 - bx * side * 2.6;
-          want = Math.min(maxV, sp + 5.5);
+          tx = driving.x + bx * (3.5 + pitAggro * 0.4) + bz * side * (2.8 - pitAggro * 0.25);
+          tz = driving.z + bz * (3.5 + pitAggro * 0.4) - bx * side * (2.8 - pitAggro * 0.25);
+          want = Math.min(maxV, sp + 4.2 + pitAggro * 1.4);
           c.maneuver = "box";
         } else if (c.role === "flank" && sp > 7 && aimD > 16) {
           // Flank intercept: aim further down player's velocity vector
-          tx = driving.x + vx * Math.min(2.2, aimD / 14);
-          tz = driving.z + vz * Math.min(2.2, aimD / 14);
-          want = Math.min(maxV, Math.max(sp + 5, 14 + aimD * 0.8));
+          tx = driving.x + vx * Math.min(2.4, aimD / 14);
+          tz = driving.z + vz * Math.min(2.4, aimD / 14);
+          want = Math.min(maxV, Math.max(sp + 4.5 + pitAggro * 0.8, 14 + aimD * 0.8));
         } else {
-          want = Math.min(maxV, Math.max(sp + 3.5, 11 + aimD * 0.85));
+          want = Math.min(maxV, Math.max(sp + 3.0 + pitAggro * 0.6, 11 + aimD * 0.85));
         }
       }
     } else {
@@ -1036,20 +1125,20 @@ export class Traffic {
       }
     }
 
-    // Forward + whisker obstacle avoidance in direct mode (prevents blind building-ramming!)
+    // Forward + whisker obstacle avoidance in direct mode (zero-alloc hitInto)
     const look = Math.max(4.5, c.speed * 0.65);
     _cA.set(c.x, (c.y || 0) + 0.9, c.z);
     _cB.set(c.x + fx * look, (c.y || 0) + 0.9, c.z + fz * look);
-    const hitF = W.grid.hit(_cA, _cB, false);
+    const hitT = W.grid.hitInto ? W.grid.hitInto(_cA, _cB, false, _hitTmp).t : W.grid.hit(_cA, _cB, false).t;
     let steerBias = 0;
-    if (hitF.t < 1) {
-      want = Math.min(want, Math.max(2.5, hitF.t * look * 1.4));
+    if (hitT < 1) {
+      want = Math.min(want, Math.max(2.5, hitT * look * 1.4));
       // Probe left & right whiskers to steer smoothly around the obstacle
       const la = c.a + 0.55, ra = c.a - 0.55;
       _cC.set(c.x + Math.sin(la) * look, (c.y || 0) + 0.9, c.z + Math.cos(la) * look);
-      const tL = W.grid.hit(_cA, _cC, false).t;
+      const tL = W.grid.hitInto ? W.grid.hitInto(_cA, _cC, false, _hitTmp).t : W.grid.hit(_cA, _cC, false).t;
       _cC.set(c.x + Math.sin(ra) * look, (c.y || 0) + 0.9, c.z + Math.cos(ra) * look);
-      const tR = W.grid.hit(_cA, _cC, false).t;
+      const tR = W.grid.hitInto ? W.grid.hitInto(_cA, _cC, false, _hitTmp).t : W.grid.hit(_cA, _cC, false).t;
       steerBias = tL >= tR ? 0.5 : -0.5;
     }
 

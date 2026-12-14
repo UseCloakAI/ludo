@@ -525,3 +525,110 @@ test("the studio film, storefronts and exported trade signs share the island bra
     assert.equal(art,svg(sign(key),"-168 -64 336 128"));
   }
 });
+
+import { SearchGrid, difficulty, DIFFS } from "../lowtide/game/dispatch.js?v=dev";
+import { call as witnessCall, credibility as witnessCredibility } from "../lowtide/game/witness.js?v=dev";
+import { Nav as IndoorNav } from "../lowtide/game/routines.js?v=dev";
+import { Nav as RoadNav } from "../lowtide/game/nav.js?v=dev";
+import { MentalState } from "../lowtide/game/mental.js?v=dev";
+import { ThreatBus } from "../../../lge/ai.js?v=dev";
+
+test("SearchGrid diffuses heat continuously and releases claimed cells cleanly on owner removal", () => {
+  const lanes = [
+    { major: true, to: { deg: 4 }, pts: [{ x: 10, z: 10 }, { x: 20, z: 10 }, { x: 50, z: 10 }, { x: 60, z: 10 }, { x: 90, z: 10 }] },
+    { major: false, to: { deg: 2 }, pts: [{ x: 10, z: 50 }, { x: 20, z: 50 }, { x: 50, z: 50 }] }
+  ];
+  const sg = new SearchGrid(lanes);
+  const count = sg.build(20, 20, 120, 60, 20);
+  assert.ok(count >= 3 && sg.cells.length === count);
+  const c0 = sg.assign(7, 12, 12);
+  assert.ok(c0 && c0.owner === 7);
+  sg.releaseOwner(7);
+  assert.equal(c0.owner, -1);
+  // Clear c0 at t=0; leave adjacent cells hot; after reheatDelay, diffuse() should raise c0's heat and eventually reopen it
+  sg.markDone(c0, 0);
+  assert.equal(c0.done, true);
+  assert.equal(c0.heat, 0);
+  for (let i = 0; i < 15; i++) sg.diffuse(1.0, 25 + i, 10);
+  assert.ok(c0.heat > 0.35, `cleared cell next to hot neighbor should reheat (got ${c0.heat})`);
+  assert.equal(c0.done, false);
+  const d = difficulty();
+  assert.ok(d.attackTokens >= 1 && d.flankWeight > 0 && DIFFS.hard.attackTokens >= DIFFS.easy.attackTokens);
+});
+
+test("Witness call grammar handles null info, masked/empty weapon, and credibility scoring", () => {
+  const safeLines = witnessCall(null, "Main Street", 0.4);
+  assert.ok(Array.isArray(safeLines) && safeLines.length >= 2);
+  for (const line of safeLines) {
+    assert.equal(typeof line, "string");
+    assert.ok(line.length > 0 && !line.includes("undefined") && !line.includes("null"));
+    assert.ok(!/\$[A-Za-z]/.test(line) && !line.includes("[") && !line.includes("]"));
+  }
+  const maskedLines = witnessCall({ kind: "shots", masked: true, weapon: "", perp: "woman", carDesc: "red sedan", fleeDir: "north", dist: 12, night: 0 }, "Bay Ave", 0.3);
+  assert.ok(Array.isArray(maskedLines) && maskedLines.length >= 2);
+  const joined = maskedLines.join(" ");
+  assert.ok(!joined.includes("undefined") && !joined.includes("null"));
+  assert.ok(!/\$[A-Za-z]/.test(joined) && !joined.includes("[") && !joined.includes("]"));
+  const hi = witnessCredibility({ dist: 8, masked: false, night: 0 });
+  const lo = witnessCredibility({ dist: 50, masked: true, night: 1 });
+  assert.ok(hi > lo && hi <= 1 && lo >= 0.1);
+});
+
+test("IndoorNav routes around blocking furniture via GridAStar without corner clipping", () => {
+  // 10m x 10m room with a solid partition wall at x=[4.5, 5.5], z=[0, 7.5] leaving gap at z>7.5
+  const nav = new IndoorNav(10, 10, [[4.5, 5.5, 0.0, 7.5]]);
+  const path = nav.path(2.0, 2.0, 8.0, 2.0);
+  assert.ok(Array.isArray(path) && path.length >= 3);
+  // Every intermediate waypoint must avoid the wall footprint
+  assert.ok(path.some(([, z]) => z > 7.3));
+  for (let i = 0; i < path.length - 1; i++) {
+    assert.ok(nav.clear(path[i], path[i + 1]), `segment ${i} must stay clear of furniture`);
+  }
+});
+
+test("RoadNav spatial nearest lookup and PathBudget prioritize urgent pursuit routes", () => {
+  // Minimal 3-lane ring graph
+  const mkPts = (x0, z0, x1, z1) => [
+    { x: x0, z: z0 },
+    { x: (x0 + x1) * 0.5, z: (z0 + z1) * 0.5 },
+    { x: x1, z: z1 }
+  ];
+  const l0 = { e: 1, to: 1, L: 20, cruise: 12, pts: mkPts(0, 0, 20, 0), out: [] };
+  const l1 = { e: 2, to: 2, L: 20, cruise: 12, pts: mkPts(20, 0, 20, 20), out: [] };
+  const l2 = { e: 3, to: 3, L: 20, cruise: 12, pts: mkPts(20, 20, 0, 20), out: [] };
+  l0.out.push(l1); l1.out.push(l2); l2.out.push(l0);
+  const rnav = new RoadNav([l0, l1, l2], { maxPerFrame: 1, maxMs: 5 });
+  assert.equal(rnav.nearest(10, 0.5), l0);
+  const order = [];
+  rnav.requestRoute("civ_1", 1, l0, l2, {}, (p) => order.push(["civ", p && p.length]));
+  rnav.requestRoute("cop_1", 10, l0, l2, {}, (p) => order.push(["cop", p && p.length]));
+  rnav.stepBudget(1, 5);
+  assert.deepEqual(order, [["cop", 3]]);
+  rnav.stepBudget(1, 5);
+  assert.deepEqual(order, [["cop", 3], ["civ", 3]]);
+});
+
+test("MentalState social aura and rest recovery remain bounded and responsive", () => {
+  const m = new MentalState({});
+  m.score = 60;
+  assert.ok(m.getSocialAura() > 0.4 && m.getSocialAura() <= 1);
+  m.score = -80;
+  m.agitation = 0.8;
+  assert.ok(m.getSocialAura() < -0.7 && m.getSocialAura() >= -1);
+  m.rest(2.0);
+  assert.ok(m.score > -80 && m.agitation < 0.8);
+});
+
+test("ThreatBus synchronized sim clock emits unique event ids and expires old events", () => {
+  const bus = new ThreatBus(8);
+  bus.tick(1.0);
+  const a = bus.emit(10, 10, "gunshot", 0.9, 40);
+  assert.ok(a.id > 0);
+  bus.tick(1.0);
+  const b = bus.emit(30, 30, "explosion", 1.5, 60);
+  assert.ok(b.id > a.id);
+  assert.equal(bus.strongestNear(28, 28, 0).id, b.id);
+  bus.tick(10.0);
+  assert.equal(bus.strongestNear(28, 28, 0), null);
+});
+

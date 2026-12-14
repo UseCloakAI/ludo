@@ -30,8 +30,10 @@ gl_FragDepth = log2(vFragDepth) * logDepthBufFC * 0.5;
 `;
 
 const _down = new THREE.Vector3(0, -1, 0);
+const _axisX = new THREE.Vector3(1, 0, 0);
 const _dir = new THREE.Vector3();
 const _hit = new THREE.Vector3();
+const _hitRes = { t: 1, nx: 0, ny: 0, nz: 0 };
 
 export function createSpotlight(opt = {}) {
   const color = new THREE.Color(opt.color ?? 0xfff4d0);
@@ -141,8 +143,8 @@ export function updateSpotlight(rig, origin, target, world, maxRadius) {
   beam.position.copy(origin);
   _hit.copy(target);
   let blocked = false;
-  if (world && world.grid && world.grid.hit) {
-    const t = world.grid.hit(origin, _hit).t;
+  if (world && world.grid && (world.grid.hitInto || world.grid.hit)) {
+    const t = world.grid.hitInto ? world.grid.hitInto(origin, _hit, false, _hitRes).t : world.grid.hit(origin, _hit).t;
     if (t < 1) {
       blocked = true;
       _hit.lerpVectors(origin, _hit, Math.max(0.02, t));
@@ -152,7 +154,7 @@ export function updateSpotlight(rig, origin, target, world, maxRadius) {
   const r = (maxRadius ?? rig.radius) * Math.max(0.25, Math.min(1.5, len / 38));
   beam.scale.set(r, len, r);
   _dir.copy(_hit).sub(origin).divideScalar(len);
-  if (_dir.y > 0.999) beam.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), Math.PI);
+  if (_dir.y > 0.999) beam.quaternion.setFromAxisAngle(_axisX, Math.PI);
   else beam.quaternion.setFromUnitVectors(_down, _dir);
 
   rig.hitPos.copy(_hit);
@@ -167,4 +169,15 @@ export function setSpotlightVisible(rig, visible) {
   if (!rig) return;
   rig.beam.visible = !!visible;
   rig.spot.visible = !!visible;
+}
+
+export function disposeSpotlight(rig, scene) {
+  if (!rig) return;
+  NIGHT.searchlights.delete(rig);
+  for (const m of [rig.beam, rig.spot]) {
+    if (!m) continue;
+    if (scene) scene.remove(m);
+    if (m.geometry) m.geometry.dispose();
+    if (m.material) m.material.dispose();
+  }
 }
