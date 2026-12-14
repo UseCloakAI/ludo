@@ -954,6 +954,12 @@ export class Vehicles {
     // pose them, at the wheel (or slumped over it)
     for (const d of this.drivers) {
       if (!d.car || d.busy) continue; const c = d.car;
+      // Traffic can clear or reuse a seat between the 300 ms assignment passes.
+      // Leave crowd-owned drivers for the existing release pass.
+      if (c.occ?.pd !== d.pd) {
+        if (!d.own) this.unseat(d);
+        continue;
+      }
       d.pd.h.group.visible = !c.hidden;
       if (c.hidden) continue;
       const near = Math.hypot(c.x - cam.x, c.z - cam.z);

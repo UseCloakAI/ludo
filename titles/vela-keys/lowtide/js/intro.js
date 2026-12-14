@@ -931,6 +931,7 @@
     { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High Performance"], ["low", "Low (Chromebook)"], ["verylow", "Very Low"]], note: "High Performance: full squad sizes, 60 FPS native res for desktop GPUs. Low / Very Low: Chromebook-tuned budgets & 30 FPS fallback." },
     { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse Reflex"], ["light", "LGE: Pulse Instinct Light"], ["off", "Classic"]], note: "LGE: Pulse Instinct Light (beta): neural balance keeps people upright when hit, then Pulse Reflex takes the fall. Classic: plain ragdolls." },
     { cat: "display", k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)." },
+    { cat: "display", k: "fpsLimit", label: "FPS limit", fmt: function (v) { return v ? v + " FPS" : "Auto"; }, note: "Auto follows graphics settings. Type 20–360 or adjust by 1 FPS. Press 0 or click the value for Auto." },
     { cat: "display", k: "fps", label: "Show FPS", bool: true, note: "Display live frame rate counter in the corner." },
 
     { cat: "controller", act: "pad", actLabel: "Pair", label: function () { var s = window.LT_PAD ? LT_PAD.state() : null; return !s ? "Controller" : s.paired ? "DualSense paired" : "Pair a DualSense"; },
@@ -1013,6 +1014,7 @@
       sNote.textContent = note || "";
     }
   }
+  var fpsDigits = "", fpsUntil = 0;
   function sChange(idx, d) {
     var r = SROWS[idx]; if (!r) return;
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
@@ -1020,7 +1022,11 @@
     if (r.act === "padusb") { LT.ui.select(); if (window.LT_PAD) LT_PAD.usbHaptics().then(renderSettings); return; }
     if (r.act === "padtest") { if (window.LT_PAD) { LT_PAD.test(); setTimeout(renderSettings, 900); } return; }
     var v = LT_SET.get(r.k);
-    if (r.bool) v = !v;
+    if (r.k === "fpsLimit") {
+      fpsDigits = "";
+      v = !d ? 0 : !v ? 60 : v + d;
+      if (v < 20 || v > 360) v = 0;
+    } else if (r.bool) v = !v;
     else if (r.choice) { var k = 0; r.choice.forEach(function (c, j) { if (c[0] === v) k = j; }); v = r.choice[(k + (d || 1) + r.choice.length) % r.choice.length][0]; }
     else v = Math.max(r.min, Math.min(r.max, v + (d || 1) * r.step));
     LT_SET.set(r.k, v); LT.ui.move(); renderSettings();
@@ -1030,7 +1036,7 @@
     ssel = +li.dataset.pos;
     var idx = +li.dataset.i;
     var b = e.target.closest("button"); var r = SROWS[idx];
-    if (b) sChange(idx, +b.dataset.d); else if (r.bool || r.act || r.choice) sChange(idx, 1); else renderSettings();
+    if (b) sChange(idx, +b.dataset.d); else if (r.k === "fpsLimit") sChange(idx, 0); else if (r.bool || r.act || r.choice) sChange(idx, 1); else renderSettings();
   });
   function settingsKey(k) {
     if (k === "r" || k === "R") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
@@ -1040,6 +1046,23 @@
       return;
     }
     var vis = sVisible(); if (!vis.length) return;
+    if (SROWS[vis[ssel]].k === "fpsLimit") {
+      if (/^[0-9]$/.test(k)) {
+        var now = performance.now();
+        if (now > fpsUntil) fpsDigits = "";
+        fpsDigits += k;
+        fpsUntil = now + 1500;
+        var value = Number(fpsDigits);
+        if (value === 0 || value >= 20 && value <= 360) {
+          LT_SET.set("fpsLimit", value);
+          renderSettings();
+        }
+        if (!value || value > 36) fpsDigits = "";
+        return;
+      }
+      if (k === "Enter" || k === " ") { fpsDigits = ""; return; }
+    }
+    fpsDigits = "";
     if (k === "ArrowDown" || k === "s" || k === "S") { ssel = (ssel + 1) % vis.length; LT.ui.move(); renderSettings(); }
     else if (k === "ArrowUp" || k === "w" || k === "W") { ssel = (ssel - 1 + vis.length) % vis.length; LT.ui.move(); renderSettings(); }
     else if (k === "ArrowRight" || k === "d" || k === "D") sChange(vis[ssel], 1);
@@ -1118,7 +1141,7 @@
         else if (k === "ArrowLeft") padNudge(-24, 0); else if (k === "ArrowRight") padNudge(24, 0);
         else if ((k === "m" || k === "M") && !e.repeat) closePause();
       }
-      else if (tab === 3 && (nav || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
+      else if (tab === 3 && (nav || /^[0-9]$/.test(k) || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
       else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
       else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
       else if (tab === 0 && (k === "x" || k === "X") && !e.repeat) clearDest();

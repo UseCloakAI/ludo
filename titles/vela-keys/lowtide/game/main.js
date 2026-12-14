@@ -4,6 +4,7 @@
    clean full-resolution display (zero screen gridlines), with vertex jitter,
    affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
    contact shadows living directly on the 3D models & textures. */
+import { FramePacer } from "./framepacer.js?v=dev";
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
@@ -543,6 +544,7 @@ export async function start(o) {
       else if (!on && m.userData.hi) { if (m.color && m.userData.hi.color) m.userData.hi.color.copy(m.color); o.material = m.userData.hi; }
     });
   };
+  const pacer = new FramePacer();
   let fpsCap = 0, viewR = Infinity, cullT = 0, lastCullX = 1e9, lastCullZ = 1e9;
   const lowKit = (lv) => {
     const isLow = lv >= 1, isVLow = lv >= 2;
@@ -637,6 +639,7 @@ export async function start(o) {
     applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {
+    if (k === "fpsLimit") { pacer.reset(); perf.n = perf.sum = 0; return; }
     if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
     if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on); } }
     if (k === "quality") { perf.n = 0; perf.sum = 0; perf.cap30 = false; }
@@ -743,8 +746,10 @@ export async function start(o) {
   function loop(now) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
-    if (fpsCap && last && now - last < 1000 / fpsCap - 3) return;   // low quality: a steady 30
-    const dt = Math.min(fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
+    const manual = SET.get("fpsLimit");
+    if (!last) pacer.reset();
+    if (!pacer.due(now, manual || fpsCap)) return;
+    const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     cull(dt); fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -831,7 +836,7 @@ export async function start(o) {
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
     draw(); work.ms += performance.now() - w0; work.n++;
-    adapt(dt);
+    if (!manual) adapt(dt);
   }
   addEventListener("resize", () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyRes();

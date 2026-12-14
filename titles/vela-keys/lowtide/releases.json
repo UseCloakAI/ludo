@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.9.2",
+      "date": "2026-12-14",
+      "title": "Frame Rate and Vehicle Stability",
+      "notes": [
+        "Choose Auto or set a limit from 20 to 360 FPS in Settings under Display. Type a number or use the arrows to adjust by one FPS.",
+        "Fixed a crash when a vehicle lost its driver between animation updates."
+      ]
+    },
+    {
       "version": "0.9.1",
       "date": "2026-12-14",
       "title": "Street Smarts",
