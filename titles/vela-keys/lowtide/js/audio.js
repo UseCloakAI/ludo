@@ -1512,7 +1512,12 @@
     // tyres letting go: a squeal (narrow noise, a little wobble), set by how much they're sliding
     skid: function () {
       if (!ctx) return null; var t = now(), n = noise("white", t, 0, true), bp = F("bandpass", 1300, 7), bp2 = F("bandpass", 1300, 3), g = G(0); chain(n, bp, bp2, g, B.loop);
-      return { set: function (s) { var t2 = now(); g.gain.setTargetAtTime(0.16 * s * s, t2, 0.06); bp.frequency.setTargetAtTime(1150 + 500 * s + Math.sin(t2 * 23) * 40, t2, 0.08); },
+      return { set: function (s) {
+          s = Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : 0;
+          var t2 = now();
+          g.gain.setTargetAtTime(0.16 * s * s, t2, 0.06);
+          bp.frequency.setTargetAtTime(1150 + 500 * s + Math.sin(t2 * 23) * 40, t2, 0.08);
+        },
         stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.08); n.stop(t2 + 0.6); } };
     },
     // a car door: the latch and the thud
@@ -1534,6 +1539,7 @@
       var rev = 0;
       return {
         set: function (speed, thr) {
+          speed = Number.isFinite(speed) ? Math.max(0, Math.min(1, speed)) : 0;
           var t2 = now(); rev += ((0.12 + speed * 0.75 + (thr > 0 ? 0.15 : 0)) - rev) * 0.1;
           var f = 34 + rev * 120; a.frequency.setTargetAtTime(f, t2, 0.05); b.frequency.setTargetAtTime(f / 2, t2, 0.05);
           lp.frequency.setTargetAtTime(250 + rev * 1600, t2, 0.08); g.gain.setTargetAtTime(0.05 + rev * 0.06, t2, 0.1);

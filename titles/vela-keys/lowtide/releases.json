@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.9.3",
+      "date": "2026-12-14",
+      "title": "Vehicle Collision Fix",
+      "notes": [
+        "Fixed a freeze after vehicle collisions with thin obstacles. Tire and engine sounds now recover from invalid speed readings."
+      ]
+    },
+    {
       "version": "0.9.2",
       "date": "2026-12-14",
       "title": "Frame Rate and Vehicle Stability",
