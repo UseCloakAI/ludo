@@ -9,16 +9,33 @@
 
 const R = Math.random;
 const pick = (L) => L[(R() * L.length) | 0];
-// "[a|b]" -> one of them (nested brackets are fine; "{x|y}" is left alone)
+// "[a|b]" -> one of them (nested brackets are fine; "{x|y}" is protected so its "|" never splits "[...]")
 function roll(s) {
-  for (let i = 0; i < 6 && s.includes("["); i++) s = s.replace(/\[([^\[\]]*)\]/g, (_, body) => pick(body.split("|")));
-  return s;
+  const saved = [];
+  s = s.replace(/\{[^{}]*\}/g, (m) => `\x00${saved.push(m) - 1}\x00`);
+  for (let i = 0; i < 6 && s.includes("["); i++) {
+    s = s.replace(/\[([^\[\]]*)\]/g, (_, body) => pick(body.split("|")));
+  }
+  return s.replace(/\x00(\d+)\x00/g, (_, idx) => saved[+idx]);
 }
-const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+const cap = (s) => s ? s.charAt(0).toUpperCase() + s.slice(1) : "";
 const tidy = (s) => s.replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").replace(/([!?])\1{2,}/g, "$1$1").replace(/\.{4,}/g, "...").trim();
+
+// How clearly the witness could identify the suspect & getaway car (0..1)
+export function credibility(info) {
+  if (!info) return 0.5;
+  const dist = info.dist ?? 18;
+  const night = info.night ?? 0;
+  let c = 1 - Math.max(0, Math.min(1, (dist - 8) / 42)) * 0.55;
+  c *= 1 - Math.max(0, Math.min(1, night)) * 0.35;
+  if (info.masked) c *= 0.45;
+  return Math.max(0.1, Math.min(1, c));
+}
 
 /* ---- the people in it ---- */
 function perp(info) {
+  if (info.masked) return roll("[someone in a mask|a masked person|somebody wearing a mask|someone with a mask on]");
+  if (credibility(info) < 0.36) return roll("[somebody|someone|somebody in dark clothes|a figure]");
   const w = info.perp === "woman";
   return roll(w ? "[a woman|some woman|this woman|some lady|this lady|a girl|some chick]" : "[a man|some guy|this guy|a guy|some dude|this man]");
 }
@@ -27,15 +44,18 @@ function victim(info) {
   if (info.victim === "woman") return roll("[a woman|some woman|this lady|a girl|this poor woman|a lady]");
   return roll("[a man|some guy|this guy|a guy|this poor guy|some man]");
 }
-const pro = (info) => (info.victim === "woman" ? "she" : info.victim === "man" || info.victim === "cop" ? "he" : "they");
-const proObj = (info) => (info.victim === "woman" ? "her" : info.victim === "man" || info.victim === "cop" ? "him" : "them");
-const isGun = (w) => w === "pistol" || w === "shotgun" || w === "gun";
-function weaponName(w) {
-  return w === "shotgun" ? roll("[a shotgun|a fucking shotgun|a big gun|a shotgun or something]").replace("a fucking shotgun", "{a fucking shotgun|a shotgun}")
-    : w === "pistol" || w === "gun" ? roll("[a gun|a pistol|a handgun|a gun, a real gun]")
-    : w === "machete" ? roll("[a machete|a big knife|a machete or something|like a, a machete]")
-    : w === "bat" || w === "melee" ? roll("[a bat|a baseball bat|a bat or a pipe or something]")
-    : "";
+const victimFem = (info) => info.victim === "woman" || (info.victim === "cop" && info.victimSex === "woman");
+const victimKnown = (info) => info.victim === "woman" || info.victim === "man" || (info.victim === "cop" && !!info.victimSex);
+const pro = (info) => (victimFem(info) ? "she" : victimKnown(info) ? "he" : "they");
+const proObj = (info) => (victimFem(info) ? "her" : victimKnown(info) ? "him" : "them");
+const isGun = (w) => w === "pistol" || w === "shotgun" || w === "gun" || w === "carbine" || w === "rifle";
+function weaponName(w, kind) {
+  if (w === "shotgun") return roll("[a shotgun|{a fucking shotgun|a shotgun}|a big gun|a shotgun or something]");
+  if (w === "carbine" || w === "rifle") return roll("[a rifle|a big rifle|some kind of assault rifle|a tactical gun]");
+  if (w === "pistol" || w === "gun") return roll("[a gun|a pistol|a handgun|a gun, a real gun]");
+  if (w === "machete") return roll("[a machete|a big knife|a machete or something|like a, a machete]");
+  if (w === "bat" || w === "melee") return roll("[a bat|a baseball bat|a bat or a pipe or something]");
+  return kind === "shots" ? roll("[a gun|some kind of gun]") : "a weapon";
 }
 
 /* ---- the first second: a gasp, a swear, a "no no no" ---- */
@@ -51,6 +71,7 @@ export function severity(info) {
   return 0.35;
 }
 export function shock(info, shaky = 0.5) {
+  info = info || {};
   const sev = severity(info), r = R();
   if (sev < 0.45 && r < 0.4) return roll("[Hey! Hey!|Whoa, whoa!|Oh, come on!|Jesus!|Yo, what the hell?|Oh my God.|Damn!]");
   const sw = [
@@ -66,7 +87,7 @@ export function shock(info, shaky = 0.5) {
     : info.kind === "explosion" ? "[ My ears!| Get away from it!| Everybody run!|]"
     : "[ Somebody stop them!| Hey, leave $him alone!| Stop!|]";
   if (R() < 0.55 + shaky * 0.3) {
-    const f = info.victim === "woman", known = !!info.victim;
+    const f = victimFem(info), known = victimKnown(info);
     a += roll(tail).replace(/\$His/g, known ? (f ? "Her" : "His") : "Their").replace(/\$his/g, known ? (f ? "her" : "his") : "their")
       .replace(/\$He's/g, known ? (f ? "She's" : "He's") : "They're").replace(/\$he/g, known ? (f ? "she" : "he") : "they").replace(/\$him/g, known ? (f ? "her" : "him") : "them");
   }
@@ -80,7 +101,9 @@ export function dialing() {
 
 /* ---- the call itself: a stammering start, what happened, where, and please hurry ---- */
 function report(info) {
-  const P = perp(info), V = victim(info), W = weaponName(info.weapon), he = pro(info), him = proObj(info);
+  info = info || {};
+  const P = perp(info), V = victim(info), W = weaponName(info.weapon, info.kind), he = pro(info), him = proObj(info);
+  const perpHis = info.masked || credibility(info) < 0.36 ? "their" : info.perp === "woman" ? "her" : "his";
   const F = (s) => s.replace(/\$P/g, P).replace(/\$V/g, V).replace(/\$W/g, W).replace(/\$he/g, he).replace(/\$him/g, him);
   let L;
   if (info.kind === "explosion") L = ["a car just blew up", "there's been an explosion, a car just exploded", "somebody blew up a car, there's fire everywhere", "a car, a car just went up, like, boom"];
@@ -106,10 +129,13 @@ function report(info) {
   else L = info.dead
     ? ["$P just beat $V to death", "$P was beating on $V and now $he's not moving", "$V's dead, $P just killed $him with $his bare hands"]
     : ["$P is beating the {shit|hell} out of $V", "$P is attacking $V", "somebody's getting jumped, $P is beating on $V"];
-  return F(pick(L)).replace(/\$his/g, info.perp === "woman" ? "her" : "his");
+  return F(pick(L)).replace(/\$his/g, perpHis);
 }
 export function call(info, street, shaky = 0.5) {
+  info = info || {};
   const lines = [];
+  const cred = credibility(info);
+  const proCap = info.masked || cred < 0.36 ? "They're" : info.perp === "woman" ? "She's" : "He's";
   // the start: a stammer, more of it the more shaken they are
   const open = pick(["Hello? Hello?", "Yeah, hi, I-", "Police? I-", "Hi, um-", "911? Okay. Okay.", "Hello, yes, I-", "Oh thank God, I-", "Yeah, I need-"]);
   const stam = pick(["I uhhh...", "I, uh, I-", "um, there's- there's-", "I just- I just saw-", "okay, okay, uh...", "I don't- I don't know what-", "uh, I need, I need-"]);
@@ -118,9 +144,36 @@ export function call(info, street, shaky = 0.5) {
   const need = pick(["I need police here right now!", "I need police, right now, please!", "You need to send someone, now!", "Send the police, please!", "I need an ambulance and police!", "Help, please, I need help here!", "Please send somebody!"]);
   const what = cap(report(info)) + pick(["!", "!", "!!", ".", ", oh my God!"]);
   lines.push(tidy(R() < 0.55 ? need + " " + what : what + " " + need));
-  // where
-  if (street && R() < 0.75) lines.push(tidy(roll(pick(["I'm on " + street + ".", "It's on " + street + ", [I think|by the|near the corner]...", street + "! It's " + street + "!", "Where? Uh, " + street + ", I'm on " + street + ".", "I don't- " + street + ", I think it's " + street + "."]))));
+  // where (skip awkward repetition if street is generic fallback)
+  const namedStreet = street && street !== "the street";
+  if (namedStreet && R() < 0.78) {
+    lines.push(tidy(roll(pick([
+      "I'm on " + street + ".",
+      "It's on " + street + ", [I think|by the|near the corner]...",
+      street + "! It's " + street + "!",
+      "Where? Uh, " + street + ", I'm on " + street + ".",
+      "I don't- " + street + ", I think it's " + street + "."
+    ]))));
+  } else if (street && R() < 0.45) {
+    lines.push(tidy(roll("Right out here on the street, [by the corner|out in the open]!")));
+  }
+  // credible eyewitnesses also report getaway vehicle & heading
+  if (cred >= 0.52 && info.carDesc && R() < 0.85) {
+    const dirBit = info.fleeDir ? ", heading " + info.fleeDir : "";
+    lines.push(tidy(roll(pick([
+      "$PRO in " + info.carDesc + dirBit + "!",
+      "They got into " + info.carDesc + dirBit + ".",
+      "Look for " + info.carDesc + dirBit + "!"
+    ])).replace("$PRO", proCap)));
+  } else if (info.masked && R() < 0.65) {
+    lines.push(tidy(roll("I couldn't see their face, they've got a mask on!")));
+  }
   // and the end
-  if (R() < 0.7) lines.push(roll(pick(["Please hurry!", "Please, just hurry!", "{Hurry the fuck up!|Hurry up, please!}", "$PRO still here, please!", "Oh God, please hurry...", "I'm- I'm hiding, please come.", "No, I don't know who they are! Just come!"])).replace("$PRO", info.perp === "woman" ? "She's" : "He's"));
+  if (R() < 0.7) {
+    lines.push(roll(pick([
+      "Please hurry!", "Please, just hurry!", "{Hurry the fuck up!|Hurry up, please!}",
+      "$PRO still here, please!", "Oh God, please hurry...", "I'm- I'm hiding, please come.", "No, I don't know who they are! Just come!"
+    ])).replace("$PRO", proCap));
+  }
   return lines;
 }

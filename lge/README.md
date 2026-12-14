@@ -55,9 +55,10 @@ Import from `index.js`. Keep scene rules, rendering, assets, audio and UI in you
 | --- | --- |
 | runtime.js | `createLoop({update,render,hz,maxSteps})` runs fixed updates in seconds and one render per frame. Defaults are 90 Hz and eight catch-up steps. Excess time is dropped. Use `advance(seconds)` for tests and `render(alpha)` for interpolation. |
 | runtime.js | `keyboard(codes)` tracks KeyboardEvent codes. `seeded(42)` returns a repeatable random function. `debugOverlay(read)` displays a flat stats object and returns a cleanup function. |
-| grid.js | `CollisionGrid(cell)` indexes static shapes. Add `box(x0,z0,x1,z1,height,base)`, `circle(x,z,radius,height,base)` or `obb(x,z,halfWidth,halfDepth,angle,height,base)`. Supply a height for oriented boxes. Remove and reinsert moved shapes. `resolve(point,radius,y,tall,skip)` moves a point out of nearby shapes. |
+| grid.js | `CollisionGrid(cell)` indexes static shapes. Add `box(x0,z0,x1,z1,height,base)`, `circle(x,z,radius,height,base)` or `obb(x,z,halfWidth,halfDepth,angle,height,base)`. Supply a height for oriented boxes. Remove and reinsert moved shapes. `resolve(point,radius,y,tall,skip)` moves a point out of nearby shapes. `forEachNear(x0,z0,x1,z1,fn)` visits spanning shapes once with zero per-call allocations. |
 | physics.js | `new World({cell,gravityX,gravityZ})` owns a grid and moving discs. `add({x,z,vx,vz,radius,mass,drag,bounce})` returns a mutable body. Call `remove(body)` to despawn. Bounce ranges from 0 to 1. |
 | physics.js | `drive(body,throttle,steer,dt,{power,grip,turn})` takes inputs from −1 to 1. Heading is radians from +x toward +z. Apply input before `world.step(dt)`. |
+| ai.js | Zero-dependency, zero-allocation game AI primitives: `BT` (shallow behavior trees), `HFSM` (hierarchical state machines), `UtilityScorer` & `Curves`, `Blackboard`, `AttackTokens`, `scoreCoverPoint` & `CoverRegistry`, `PerceptionMemory`, `ThreatBus`, `PathBudget`, `GridAStar` (binary-heap corner-safe grid A*), `SpatialHash2D`, and `Steering` (`seekArrive`, `flee`, `pursue`, `separate`). |
 
 Use x/z as screen coordinates for a 2D game or as the ground plane under a 3D renderer. For a side view, set positive gravityZ and draw z downward. For an overhead game leave gravity at zero. Other solvers can use the loop and input without World.
 
@@ -87,7 +88,7 @@ Use metres, seconds and radians. Pass a custom `model` to createVehicle using th
 
 Target 60 FPS (16.7 ms per frame) and keep the complete game at or above 30 FPS (33.3 ms). Reserve time for rendering and game logic. Use the inexpensive traffic model for distant cars. Vela Keys runs dynamics at 120 Hz and samples suspension once per rendered frame. The standalone helper runs both each fixed tick.
 
-Run `node lge/vehicle-bench.mjs` for 12 active cars. It reports the median of 30 batch averages with two dynamics steps and one suspension update per frame. For a device check, record frame times on a Chromebook during heavy traffic, cornering and rough terrain, including rendering and collisions.
+Run `node lge/vehicle-bench.mjs` for 12 active cars and `node lge/ai-bench.mjs` for a simulated AI frame (24 crowd utility + spatial hash separation, 12 tactical police cover + attack tokens + perception, budgeted pathfinding, and indoor binary-heap `GridAStar`). Both report median batch ms/frame in simulation only. For a device check, record frame times on a Chromebook during heavy traffic, cornering, pursuits, and rough terrain, including rendering and collisions.
 
 ## Verify changes
 

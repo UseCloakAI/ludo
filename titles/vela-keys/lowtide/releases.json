@@ -11,6 +11,18 @@
   },
   "releases": [
     {
+      "version": "0.9.1",
+      "date": "2026-12-14",
+      "title": "Street Smarts",
+      "notes": [
+        "Police squads now coordinate cover, flanking and suppression fire on foot, sweep search grids that stay reactive as blocks go cold, and use tighter pursuit routing and PIT maneuvers.",
+        "Bank guards patrol, investigate disturbances, trigger alarms and adapt during heists, while indoor breach teams stack up, flank and use cover around furniture.",
+        "Pedestrians react to gunshots, crashes, intimidation and your mental state—deciding whether to flee, take cover, fight back or call 911—and remember how you treat them.",
+        "Drones track with predictive intercept steering and coordinated EMP-strike lock-ons; indoor NPCs route cleanly around furniture, queue at counters and respond to threats.",
+        "Street life, encounters, cats, charity moments and home routines react more dynamically to neighborhood, time of day and composure, with a new AI debug overlay and 3D gizmos in the debug menu."
+      ]
+    },
+    {
       "version": "0.9.0",
       "date": "2026-12-13",
       "title": "Night Run",

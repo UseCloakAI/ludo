@@ -12,8 +12,10 @@
    also ask with a bias: lanes another unit is already using cost more, so a few cars sent after you come in down
    different streets instead of nose to tail. */
 import { createGraph, aStar } from "../vendor/ngraph/ngraph.module.min.js";
+import { PathBudget, SpatialHash2D } from "../lge/ai.js?v=dev";
 
 const VMAX = 30;   // fastest anyone plans to go (m/s), for the heuristic
+const TIE = 1.001; // A* heuristic tie-breaker favors nodes closer to goal
 
 function heading(a, b) { return Math.atan2(b.x - a.x, b.z - a.z); }
 function turnCost(l, m) {
@@ -27,7 +29,14 @@ function turnCost(l, m) {
 export class Nav {
   constructor(lanes, opts = {}) {
     this.lanes = lanes; this.signalled = opts.signalled || (() => false);
-    lanes.forEach((l, i) => { l.nid = i; l.mid = l.pts[l.pts.length >> 1]; l.time = l.L / Math.max(1, l.cruise); });
+    this._spatial = new SpatialHash2D(32);
+    lanes.forEach((l, i) => {
+      l.nid = i; l.mid = l.pts[l.pts.length >> 1]; l.time = l.L / Math.max(1, l.cruise);
+      for (let k = 0; k < l.pts.length - 1; k += 2) {
+        const p = l.pts[k], n = l.pts[k + 1];
+        this._spatial.insert({ l, x: p.x, z: p.z, h: heading(p, n) }, p.x, p.z);
+      }
+    });
     const g = this.g = createGraph();
     for (const l of lanes) g.addNode(l.nid, l);
     for (const l of lanes) for (const m of l.out) g.addLink(l.nid, m.nid, { t: m.time, turn: turnCost(l, m), sig: this.signalled(l.to) ? 2.5 : 0 });
@@ -35,12 +44,25 @@ export class Nav {
     this.finder = aStar(g, {
       oriented: true,
       distance: (a, b, link) => { const d = link.data; return d.t + d.sig + d.turn * this.turnK + (this.bias ? this.bias(b.data) : 0); },
-      heuristic: (a, b) => Math.hypot(a.data.mid.x - b.data.mid.x, a.data.mid.z - b.data.mid.z) / VMAX,
+      heuristic: (a, b) => (Math.hypot(a.data.mid.x - b.data.mid.x, a.data.mid.z - b.data.mid.z) / VMAX) * TIE,
     });
+    // Per-frame priority budget prevents synchronous bursts when multiple cruisers/civilians replan together.
+    this.budget = new PathBudget({ maxPerFrame: opts.maxPerFrame ?? 3, maxMs: opts.maxMs ?? 1.4 });
   }
-  // the lane nearest a point (optionally only ones heading roughly along `a`)
+  // Spatial-hash accelerated nearest lane query (falls back to full scan only if very far from roads)
   nearest(x, z, a = null) {
     let best = null, bd = Infinity;
+    const scan = (r) => {
+      this._spatial.forEachNear(x, z, r, (s) => {
+        const dx = s.x - x, dz = s.z - z, d = dx * dx + dz * dz;
+        if (d >= bd) return;
+        if (a !== null && Math.cos(s.h - a) < 0) return;
+        bd = d; best = s.l;
+      });
+    };
+    scan(48);
+    if (!best) scan(140);
+    if (best) return best;
     for (const l of this.lanes) for (let i = 0; i < l.pts.length - 1; i += 2) {
       const p = l.pts[i], d = (p.x - x) ** 2 + (p.z - z) ** 2;
       if (d >= bd) continue;
@@ -54,11 +76,26 @@ export class Nav {
   route(from, to, opt = {}) {
     if (!from || !to) return null;
     if (from === to) return [from];
+    const prevBias = this.bias, prevTurn = this.turnK;
     this.bias = opt.bias || null; this.turnK = opt.turn ?? 1;
-    let p; try { p = this.finder.find(from.nid, to.nid); } finally { this.bias = null; this.turnK = 1; }
+    let p;
+    try { p = this.finder.find(from.nid, to.nid); }
+    finally { this.bias = prevBias; this.turnK = prevTurn; }
     if (!p || !p.length) return null;
     return p.map((n) => n.data).reverse();
   }
+  // Queue a route under the per-frame pathfinding budget (deduplicated per ownerId, highest priority first)
+  requestRoute(ownerId, priority, from, to, opt, onDone) {
+    if (!from || !to) { if (onDone) onDone(null); return null; }
+    if (from === to) { if (onDone) onDone([from]); return null; }
+    return this.budget.request(ownerId, priority, () => this.route(from, to, opt), onDone);
+  }
+  // Queue a custom multi-lane search task under the same per-frame budget
+  requestTask(ownerId, priority, runner, onDone) {
+    return this.budget.request(ownerId, priority, runner, onDone);
+  }
+  cancel(ownerId) { this.budget.cancel(ownerId); }
+  stepBudget(maxPerFrame, maxMs) { return this.budget.process(maxPerFrame, maxMs); }
   // a lane somewhere between lo and hi metres (as the crow flies) from `l`, for a driver to head for
   destination(l, R = Math.random, lo = 150, hi = 600) {
     for (let k = 0; k < 30; k++) {

@@ -117,48 +117,115 @@ export function districtOf(x, z) {
 }
 
 /* ---------- collision: spatial hash of boxes (straight or turned) and circles ---------- */
+const _slabOut = { hit: false, t: 1, axis: -1, sgn: 0 };
+const _hitScratch = { t: 1, nx: 0, ny: 0, nz: 0 };
+
 class Grid extends CollisionGrid {
-  _slab(o, a, b) {
+  _slabInto(o, a, b, out = _slabOut) {
     let ax = a.x, az = a.z, bx = b.x, bz = b.z, x0, z0, x1, z1;
-    if (o.ob) { const f = (x, z) => [(x - o.cx) * o.cs + (z - o.cz) * o.sn, -(x - o.cx) * o.sn + (z - o.cz) * o.cs]; [ax, az] = f(a.x, a.z); [bx, bz] = f(b.x, b.z); x0 = -o.hx; x1 = o.hx; z0 = -o.hz; z1 = o.hz; }
-    else { x0 = o.x0; x1 = o.x1; z0 = o.z0; z1 = o.z1; }
-    let t0 = 0, t1 = 1, axis = -1, sgn = 0;
-    const slabs = [[ax, bx - ax, x0, x1], [a.y, b.y - a.y, o.y0 ?? -20, o.h], [az, bz - az, z0, z1]];
-    for (let k = 0; k < 3; k++) {
-      const [s, d, lo, hi] = slabs[k];
-      if (Math.abs(d) < 1e-9) { if (s < lo || s > hi) return null; continue; }
-      let u = (lo - s) / d, v = (hi - s) / d, sg = -1; if (u > v) { [u, v] = [v, u]; sg = 1; }
-      if (u > t0) { t0 = u; axis = k; sgn = sg; } t1 = Math.min(t1, v); if (t0 > t1) return null;
+    if (o.ob) {
+      const adx = a.x - o.cx, adz = a.z - o.cz;
+      const bdx = b.x - o.cx, bdz = b.z - o.cz;
+      ax = adx * o.cs + adz * o.sn; az = -adx * o.sn + adz * o.cs;
+      bx = bdx * o.cs + bdz * o.sn; bz = -bdx * o.sn + bdz * o.cs;
+      x0 = -o.hx; x1 = o.hx; z0 = -o.hz; z1 = o.hz;
+    } else {
+      x0 = o.x0; x1 = o.x1; z0 = o.z0; z1 = o.z1;
     }
-    return [t0, axis, sgn];
+    let t0 = 0, t1 = 1, axis = -1, sgn = 0;
+
+    // Axis 0: X
+    let d = bx - ax;
+    if (Math.abs(d) < 1e-9) { if (ax < x0 || ax > x1) { out.hit = false; return false; } }
+    else {
+      let u = (x0 - ax) / d, v = (x1 - ax) / d, sg = -1;
+      if (u > v) { const tmp = u; u = v; v = tmp; sg = 1; }
+      if (u > t0) { t0 = u; axis = 0; sgn = sg; }
+      if (v < t1) t1 = v;
+      if (t0 > t1) { out.hit = false; return false; }
+    }
+
+    // Axis 1: Y
+    const y0 = o.y0 ?? -20, y1 = o.h;
+    d = b.y - a.y;
+    if (Math.abs(d) < 1e-9) { if (a.y < y0 || a.y > y1) { out.hit = false; return false; } }
+    else {
+      let u = (y0 - a.y) / d, v = (y1 - a.y) / d, sg = -1;
+      if (u > v) { const tmp = u; u = v; v = tmp; sg = 1; }
+      if (u > t0) { t0 = u; axis = 1; sgn = sg; }
+      if (v < t1) t1 = v;
+      if (t0 > t1) { out.hit = false; return false; }
+    }
+
+    // Axis 2: Z
+    d = bz - az;
+    if (Math.abs(d) < 1e-9) { if (az < z0 || az > z1) { out.hit = false; return false; } }
+    else {
+      let u = (z0 - az) / d, v = (z1 - az) / d, sg = -1;
+      if (u > v) { const tmp = u; u = v; v = tmp; sg = 1; }
+      if (u > t0) { t0 = u; axis = 2; sgn = sg; }
+      if (v < t1) t1 = v;
+      if (t0 > t1) { out.hit = false; return false; }
+    }
+
+    out.hit = true; out.t = t0; out.axis = axis; out.sgn = sgn;
+    return true;
+  }
+  _slab(o, a, b) {
+    return this._slabInto(o, a, b, _slabOut) ? [_slabOut.t, _slabOut.axis, _slabOut.sgn] : null;
+  }
+  // Zero-allocation segment query; glass: bullets/sightlines pass car windows above belt line (~0.95 m)
+  hitInto(a, b, glass = false, out = _hitScratch) {
+    let best = 1, nx = 0, nz = 0, ny = 0;
+    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
+    const x0 = (a.x < b.x ? a.x : b.x) - 1, z0 = (a.z < b.z ? a.z : b.z) - 1;
+    const x1 = (a.x > b.x ? a.x : b.x) + 1, z1 = (a.z > b.z ? a.z : b.z) + 1;
+    const A = dx * dx + dz * dz;
+    this.forEachNear(x0, z0, x1, z1, (o) => {
+      if (o.r) {
+        if (A < 1e-9) return;
+        const fx = a.x - o.x, fz = a.z - o.z;
+        const B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - o.r * o.r, disc = B * B - 4 * A * C;
+        if (disc < 0) return;
+        const t = (-B - Math.sqrt(disc)) / (2 * A);
+        if (t < 0 || t >= best || a.y + dy * t > o.h) return;
+        best = t;
+        const hx = a.x + dx * t - o.x, hz = a.z + dz * t - o.z, l = Math.hypot(hx, hz) || 1;
+        nx = hx / l; nz = hz / l; ny = 0;
+        return;
+      }
+      let hit;
+      if (glass && o.car) {
+        const h = o.h; o.h = Math.min(h, (o.car.y || 0) + 0.95);
+        hit = this._slabInto(o, a, b, _slabOut);
+        o.h = h;
+      } else {
+        hit = this._slabInto(o, a, b, _slabOut);
+      }
+      if (!hit || _slabOut.axis < 0 || _slabOut.t >= best) return;
+      best = _slabOut.t;
+      const lx = _slabOut.axis === 0 ? _slabOut.sgn : 0;
+      const lz = _slabOut.axis === 2 ? _slabOut.sgn : 0;
+      ny = _slabOut.axis === 1 ? _slabOut.sgn : 0;
+      if (o.ob) { nx = lx * o.cs - lz * o.sn; nz = lx * o.sn + lz * o.cs; }
+      else { nx = lx; nz = lz; }
+    });
+    out.t = best; out.nx = nx; out.ny = ny; out.nz = nz;
+    return out;
   }
   // glass: bullets pass a car's windows (solid only up to the belt line, ~0.95 m)
   hit(a, b, glass = false) {
-    let best = 1, nx = 0, nz = 0, ny = 0;
-    const dx = b.x - a.x, dy = b.y - a.y, dz = b.z - a.z;
-    for (const o of this.near(Math.min(a.x, b.x) - 1, Math.min(a.z, b.z) - 1, Math.max(a.x, b.x) + 1, Math.max(a.z, b.z) + 1)) {
-      if (o.r) {
-        const fx = a.x - o.x, fz = a.z - o.z, A = dx * dx + dz * dz, B = 2 * (fx * dx + fz * dz), C = fx * fx + fz * fz - o.r * o.r, disc = B * B - 4 * A * C;
-        if (A < 1e-9 || disc < 0) continue;
-        const t = (-B - Math.sqrt(disc)) / (2 * A);
-        if (t < 0 || t >= best || a.y + dy * t > o.h) continue;
-        best = t; const hx = a.x + dx * t - o.x, hz = a.z + dz * t - o.z, l = Math.hypot(hx, hz) || 1; nx = hx / l; nz = hz / l; ny = 0;
-        continue;
-      }
-      let r;
-      if (glass && o.car) { const h = o.h; o.h = Math.min(h, (o.car.y || 0) + 0.95); r = this._slab(o, a, b); o.h = h; } else r = this._slab(o, a, b);
-      if (!r || r[1] < 0 || r[0] >= best) continue;
-      best = r[0]; let lx = r[1] === 0 ? r[2] : 0, lz = r[1] === 2 ? r[2] : 0; ny = r[1] === 1 ? r[2] : 0;
-      if (o.ob) { nx = lx * o.cs - lz * o.sn; nz = lx * o.sn + lz * o.cs; } else { nx = lx; nz = lz; }
-    }
-    return { t: best, nx, ny, nz };
+    this.hitInto(a, b, glass, _hitScratch);
+    return { t: _hitScratch.t, nx: _hitScratch.nx, ny: _hitScratch.ny, nz: _hitScratch.nz };
   }
   ray(a, b) {
     let best = 1;
-    for (const o of this.near(Math.min(a.x, b.x) - 1, Math.min(a.z, b.z) - 1, Math.max(a.x, b.x) + 1, Math.max(a.z, b.z) + 1)) {
-      if (o.r) continue;
-      const r = this._slab(o, a, b); if (r && r[0] < best) best = r[0];
-    }
+    const x0 = (a.x < b.x ? a.x : b.x) - 1, z0 = (a.z < b.z ? a.z : b.z) - 1;
+    const x1 = (a.x > b.x ? a.x : b.x) + 1, z1 = (a.z > b.z ? a.z : b.z) + 1;
+    this.forEachNear(x0, z0, x1, z1, (o) => {
+      if (o.r) return;
+      if (this._slabInto(o, a, b, _slabOut) && _slabOut.t < best) best = _slabOut.t;
+    });
     return best;
   }
 }

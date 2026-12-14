@@ -8,22 +8,27 @@ import * as THREE from "three";
 import { findBones, Ragdoll } from "./rig.js?v=dev";
 import { lanePoint, HOSPITAL_POS } from "./world.js?v=dev";
 import { STATION } from "./police.js?v=dev";
+import { Pulse } from "./pulse.js?v=dev";
 
 const LINES = ["DEAD"];
 export const HOSPITAL = HOSPITAL_POS;   // Marlowe General, authored landmark on Salt Street
 const BILL = 150, BAIL = 300;
+const _hitPt = new THREE.Vector3(), _hitDir = new THREE.Vector3(0, 0, 1);
 
-// WebAudio low-health lub-dub heartbeat pulse (respects LT_SET master/sfx volume)
+// WebAudio low-health lub-dub heartbeat pulse (reuses shared LT AudioContext when available)
 let _hbAC = null;
-function playHeartbeat(intensity) {
+function playHeartbeat(intensity, sfx) {
   try {
     const S = window.LT_SET;
     const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
     if (vol <= 0.01) return;
-    const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-    if (!_hbAC) _hbAC = new AC();
-    if (_hbAC.state === "suspended") _hbAC.resume();
-    const ac = _hbAC, t = ac.currentTime;
+    let ac = (sfx && sfx.ctx) || (window.LT && window.LT.ctx) || _hbAC;
+    if (!ac) {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      ac = _hbAC = new AC();
+    }
+    if (ac.state === "suspended") ac.resume();
+    const t = ac.currentTime;
     const thump = (at, f0, f1, amp) => {
       const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
       o.type = "sine"; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + 0.12);
@@ -44,8 +49,13 @@ export class Life {
     Object.assign(this, { player, world, rig, hud, root, blit, sfx: sfx || {}, vehicles });
     this.health = 100; this.armor = 0; this.dead = false; this.rag = null; this.t = 0; this.knock = 0; this.timeScale = 1; this.grey = 0; this.iframes = 0;
     this.lowHp = 0; this.beatPh = 0; this.beat = 0; this.travel = null;
+    this._rattleTimer = 0;
+    this._spawnCache = { hospital: null, station: null };
+    this._barPct = -1; this._barLow = null; this._barArmor = -1;
     this.el = root.querySelector(".wasted"); this.bar = root.querySelector(".health i");
   }
+  get hp() { return this.health; }
+  get isWounded() { return this.health < 35 && !this.dead && !this.busted; }
   addArmor(amt) {
     this.armor = Math.max(0, Math.min(100, this.armor + amt));
     this.sync();
@@ -61,7 +71,10 @@ export class Life {
     }
     this.health = Math.max(0, this.health - hpDmg); this.sync();
     this.regen = 0;   // being hurt restarts the wait before health creeps back
-    if (this.gore && !(this.vehicles && this.vehicles.driving)) this.gore.hit(hit.point || this.player.pos.clone().setY(this.player.pos.y + 1.1), hit.dir || new THREE.Vector3(0, 0, 1), Math.min(2.5, 0.6 + amount / 30));
+    if (this.gore && !(this.vehicles && this.vehicles.driving)) {
+      const pt = hit.point || _hitPt.set(this.player.pos.x, this.player.pos.y + 1.1, this.player.pos.z);
+      this.gore.hit(pt, hit.dir || _hitDir, Math.min(2.5, 0.6 + amount / 30));
+    }
     if (this.sfx.grunt && this.health > 0) this.sfx.grunt({ female: true, pitch: 1 }, 0);
     if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, Math.min(1, amount / 40));
     if (this.vehicles && this.vehicles.driving && this.health <= 0) this.vehicles.exit(true);
@@ -69,14 +82,20 @@ export class Life {
     if ((hit.force || 0) > 5 && !(this.vehicles && this.vehicles.driving)) this.fling(hit, 2.2);   // knocked flat, then up again
   }
   sync() {
-    if (this.bar) { this.bar.style.transform = `scaleX(${this.health / 100})`; this.bar.parentElement.classList.toggle("low", this.health < 30); }
-    if (this.hud && this.hud.setArmor) this.hud.setArmor(this.armor);
+    if (this.bar) {
+      const pct = Math.round(this.health * 2) / 2;   // 0.5% steps avoid needless per-frame style churn during regen
+      const low = this.health < 30;
+      if (pct !== this._barPct) { this._barPct = pct; this.bar.style.transform = `scaleX(${pct / 100})`; }
+      if (low !== this._barLow) { this._barLow = low; this.bar.parentElement.classList.toggle("low", low); }
+    }
+    const arm = Math.round(this.armor * 2) / 2;
+    if (arm !== this._barArmor && this.hud && this.hud.setArmor) { this._barArmor = arm; this.hud.setArmor(this.armor); }
   }
   ragdoll(hit) {
     const P = this.player; if (!P.model) return false;
     P.B = P.B || findBones(P.model); if (!P.B) return false;
     P.model.updateMatrixWorld(true);
-    const dir = hit.dir || new THREE.Vector3(0, 0, 1);
+    const dir = hit.dir || _hitDir;
     this.rag = new Ragdoll(P.B, this.world, new THREE.Vector3(P.vel.x, 0, P.vel.z), { point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5 });
     return true;
   }
@@ -85,7 +104,8 @@ export class Life {
     this.dead = true; this.t = 0;
     if (!this.rag) this.ragdoll(hit);
     if (this.gore) this.gore.pool(() => (this.rag ? this.rag.p[0] : null));
-    if (this.sfx.rattle) setTimeout(() => this.sfx.rattle({ female: true, pitch: 1 }, 0), 500);
+    if (this._rattleTimer) { clearTimeout(this._rattleTimer); this._rattleTimer = 0; }
+    if (this.sfx.rattle) this._rattleTimer = setTimeout(() => { this._rattleTimer = 0; if (this.dead) this.sfx.rattle({ female: true, pitch: 1 }, 0); }, 500);
     this.line = LINES[0];
     if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }
     if (this.sfx.wasted) this.sfx.wasted();
@@ -109,7 +129,13 @@ export class Life {
     }
     if (this.knock > 0 && !this.dead) {
       this.knock -= dt;
-      if (this.knock <= 0) { this.rag = null; P.vel.set(0, 0, 0); P.pos.y = this.world.heightAt(P.pos.x, P.pos.z); }   // up again; the clips take the bones back
+      if (this.knock <= 0) {
+        const gy = this.world.heightAt(P.pos.x, P.pos.z);
+        if (P.model && Pulse.handback) { P.h = P.h || { group: P.model }; P.rag = this.rag; Pulse.handback(P, P.model, gy); P.rag = null; }
+        this.rag = null; P.vel.set(0, 0, 0); P.pos.y = gy;
+      }
+    } else if (P.blend && P.model && Pulse.settle) {
+      Pulse.settle(P, P.model, dt);
     }
     // dying / arrested: slow time, drain the colour, then respawn / fast-travel to station
     const out = this.dead || this.busted;
@@ -125,7 +151,7 @@ export class Life {
       const bpm = 68 + this.lowHp * 42;
       const prevPh = this.beatPh;
       this.beatPh = (this.beatPh + dt * (bpm / 60)) % 1;
-      if (this.beatPh < prevPh) playHeartbeat(this.lowHp);
+      if (this.beatPh < prevPh) playHeartbeat(this.lowHp, this.sfx);
       // lub (0.0) + dub (0.22) double-pulse envelope
       const lub = Math.exp(-this.beatPh * 16);
       const dub = this.beatPh > 0.2 ? Math.exp(-(this.beatPh - 0.2) * 18) * 0.72 : 0;
@@ -143,10 +169,22 @@ export class Life {
     if (!this.dead && !this.busted && this.health < 100 && this.iframes <= 0) { this.regen = (this.regen || 0) + dt; if (this.regen > 6) { this.health = Math.min(100, this.health + dt * 2); this.sync(); } }
     else this.regen = 0;
   }
+  _nearestSpawn(jail) {
+    const key = jail ? "station" : "hospital";
+    if (this._spawnCache[key]) return this._spawnCache[key];
+    const at = jail ? STATION : HOSPITAL;
+    const H = { x: at.x, z: at.z, yaw: HOSPITAL.yaw };
+    let best = Infinity;
+    for (const l of this.world.lanes) for (let s = 0; s < l.L; s += 4) {
+      const p = lanePoint(l, s), d = Math.hypot(p.x - at.x, p.z - at.z);
+      if (d < best) { best = d; H.x = p.x; H.z = p.z; }
+    }
+    this._spawnCache[key] = H;
+    return H;
+  }
   respawn() {
-    const P = this.player, jail = !!this.busted, at = jail ? STATION : HOSPITAL, H = { x: at.x, z: at.z, yaw: HOSPITAL.yaw };
-    // the pavement nearest the door (never inside a wall)
-    let best = Infinity; for (const l of this.world.lanes) for (let s = 0; s < l.L; s += 4) { const p = lanePoint(l, s), d = Math.hypot(p.x - at.x, p.z - at.z); if (d < best) { best = d; H.x = p.x; H.z = p.z; } }
+    const P = this.player, jail = !!this.busted, H = this._nearestSpawn(jail);
+    if (this._rattleTimer) { clearTimeout(this._rattleTimer); this._rattleTimer = 0; }
     this.busted = false; if (this.el) this.el.classList.remove("busted", "on");
     if (this.vehicles && this.vehicles.driving) this.vehicles.exit(true);
     if (this.onRespawn) this.onRespawn(jail);

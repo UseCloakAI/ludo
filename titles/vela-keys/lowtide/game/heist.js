@@ -29,15 +29,23 @@ import * as THREE from "three";
 import { findBones, wpos } from "./rig.js?v=dev";
 import { pistolModel } from "./weapons.js?v=dev";
 import { Mini } from "./heistmini.js?v=dev";
+import { HFSM } from "../lge/ai.js?v=dev";
+
 const _gA = new THREE.Vector3(), _gB = new THREE.Vector3(), _gZ = new THREE.Vector3(0, 0, 1), _gD = new THREE.Vector3(), _up = new THREE.Vector3(0, 1, 0);
+const _gF = new THREE.Vector3(), _gT = new THREE.Vector3(), _bagV = new THREE.Vector3(), _fromV = new THREE.Vector3();
+const _hitRes = { t: 1, n: null, box: null };
+const _qPt = { x: 0, z: 0 };
 
 const OPEN = 8 * 60, CLOSE = 18 * 60, SHUT_MS = 48 * 60 * 1000, KEY = "lowtide_heist", RECORD_MS = 30 * 60 * 1000;
 const rnd = (a, b) => a + Math.random() * (b - a), pick = (L) => L[(Math.random() * L.length) | 0];
+const wrapAngle = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const money = (n) => "$" + Math.round(n).toLocaleString("en-US");
 const CAMS = ["CAM 01 LOBBY EAST", "CAM 02 LOBBY WEST", "CAM 03 TELLER LINE", "CAM 04 STAFF HALLWAY", "CAM 05 VAULT", "CAM 06 SECURITY OFFICE"];
 const SAY = {
   guard: ["Security! Drop the weapon!", "Hey! Hands where I can see them!", "Don't you move!"],
   guardUp: ["Okay, okay! I'm not paid enough for this!", "Easy! I'm putting it down!"],
+  guardCheck: ["Hey... what was that noise?", "Security! Who's back there?", "Hold on, let me check that..."],
+  body: ["Oh my God—someone's down!", "Security! We've got a body!", "Call 911, somebody's hurt!"],
   hall: ["Hey! You can't be back here!", "Who the hell are you?", "Intruder! Hitting the alarm!"],
   manager: ["Please! Take the card, take it! The vault's in the back!", "The keycard, here, just don't shoot!"],
   teller: ["Please don't hurt anyone!", "Okay, okay, I'm not moving!", "I have kids, please!"],
@@ -57,6 +65,37 @@ function colourName(hex) {
 }
 
 function load() { try { return JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch (e) { return {}; } }
+const livePd = (pd) => !pd.dead && !pd.incap && !(pd.down > 0);
+
+// Create HFSM for bank security guards (post -> investigate -> alarm -> combat -> surrender)
+function makeGuardFsm(heist, pd) {
+  const stopMove = () => { pd.bankMoving = false; pd.bankPath = null; pd.bankPi = 0; };
+  const fsm = new HFSM({
+    post: {
+      enter: () => { stopMove(); pd.bankControl = false; }
+    },
+    investigate: {
+      enter: () => { pd.bankControl = true; pd.bankRepathT = 0; pd.bankLookT = 0; },
+      update: (ctx, dt) => { heist.stepGuardInvestigate(pd, dt); },
+      exit: () => { stopMove(); }
+    },
+    alarm: {
+      enter: () => { pd.bankControl = true; pd.bankRepathT = 0; },
+      update: (ctx, dt) => { heist.stepHallAlarm(pd, dt); },
+      exit: () => { stopMove(); }
+    },
+    combat: {
+      enter: () => { pd.bankControl = true; pd.bankRepathT = 0; pd.bankCoverT = 0; },
+      update: (ctx, dt) => { heist.stepGuardCombat(pd, dt); },
+      exit: () => { stopMove(); }
+    },
+    surrender: {
+      enter: () => { stopMove(); pd.bankControl = false; pd.armed = false; pd.surrender = true; }
+    }
+  }, "post");
+  fsm.enter(pd, "post");
+  return fsm;
+}
 
 export class Heist {
   constructor(o) {
@@ -65,6 +104,8 @@ export class Heist {
     this.bag = 0; this.keycard = false; this.job = null; this.room = null; this.leftAt = -1e9;
     this.mask = { on: false, offT: 0 };
     this.hold = null; this.dt = 0; this.cold = null; this.mini = null; this.call = null; this.outAlarm = null;
+    this._B = null; this._BModel = null;
+    this._targets = []; this._targetPool = [];
     this.ui();
     this.maskMesh = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.27, 0.24), new THREE.MeshLambertMaterial({ color: 0x1a1a1e }));
     this.maskMesh.visible = false; this.scene.add(this.maskMesh);
@@ -77,6 +118,12 @@ export class Heist {
   closedText() { return this.shut() ? "Keys Federal: shuttered after the robbery" : "Keys Federal: closed, opens 8 AM"; }
   isOpen() { const m = this.getClock ? this.getClock() : 12 * 60; return m >= OPEN && m < CLOSE && !this.shut(); }
   hot() { return this.bag > 0 || this.mask.on || performance.now() - this.leftAt < 60000; }
+
+  playerBones(mdl) {
+    if (!mdl) return null;
+    if (this._BModel !== mdl) { this._BModel = mdl; this._B = findBones(mdl); }
+    return this._B;
+  }
 
   /* ---------- the cash bag: a black duffel slung on your back, fuller the more is in it ---------- */
   makeBag() {
@@ -93,7 +140,7 @@ export class Heist {
     const m = this.bagMesh, mdl = this.player && this.player.model;
     const on = !!(this.bag > 0 || (this.interiors.grab && this.interiors.grab.bank)) && mdl && mdl.visible;
     m.visible = !!on; if (!on) return;
-    const B = this._B || (this._B = findBones(mdl));
+    const B = this.playerBones(mdl);
     if (!B || !B.chest) { m.visible = false; return; }
     const yaw = this.player.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw);
     wpos(B.chest, _gA);
@@ -110,7 +157,7 @@ export class Heist {
     el.innerHTML = '<div class="hz-t"></div><div style="height:6px;margin-top:6px;background:rgba(255,255,255,.14)"><i style="display:block;height:100%;width:0;background:#ffd23a"></i></div><div class="hz-s" style="margin-top:5px;font-weight:600;color:#cfd6e0"></div>';
     this.elT = el.querySelector(".hz-t"); this.elBar = el.querySelector("i"); this.elS = el.querySelector(".hz-s");
     (this.root || document.body).appendChild(el);
-    // the hallway guard's clock, over his head
+    // the guard alarm / radio clock, over his head
     this.timerEl = document.createElement("div"); this.timerEl.className = "htimer";
     (this.root || document.body).appendChild(this.timerEl);
   }
@@ -140,6 +187,20 @@ export class Heist {
       if (this.sfx.cash) this.sfx.cash();
     }
   }
+  rebuildCastCache(R) {
+    R.ppl.length = 0; R.tellers.length = 0; R.guards.length = 0; R.hallguards.length = 0; R.managers.length = 0;
+    const all = this.interiors.people;
+    R.castN = all.length;
+    for (let i = 0; i < all.length; i++) {
+      const pd = all[i];
+      if (pd.breachCop) continue;
+      R.ppl.push(pd);
+      if (pd.bankRole === "teller") R.tellers.push(pd);
+      else if (pd.bankRole === "guard") R.guards.push(pd);
+      else if (pd.bankRole === "hallguard") R.hallguards.push(pd);
+      else if (pd.bankRole === "manager") R.managers.push(pd);
+    }
+  }
   entered(I) {
     const SB = I.bank; if (!SB) return;
     const ox = I.ox, oz = I.oz, W = (x, z, y = 0) => new THREE.Vector3(ox + x, y, oz + z);
@@ -148,9 +209,10 @@ export class Heist {
       I, night, meter: 0, cams: [], drawers: SB.drawers.map(([x, z]) => ({ p: W(x, z, 1.1), cash: night ? 0 : Math.round(rnd(300, 700)), taken: false, stacks: [] })),
       carts: SB.carts.map(([x, z]) => ({ p: W(x, z, 0.6), cash: Math.round(rnd(3000, 7000)), taken: false, stacks: [] })),
       vault: { state: "shut", t: 0, open: 0, pad: W(SB.vault.pad[0], SB.vault.pad[1], 1.3) },
-      door: { state: "locked", open: 0, out: W(hdx, H.z0 - 0.55, 1.0), inn: W(hdx, H.z1 + 0.55, 1.0) },
+      door: { state: "locked", open: 0, shakeT: 0, out: W(hdx, H.z0 - 0.55, 1.0), inn: W(hdx, H.z1 + 0.55, 1.0) },
       desk: W(SB.sec.desk[0], SB.sec.desk[1] - 0.4, 1.0), back: W(SB.back[0], SB.back[1], 1.0), panel: W(SB.panel[0], SB.panel[1], 1.3),
-      feedCut: false, wiped: false, panelT: 0, meshes: [], seenBy: null, shotsSeen: I.lastCrimeT || 0
+      feedCut: false, wiped: false, panelT: 0, meshes: [], seenBy: null, shotsSeen: I.lastCrimeT || 0,
+      ppl: [], tellers: [], guards: [], hallguards: [], managers: [], castN: -1
     };
     const steel = new THREE.MeshLambertMaterial({ color: 0x8a9098 }), dark = new THREE.MeshLambertMaterial({ color: 0x3a3e44 });
     // the vault door: a live steel slab in the gap, solid until it swings
@@ -197,17 +259,37 @@ export class Heist {
       this.startJob();
       R.panelT = 15; this.hud.subtitle("The alarm panel's beeping. Bypass it before it trips.", { priority: true });
     }
-    if (night) for (const pd of this.interiors.people) if (pd.bankRole === "guard") { const g = SB.sec; pd.h.group.position.set(ox + g.desk[0] - 1.0, 0, oz + g.desk[1] - 0.6); pd.h.group.rotation.y = 0; }
+    this.rebuildCastCache(R);
+    for (const pd of R.guards) {
+      if (night) { const g = SB.sec; pd.h.group.position.set(ox + g.desk[0] - 1.0, 0, oz + g.desk[1] - 0.6); pd.h.group.rotation.y = 0; }
+      pd.bankHome = { x: pd.h.group.position.x, z: pd.h.group.position.z, yaw: pd.h.group.rotation.y };
+      pd.bankFsm = makeGuardFsm(this, pd);
+    }
+    for (const pd of R.hallguards) {
+      pd.bankHome = { x: pd.h.group.position.x, z: pd.h.group.position.z, yaw: pd.h.group.rotation.y };
+      pd.bankFsm = makeGuardFsm(this, pd);
+    }
   }
-  startJob() { if (!this.job) this.job = { seen: false, loud: false, called: false, onCam: false, faceSeen: false, loot: 0, killed: false }; }
+  startJob() { if (!this.job) this.job = { seen: false, loud: false, called: false, onCam: false, faceSeen: false, camDesc: null, loot: 0, killed: false }; }
   clearRoom() {
     const R = this.room; if (!R) return;
     if (this.mini) { const m = this.mini; this.mini = null; m.done = null; m.finish(false); }
     if (this.interiors.grab && this.interiors.grab.bank) this.interiors.grab = null;
-    for (const m of R.meshes) { this.scene.remove(m); m.traverse((o) => { if (o.geometry) o.geometry.dispose(); }); }
+    const disposedMats = new Set();
+    for (const m of R.meshes) {
+      this.scene.remove(m);
+      m.traverse((o) => {
+        if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose();
+        const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+        for (const mt of ms) if (mt && !disposedMats.has(mt) && !(mt.userData && mt.userData.shared)) { disposedMats.add(mt); mt.dispose(); }
+      });
+    }
     if (R.vault.solid) this.world.grid.remove(R.vault.solid);
     if (R.door.solid) this.world.grid.remove(R.door.solid);
-    for (const pd of this.interiors.people) if (pd.bankDial) this.hangUp(pd, false);
+    for (const pd of this.interiors.people) {
+      if (pd.bankDial) this.hangUp(pd, false);
+      pd.bankFsm = null; pd.bankControl = false; pd.bankMoving = false; pd.bankPath = null; pd.bankInvest = null; pd.hasFired = false;
+    }
     if (this.job) { this.job.loud = this.job.loud || !!R.I.alarmActive; this.job.wiped = R.wiped; }
     this.room = null; this.hold = null; this.showUI(null); this.showTimer(null);
   }
@@ -219,8 +301,10 @@ export class Heist {
     if (J.loot > 0) { this.st.hitAt = Date.now(); this.st.hits = (this.st.hits || 0) + 1; this.save(); }
     // the alarm keeps wailing out here
     if (J.loud && this.sfx.bankAlarm) { const e = this.bankDoor(); this.outAlarm = { s: this.sfx.bankAlarm(), t: 120, x: e ? e.x : at.x, z: e ? e.z : at.z }; }
-    // on tape and the tape's still there: the alarm company calls it in with your description
-    if (J.onCam && !J.wiped && (J.loot > 0 || J.seen || J.loud || J.called || J.killed)) this.call = { t: rnd(4, 6.5), at };
+    // on tape and the tape's still there: the alarm company calls it in with the recorded description
+    if (J.onCam && !J.wiped && (J.loot > 0 || J.seen || J.loud || J.called || J.killed)) {
+      this.call = { t: rnd(4, 6.5), at, camDesc: J.camDesc || this.describe(), faceSeen: !!J.faceSeen };
+    }
     if (!P) return;
     if (P.level > 0 || J.loud) { if (J.killed && P.level < 4) P.setLevel(4); return; }   // already coming
     if (J.called) return;
@@ -230,7 +314,7 @@ export class Heist {
   describe() {
     let c = null; try { c = JSON.parse(localStorage.getItem("lowtide_character") || "null"); } catch (e) { /* */ }
     c = c || {};
-    const who = c.sex == null ? "male" : c.sex > 0.5 ? "male" : "female", top = colourName(c.topColor), legs = colourName(c.pantsColor), hair = colourName(c.hairColor);
+    const who = c.sex != null && c.sex < 0.5 ? "female" : "male", top = colourName(c.topColor), legs = colourName(c.pantsColor), hair = colourName(c.hairColor);
     const bits = [who];
     if (this.mask.on) bits.push("wearing a black mask");
     else if (hair) bits.push(hair + " hair");
@@ -241,13 +325,14 @@ export class Heist {
   }
   bankCall() {
     const c = this.call; this.call = null;
-    const P = this.police, d = this.describe();
+    const P = this.police, d = (c && c.camDesc) || this.describe(), faceSeen = !!(c && c.faceSeen);
     const text = "Automated alert from Keys Federal security. Robbery recorded on camera at Keys Federal, Ashby Boulevard. Suspect, " + d + ". Footage on file.";
     const show = () => this.hud.subtitle("Police radio · Keys Federal automated alert: robbery on camera. Suspect " + d + ".", { priority: true });
     if (this.voice && this.voice.speakRobot) this.voice.speakRobot(text, { onPlay: show }); else show();
     if (!P) return;
-    P.knowFace(RECORD_MS); P.footageUntil = performance.now() + RECORD_MS;
-    if (P.level === 0) P.silentAlarm(c.at, () => P.faceKnown);   // they come looking, and they know who for
+    if (faceSeen) P.knowFace(RECORD_MS);
+    P.footageUntil = performance.now() + RECORD_MS;
+    if (P.level === 0) P.silentAlarm(c.at, () => P.faceKnown || !!(this.mask && this.mask.on) || this.bag > 0);
     this.cold = null;
   }
 
@@ -266,36 +351,203 @@ export class Heist {
     const R = this.room, z = this.zoneOf(P);
     if (R.night || this.gunOut()) return 1;
     if (z !== "lobby") return 0.9;
-    if (this.interiors.people.some((pd) => (pd.dead || pd.incap) && Math.hypot(pd.h.group.position.x - P.x, pd.h.group.position.z - P.z) < 6)) return 0.8;
+    for (let i = 0; i < R.ppl.length; i++) {
+      const pd = R.ppl[i];
+      if ((pd.dead || pd.incap) && Math.hypot(pd.h.group.position.x - P.x, pd.h.group.position.z - P.z) < 6) return 0.8;
+    }
     if (this.mask.on) return 0.45;
     return 0;
   }
-  sees(from, yaw, P, range, cosHalf) {
-    const dx = P.x - from.x, dz = P.z - from.z, d = Math.hypot(dx, dz);
+  sees(fromX, fromY, fromZ, yaw, tx, ty, tz, range, cosHalf) {
+    const dx = tx - fromX, dz = tz - fromZ, d = Math.hypot(dx, dz);
     if (d > range) return false;
     if (d > 2.2 && (Math.sin(yaw) * dx + Math.cos(yaw) * dz) / d < cosHalf) return false;
-    return this.world.grid.hit(new THREE.Vector3(from.x, from.y || 1.55, from.z), new THREE.Vector3(P.x, 1.25, P.z)).t >= 0.97;
+    _gF.set(fromX, fromY || 1.55, fromZ); _gT.set(tx, ty, tz);
+    return this.world.grid.hitInto(_gF, _gT, false, _hitRes).t >= 0.97;
   }
-  seesPd(pd, P, range = 16, cosHalf = 0.25) { const g = pd.h.group.position; return this.sees({ x: g.x, y: 1.55, z: g.z }, pd.h.group.rotation.y, P, range, cosHalf); }
+  seesPd(pd, P, range = 16, cosHalf = 0.25) {
+    const g = pd.h.group.position;
+    return this.sees(g.x, 1.55, g.z, pd.h.group.rotation.y, P.x, 1.25, P.z, range, cosHalf);
+  }
+  hasLosTo(x0, y0, z0, x1, y1, z1) {
+    _gF.set(x0, y0, z0); _gT.set(x1, y1, z1);
+    return this.world.grid.hitInto(_gF, _gT, false, _hitRes).t >= 0.96;
+  }
+
+  /* ---------- guard HFSM movement & tactics ---------- */
+  moveGuardAlong(pd, tx, tz, speed, run, dt, faceX, faceZ) {
+    const R = this.room, I = R && R.I; if (!I) return false;
+    const g = pd.h.group, sp = g.position;
+    const dGoal = Math.hypot(tx - sp.x, tz - sp.z);
+    if (dGoal < 0.35) {
+      pd.bankMoving = false;
+      this.animGuard(pd, dt, 0, false);
+      if (faceX != null) {
+        const want = Math.atan2(faceX - sp.x, faceZ - sp.z);
+        g.rotation.y += wrapAngle(want - g.rotation.y) * Math.min(1, dt * 7);
+        pd.faceYaw = g.rotation.y;
+      }
+      return true;
+    }
+    pd.bankRepathT = (pd.bankRepathT || 0) - dt;
+    if (I.nav && (pd.bankRepathT <= 0 || !pd.bankPath)) {
+      pd.bankRepathT = 0.55;
+      pd.bankPath = I.nav.path(sp.x - I.ox, sp.z - I.oz, tx - I.ox, tz - I.oz);
+      pd.bankPi = 1;
+    }
+    let wx = tx, wz = tz;
+    if (pd.bankPath && pd.bankPi < pd.bankPath.length) {
+      const wp = pd.bankPath[pd.bankPi];
+      wx = I.ox + wp[0]; wz = I.oz + wp[1];
+      if (Math.hypot(wx - sp.x, wz - sp.z) < 0.45 && pd.bankPi + 1 < pd.bankPath.length) {
+        pd.bankPi++;
+        const wp2 = pd.bankPath[pd.bankPi];
+        wx = I.ox + wp2[0]; wz = I.oz + wp2[1];
+      }
+    }
+    const mx = wx - sp.x, mz = wz - sp.z, md = Math.hypot(mx, mz) || 1;
+    const step = Math.min(md, speed * dt);
+    _qPt.x = sp.x + (mx / md) * step; _qPt.z = sp.z + (mz / md) * step;
+    this.world.grid.resolve(_qPt, 0.34, 0, 1.8);
+    const moved = Math.hypot(_qPt.x - sp.x, _qPt.z - sp.z);
+    sp.x = _qPt.x; sp.z = _qPt.z;
+    pd.bankMoving = moved > 0.004;
+    const yawTo = faceX != null ? Math.atan2(faceX - sp.x, faceZ - sp.z) : Math.atan2(mx, mz);
+    g.rotation.y += wrapAngle(yawTo - g.rotation.y) * Math.min(1, dt * 8);
+    pd.faceYaw = g.rotation.y;
+    this.animGuard(pd, dt, pd.bankMoving ? 1 : 0, run);
+    return false;
+  }
+  animGuard(pd, dt, moveW, run) {
+    if (!pd.act || !pd.mixer) return;
+    pd.wW = (pd.wW ?? 0) + (moveW - (pd.wW ?? 0)) * Math.min(1, dt * 8);
+    if (run && pd.act.run) {
+      if (pd.act.run) { pd.act.run.setEffectiveWeight(pd.wW); pd.act.run.timeScale = 1.15; }
+      if (pd.act.walk) pd.act.walk.setEffectiveWeight(0);
+    } else {
+      if (pd.act.walk) { pd.act.walk.setEffectiveWeight(pd.wW); pd.act.walk.timeScale = 1.15; }
+      if (pd.act.run) pd.act.run.setEffectiveWeight(0);
+    }
+    if (pd.act.idle) pd.act.idle.setEffectiveWeight(1 - pd.wW);
+    pd.mixer.update(dt);
+  }
+  sendInvestigate(pd, x, z, spoke) {
+    if (!pd.bankFsm || pd.armed || pd.surrender || !livePd(pd)) return;
+    if (!pd.bankInvest) pd.bankInvest = { x, z }; else { pd.bankInvest.x = x; pd.bankInvest.z = z; }
+    pd.bankLookT = 0;
+    if (pd.bankFsm.currentName !== "investigate") {
+      pd.bankFsm.transition("investigate", null);
+      if (spoke && this.say) this.say(pick(SAY.guardCheck), pd);
+    }
+  }
+  stepGuardInvestigate(pd, dt) {
+    const tgt = pd.bankInvest, P = this.player.pos;
+    if (!tgt) { pd.bankFsm.transition("post", null); return; }
+    // If guard spots player doing something wrong while investigating, escalate immediately
+    if (this.wrong(P) >= 0.45 && this.seesPd(pd, P, 16, 0.2)) {
+      this.startJob();
+      const R = this.room;
+      R.meter = Math.min(1, R.meter + dt * 0.9);
+      this.moveGuardAlong(pd, pd.h.group.position.x, pd.h.group.position.z, 0, false, dt, P.x, P.z);
+      if (R.meter >= 1 && !this.job.seen) this.react(R);
+      return;
+    }
+    const arrived = this.moveGuardAlong(pd, tgt.x, tgt.z, 1.85, false, dt);
+    if (arrived) {
+      pd.bankLookT = (pd.bankLookT || 0) + dt;
+      // Sweep head left/right checking the noise or body location
+      pd.h.group.rotation.y += Math.sin(pd.bankLookT * 2.4) * dt * 1.4;
+      pd.faceYaw = pd.h.group.rotation.y;
+      if (pd.bankLookT > 3.8) {
+        const home = pd.bankHome;
+        if (home && Math.hypot(pd.h.group.position.x - home.x, pd.h.group.position.z - home.z) > 0.6) {
+          pd.bankInvest.x = home.x; pd.bankInvest.z = home.z; pd.bankLookT = 0; pd.bankReturning = true;
+        } else {
+          pd.bankReturning = false; pd.bankInvest = null; pd.bankFsm.transition("post", null);
+        }
+      }
+    }
+  }
+  stepHallAlarm(pd, dt) {
+    const R = this.room, P = this.player.pos;
+    if (!R || (this.job && this.job.loud)) {
+      pd.bankAlert = -1;
+      pd.bankFsm.transition("combat", null);
+      return;
+    }
+    // Hallway guard sprints to the physical alarm panel along I.nav!
+    const reached = this.moveGuardAlong(pd, R.panel.x, R.panel.z, 3.6, true, dt);
+    if (pd.bankAlert > 0) pd.bankAlert -= dt;
+    if (reached || pd.bankAlert <= 0) {
+      pd.bankAlert = -1;
+      this.hud.subtitle("He hit the alarm.", { priority: true });
+      this.goLoud(pd);
+      pd.bankFsm.transition("combat", null);
+    }
+    if (pd.bankAlert > 0 && !pd.bankMoving) {
+      pd.h.group.rotation.y = Math.atan2(P.x - pd.h.group.position.x, P.z - pd.h.group.position.z);
+      pd.faceYaw = pd.h.group.rotation.y;
+    }
+  }
+  stepGuardCombat(pd, dt) {
+    const R = this.room, P = this.player.pos, sp = pd.h.group.position;
+    const dx = P.x - sp.x, dz = P.z - sp.z, d = Math.hypot(dx, dz) || 1;
+    const hasLos = this.hasLosTo(sp.x, 1.45, sp.z, P.x, 1.2, P.z);
+    if (pd.fireT != null && pd.fireT <= 0.15) pd.hasFired = true;
+    // Day guard radioing: pauses countdown if LOS broken while repositioning
+    if (pd.bankRole === "guard" && pd.radioT > 0 && this.job && !this.job.loud) {
+      if (hasLos || d < 8) pd.radioT -= dt;
+      if (pd.radioT <= 0) {
+        if (this.say) this.say("Dispatch, armed robbery at Keys Federal!", pd);
+        this.goLoud(pd);
+      }
+    }
+    // Tactical movement: take offset cover if too exposed/close, or advance along I.nav if LOS is blocked
+    pd.bankCoverT = (pd.bankCoverT || 0) - dt;
+    if (!hasLos && d > 3.5) {
+      this.moveGuardAlong(pd, P.x, P.z, 2.9, false, dt, null, null);
+    } else if (d < 5.5 && pd.bankCoverT <= 0) {
+      // Backpedal laterally toward home/cover pillar to avoid getting rushed
+      const side = (pd.id || 1) & 1 ? 1 : -1;
+      const cx = sp.x - (dx / d) * 2.4 + (-dz / d) * side * 1.8;
+      const cz = sp.z - (dz / d) * 2.4 + (dx / d) * side * 1.8;
+      pd.bankCoverPt = pd.bankCoverPt || { x: cx, z: cz };
+      pd.bankCoverPt.x = cx; pd.bankCoverPt.z = cz;
+      pd.bankCoverT = 2.4;
+      this.moveGuardAlong(pd, cx, cz, 2.3, false, dt, P.x, P.z);
+    } else if (pd.bankCoverPt && pd.bankCoverT > 0.6) {
+      const done = this.moveGuardAlong(pd, pd.bankCoverPt.x, pd.bankCoverPt.z, 2.2, false, dt, P.x, P.z);
+      if (done) pd.bankCoverT = 0.5;
+    } else {
+      pd.bankMoving = false;
+      this.animGuard(pd, dt, 0, false);
+      pd.h.group.rotation.y += wrapAngle(Math.atan2(dx, dz) - pd.h.group.rotation.y) * Math.min(1, dt * 8);
+      pd.faceYaw = pd.h.group.rotation.y;
+    }
+  }
 
   // the guards' sidearms: on the right hip, in the hand once they draw
   guardGuns() {
     const R = this.room, P = this.player.pos;
-    for (const pd of this.interiors.people) {
-      if (pd.bankRole !== "guard" && pd.bankRole !== "hallguard") continue;
-      let G = pd.bankGun;
-      if (!G) { G = pd.bankGun = pistolModel(); G.scale.setScalar(1.3); this.scene.add(G); R.meshes.push(G); }
-      const B = pd.bankB || (pd.bankB = findBones(pd.h.group));
-      G.visible = !!B && pd.h.group.visible && !pd.dead;
-      if (!G.visible) continue;
-      if (pd.armed && !pd.surrender && !pd.incap) {
-        pd.mode = "watch";
-        wpos(B.armR[2], _gA); _gD.set(P.x, P.y + 1.2, P.z).sub(_gA).normalize();
-        G.quaternion.setFromUnitVectors(_gZ, _gD); G.position.copy(_gA).addScaledVector(_gD, 0.05);
-      } else {
-        wpos(B.hips, _gA); const yaw = pd.h.group.rotation.y, rx = -Math.cos(yaw), rz = Math.sin(yaw);
-        G.position.set(_gA.x + rx * 0.19, _gA.y - 0.08, _gA.z + rz * 0.19);
-        G.rotation.set(Math.PI / 2, yaw, 0, "YXZ");
+    const list = [R.guards, R.hallguards];
+    for (let li = 0; li < list.length; li++) {
+      const arr = list[li];
+      for (let i = 0; i < arr.length; i++) {
+        const pd = arr[i];
+        let G = pd.bankGun;
+        if (!G) { G = pd.bankGun = pistolModel(); G.scale.setScalar(1.3); this.scene.add(G); R.meshes.push(G); }
+        const B = pd.bankB || (pd.bankB = findBones(pd.h.group));
+        G.visible = !!B && pd.h.group.visible && !pd.dead;
+        if (!G.visible) continue;
+        if (pd.armed && !pd.surrender && !pd.incap) {
+          if (!pd.bankMoving) pd.mode = "watch";
+          wpos(B.armR[2], _gA); _gD.set(P.x, P.y + 1.2, P.z).sub(_gA).normalize();
+          G.quaternion.setFromUnitVectors(_gZ, _gD); G.position.copy(_gA).addScaledVector(_gD, 0.05);
+        } else {
+          wpos(B.hips, _gA); const yaw = pd.h.group.rotation.y, rx = -Math.cos(yaw), rz = Math.sin(yaw);
+          G.position.set(_gA.x + rx * 0.19, _gA.y - 0.08, _gA.z + rz * 0.19);
+          G.rotation.set(Math.PI / 2, yaw, 0, "YXZ");
+        }
       }
     }
   }
@@ -309,7 +561,7 @@ export class Heist {
     t.pose = (B, f, r) => {
       B.lean(0.06, 0.5);
       const ear = B.pos("head").addScaledVector(r, 0.11).addScaledVector(f, 0.05).addScaledVector(_up, 0.04);
-      B.arm("R", ear, r.clone().multiplyScalar(0.85).addScaledVector(_up, -0.75).addScaledVector(f, 0.3), 1);
+      B.arm("R", ear, _gD.copy(r).multiplyScalar(0.85).addScaledVector(_up, -0.75).addScaledVector(f, 0.3), 1);
       B.grip("R", 0.9);
       const h = B.hand("R");
       if (ph && h) { ph.position.copy(h).addScaledVector(_up, 0.03).addScaledVector(f, 0.015); ph.rotation.set(0.18, t.h.group.rotation.y + Math.PI * 0.5, 0.12); ph.visible = true; }
@@ -329,38 +581,95 @@ export class Heist {
     if (D.t >= 1.25 && !D.said) { D.said = true; if (this.say) this.say(pick(SAY.call), t); }
     if (D.t >= 3.0) { this.hangUp(t, false); this.report(t); }
   }
-  // a call got through: police on the way, and they know what you look like
+  // a call got through: police on the way (face only known if unmasked)
   report(t) {
     this.startJob(); const J = this.job; if (J.called) return;
     J.called = true; J.seen = true;
-    this.hud.tip("The teller got through to the police. They have your description.", 3500);
-    if (this.police) this.police.knowFace(RECORD_MS);
+    if (this.mask.on) {
+      this.hud.tip("The teller got through to the police. Your mask hid your face, but they have your description.", 3500);
+    } else {
+      this.hud.tip("The teller got through to the police. They have your description.", 3500);
+      if (this.police) this.police.knowFace(RECORD_MS);
+    }
     this.interiors.callPoliceIn(J.killed ? 3 : 2, "alarm", t);
+  }
+
+  // Independent corpse discovery: live NPCs & cameras react to downed bodies even if player walked away
+  scanBodies(R, dtStep) {
+    let anyBody = false;
+    for (let i = 0; i < R.ppl.length; i++) {
+      const b = R.ppl[i];
+      if (!b.dead && !b.incap) continue;
+      anyBody = true;
+      const bp = b.h.group.position;
+      if (!R.feedCut) {
+        for (let ci = 0; ci < R.cams.length; ci++) {
+          const c = R.cams[ci];
+          if (c.alive && this.sees(c.p.x, c.p.y - 0.2, c.p.z, c.yaw, bp.x, 0.35, bp.z, 16, 0.4)) {
+            this.startJob();
+            R.meter = Math.min(1, R.meter + 0.25 * dtStep);
+          }
+        }
+      }
+      for (let j = 0; j < R.ppl.length; j++) {
+        const pd = R.ppl[j];
+        if (!livePd(pd) || pd === b) continue;
+        const gp = pd.h.group.position;
+        if (!this.sees(gp.x, 1.55, gp.z, pd.h.group.rotation.y, bp.x, 0.35, bp.z, 14, 0.2)) continue;
+        this.startJob();
+        R.meter = Math.min(1, R.meter + 0.7 * dtStep);
+        if (!b.bodySpotted) {
+          b.bodySpotted = true;
+          if (this.say && !pd.surrender) this.say(pick(SAY.body), pd);
+        }
+        if (pd.bankRole === "hallguard" && !pd.bankAlert) this.alertHall(pd);
+        else if (pd.bankRole === "guard" && !pd.armed && !pd.surrender) this.sendInvestigate(pd, bp.x, bp.z, false);
+        else if (pd.bankRole === "teller" && !(pd.coveredT > 0) && !pd.bankDial) this.startDial(pd);
+      }
+    }
+    return anyBody;
   }
 
   tick(dt, ctx) {
     const R = this.room; if (!R) return false;
     this.dt = dt;
     const I = R.I, P = this.player.pos;
+    if (R.castN !== this.interiors.people.length) this.rebuildCastCache(R);
     this.guardGuns();
-    const ppl = this.interiors.people.filter((pd) => !pd.breachCop);
-    const live = (pd) => !pd.dead && !pd.incap && !(pd.down > 0);
-    const role = (r) => ppl.filter((pd) => pd.bankRole === r && live(pd));
-    for (const pd of ppl) if (pd.bankDial && !live(pd)) this.hangUp(pd, false);   // the call dies with them
+    const ppl = R.ppl;
+    for (let i = 0; i < ppl.length; i++) {
+      const pd = ppl[i];
+      if (pd.bankDial && !livePd(pd)) this.hangUp(pd, false);   // the call dies with them
+    }
     const w = this.wrong(P);
     if (w && !this.job) this.startJob();
     const J = this.job;
     if (J && this.hasMask && !this.mask.on) { this.mask.on = true; this.hud.tip("Mask on.", 1500); }
 
-    // aiming at people: hands up; a teller you're covering puts the phone down
+    // aiming at people: hands up (LOS-verified so walls block intimidation); a teller you're covering puts the phone down
     if (ctx.aimingGun) {
-      for (const pd of ppl) {
-        if (!live(pd) || pd.armed || pd.bankRole === "hallguard") continue;
+      for (let i = 0; i < ppl.length; i++) {
+        const pd = ppl[i];
+        if (!livePd(pd) || pd.bankRole === "hallguard") continue;
         const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
-        if (d > 11 || (ctx.look.x * dx + ctx.look.z * dz) / d < 0.86) continue;
+        if (d < 1e-4 || d > 11) continue;
+        const dot = (ctx.look.x * dx + ctx.look.z * dz) / d;
+        if (dot < 0.86) continue;
+        if (!this.hasLosTo(P.x, 1.45, P.z, g.x, 1.35, g.z)) continue;
+        // Re-intimidate a day guard up close before he fires
+        if (pd.armed) {
+          if (pd.bankRole === "guard" && d < 4.5 && dot > 0.92 && !pd.hasFired && (pd.radioT == null || pd.radioT > 1.0)) {
+            if (pd.bankFsm) pd.bankFsm.transition("surrender", null);
+            else { pd.armed = false; pd.surrender = true; }
+            pd.radioT = null; pd.coveredT = 2.5;
+            if (this.say) this.say(pick(SAY.guardUp), pd);
+          }
+          continue;
+        }
         if (pd.bankDial) this.hangUp(pd);
         if (!pd.surrender) {
           pd.surrender = true;
+          if (pd.bankFsm) pd.bankFsm.transition("surrender", null);
           if (this.say) this.say(pd.bankRole === "guard" ? pick(SAY.guardUp) : pd.bankRole === "teller" ? pick(SAY.teller) : pd.bankRole === "manager" ? "Okay! Okay!" : pick(SAY.customer), pd);
         }
         pd.coveredT = 2.5;
@@ -369,30 +678,44 @@ export class Heist {
         }
       }
     }
-    for (const pd of ppl) if (pd.coveredT > 0) pd.coveredT -= dt;
+    for (let i = 0; i < ppl.length; i++) if (ppl[i].coveredT > 0) ppl[i].coveredT -= dt;
 
-    // the suspicion meter (5 Hz): people first, then the cameras (which also put you on the tape)
+    // the suspicion meter (5 Hz): people first, cameras, and independent corpse discovery
     if ((R.lookT = (R.lookT || 0) - dt) <= 0) {
       R.lookT = 0.2;
       let fill = 0;
       if (w) {
-        for (const pd of ppl) {
-          if (!live(pd)) continue;
+        for (let i = 0; i < ppl.length; i++) {
+          const pd = ppl[i];
+          if (!livePd(pd)) continue;
           if (this.seesPd(pd, P, R.night ? 16 : 14, 0.35)) {
             fill += 0.5;
-            // a teller with eyes on you and nobody covering them reaches for the phone
             if (pd.bankRole === "teller" && w >= 0.8 && !(pd.coveredT > 0) && !pd.bankDial && (pd.dialWait = (pd.dialWait || 0) + 0.2) > 0.4) this.startDial(pd);
+            if (pd.bankRole === "guard" && !pd.armed && !pd.surrender && R.meter > 0.35) this.sendInvestigate(pd, P.x, P.z, true);
           }
         }
         fill = Math.min(1.2, fill);
-        if (!R.feedCut) for (const c of R.cams) if (c.alive && this.sees({ x: c.p.x, y: c.p.y - 0.2, z: c.p.z }, c.yaw, P, 16, 0.5)) {
-          fill += 0.22;
-          if (J && !J.onCam) { J.onCam = true; this.hud.tip("You're on camera.", 1800); }
-          if (!this.mask.on && J) J.faceSeen = true;
+        if (!R.feedCut) {
+          for (let i = 0; i < R.cams.length; i++) {
+            const c = R.cams[i];
+            if (c.alive && this.sees(c.p.x, c.p.y - 0.2, c.p.z, c.yaw, P.x, 1.25, P.z, 16, 0.5)) {
+              fill += 0.22;
+              if (J && !J.onCam) {
+                J.onCam = true;
+                J.camDesc = this.describe();
+                this.hud.tip("You're on camera.", 1800);
+              }
+              if (!this.mask.on && J && !J.faceSeen) {
+                J.faceSeen = true;
+                J.camDesc = this.describe();
+              }
+            }
+          }
         }
       }
+      this.scanBodies(R, 0.2);
       R.meter = fill > 0 ? Math.min(1, R.meter + fill * w * 0.2) : Math.max(0, R.meter - 0.1 * 0.2);
-      if (R.meter >= 1 && J && !J.seen) this.react(role);
+      if (R.meter >= 1 && J && !J.seen) this.react(R);
     }
     // shots in here: everyone who heard them reacts (the alarm itself is the guards' job)
     if (I.lastCrimeT && I.lastCrimeT !== R.shotsSeen) {
@@ -400,32 +723,45 @@ export class Heist {
       if (I.crimeKind === "murder" || I.crimeKind === "copkill") this.job.killed = true;
       if (I.crimeKind === "assault") R.meter = Math.min(1, R.meter + 0.35);   // a quiet takedown: only trouble if someone sees it
       else {
-        R.meter = 1; if (!this.job.seen) this.react(role);
-        for (const t of role("teller")) { const g = t.h.group.position; if (!(t.coveredT > 0) && (Math.hypot(g.x - P.x, g.z - P.z) < 9 || this.seesPd(t, P, 20, -1))) this.startDial(t); }
-        for (const g of role("hallguard")) if (!g.bankAlert && Math.hypot(g.h.group.position.x - P.x, g.h.group.position.z - P.z) < 12) this.alertHall(g);
+        R.meter = 1; if (!this.job.seen) this.react(R);
+        for (let i = 0; i < R.tellers.length; i++) {
+          const t = R.tellers[i]; if (!livePd(t)) continue;
+          const g = t.h.group.position;
+          if (!(t.coveredT > 0) && (Math.hypot(g.x - P.x, g.z - P.z) < 9 || this.seesPd(t, P, 20, -1))) this.startDial(t);
+        }
+        for (let i = 0; i < R.hallguards.length; i++) {
+          const g = R.hallguards[i]; if (!livePd(g)) continue;
+          if (!g.bankAlert && Math.hypot(g.h.group.position.x - P.x, g.h.group.position.z - P.z) < 12) this.alertHall(g);
+        }
       }
     }
-    for (const t of role("teller")) if (t.bankDial) { if (t.coveredT > 0) this.hangUp(t); else this.tickPhone(t, dt); }
-    // the day guard you didn't put down gets on the radio
-    for (const g of role("guard")) if (g.armed && (g.radioT -= dt) <= 0 && !this.job.loud) { if (this.say) this.say("Dispatch, armed robbery at Keys Federal!", g); this.goLoud(g); }
-    // the hallway guard: sees you, two seconds to the alarm
-    let clock = null;
-    for (const g of role("hallguard")) {
-      if (!g.bankAlert) { if (this.zoneOf(P) !== "lobby" && this.seesPd(g, P, 15, 0.1)) this.alertHall(g); continue; }
-      const gp = g.h.group.position; g.h.group.rotation.y = Math.atan2(P.x - gp.x, P.z - gp.z);
-      if (this.job.loud) { g.bankAlert = -1; continue; }
-      if (g.bankAlert > 0) {
-        g.bankAlert -= dt; clock = g;
-        if (g.bankAlert <= 0) { g.bankAlert = -1; clock = null; this.hud.subtitle("He hit the alarm.", { priority: true }); this.goLoud(g); }
-      }
+    for (let i = 0; i < R.tellers.length; i++) {
+      const t = R.tellers[i];
+      if (livePd(t) && t.bankDial) { if (t.coveredT > 0) this.hangUp(t); else this.tickPhone(t, dt); }
     }
-    this.showTimer(clock, clock ? clock.bankAlert : 0);
+    // Step day/night guard HFSMs + hallway guard sprint-to-panel HFSMs
+    let clock = null, clockT = 0;
+    for (let i = 0; i < R.guards.length; i++) {
+      const g = R.guards[i];
+      if (!livePd(g)) { g.bankControl = false; g.bankMoving = false; continue; }
+      if (g.bankFsm) g.bankFsm.update(g, dt);
+      if (g.armed && g.radioT > 0 && this.job && !this.job.loud && !clock) { clock = g; clockT = g.radioT; }
+    }
+    for (let i = 0; i < R.hallguards.length; i++) {
+      const g = R.hallguards[i];
+      if (!livePd(g)) { g.bankControl = false; g.bankMoving = false; continue; }
+      if (!g.bankAlert && this.zoneOf(P) !== "lobby" && this.seesPd(g, P, 15, 0.1)) this.alertHall(g);
+      if (g.bankFsm) g.bankFsm.update(g, dt);
+      if (g.bankAlert > 0) { clock = g; clockT = g.bankAlert; }
+    }
+    this.showTimer(clock, clock ? clockT : 0);
     this.copsAtDoors(dt);
     // the vault's time lock / the swing
     const V = R.vault;
     if (V.state === "timelock" && (V.t -= dt) <= 0) this.openVault();
     if (V.state === "open" && V.open < 1) { V.open = Math.min(1, V.open + dt * 0.6); V.g.rotation.y = -V.open * 1.7; }
     const D = R.door;
+    if (D.shakeT > 0) { D.shakeT -= dt; if (D.shakeT <= 0 && D.g && D.state === "locked") D.g.rotation.y = 0; }
     if (D.state === "open" && D.open < 1) { D.open = Math.min(1, D.open + dt * 2.2); D.g.rotation.y = -D.open * 1.5; }
     // after hours: the panel by the staff exit
     if (R.panelT > 0 && (R.panelT -= dt) <= 0) { this.hud.subtitle("The panel tripped. The alarm's going.", { priority: true }); this.goLoud(null); }
@@ -433,15 +769,24 @@ export class Heist {
     const sub = V.state === "timelock" ? "Vault time lock 0:" + String(Math.ceil(V.t)).padStart(2, "0") : R.panelT > 0 ? "Alarm panel 0:" + String(Math.ceil(R.panelT)).padStart(2, "0") : this.bag ? "Bag: " + money(this.bag) : R.wiped ? "Footage: deleted" : J && J.onCam ? "On camera: delete the footage" : "";
     if (J || R.meter > 0.02) this.showUI(J && J.loud ? "Alarm" : J && J.called ? "Police called" : J && J.seen ? "Spotted" : "Suspicion", J && (J.loud || J.called) ? 1 : R.meter, sub, J && (J.loud || J.called) ? "#ff4a3a" : R.meter > 0.66 ? "#ff8a3a" : "#ffd23a");
     else this.showUI(null);
-    this.panic = !!(J && (J.seen || J.loud || ppl.some((pd) => pd.surrender)));
+    let anySur = false;
+    for (let i = 0; i < ppl.length; i++) if (ppl[i].surrender) { anySur = true; break; }
+    this.panic = !!(J && (J.seen || J.loud || anySur));
     return this.panic;
   }
   // the breach team at a locked interior door (the staff door): one of them puts it in. A shout, a couple of
   // seconds of kicking, then it bursts open (from either side: you can't lock yourself in the back)
   copsAtDoors(dt) {
     const R = this.room, D = R && R.door; if (!D || D.state !== "locked") return;
-    const cops = (this.interiors.breachCops || []).filter((c) => !c.dead && !c.incap && !(c.down > 0));
-    const at = cops.find((c) => { const g = c.h.group.position; return Math.hypot(g.x - D.out.x, g.z - D.out.z) < 1.3 || Math.hypot(g.x - D.inn.x, g.z - D.inn.z) < 1.3; });
+    const bc = this.interiors.breachCops;
+    let at = null;
+    if (bc) {
+      for (let i = 0; i < bc.length; i++) {
+        const c = bc[i]; if (!livePd(c)) continue;
+        const g = c.h.group.position;
+        if (Math.hypot(g.x - D.out.x, g.z - D.out.z) < 1.3 || Math.hypot(g.x - D.inn.x, g.z - D.inn.z) < 1.3) { at = c; break; }
+      }
+    }
     if (!at) { if (D.kickT > 0) D.kickT = Math.max(0, D.kickT - dt); return; }
     if (!D.kickT) { D.kickT = 0.001; D.kicks = 0; if (this.say) this.say(pick(["Locked door! Breaching!", "Door's locked, kick it in!", "Breaching the door!"]), at); }
     D.kickT += dt;
@@ -449,7 +794,7 @@ export class Heist {
     if (D.kickT > 0.5 + D.kicks * 0.6 && D.kicks < 3) {   // the kicks: a thud, the frame shaking
       D.kicks++;
       if (this.sfx.crash) this.sfx.crash(0.7);
-      D.g.rotation.y = -0.05; setTimeout(() => { if (D.g && D.state === "locked") D.g.rotation.y = 0; }, 90);
+      D.g.rotation.y = -0.05; D.shakeT = 0.09;
       if (window.LT_PAD && window.LT_PAD.tap && dist < 10) try { window.LT_PAD.tap({ f: 45, a: 0.5 * (1 - dist / 10), dur: 0.12, type: "noise" }); } catch (e) { /* */ }
     }
     if (D.kickT >= 2.3) {
@@ -461,18 +806,27 @@ export class Heist {
   }
   alertHall(g) {
     this.startJob();
-    g.bankAlert = this.job.loud ? -1 : 2.0; g.armed = true; g.surrender = false; g.fireT = 2.4;
+    g.bankAlert = this.job.loud ? -1 : 2.6; g.armed = true; g.surrender = false; g.fireT = 2.4;
+    if (g.bankFsm) g.bankFsm.transition(this.job.loud ? "combat" : "alarm", null);
     if (this.say) this.say(pick(SAY.hall), g);
   }
-  react(role) {
+  react(R) {
     const J = this.job; J.seen = true;
-    for (const g of role("guard")) {
+    for (let i = 0; i < R.guards.length; i++) {
+      const g = R.guards[i]; if (!livePd(g)) continue;
       if (g.surrender && g.coveredT > 0) continue;   // you got the drop on him
-      g.surrender = false; g.armed = true; g.fireT = 1.8; g.radioT = 3.0;
+      g.surrender = false; g.armed = true; g.fireT = 1.8; g.radioT = 3.2; g.hasFired = false;
+      if (g.bankFsm) g.bankFsm.transition("combat", null);
       if (this.say) this.say(pick(SAY.guard), g);
     }
-    for (const t of role("teller")) if (!(t.coveredT > 0) && this.seesPd(t, this.player.pos, 20, -1)) this.startDial(t);
-    for (const m of role("manager")) if (!m.surrender && this.say && Math.random() < 0.5) this.say("Stay calm, everyone!", m);
+    for (let i = 0; i < R.tellers.length; i++) {
+      const t = R.tellers[i]; if (!livePd(t)) continue;
+      if (!(t.coveredT > 0) && this.seesPd(t, this.player.pos, 20, -1)) this.startDial(t);
+    }
+    for (let i = 0; i < R.managers.length; i++) {
+      const m = R.managers[i]; if (!livePd(m)) continue;
+      if (!m.surrender && this.say && Math.random() < 0.5) this.say("Stay calm, everyone!", m);
+    }
   }
   goLoud(caller) {
     this.startJob(); const J = this.job; if (J.loud) return;
@@ -487,7 +841,7 @@ export class Heist {
   }
   openDoor(snapped) {
     const D = this.room.door; if (D.state === "open") return;
-    D.state = "open"; D.open = 0;
+    D.state = "open"; D.open = 0; D.shakeT = 0;
     if (D.solid) { this.world.grid.remove(D.solid); D.solid = null; }
     if (this.sfx.door) this.sfx.door();
     if (snapped) this.hud.tip("Lock's open.", 1500);
@@ -503,11 +857,16 @@ export class Heist {
   /* ---------- the cash: reach in, scoop, into the bag on your back ---------- */
   grabCash(spot, cart) {
     const I = this.interiors, P = this.player, n = spot.stacks.length, per = cart ? 0.8 : 0.6, dur = Math.max(1, n) * per + 0.3;
-    const from = () => spot.stacks.find((m) => m.visible)?.position.clone() || spot.p.clone();
+    const fromInto = (out) => {
+      for (let i = 0; i < spot.stacks.length; i++) if (spot.stacks[i].visible) return out.copy(spot.stacks[i].position);
+      return out.copy(spot.p);
+    };
     I.grab = { bank: true, t: 0, dur, at: dur - 0.25, face: spot.p.clone(), n: 0,
       tgt: (g) => {
-        const u = (g.t % per) / per, yaw = P.yaw, bag = new THREE.Vector3(P.pos.x - Math.sin(yaw) * 0.15 - Math.cos(yaw) * 0.25, 1.15, P.pos.z - Math.cos(yaw) * 0.15 + Math.sin(yaw) * 0.25);
-        return from().add(new THREE.Vector3(0, 0.08, 0)).lerp(bag, Math.max(0, Math.sin(Math.PI * u)) * 0.85);
+        const u = (g.t % per) / per, yaw = P.yaw;
+        _bagV.set(P.pos.x - Math.sin(yaw) * 0.15 - Math.cos(yaw) * 0.25, 1.15, P.pos.z - Math.cos(yaw) * 0.15 + Math.sin(yaw) * 0.25);
+        fromInto(_fromV).y += 0.08;
+        return _fromV.lerp(_bagV, Math.max(0, Math.sin(Math.PI * u)) * 0.85);
       },
       step: (g) => {
         const k = Math.floor(g.t / per + 0.5);
@@ -561,7 +920,7 @@ export class Heist {
       show(V.pad, "Drill the vault lock");
       if (input.hit("KeyE")) {
         this.startJob();
-        return this.play("drill", input, (ok) => { if (ok && this.room) this.openVault(); }, { loud: (k) => this.drillNoise(k) });
+        return this.play("drill", input, (ok) => { if (ok && this.room) this.openVault(); }, { loud: (k, dt) => this.drillNoise(k, dt) });
       }
       return false;
     }
@@ -578,8 +937,8 @@ export class Heist {
       return false;
     }
     // the keycard: lift it from behind, or off him
-    if (!this.keycard) for (const pd of this.interiors.people) {
-      if (pd.bankRole !== "manager") continue;
+    if (!this.keycard) for (let i = 0; i < R.managers.length; i++) {
+      const pd = R.managers[i];
       const g = pd.h.group.position, d = Math.hypot(g.x - P.x, g.z - P.z);
       if (d > 1.3) continue;
       const down = pd.dead || pd.incap;
@@ -610,15 +969,25 @@ export class Heist {
     }
     return null;
   }
-  // the drill's noise: guards in earshot come to look (the hallway guard goes for the alarm)
-  drillNoise(k) {
+  // the drill's noise: frame-rate independent, attenuated through walls, triggers guard investigation
+  drillNoise(k, dt) {
     const R = this.room; if (!R || k < 0.2) return;
+    const stepScale = (dt || this.dt || 0.016) * 60;
     const P = this.player.pos;
-    for (const g of this.interiors.people) {
-      if (g.dead || g.incap || g.down > 0) continue;
-      const d = g.h.group.position.distanceTo(P);
-      if (g.bankRole === "hallguard" && !g.bankAlert && d < 16) this.alertHall(g);
-      else if (g.bankRole === "guard" && d < 14) { g.h.group.rotation.y = Math.atan2(P.x - g.h.group.position.x, P.z - g.h.group.position.z); R.meter = Math.min(1, R.meter + 0.01 * k); }
+    for (let i = 0; i < R.hallguards.length; i++) {
+      const g = R.hallguards[i]; if (!livePd(g)) continue;
+      const gp = g.h.group.position, d = Math.hypot(gp.x - P.x, gp.z - P.z);
+      const wallMul = this.hasLosTo(gp.x, 1.5, gp.z, P.x, 1.2, P.z) ? 1 : 0.72;
+      if (!g.bankAlert && d < 16 * wallMul) this.alertHall(g);
+    }
+    for (let i = 0; i < R.guards.length; i++) {
+      const g = R.guards[i]; if (!livePd(g)) continue;
+      const gp = g.h.group.position, d = Math.hypot(gp.x - P.x, gp.z - P.z);
+      if (d < 15) {
+        const wallMul = this.hasLosTo(gp.x, 1.5, gp.z, P.x, 1.2, P.z) ? 1 : 0.45;
+        R.meter = Math.min(1, R.meter + 0.01 * k * wallMul * stepScale);
+        if (R.meter > 0.25 && !g.armed && !g.surrender) this.sendInvestigate(g, P.x, P.z, true);
+      }
     }
   }
   wipe() {
@@ -683,7 +1052,7 @@ export class Heist {
     const m = this.maskMesh, mdl = this.player && this.player.model;
     m.visible = !!(this.mask.on && mdl && mdl.visible);
     if (m.visible) {
-      const B = this._B || (this._B = findBones(mdl));
+      const B = this.playerBones(mdl);
       if (B && B.head) { wpos(B.head, m.position); m.position.y += 0.1; m.rotation.set(0, this.player.yaw, 0); }
       else m.visible = false;
     }
@@ -698,7 +1067,17 @@ export class Heist {
   }
   // the cameras can be shot out (what they've already recorded stays on the server)
   targets() {
-    const R = this.room; if (!R) return [];
-    return R.cams.filter((c) => c.alive).map((c) => ({ c: c.p, r: 0.28, hit: () => { c.alive = false; c.l.material = c.off; c.g.rotation.x = 1.2; } }));
+    const out = this._targets; out.length = 0;
+    const R = this.room; if (!R) return out;
+    const pool = this._targetPool;
+    let n = 0;
+    for (let i = 0; i < R.cams.length; i++) {
+      const c = R.cams[i]; if (!c.alive) continue;
+      if (!c._hit) c._hit = () => { c.alive = false; c.l.material = c.off; c.g.rotation.x = 1.2; };
+      let e = pool[n]; if (!e) e = pool[n] = { c: null, r: 0.28, hit: null };
+      e.c = c.p; e.r = 0.28; e.hit = c._hit;
+      out.push(e); n++;
+    }
+    return out;
   }
 }

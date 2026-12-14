@@ -118,7 +118,7 @@ export class Mini {
     const load = this.jam > 0 ? 0 : this.p;
     if (this.drillSfx) this.drillSfx.set(load, this.jam > 0);
     if (load > 0.05 && (this.buzz = (this.buzz || 0) - dt) <= 0) { this.buzz = 0.09; tap({ f: inBand ? 120 : 80, a: 0.12 + load * 0.25, dur: 0.08, type: inBand ? "sine" : "noise", hd: true }); }
-    if (this.loud) this.loud(load);
+    if (this.loud) this.loud(load, dt);
     this.eBand.style.left = (lo * 100).toFixed(1) + "%"; this.eBand.style.width = (this.bw * 100).toFixed(1) + "%";
     this.eP.style.left = (this.p * 100).toFixed(1) + "%";
     this.eProg.style.width = (Math.min(1, this.prog) * 100).toFixed(1) + "%";

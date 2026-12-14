@@ -13,8 +13,15 @@ import { points, faces } from "./city/tea.js?v=dev";
 import { startle } from "./reactions.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
-import { shotgunModel } from "./weapons.js?v=dev";
+import { shotgunModel, pistolModel } from "./weapons.js?v=dev";
 import { difficulty } from "./dispatch.js?v=dev";
+import { AttackTokens } from "../lge/ai.js?v=dev";
+
+const _iv0 = new THREE.Vector3(), _iv1 = new THREE.Vector3(), _iv2 = new THREE.Vector3(), _iv3 = new THREE.Vector3();
+const _ivLook = new THREE.Vector3(), _ivEye = new THREE.Vector3();
+const _iUp = new THREE.Vector3(0, 1, 0), _iZ = new THREE.Vector3(0, 0, 1);
+const _iHit = { t: 1, hit: null };
+let _phoneAssets = null;
 
 const CHANNELS = [
   { n: 2, name: "WMK 6", list: ["news", "cola"] },
@@ -319,6 +326,7 @@ export class Interiors {
     for (const name of IMG) tex(name);
     this.mats = new Map(); this.people = []; this.fans = []; this.tvs = []; this.watch = null;
     this.shopMenu = null; this.breachCops = [];
+    this.breachTokens = new AttackTokens(2); this._copGuns = [];
     this.home = this.list.find((e) => e.home) || null;
   }
   mat(key, map, glow) {
@@ -518,6 +526,9 @@ export class Interiors {
   /* ---- Indoor Crime Routing, Witness 911 / Alarm Triggering, Hospital Code Silver & Breach Squad ---- */
   reportCrime(kind, minLevel = 0) {
     const I = this.inside; if (!I || !this.police) return;
+    if (kind === "shots" && I.rob && I.rob.phase !== "fight" && I.rob.phase !== "done") {
+      I.rob.intim = Math.min(2.0, (I.rob.intim || 1) + 0.45);
+    }
     if (I.alarmed && kind === "shots" && I.t - (I.lastCrimeT || 0) < 2.5 && !minLevel) return;
     I.alarmed = true; I.lastCrimeT = I.t;
     const lvl = Math.max(CRIME_LEVEL[kind] || 1, minLevel || 0);
@@ -693,15 +704,25 @@ export class Interiors {
     const inv = 1 / (dist || 1);
     const dot = look.x * dx * inv + look.z * dz * inv;
     if (dot < (aimingGun ? 0.65 : 0.45)) return false;
-    if (this.world.grid.hit(eyeP, new THREE.Vector3(wp.x, 1.4, wp.z)).t < 0.92) return false;
+    _iv0.set(wp.x, 1.4, wp.z);
+    if (this.world.grid.hitInto(eyeP, _iv0, false, _iHit).t < 0.92) return false;
     return true;
   }
 
   npcPhone(pd) {
     if (pd.phoneMesh) return pd.phoneMesh;
+    if (!_phoneAssets) {
+      _phoneAssets = {
+        bodyGeo: new THREE.BoxGeometry(0.042, 0.125, 0.016),
+        bodyMat: new THREE.MeshBasicMaterial({ color: 0x14161a, ...flat() }),
+        scrGeo: new THREE.BoxGeometry(0.034, 0.095, 0.004),
+        scrMat: new THREE.MeshBasicMaterial({ color: 0x66b8ff, toneMapped: false })
+      };
+    }
     const g = new THREE.Group();
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.125, 0.016), new THREE.MeshBasicMaterial({ color: 0x14161a, ...flat() }));
-    const scr = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.095, 0.004), new THREE.MeshBasicMaterial({ color: 0x66b8ff, toneMapped: false }));
+    const body = new THREE.Mesh(_phoneAssets.bodyGeo, _phoneAssets.bodyMat);
+    const scr = new THREE.Mesh(_phoneAssets.scrGeo, _phoneAssets.scrMat);
+    body.userData.shared = true; scr.userData.shared = true;
     scr.position.z = 0.008;
     g.add(body, scr);
     g.visible = false;
@@ -718,9 +739,9 @@ export class Interiors {
     const needAlarm = !!aType && !I.alarmActive;
     let activeReporters = 0;
     for (const pd of this.people) {
-      if (!pd.dead && !pd.incap && !(pd.down > 0) && (pd.calling911 || pd.triggeringAlarm)) activeReporters++;
+      if (!pd.dead && !pd.incap && !pd.ko && !(pd.down > 0) && (pd.calling911 || pd.triggeringAlarm)) activeReporters++;
     }
-    const up = new THREE.Vector3(0, 1, 0);
+    const up = _iUp;
 
     for (const pd of this.people) {
       // Killed / incapacitated mid-call: cancel call immediately, drop phone, and cut off TTS!
@@ -867,14 +888,16 @@ export class Interiors {
     I.doorBreached = true;
     const DX = I.doorX, ox = I.ox, oz = I.oz, g = new THREE.Group();
     const hole = new THREE.Mesh(new THREE.PlaneGeometry(1.24, 2.22), new THREE.MeshBasicMaterial({ color: 0x46546a, toneMapped: false, ...flat() }));
-    hole.position.set(ox + DX, 1.11, oz + 0.13);   // in front of the baked door, its window and push bar g.add(hole);
+    hole.position.set(ox + DX, 1.11, oz + 0.13);   // in front of the baked door, its window and push bar
+    g.add(hole);
     const slab = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.18, 0.05).translate(0.6, 1.09, 0), new THREE.MeshLambertMaterial({ color: 0x6a5a48 }));
     slab.position.set(ox + DX - 0.62, 0, oz + 0.08); slab.rotation.y = -1.75; g.add(slab);
     this.group.add(g);
     const P = this.player.pos, d = Math.hypot(P.x - (ox + DX), P.z - (oz + 0.5));
     if (this.sfx.explosion) this.sfx.explosion(d * 1.5 + 6);
     if (this.sfx.crash) this.sfx.crash(1);
-    const LOS = this.world.grid.hit(new THREE.Vector3(ox + DX, 1.4, oz + 0.6), new THREE.Vector3(P.x, 1.5, P.z)).t >= 0.95;
+    _iv0.set(ox + DX, 1.4, oz + 0.6); _iv1.set(P.x, 1.5, P.z);
+    const LOS = this.world.grid.hitInto(_iv0, _iv1, false, _iHit).t >= 0.95;
     if (d < 16 && LOS) this.flashbang(1 - d / 16);
     if (window.LT_PAD && window.LT_PAD.tap) try { window.LT_PAD.tap({ f: 40, f1: 25, a: Math.max(0.3, 1 - d / 20), dur: 0.4, type: "noise" }); } catch (e) { /* */ }
   }
@@ -883,6 +906,31 @@ export class Interiors {
     if (!el.parentNode) (this.hud.root || document.body).appendChild(el);
     el.getAnimations().forEach((a) => a.cancel());
     el.animate([{ opacity: 0.35 + 0.65 * k }, { opacity: 0.35 + 0.65 * k, offset: 0.15 }, { opacity: 0 }], { duration: 1200 + 2600 * k, easing: "ease-out" });
+  }
+  acquireCopGun(pd) {
+    if (pd.copGun || !this.group) return pd.copGun;
+    let gun = this._copGuns.find((g) => !g.visible);
+    if (!gun) {
+      gun = pistolModel();
+      gun.scale.setScalar(1.05);
+      gun.traverse((m) => { m.userData.shared = true; });
+      this._copGuns.push(gun);
+    }
+    gun.visible = true;
+    if (gun.parent !== this.group) this.group.add(gun);
+    pd.copGun = gun;
+    return gun;
+  }
+  placeCopGun(pd, dx, dz, d) {
+    const g = pd.copGun; if (!g) return;
+    if (pd.dead || pd.incap || pd.ko || pd.down > 0) { g.visible = false; return; }
+    const sp = pd.h.group.position, yaw = pd.h.group.rotation.y;
+    const fx = Math.sin(yaw), fz = Math.cos(yaw), rx = -fz, rz = fx;
+    g.position.set(sp.x + fx * 0.44 + rx * 0.14, sp.y + 1.32, sp.z + fz * 0.44 + rz * 0.14);
+    _iv2.set(dx / d, -0.06, dz / d).normalize();
+    g.quaternion.setFromUnitVectors(_iZ, _iv2);
+    g.visible = true;
+    g.updateMatrixWorld(true);
   }
   spawnBreachSquad() {
     const I = this.inside; if (!I || !this.police || !this.police.cops) return;
@@ -907,14 +955,16 @@ export class Interiors {
   enterBreachCop(cop, idx, inDoor) {
     const I = this.inside; if (!I) return;
     cop.breachCop = true; cop.inUse = true; cop.indoors = true;
+    cop.breachRole = idx === 0 ? "pointman" : (idx === 1 ? "flankerL" : "flankerR");
     cop.hp = this.police.level >= 4 ? 150 : 110;
-    cop.dead = false; cop.incap = false; cop.down = 0;
+    cop.dead = false; cop.incap = false; cop.ko = null; cop.down = 0;
     cop.fireT = 0.75 + idx * 0.4;
     cop.breachPath = null; cop.breachPi = 0; cop.breachRepathT = 0;
     const off = inDoor ? (idx % 2 ? 0.3 : -0.3) : idx === 0 ? -0.55 : idx === 1 ? 0.55 : 0;
     cop.h.group.position.set(I.exit.x + off, 0, inDoor ? I.oz + 0.4 : I.exit.z + 0.85 + (idx === 2 ? 0.5 : 0));
     cop.h.group.rotation.y = 0;
     cop.h.group.visible = true;
+    this.acquireCopGun(cop);
     if (idx === 0 && this.say) this.say("MKPD! Police! Drop the weapon!", cop);
     this.breachCops.push(cop);
     this.people.push(cop);
@@ -931,16 +981,20 @@ export class Interiors {
      gunpoint; let them be for 4-8 seconds and they hit the alarm / call it in. */
   robTick(dt, wk, aimingGun, look, st) {
     const I = this.inside, P = this.player.pos, T = I.till, now = performance.now() / 1000;
-    const wp = wk.h.group.position, dist = Math.hypot(wp.x - P.x, wp.z - P.z);
-    const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
-    const aimed = aimingGun && dist < 7 && look.x * toW.x + look.z * toW.z > 0.72;
+    const wp = wk.h.group.position, dx = wp.x - P.x, dz = wp.z - P.z, dist = Math.hypot(dx, dz);
+    let aimed = false;
+    if (aimingGun && dist < 7 && dist > 0.01 && (look.x * dx + look.z * dz) / dist > 0.72) {
+      _iv0.set(P.x, 1.45, P.z); _iv1.set(wp.x, 1.4, wp.z);
+      aimed = this.world.grid.hitInto(_iv0, _iv1, false, _iHit).t >= 0.94;
+    }
     let R = I.rob;
     if (!R) {
       if (!aimed) return false;
       const empty = T.empty || now - (st.robbedAt || -1e9) < 120;
-      const r = I.R(), gunP = I.kind === "liquor" ? 0.25 : 0.18;
+      const aura = this.mental && this.mental.getSocialAura ? this.mental.getSocialAura() : 0;
+      const r = I.R(), gunP = (I.kind === "liquor" ? 0.25 : 0.18) * (aura < -0.35 ? 0.85 : 1.0);
       const outcome = empty ? "empty" : I.forceRob || (r < gunP ? "shotgun" : r < gunP + 0.11 ? "alarm" : "comply");   // rare alarm while threatened
-      R = I.rob = { phase: { shotgun: "draw", alarm: "alarm", empty: "done", comply: "hands" }[outcome], t: 0, outcome, haul: (I.kind === "liquor" ? 240 : 170) + ((I.R() * 380) | 0), scoops: 0, callT: 4 + I.R() * 4, called: false };
+      R = I.rob = { phase: { shotgun: "draw", alarm: "alarm", empty: "done", comply: "hands" }[outcome], t: 0, outcome, intim: aura < -0.35 ? 1.15 : 1.0, haul: (I.kind === "liquor" ? 240 : 170) + ((I.R() * 380) | 0), scoops: 0, callT: 4 + I.R() * 4, called: false };
       wk.surrender = outcome !== "shotgun";
       I.alarmed = true;
       const L = {
@@ -958,23 +1012,23 @@ export class Interiors {
       if (aimed) R.callT = 4 + I.R() * 4;
       else if ((R.callT -= dt) <= 0) {
         R.called = true;
-        if (this.say) this.say(R.outcome === "done" ? "911? I've just been robbed!" : "Police! Someone's robbing the store!", wk);
+        if (this.say) this.say(R.phase === "done" ? "911? I've just been robbed!" : "Police! Someone's robbing the store!", wk);
         this.triggerBuildingAlarm("alarm", wk, 2);
       }
     }
     const adv = aimed || R.phase === "draw" || R.phase === "alarm" || R.phase === "offer";
-    if (adv) R.t += dt;
-    const t = R.t, M = this.rm, pile = new THREE.Vector3(T.x + 0.45, T.y + 0.004, T.z - 0.02);
+    if (adv) R.t += dt * (R.phase === "scoop" ? (R.intim || 1) : 1);
+    const t = R.t, M = this.rm, pile = _iv2.set(T.x + 0.45, T.y + 0.004, T.z - 0.02);
     // step up to the counter for the register work, back off a pace afterwards
     if (["open", "scoop", "offer"].includes(R.phase)) { const g = wk.h.group.position; g.z += (T.z + 0.56 - g.z) * Math.min(1, dt * 4); g.x += (T.x + 0.12 - g.x) * Math.min(1, dt * 4); }
     const drawer = () => new THREE.Vector3(T.x, T.y + 0.09, T.z + 0.1 + T.open * 0.3);
-    const up = new THREE.Vector3(0, 1, 0);
+    const up = _iUp;
     const handsUp = (B, f, r, k = 1) => {
       const shR = B.pos("upperarm01_R"), shL = B.pos("upperarm01_L");
-      B.arm("R", shR.clone().addScaledVector(r, 0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("R", 0.9), k);
-      B.arm("L", shL.clone().addScaledVector(r, -0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("L", 0.9), k);
+      B.arm("R", _iv0.copy(shR).addScaledVector(r, 0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("R", 0.9), k);
+      B.arm("L", _iv1.copy(shL).addScaledVector(r, -0.18).addScaledVector(f, 0.12).addScaledVector(up, 0.42), B.armPole("L", 0.9), k);
     };
-    const reachTo = (B, side, tgt, k) => { const sh = B.pos("upperarm01_" + side), d = tgt.clone().sub(sh), L = d.length(); if (L > 0.7) tgt = sh.clone().addScaledVector(d, 0.7 / L); B.arm(side, tgt, B.armPole(side, 0.8), k); };
+    const reachTo = (B, side, tgt, k) => { const sh = B.pos("upperarm01_" + side), d = _iv3.copy(tgt).sub(sh), L = d.length(); const out = L > 0.7 ? _iv0.copy(sh).addScaledVector(d, 0.7 / L) : tgt; B.arm(side, out, B.armPole(side, 0.8), k); };
     const lerpV = (a, b, k) => a.clone().lerp(b, k);
     wk.faceYaw = null; T.want = 0;
     M.wad.visible = false;
@@ -982,7 +1036,7 @@ export class Interiors {
       case "draw": {   // duck under the counter, come up with the pump gun
         wk.surrender = false;
         const dn = ss(0, 0.35, t) * (1 - ss(0.75, 1.15, t));
-        wk.pose = (B, f, r) => { wk.h.group.position.y = -0.62 * dn; wk.h.group.updateMatrixWorld(true); B.lean(0.5 * dn, 0.6); if (t <= 0.6) { B.arm("R", B.pos("upperarm01_R").addScaledVector(f, 0.35).add(new THREE.Vector3(0, -0.45, 0)), B.armPole("R", 0.6), dn); } if (t > 0.6) this.clerkGunPose(wk)(B, f, r); };
+        wk.pose = (B, f, r) => { wk.h.group.position.y = -0.62 * dn; wk.h.group.updateMatrixWorld(true); B.lean(0.5 * dn, 0.6); if (t <= 0.6) { _iv0.copy(B.pos("upperarm01_R")).addScaledVector(f, 0.35); _iv0.y -= 0.45; B.arm("R", _iv0, B.armPole("R", 0.6), dn); } if (t > 0.6) this.clerkGunPose(wk)(B, f, r); };
         if (t > 0.6 && !this.clerkGun) { this.clerkGun = shotgunModel(); this.clerkGun.scale.setScalar(1.05); this.group.add(this.clerkGun); if (this.sfx.click) this.sfx.click(); }
         if (t >= 1.15) { wk.h.group.position.y = 0; wk.armed = true; wk.shotgun = true; wk.fireT = 0.45; wk.pose = this.clerkGunPose(wk); R.phase = "fight"; this.reportCrime("assault"); }
         break;
@@ -1021,7 +1075,7 @@ export class Interiors {
         T.want = 1;
         const k = ss(0, 0.5, t), toP = new THREE.Vector3(P.x - pile.x, 0, P.z - pile.z).normalize();
         const out = pile.clone().addScaledVector(toP, 0.32).addScaledVector(up, 0.16);
-        wk.pose = (B, f, r) => { B.lean(0.28 * k, 0.75); reachTo(B, "R", lerpV(pile.clone().addScaledVector(up, 0.04), out, k), 1); B.arm("L", B.pos("upperarm01_L").addScaledVector(r, -0.18).addScaledVector(up, 0.4).addScaledVector(f, 0.1), B.armPole("L", 0.9), 0.9); M.wadAt = t > 0.12 ? B.hand("R") : null; if (t > 0.12) M.pile.visible = false; };
+        wk.pose = (B, f, r) => { B.lean(0.28 * k, 0.75); reachTo(B, "R", lerpV(pile.clone().addScaledVector(up, 0.04), out, k), 1); B.arm("L", _iv0.copy(B.pos("upperarm01_L")).addScaledVector(r, -0.18).addScaledVector(up, 0.4).addScaledVector(f, 0.1), B.armPole("L", 0.9), 0.9); M.wadAt = t > 0.12 ? B.hand("R") : null; if (t > 0.12) M.pile.visible = false; };
         if (t > 0.12) M.pile.visible = false;
         if (!R.urged && t > 4) { R.urged = true; if (this.say) this.say("Take it! Just take it and go!", wk); }
         break;
@@ -1033,12 +1087,19 @@ export class Interiors {
   clerkGunPose(wk) {
     return (B, f, r) => {
       const G = this.clerkGun; if (!G) return;
-      const P = this.player.pos, sh = B.pos("upperarm01_R"), butt = sh.clone().addScaledVector(f, 0.04).add(new THREE.Vector3(0, -0.03, 0));
-      const dir = new THREE.Vector3(P.x, 1.25, P.z).sub(butt).normalize();
-      G.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir); G.position.copy(butt).addScaledVector(dir, 0.41 * G.scale.x); G.updateMatrixWorld(true);
-      B.arm("R", G.localToWorld(G.userData.grip.clone()), B.armPole("R", 0.5), 1);
-      B.arm("L", G.localToWorld(G.userData.pump.clone()), B.armPole("L", 0.7), 1);
-      B.turn("head", new THREE.Vector3(0, 1, 0), 0.12);
+      // Slight tactical cover duck behind counter while pumping between blasts
+      const duck = wk.fireT > 0.72 ? 0.22 : 0;
+      wk.h.group.position.y += (-duck - wk.h.group.position.y) * 0.2;
+      wk.h.group.updateMatrixWorld(true);
+      const P = this.player.pos, sh = B.pos("upperarm01_R");
+      _iv0.copy(sh).addScaledVector(f, 0.04); _iv0.y -= 0.03;
+      _iv1.set(P.x, 1.25, P.z).sub(_iv0).normalize();
+      G.quaternion.setFromUnitVectors(_iZ, _iv1); G.position.copy(_iv0).addScaledVector(_iv1, 0.41 * G.scale.x); G.updateMatrixWorld(true);
+      _iv2.copy(G.userData.grip); G.localToWorld(_iv2);
+      B.arm("R", _iv2, B.armPole("R", 0.5), 1);
+      _iv3.copy(G.userData.pump); G.localToWorld(_iv3);
+      B.arm("L", _iv3, B.armPole("L", 0.7), 1);
+      B.turn("head", _iUp, 0.12);
     };
   }
   // the cash meshes: a pile on the counter and the wad that travels in a hand
@@ -1336,28 +1397,32 @@ export class Interiors {
       this.scene.remove(this.group);
       const shared = new Set(this.mats ? this.mats.values() : []);
       this.group.traverse((m) => {
+        if (m.userData && m.userData.shared) return;
         if (m.geometry) m.geometry.dispose();
         const ms = m.material ? (Array.isArray(m.material) ? m.material : [m.material]) : [];
         for (const mt of ms) if (mt && !shared.has(mt)) { if (mt.map && !mt.map.isVideoTexture) mt.map.dispose(); mt.dispose(); }
       });
       this.group = null;
     }
+    if (this.breachTokens) this.breachTokens.clear();
+    if (this._copGuns) { for (const g of this._copGuns) { if (g.parent) g.parent.remove(g); g.visible = false; } }
     for (const o of this.solid) this.world.grid.remove(o); this.solid = []; this.fans = []; this.clearTV();
     if (this.gore && this.gore.clearNear) this.gore.clearNear(ORIGIN.x, ORIGIN.z, 60);
     if (this.fx && this.fx.clearNear) this.fx.clearNear(ORIGIN.x, ORIGIN.z, 60);
     for (const pd of this.people) {
       if (pd.breachCop && this.police && this.police.despawnCop) this.police.despawnCop(pd);   // hand the officer back to the department
       if (this.peds && this.peds.clearBody) this.peds.clearBody(pd);
-      pd.h.group.visible = false; pd.inUse = false; pd.indoors = false; pd.breachCop = false;
+      pd.h.group.visible = false; pd.inUse = false; pd.indoors = false; pd.breachCop = false; pd.breachRole = null; pd.copGun = null;
       pd.dead = false; pd.rag = null; pd.hp = 100; pd.stagger = 0; pd.down = 0; pd.ko = null;
       pd.incap = false; pd.limp = null; pd.legDmg = { L: 0, R: 0 }; pd.armDmg = { L: 0, R: 0 }; pd.armHurt = 0; pd.headless = false;
       pd.flinch = pd.shock = pd.fearTime = 0; pd.free = null; pd.paying = false; pd.paid = false; pd.surrender = false; pd.armed = false;
-      pd.pose = null; pd.faceYaw = null; pd.shotgun = false;
+      pd.pose = null; pd.faceYaw = null; pd.shotgun = false; pd.alarmKind = null;
       pd.hospitalStaff = false; pd.staffRole = null; pd.pleaT = 0;
       pd.calling911 = false; pd.triggeringAlarm = false; pd.braveRisk = false; pd.threatRolled = false;
       pd.actionT = 0; pd.callCooldown = null; pd.hesitateT = 0; pd.phoneMesh = null;
       pd.breachPath = null; pd.breachPi = 0; pd.breachRepathT = 0;
-      pd.bankRole = null; pd.bankGun = null; pd.alarmT = null; pd.bankAlert = null; pd.bankDial = null; pd.dialWait = 0; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
+      pd.bankRole = null; pd.bankGun = null; pd.bankControl = false; pd.bankMoving = false;
+      pd.alarmT = null; pd.bankAlert = null; pd.bankDial = null; pd.dialWait = 0; pd.coveredT = 0; pd.handT = 0; pd.radioT = null;
     }
     this.people = []; this.breachCops = [];
     if (this.tone) { this.tone.stop(); this.tone = null; }
@@ -1384,19 +1449,33 @@ export class Interiors {
     const P = this.player.pos;
     let alarm = !!I.alarmed;
     for (const pd of this.people) {
+      if (pd.ko && !pd.dead) {
+        pd.ko.t = (pd.ko.t || 0) - dt;
+        if (pd.ko.t <= 0) {
+          pd.ko = null; pd.rag = null; pd.down = 0;
+          pd.h.group.position.y = 0;
+          pd.h.group.rotation.set(0, pd.h.group.rotation.y, 0);
+        }
+      }
+      if (pd.incap && !pd.dead && pd.incap.t != null) {
+        pd.incap.t -= dt;
+        if (pd.incap.t <= 0) pd.incap.t = 0;
+      }
       if (pd.dead || pd.incap || pd.ko || pd.down > 0) {
         alarm = true;
-        if (pd.rag && pd.rag.step(dt)) pd.rag.pose();
+        if (pd.breachCop && this.breachTokens) this.breachTokens.release(pd);
+        if (pd.copGun) pd.copGun.visible = false;
+        if (pd.rag && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
       } else if (pd.hp < 100) alarm = true;
     }
 
-    // Gunpoint hold-up & authentic hospital-staff reactions
-    const wk = this.people.find((q) => q.worker && !q.dead && !q.incap);
+    // Gunpoint hold-up & authentic indoor reactions (hospital, precinct, shops, residential, offices)
+    const wk = this.people.find((q) => q.worker && !q.dead && !q.incap && !q.ko);
     const st = this.saved(I.e);
     const now0 = performance.now() / 1000;
     const aimingGun = !!(this.arsenal && this.arsenal.aim > 0.65 && this.arsenal.weapon && !this.arsenal.weapon.melee);
-    const look = this.camera ? this.camera.getWorldDirection(new THREE.Vector3()) : new THREE.Vector3(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
-    const eyeP = new THREE.Vector3(P.x, 1.45, P.z);
+    const look = this.camera ? this.camera.getWorldDirection(_ivLook) : _ivLook.set(Math.sin(this.player.yaw), 0, Math.cos(this.player.yaw));
+    const eyeP = _ivEye.set(P.x, 1.45, P.z);
 
     if (I.kind === "bank" && this.heist) {
       if (this.heist.tick(dt, { aimingGun, look, eyeP })) alarm = true;
@@ -1426,16 +1505,16 @@ export class Interiors {
         "I'm not touching the alarm, I swear—just lower the gun!"
       ];
       for (const staff of this.people) {
-        if (staff.dead || staff.incap || (!staff.worker && !staff.hospitalStaff)) continue;
+        if (staff.dead || staff.incap || staff.ko || (!staff.worker && !staff.hospitalStaff)) continue;
         const wp = staff.h.group.position;
-        const dist = Math.hypot(wp.x - P.x, wp.z - P.z);
-        if (dist > 7.5) continue;
-        const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
-        if (look.x * toW.x + look.z * toW.z <= 0.72) continue;
+        const dx = wp.x - P.x, dz = wp.z - P.z, dist = Math.hypot(dx, dz);
+        if (dist > 7.5 || dist < 0.01) continue;
+        if ((look.x * dx + look.z * dz) / dist <= 0.72) continue;
         // Require clear line-of-sight across hospital partition walls
-        if (this.world.grid.hit(eyeP, new THREE.Vector3(wp.x, 1.4, wp.z)).t < 0.94) continue;
+        _iv0.set(wp.x, 1.4, wp.z);
+        if (this.world.grid.hitInto(eyeP, _iv0, false, _iHit).t < 0.94) continue;
         alarm = true;
-        const now = performance.now() / 1000;
+        const now = now0;
         if (!staff.surrender) {
           staff.surrender = true; staff.pleaT = 4.2;
           const pool = HOSP_FIRST[staff.staffRole || "triage"] || HOSP_FIRST.triage;
@@ -1463,33 +1542,60 @@ export class Interiors {
       }
     } else if (I.till && wk) {
       if (!this.shopMenu && !this.watch && this.robTick(dt, wk, aimingGun, look, st)) alarm = true;
-    } else if (wk && aimingGun && !this.shopMenu && !this.watch && SHOP_MENUS[I.kind]) {
-      const wp = wk.h.group.position;
-      const dist = Math.hypot(wp.x - P.x, wp.z - P.z);
-      const toW = new THREE.Vector3(wp.x - P.x, 0, wp.z - P.z).normalize();
-      if (dist < 6.5 && look.x * toW.x + look.z * toW.z > 0.72) {
-        alarm = true;
-        const now = performance.now() / 1000;
-        const bold = ["gunshop", "precinct", "pawn", "bar"].includes(I.kind);
-        if (!wk.surrender && !wk.armed) {
-          if (bold && I.R() < 0.55) {
-            wk.armed = true; wk.fireT = 0.85;
-            if (this.say) this.say("Wrong place to pull iron!", wk);
-            this.reportCrime("assault");
-          } else {
-            wk.surrender = true; I.holdT = 0;
-            if (this.say) this.say("Okay, okay! Don't shoot! I'm opening the till!", wk);
-            this.reportCrime("assault");
-          }
-        }
-        if (wk.surrender && now - (st.robbedAt || -1e9) > 120) {
-          I.holdT += dt;
-          if (I.holdT >= 2.6) {
-            st.robbedAt = now; I.holdT = 0;
-            const haul = 180 + ((I.R() * 370) | 0);
-            if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Cleared the register: +$${haul}!`); }
-            if (this.sfx.click) this.sfx.click();
-            this.reportCrime("shots");
+    } else if (aimingGun && !this.shopMenu && !this.watch && I.kind !== "home") {
+      // Decoupled indoor gunpoint: works in precinct, residential apartments/houses, shops, offices, and theatres (LOS-verified)
+      const target = wk || this.people.find((q) => !q.dead && !q.incap && !q.ko && !q.breachCop);
+      if (target) {
+        const wp = target.h.group.position;
+        const dx = wp.x - P.x, dz = wp.z - P.z, dist = Math.hypot(dx, dz);
+        if (dist < 7.0 && dist > 0.01 && (look.x * dx + look.z * dz) / dist > 0.72) {
+          _iv0.set(wp.x, 1.4, wp.z);
+          if (this.world.grid.hitInto(eyeP, _iv0, false, _iHit).t >= 0.94) {
+            alarm = true;
+            if (I.kind === "precinct") {
+              if (!target.armed) {
+                target.armed = true; target.fireT = 0.55; target.surrender = false;
+                this.acquireCopGun(target);
+                if (this.say) this.say("MKPD! Drop the weapon—officer under fire in the precinct!", target);
+                this.triggerBuildingAlarm("copassault", target, 2);
+              }
+            } else if (I.kind === "apartment" || I.kind === "house") {
+              if (!target.surrender) {
+                target.surrender = true;
+                if (this.say) this.say(["Get out of my place! Who the hell are you?!", "Please—don't shoot! Take whatever, just leave!"][(I.R() * 2) | 0], target);
+                this.reportCrime("assault");
+              }
+            } else if (wk && SHOP_MENUS[I.kind]) {
+              const aura = this.mental && this.mental.getSocialAura ? this.mental.getSocialAura() : 0;
+              const bold = ["gunshop", "pawn", "bar"].includes(I.kind);
+              const boldChance = bold ? (aura < -0.4 ? 0.42 : 0.55) : 0;
+              if (!wk.surrender && !wk.armed) {
+                if (bold && I.R() < boldChance) {
+                  wk.armed = true; wk.fireT = 0.85;
+                  this.acquireCopGun(wk);
+                  if (this.say) this.say("Wrong place to pull iron!", wk);
+                  this.reportCrime("assault");
+                } else {
+                  wk.surrender = true; I.holdT = 0;
+                  if (this.say) this.say("Okay, okay! Don't shoot! I'm opening the till!", wk);
+                  this.reportCrime("assault");
+                }
+              }
+              if (wk.surrender && now0 - (st.robbedAt || -1e9) > 120) {
+                I.holdT += dt * (aura < -0.4 ? 1.15 : 1.0);
+                if (I.holdT >= 2.6) {
+                  st.robbedAt = now0; I.holdT = 0;
+                  const haul = 180 + ((I.R() * 370) | 0);
+                  if (this.hud) { this.hud.addCash(haul); this.hud.subtitle(`Cleared the register: +$${haul}!`); }
+                  if (this.sfx.click) this.sfx.click();
+                  this.reportCrime("shots");
+                }
+              }
+            } else if (!target.surrender) {
+              target.surrender = true;
+              if (this.say) this.say("Hands up—don't shoot! Somebody call the police!", target);
+              this.reportCrime("assault");
+            }
           }
         }
       }
@@ -1510,20 +1616,43 @@ export class Interiors {
     // Flashing alarm beacons, hospital red lockdown light pulse & repeating distorted Code Silver PA
     this.tickAlarmVisualsAndPa(dt);
 
-    // Armed clerk or MKPD Breach Squad indoor firefight
+    // Tactical indoor firefight: MKPD Breach Squad (flanking + separation + AttackTokens) & armed clerks
+    const diff = difficulty();
+    if (this.breachTokens) {
+      this.breachTokens.setLimit(diff.attackTokens ?? 2);
+      this.breachTokens.tick(I.t);
+    }
+    const pSpd = this.player.speed || 0;
     for (const shooter of this.people) {
-      if (shooter.dead || shooter.incap || shooter.down > 0 || (!shooter.armed && !shooter.breachCop)) continue;
+      if (shooter.dead || shooter.incap || shooter.ko || shooter.down > 0 || (!shooter.armed && !shooter.breachCop)) continue;
       const sp = shooter.h.group.position;
       const dx = P.x - sp.x, dz = P.z - sp.z, d = Math.hypot(dx, dz) || 1;
-      const from = new THREE.Vector3(sp.x, 1.45, sp.z), to = new THREE.Vector3(P.x, 1.2, P.z);
-      const hasLos = this.world.grid.hit(from, to).t >= 0.96;
-      // Breach officers rush in using indoor Nav pathfinding (navigates hospital walls & store aisles!)
+      _iv0.set(sp.x, 1.45, sp.z); _iv1.set(P.x, 1.2, P.z);
+      const hasLos = this.world.grid.hitInto(_iv0, _iv1, false, _iHit).t >= 0.96;
+      const limbMult = shooter.limp ? 0.65 : 1.0;
+
+      // Armed shotgun clerk peeks slightly left/right along the counter if LOS is blocked by shelving/pillars
+      if (shooter.shotgun && I.till && !hasLos) {
+        const wantX = I.till.x + 0.12 + Math.sin(I.t * 1.4) * 0.65;
+        sp.x += (wantX - sp.x) * Math.min(1, dt * 2.5);
+      }
+
+      // Breach officers advance with role-based flanking (pointman pushes, flankers offset ±2.1m) + cop-cop separation
       let moving = false;
       if (shooter.breachCop && (d > 4.2 || !hasLos)) {
         shooter.breachRepathT = (shooter.breachRepathT || 0) - dt;
         if (I.nav && (shooter.breachRepathT <= 0 || !shooter.breachPath)) {
           shooter.breachRepathT = 0.65;
-          shooter.breachPath = I.nav.path(sp.x - I.ox, sp.z - I.oz, P.x - I.ox, P.z - I.oz);
+          let gx = P.x - I.ox, gz = P.z - I.oz;
+          if (shooter.breachRole === "flankerL" || shooter.breachRole === "flankerR") {
+            const side = shooter.breachRole === "flankerL" ? 1 : -1;
+            const perpX = -dz / d, perpZ = dx / d;
+            const candX = Math.max(0.6, Math.min(I.w - 0.6, gx + perpX * side * 2.1));
+            const candZ = Math.max(0.6, Math.min(I.d - 0.6, gz + perpZ * side * 2.1));
+            const nc = I.nav.near(candX, candZ);
+            if (nc) { gx = (nc[0] + 0.5) * 0.25; gz = (nc[1] + 0.5) * 0.25; }
+          }
+          shooter.breachPath = I.nav.path(sp.x - I.ox, sp.z - I.oz, gx, gz);
           shooter.breachPi = 1;
         }
         let tx = P.x, tz = P.z;
@@ -1536,47 +1665,82 @@ export class Interiors {
             tx = I.ox + wp2[0]; tz = I.oz + wp2[1];
           }
         }
-        const mx = tx - sp.x, mz = tz - sp.z, md = Math.hypot(mx, mz) || 1;
-        const speed = hasLos ? 2.7 : 3.5;
+        let mx = tx - sp.x, mz = tz - sp.z;
+        // Cop-cop separation so breach squads fan out cleanly instead of stacking
+        for (const other of this.breachCops) {
+          if (other === shooter || other.dead || other.incap || other.ko || other.down > 0) continue;
+          const op = other.h.group.position;
+          const sx = sp.x - op.x, sz = sp.z - op.z, sd = Math.hypot(sx, sz);
+          if (sd > 0.001 && sd < 0.9) {
+            const push = (0.9 - sd) * 2.2;
+            mx += (sx / sd) * push; mz += (sz / sd) * push;
+          }
+        }
+        const md = Math.hypot(mx, mz) || 1;
+        const speed = (hasLos ? 2.7 : 3.5) * limbMult;
         const step = Math.min(md, speed * dt);
         const q = { x: sp.x + (mx / md) * step, z: sp.z + (mz / md) * step };
         this.world.grid.resolve(q, 0.35, 0, 1.8);
         sp.x = q.x; sp.z = q.z;
         moving = step > 0.005;
         shooter.h.group.rotation.y = hasLos ? Math.atan2(dx, dz) : Math.atan2(mx, mz);
-      } else {
+      } else if (!shooter.bankMoving) {
         shooter.h.group.rotation.y = Math.atan2(dx, dz);
       }
       if (shooter.breachCop && shooter.act && shooter.mixer) {
         const wTgt = moving ? 1 : 0;
         shooter.wW = (shooter.wW ?? 0) + (wTgt - (shooter.wW ?? 0)) * Math.min(1, dt * 8);
-        if (shooter.act.walk) { shooter.act.walk.setEffectiveWeight(shooter.wW); shooter.act.walk.timeScale = 1.25; }
+        if (shooter.act.walk) { shooter.act.walk.setEffectiveWeight(shooter.wW); shooter.act.walk.timeScale = 1.25 * limbMult; }
         if (shooter.act.idle) shooter.act.idle.setEffectiveWeight(1 - shooter.wW);
         if (shooter.act.run) shooter.act.run.setEffectiveWeight(0);
         shooter.mixer.update(dt);
       }
+      // Position visible sidearm on armed breach cops / desk officers
+      if (shooter.copGun) this.placeCopGun(shooter, dx, dz, d);
+
+      const armPen = shooter.armHurt ? 0.22 : 0;
       shooter.fireT = (shooter.fireT || 1.0) - dt;
       if (shooter.fireT <= 0 && d < 18) {
         if (shooter.shotgun && this.clerkGun) {   // pump gun from behind the counter: slow, brutal up close
-          shooter.fireT = 1.35 + Math.random() * 0.6;
-          const G = this.clerkGun, muzzle = G.localToWorld(G.userData.muzzle.clone());
+          shooter.fireT = (1.35 + Math.random() * 0.6) * (shooter.armHurt ? 1.25 : 1);
+          const G = this.clerkGun, muzzle = _iv2.copy(G.userData.muzzle); G.localToWorld(muzzle);
           if (this.sfx.boom) this.sfx.boom(d, 0); else if (this.sfx.shot) this.sfx.shot(d, 0);
-          const dir = to.clone().sub(muzzle).normalize();
-          if (this.fx && this.fx.puff) { this.fx.puff(muzzle, dir.clone().multiplyScalar(1.2), 0.7, 0.8, 0xb8b2a8, 0.35); this.fx.puff(muzzle, dir.clone().multiplyScalar(0.3), 0.35, 0.12, 0xffc060, 0.9); }
+          _iv3.copy(_iv1).sub(muzzle).normalize();
+          if (this.fx && this.fx.puff) {
+            this.fx.puff(muzzle, _iv0.copy(_iv3).multiplyScalar(1.2), 0.7, 0.8, 0xb8b2a8, 0.35);
+            this.fx.puff(muzzle, _iv0.copy(_iv3).multiplyScalar(0.3), 0.35, 0.12, 0xffc060, 0.9);
+          }
           G.userData.kick = 1;
-          if (this.world.grid.hit(muzzle, to).t >= 0.96 && this.playerLife) {
+          if (this.world.grid.hitInto(muzzle, _iv1, false, _iHit).t >= 0.96 && this.playerLife) {
             const dmg = d < 3 ? 46 : d < 6 ? 30 : d < 10 ? 16 : 7;
-            if (Math.random() < (d < 6 ? 0.9 : 0.6)) this.playerLife.damage(dmg, { point: to, dir: new THREE.Vector3(dx / d, 0, dz / d), force: d < 4 ? 5 : 3, cause: "bullet" });
+            const hitP = Math.max(0.2, (d < 6 ? 0.88 : 0.56) - armPen - pSpd * 0.04);
+            if (Math.random() < hitP) this.playerLife.damage(dmg, { point: _iv1.clone(), dir: new THREE.Vector3(dx / d, 0, dz / d), force: d < 4 ? 5 : 3, cause: "bullet" });
           }
           if (this.say && Math.random() < 0.3) this.say(["Get out of my store!", "Come on then!", "I got more shells, man!"][(Math.random() * 3) | 0], shooter);
           continue;
         }
-        shooter.fireT = shooter.breachCop ? (0.85 + Math.random() * 0.6) : (1.1 + Math.random() * 0.7);
-        if (hasLos) {
-          if (this.sfx.shot) this.sfx.shot(d, 0);
-          if (Math.random() < 0.62 && this.playerLife) {
-            this.playerLife.damage(shooter.breachCop ? 14 : 18, { point: to, dir: new THREE.Vector3(dx / d, 0, dz / d), force: 2.2, cause: "bullet" });
+        if (!hasLos) {
+          if (shooter.breachCop && this.breachTokens) this.breachTokens.release(shooter);
+          shooter.fireT = 0.25;
+          continue;
+        }
+        // Fair combat pacing: breach officers share AttackTokens so squads alternate bursts instead of instant-deleting the player
+        if (shooter.breachCop && this.breachTokens) {
+          const pri = (shooter.breachRole === "pointman" ? 1.2 : 1.0) + Math.max(0, 1 - d / 18);
+          if (!this.breachTokens.request(shooter, pri, 1.4, I.t)) {
+            shooter.fireT = 0.28 + Math.random() * 0.2;
+            continue;
           }
+        }
+        shooter.fireT = (shooter.breachCop ? (0.85 + Math.random() * 0.55) : (1.1 + Math.random() * 0.65)) * (shooter.armHurt ? 1.25 : 1);
+        if (this.sfx.shot) this.sfx.shot(d, 0);
+        if (this.fx && this.fx.puff) {
+          const mz = shooter.copGun ? _iv2.copy(shooter.copGun.userData.muzzle).applyMatrix4(shooter.copGun.matrixWorld) : _iv2.set(sp.x + (dx / d) * 0.45, 1.38, sp.z + (dz / d) * 0.45);
+          this.fx.puff(mz, _iv3.set((dx / d) * 0.5, 0.05, (dz / d) * 0.5), 0.28, 0.1, 0xffd070, 0.85);
+        }
+        const distAcc = Math.max(0.28, 0.72 - d * 0.022 - pSpd * 0.045 - armPen);
+        if (Math.random() < distAcc && this.playerLife) {
+          this.playerLife.damage(shooter.breachCop ? 14 : 18, { point: _iv1.clone(), dir: new THREE.Vector3(dx / d, 0, dz / d), force: 2.2, cause: "bullet" });
         }
       }
     }
@@ -1591,7 +1755,7 @@ export class Interiors {
       if (!I.stackSaid && I.breachT < 6 && I.breachT > 0) { I.stackSaid = true; if (this.hud) this.hud.subtitle("MKPD Radio: On scene. Stacking up on the front door.", { priority: true }); }
     }
     if (I.breachStarted && this.police && this.police.level > 0) {
-      const liveBreach = this.breachCops.some((c) => !c.dead && !c.incap && !(c.down > 0)) || !!(I.breachQueue && I.breachQueue.length);
+      const liveBreach = this.breachCops.some((c) => !c.dead && !c.incap && !c.ko && !(c.down > 0)) || !!(I.breachQueue && I.breachQueue.length);
       if (!liveBreach) {
         if (I.breachT <= 0 && this.breachCops.length > 0 && (I.breachWave || 0) < 3) {
           I.breachT = I.kind === "bank" ? 20 + Math.random() * 20 : 18;

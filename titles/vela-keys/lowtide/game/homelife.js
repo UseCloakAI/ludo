@@ -22,6 +22,12 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (u) => (u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u));
 const seg = (t, a, b) => ease((t - a) / (b - a));
 const _q = new THREE.Quaternion(), _p = new THREE.Quaternion(), _pi = new THREE.Quaternion(), _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3();
+const _hS = new THREE.Vector3(), _hE = new THREE.Vector3(), _hWr = new THREE.Vector3(), _hT = new THREE.Vector3(), _hD = new THREE.Vector3(), _hPl = new THREE.Vector3(), _hEd = new THREE.Vector3(), _hE2 = new THREE.Vector3();
+const _hP0 = new THREE.Vector3(), _hP1 = new THREE.Vector3(), _hHd = new THREE.Vector3(), _hMo = new THREE.Vector3();
+const _hF = new THREE.Vector3(), _hR = new THREE.Vector3(), _hU = new THREE.Vector3(0, 1, 0), _hFrame = { f: _hF, r: _hR, u: _hU };
+const _hM = new THREE.Matrix4(), _hX = new THREE.Vector3(), _hY = new THREE.Vector3(), _hZ = new THREE.Vector3();
+const _hV1 = new THREE.Vector3(), _hV2 = new THREE.Vector3(), _hV3 = new THREE.Vector3(), _hV4 = new THREE.Vector3();
+const _AX = new THREE.Vector3(1, 0, 0), _AY = new THREE.Vector3(0, 1, 0), _AZ = new THREE.Vector3(0, 0, 1);
 
 // the wardrobe: what Hollis has to wear (proxies in assets/human)
 const GRIP = { ax: "X", sR: 1, sL: 1 };   // which way the finger bones curl
@@ -30,7 +36,7 @@ const OUTFITS = [["male_casualsuit05", "Field jacket and jeans"], ["male_casuals
 
 export class HomeLife {
   constructor(o) {
-    Object.assign(this, o);   // interiors, player, hud, sfx, camera
+    Object.assign(this, o);   // interiors, player, hud, sfx, camera, mental, heist
     this.cs = null; this.props = null;
     try { this.toured = localStorage.getItem("lowtide_home_tour") === "1"; } catch (e) { this.toured = false; }
   }
@@ -116,31 +122,34 @@ export class HomeLife {
     if (w <= 0.001) return;
     const B = this.B, sh = B["upperarm01_" + side], el = B["lowerarm01_" + side], wr = B["wrist_" + side]; if (!sh || !el || !wr) return;
     this.Bm.updateMatrixWorld(true);
-    const S = sh.getWorldPosition(new THREE.Vector3()), E = el.getWorldPosition(new THREE.Vector3()), Wr = wr.getWorldPosition(new THREE.Vector3());
-    const a = S.distanceTo(E), b = E.distanceTo(Wr), T = Wr.clone().lerp(target, w);
-    const d = T.clone().sub(S), c = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 0.01, a + b - 0.002); d.normalize();
+    const S = sh.getWorldPosition(_hS), E = el.getWorldPosition(_hE), Wr = wr.getWorldPosition(_hWr);
+    const a = S.distanceTo(E), b = E.distanceTo(Wr);
+    const T = _hT.copy(Wr).lerp(target, w);
+    const d = _hD.copy(T).sub(S), c = THREE.MathUtils.clamp(d.length(), Math.abs(a - b) + 0.01, a + b - 0.002); d.normalize();
     const cosA = THREE.MathUtils.clamp((a * a + c * c - b * b) / (2 * a * c), -1, 1), sinA = Math.sqrt(1 - cosA * cosA);
-    const pl = pole.clone().sub(d.clone().multiplyScalar(pole.dot(d))).normalize();
-    const Ed = S.clone().addScaledVector(d, a * cosA).addScaledVector(pl, a * sinA);
+    const pl = _hPl.copy(pole).addScaledVector(d, -pole.dot(d)).normalize();
+    const Ed = _hEd.copy(S).addScaledVector(d, a * cosA).addScaledVector(pl, a * sinA);
     this.aim(sh, el, Ed.sub(S));
-    const E2 = el.getWorldPosition(new THREE.Vector3()); this.aim(el, wr, T.sub(E2));
+    const E2 = el.getWorldPosition(_hE2); this.aim(el, wr, _hEd.copy(T).sub(E2));
   }
-  hand(side) { const w = this.B["wrist_" + side], m = this.B["metacarpal2_" + side] || w; const p = w.getWorldPosition(new THREE.Vector3()), q = m.getWorldPosition(new THREE.Vector3()); return p.lerp(q, 1.6); }   // the palm, a little past the wrist
-  head() { const h = this.B.head; return h.getWorldPosition(new THREE.Vector3()); }
-  frame() { const y = this.player.yaw; return { f: V(Math.sin(y), 0, Math.cos(y)), r: V(-Math.cos(y), 0, Math.sin(y)), u: V(0, 1, 0) }; }
-  mouth() { const { f } = this.frame(); return this.head().addScaledVector(f, 0.11).add(V(0, -0.055, 0)); }
+  hand(side) { const w = this.B["wrist_" + side], m = this.B["metacarpal2_" + side] || w; w.getWorldPosition(_hP0); m.getWorldPosition(_hP1); return _hP0.lerp(_hP1, 1.6); }   // the palm, a little past the wrist
+  head() { return this.B.head.getWorldPosition(_hHd); }
+  frame() { const y = this.player.yaw; _hF.set(Math.sin(y), 0, Math.cos(y)); _hR.set(-Math.cos(y), 0, Math.sin(y)); return _hFrame; }
+  mouth() { const { f } = this.frame(); _hMo.copy(this.head()).addScaledVector(f, 0.11); _hMo.y -= 0.055; return _hMo; }
   // fingers closed round something
   grip(side, k) {
     if (k <= 0) return; const G = window.__grip || GRIP, sg = side === "R" ? G.sR : G.sL;
     for (const n of [2, 3, 4, 5]) for (const j of [1, 2, 3]) { const b = this.B[`finger${n}-${j}_${side}`]; if (b) b["rotate" + G.ax](sg * (j === 1 ? 0.7 : 0.9) * k); }
     for (const j of [2, 3]) { const t = this.B[`finger1-${j}_${side}`]; if (t) t["rotate" + G.ax](sg * 0.35 * k); }
   }
-  bend(k) { const X = V(1, 0, 0); this.turn("spine03", X, 0.18 * k); this.turn("spine02", X, 0.12 * k); this.turn("neck01", X, 0.1 * k); }
+  bend(k) { this.turn("spine03", _AX, 0.18 * k); this.turn("spine02", _AX, 0.12 * k); this.turn("neck01", _AX, 0.1 * k); }
   // place a prop from a hand: at the palm, its long axis along dir (world), its up toward upHint
   holdAt(obj, side, dir, upHint, off = 0) {
-    obj.position.copy(this.hand(side)).addScaledVector(dir.clone().normalize(), off);
-    const m = new THREE.Matrix4(), z = dir.clone().normalize(), x = new THREE.Vector3().crossVectors(upHint, z).normalize(), y = new THREE.Vector3().crossVectors(z, x);
-    m.makeBasis(x, y, z); obj.quaternion.setFromRotationMatrix(m);
+    _hZ.copy(dir).normalize();
+    obj.position.copy(this.hand(side)).addScaledVector(_hZ, off);
+    _hX.crossVectors(upHint, _hZ).normalize();
+    _hY.crossVectors(_hZ, _hX);
+    _hM.makeBasis(_hX, _hY, _hZ); obj.quaternion.setFromRotationMatrix(_hM);
   }
 
   /* ---------------- the scenes ---------------- */
@@ -151,11 +160,18 @@ export class HomeLife {
       if (this.playerLife) { this.playerLife.health = 100; this.playerLife.sync(); }
       if (this.advanceTime) this.advanceTime(360);
       if (this.police && this.police.level <= 2) this.police.setLevel(0);
+      const fractured = !!(this.mental && this.mental.score <= -70);
+      if (this.mental && this.mental.rest) this.mental.rest(1.8);
       try {
         if (this.hud) localStorage.setItem("lowtide_cash", String(this.hud.cash));
         if (this.player.human && this.player.human.p) localStorage.setItem("lowtide_outfit", this.player.human.p.outfit || "");
       } catch (e) { /* */ }
-      this.interiors.cut(() => this.say("Six hours later. Health restored and progress saved.", 3600));
+      this.interiors.cut(() => this.say(
+        fractured
+          ? "Six hours of bad dreams. You wake up sweating. Health restored."
+          : "Six hours later. Health restored, head clearer, progress saved.",
+        3600
+      ));
       return;
     }
     if (kind === "fridge") {
@@ -194,12 +210,25 @@ export class HomeLife {
   openCaseboard() {
     if (this.cs) this.end();
     const I = this.I();
+    // Dynamic live field notes reflecting player's actual run state
+    let heistHits = 0;
+    try {
+      const hd = JSON.parse(localStorage.getItem("lowtide_heist") || "{}");
+      if (hd && hd.done) heistHits = hd.done | 0;
+    } catch (e) { /* */ }
+    const mScore = this.mental ? Math.round(this.mental.score) : 0;
+    const mTier = mScore >= 40 ? "Grounded" : mScore >= -15 ? "Steady" : mScore >= -50 ? "Frayed" : mScore >= -75 ? "Unstable" : "Fractured";
+    const cash = this.hud ? Math.round(this.hud.cash || 0) : 0;
+    const heat = this.police && this.police.level > 0 ? `${this.police.level}-star MKPD alert` : "Cold";
+    const notes = `Cash on hand: $${cash.toLocaleString()} · Keys Federal jobs: ${heistHits} · Heat: ${heat} · Composure: ${mTier} (${mScore > 0 ? "+" : ""}${mScore}).`;
+
     const el = document.createElement("div");
     el.className="case-notes";
     el.innerHTML=`<small>Port Salt · Pilot inquiry</small>
       <h2>M/V Ottoline</h2>
       <p>Eleven unmarked crates came off the ship at Pier 9 before the inquiry. Purcell signed the order revoking the harbor pilot’s license.</p>
       <p>Brask left for the mainland over the Viaduct.</p>
+      <p><b>Field notes</b> · ${notes}</p>
       <h3>Leads</h3><div></div>
       <footer><kbd>↑</kbd> <kbd>↓</kbd> Select &nbsp; <kbd>Enter</kbd> Set GPS &nbsp; <kbd>E</kbd> Back</footer>`;
     // Resolve live entrance coordinates. A lead with no door stays in the
@@ -256,11 +285,13 @@ export class HomeLife {
     clearTimeout(this.tourT); this.tourT = 0;
     clearTimeout(this.flashT); this.flashT = 0;
     const S = this.cs; if (!S) return;
+    if (S.timers) { for (const id of S.timers) clearTimeout(id); S.timers.length = 0; }
     for (const h of S.loops || []) h.stop(0.2);
     if (S.done) S.done();
     this.cs = null; this.hud.root.classList.remove("cine", "keephelp"); if (this.player.model) this.player.model.visible = true; this.player.speed = 0;
     if (this.menu) { this.menu.remove(); this.menu = null; }
     if (this.skipEl) this.skipEl.remove();
+    if (this.interiors && this.interiors.fadeEl) this.interiors.fadeEl.classList.remove("on");
     this.flash(0.25);
   }
   flash(sec) { const f = this.interiors.fadeEl; f.classList.add("on"); clearTimeout(this.flashT); this.flashT = setTimeout(() => f.classList.remove("on"), sec * 1000); }
@@ -292,7 +323,7 @@ export class HomeLife {
     else for (const s of S.shots) { if (S.t < t0 + s.d) { sh = s; break; } t0 += s.d; }
     const u = ease(Math.min(1, (S.t - t0) / sh.d));
     const p = typeof sh.p === "function" ? sh.p() : sh.p, look = typeof sh.at === "function" ? sh.at() : sh.at;
-    const dir = look.clone().sub(p), yaw0 = Math.atan2(dir.x, dir.z), pit0 = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
+    const dir = _hV1.copy(look).sub(p), yaw0 = Math.atan2(dir.x, dir.z), pit0 = Math.atan2(dir.y, Math.hypot(dir.x, dir.z));
     const n = S.t * 0.7 + t0 * 3.1, hy = (Math.sin(n * 1.3) * 0.6 + Math.sin(n * 2.9) * 0.4) * 0.0035, hp = (Math.sin(n * 1.7 + 2) * 0.6 + Math.sin(n * 3.3) * 0.4) * 0.0028;   // a breath of hand on the tripod
     const yaw = yaw0 + (sh.pan || 0) * (u - 0.5) + hy, pit = pit0 + (sh.tilt || 0) * (u - 0.5) + hp;
     camera.position.copy(p); camera.fov = sh.fov || 45; camera.updateProjectionMatrix();
@@ -310,27 +341,38 @@ export class HomeLife {
       { d: 3.6, p: this.W(11.25, 1.8, d - 1.42), at: this.W(10.6, 1.42, d - 0.3), pan: -0.06, tilt: 0.03, fov: 44 }
     ];
     let tap = null, br = null;
+    const eerie = !!(this.mental && this.mental.score <= -50);
     S.cues = [[0.25, () => { tap = this.snd("tap", { vol: 0.5, dist: 1 }); }], [1.4, () => { br = this.snd("brush", { vol: 0.75, loop: true, fadeIn: 0.2 }); }],
+      ...(eerie ? [[4.2, () => { this.say("You stare at yourself in the mirror a beat too long.", 3000); if (this.sfx && this.sfx.psst) this.sfx.psst(0.32); }, "mirror"]] : []),
       [6.6, () => { br && br.stop(0.25); tap && tap.stop(0.3); }], [6.95, () => this.snd("spit", { vol: 0.7 })], [7.4, () => { tap = this.snd("tap", { vol: 0.45 }); }],
-      [9.2, () => { tap && tap.stop(0.4); }], [9.4, () => this.say("Teeth brushed. Minty, for the Keys.", 3000)]];
+      [9.2, () => { tap && tap.stop(0.4); }], [9.4, () => this.say(eerie ? "Cold water on your face. Barely helps." : "Teeth brushed. Minty, for the Keys.", 3000)]];
     S.body = (t) => {
-      const { f, r, u } = this.frame(), pole = V(0, -0.8, 0).addScaledVector(r, 1).addScaledVector(f, -0.2), mouth = this.mouth(), grip = mouth.clone().addScaledVector(f, 0.1).addScaledVector(r, 0.07).add(V(0, -0.07, 0));
+      const { f, r, u } = this.frame();
+      const pole = _hV1.set(0, -0.8, 0).addScaledVector(r, 1).addScaledVector(f, -0.2);
+      const mouth = this.mouth();
+      const grip = _hV2.copy(mouth).addScaledVector(f, 0.1).addScaledVector(r, 0.07); grip.y -= 0.07;
       // look at the mirror; lean over the basin to spit and rinse
-      this.turn("head", V(1, 0, 0), 0.05 + 0.25 * seg(t, 6.4, 6.9) - 0.25 * seg(t, 8.6, 9.2));
+      this.turn("head", _AX, 0.05 + 0.25 * seg(t, 6.4, 6.9) - 0.25 * seg(t, 8.6, 9.2));
       this.bend(seg(t, 6.4, 6.9) - seg(t, 8.6, 9.2) * 0.8);
-      let tgt, w = 1;
-      if (t < 0.7) { tgt = cup.clone(); w = seg(t, 0, 0.7); }
-      else if (t < 1.5) tgt = cup.clone().lerp(grip, seg(t, 0.7, 1.5));
-      else if (t < 6.4) { const k = Math.sin(t * 21), k2 = Math.sin(t * 6.3); tgt = grip.clone().addScaledVector(r, 0.025 * k).addScaledVector(u, 0.012 * k2); }   // brushing: side to side, a slow up and down
-      else if (t < 7.6) tgt = grip.clone().lerp(basin.clone().add(V(0, 0.25, 0)), seg(t, 6.4, 7.0));
-      else if (t < 8.4) tgt = basin.clone().add(V(0, 0.25, 0)).lerp(cup, seg(t, 7.6, 8.4));
-      else { tgt = cup.clone(); w = 1 - seg(t, 8.4, 9.2); }
+      const tgt = _hV3; let w = 1;
+      if (t < 0.7) { tgt.copy(cup); w = seg(t, 0, 0.7); }
+      else if (t < 1.5) tgt.copy(cup).lerp(grip, seg(t, 0.7, 1.5));
+      else if (t < 6.4) { const k = Math.sin(t * 21), k2 = Math.sin(t * 6.3); tgt.copy(grip).addScaledVector(r, 0.025 * k).addScaledVector(u, 0.012 * k2); }   // brushing: side to side, a slow up and down
+      else if (t < 7.6) { _hV4.copy(basin); _hV4.y += 0.25; tgt.copy(grip).lerp(_hV4, seg(t, 6.4, 7.0)); }
+      else if (t < 8.4) { _hV4.copy(basin); _hV4.y += 0.25; tgt.copy(_hV4).lerp(cup, seg(t, 7.6, 8.4)); }
+      else { tgt.copy(cup); w = 1 - seg(t, 8.4, 9.2); }
       this.reach("R", tgt, pole, w); this.grip("R", w);
       // the left hand rests on the basin's edge while she leans
-      const lr = seg(t, 6.3, 6.8) - seg(t, 8.8, 9.3); this.reach("L", basin.clone().addScaledVector(r, -0.32).add(V(0, -0.04, -0.1)), V(0, -1, 0).addScaledVector(r, -0.7), lr);
+      const lr = seg(t, 6.3, 6.8) - seg(t, 8.8, 9.3);
+      _hV3.copy(basin).addScaledVector(r, -0.32); _hV3.y -= 0.04; _hV3.z -= 0.1;
+      _hV4.set(0, -1, 0).addScaledVector(r, -0.7);
+      this.reach("L", _hV3, _hV4, lr);
       // the brush: in the cup, then in her hand, bristles to her mouth
-      if (t > 0.65 && t < 8.35) { const toward = t < 6.4 ? mouth.clone().sub(this.hand("R")) : f.clone().add(V(0, -0.6, 0)); this.holdAt(P.brush, "R", toward.lengthSq() < 1e-4 ? f : toward, u, 0.055); }
-      else P.brushHome();
+      if (t > 0.65 && t < 8.35) {
+        if (t < 6.4) _hV3.copy(mouth).sub(this.hand("R"));
+        else { _hV3.copy(f); _hV3.y -= 0.6; }
+        this.holdAt(P.brush, "R", _hV3.lengthSq() < 1e-4 ? f : _hV3, u, 0.055);
+      } else P.brushHome();
     };
     S.done = () => P.brushHome();
     return S;
@@ -345,27 +387,38 @@ export class HomeLife {
       { d: 3.2, p: this.W(6.85, 1.55, 1.95), at: this.W(8.15, 1.45, 0.75), pan: 0.06, tilt: -0.02, fov: 36 },
       { d: 3.0, p: this.W(9.6, 1.5, 2.4), at: this.W(7.9, 1.1, 0.45), pan: 0.05, tilt: -0.02, fov: 42 }
     ];
-    S.cues = [[0.8, () => this.snd("clothes", { vol: 0.6 })], [1.5, () => { P.jacket.visible = false; this.snd("zipper", { vol: 0.55 }); this.wear(OUTFITS[0][0]); }], [2.6, () => this.snd("fabric", { vol: 0.5 })],
+    // Preserve player's chosen wardrobe outfit instead of clobbering it with OUTFITS[0]
+    S.cues = [[0.8, () => this.snd("clothes", { vol: 0.6 })], [1.5, () => { P.jacket.visible = false; this.snd("zipper", { vol: 0.55 }); }], [2.6, () => this.snd("fabric", { vol: 0.5 })],
       [6.3, () => this.snd("keys", { vol: 0.7 })], [8.2, () => this.say("Ready. Jacket on, keys in the pocket.", 3200)]];
     S.body = (t) => {
-      const { f, r, u } = this.frame(), poleR = V(0, -1, 0).addScaledVector(r, 0.8).addScaledVector(f, -0.2), poleL = V(0, -1, 0).addScaledVector(r, -0.8).addScaledVector(f, -0.2);
+      const { f, r, u } = this.frame();
+      const poleR = _hV1.set(0, -1, 0).addScaledVector(r, 0.8).addScaledVector(f, -0.2);
+      const poleL = _hV2.set(0, -1, 0).addScaledVector(r, -0.8).addScaledVector(f, -0.2);
       // turn to the stand, take the jacket; shrug it on (both hands up behind the shoulders, then down the front)
-      const toStand = seg(t, 0, 0.6) - seg(t, 1.3, 1.9); this.turn("spine04", V(0, 1, 0), -0.55 * toStand); this.turn("head", V(0, 1, 0), -0.4 * toStand);
+      const toStand = seg(t, 0, 0.6) - seg(t, 1.3, 1.9); this.turn("spine04", _AY, -0.55 * toStand); this.turn("head", _AY, -0.4 * toStand);
       if (t < 1.5) { this.reach("R", hook, poleR, seg(t, 0.1, 0.8)); this.grip("R", seg(t, 0.6, 0.9)); }
       else if (t < 3.6) {
-        const k = seg(t, 1.5, 2.1) - seg(t, 3.0, 3.6), sh = this.head().add(V(0, -0.2, 0));
-        this.reach("R", sh.clone().addScaledVector(r, 0.22).addScaledVector(f, -0.12), poleR, k); this.reach("L", sh.clone().addScaledVector(r, -0.22).addScaledVector(f, -0.12), poleL, k);
-        this.turn("spine03", V(1, 0, 0), -0.08 * k);   // chest out, shoulders back into the sleeves
+        const k = seg(t, 1.5, 2.1) - seg(t, 3.0, 3.6), sh = this.head(); sh.y -= 0.2;
+        _hV3.copy(sh).addScaledVector(r, 0.22).addScaledVector(f, -0.12);
+        this.reach("R", _hV3, poleR, k);
+        _hV4.copy(sh).addScaledVector(r, -0.22).addScaledVector(f, -0.12);
+        this.reach("L", _hV4, poleL, k);
+        this.turn("spine03", _AX, -0.08 * k);   // chest out, shoulders back into the sleeves
       } else if (t < 5.6) {   // a hand through her hair
-        this.turn("head", V(0, 1, 0), 0.25 * (seg(t, 3.6, 4.0) - seg(t, 5.2, 5.6))); this.turn("head", V(0, 0, 1), 0.08 * Math.sin(t * 3) * (seg(t, 3.8, 4.2) - seg(t, 5, 5.4)));
-        const hair = this.head().add(V(0, 0.0, 0)).addScaledVector(r, -0.12).addScaledVector(f, 0.03 * Math.sin(t * 5));
-        this.reach("L", hair, V(0, 0.2, 0).addScaledVector(r, -1).addScaledVector(f, 0.2), seg(t, 3.7, 4.2) - seg(t, 5.0, 5.5));
+        this.turn("head", _AY, 0.25 * (seg(t, 3.6, 4.0) - seg(t, 5.2, 5.6))); this.turn("head", _AZ, 0.08 * Math.sin(t * 3) * (seg(t, 3.8, 4.2) - seg(t, 5, 5.4)));
+        _hV3.copy(this.head()).addScaledVector(r, -0.12).addScaledVector(f, 0.03 * Math.sin(t * 5));
+        _hV4.set(0, 0.2, 0).addScaledVector(r, -1).addScaledVector(f, 0.2);
+        this.reach("L", _hV3, _hV4, seg(t, 3.7, 4.2) - seg(t, 5.0, 5.5));
       } else {   // the keys: from the bowl to her pocket
-        let tgt = bowl, w = seg(t, 5.6, 6.2);
-        if (t > 6.4) { tgt = bowl.clone().lerp(this.player.pos.clone().add(V(0, 0.95, 0)).addScaledVector(r, 0.2), seg(t, 6.4, 7.2)); w = 1 - seg(t, 7.4, 8.0); }
-        this.reach("R", tgt, poleR, w); this.grip("R", seg(t, 6.1, 6.4) * w);
+        _hV3.copy(bowl); let w = seg(t, 5.6, 6.2);
+        if (t > 6.4) {
+          _hV4.copy(this.player.pos).addScaledVector(r, 0.2); _hV4.y += 0.95;
+          _hV3.lerp(_hV4, seg(t, 6.4, 7.2));
+          w = 1 - seg(t, 7.4, 8.0);
+        }
+        this.reach("R", _hV3, poleR, w); this.grip("R", seg(t, 6.1, 6.4) * w);
         if (t > 6.3 && t < 7.4) { P.keys.visible = true; this.holdAt(P.keys, "R", f, u); } else if (t >= 7.4) P.keys.visible = false;
-        this.turn("spine04", V(0, 1, 0), 0.35 * (seg(t, 5.5, 6.0) - seg(t, 7.0, 7.6)));
+        this.turn("spine04", _AY, 0.35 * (seg(t, 5.5, 6.0) - seg(t, 7.0, 7.6)));
       }
     };
     S.done = () => { P.jacket.visible = true; P.keysHome(); };   // (next time she's in, they're back where she leaves them)
@@ -377,7 +430,7 @@ export class HomeLife {
      it, Space puts back what she had on. Then she turns back and shuts the doors. */
   sWardrobe() {
     const P = this.props, start = this.currentOutfit();
-    const S = { at: [9.3, 7.38, -Math.PI / 2], dur: Infinity, sel: start, start, phase: "open", look: -9 };
+    const S = { at: [9.3, 7.38, -Math.PI / 2], dur: Infinity, sel: start, start, phase: "open", look: -9, timers: [] };
     // the camera's in the clear corner by the bathroom wall; she turns round to it, three-quarters on
     const yawPick = Math.atan2(11.3 - 9.3, 7.85 - 7.38) - 0.3, yaw0 = -Math.PI / 2, dYaw = Math.atan2(Math.sin(yawPick - yaw0), Math.cos(yawPick - yaw0));
     const shotOpen = { d: 2.8, p: this.W(11.25, 1.62, 7.95), at: this.W(8.7, 1.3, 7.2), pan: 0.05, tilt: -0.015, fov: 44 };
@@ -388,7 +441,18 @@ export class HomeLife {
     const show = (k) => {
       if (S.fading) { S.queued = k; return; }
       S.fading = true; const f = this.interiors.fadeEl; f.classList.add("on"); this.snd("clothes", { vol: 0.55 });
-      setTimeout(() => { this.wear(OUTFITS[k][0]); this.snd("zipper", { vol: 0.35 }); setTimeout(() => { f.classList.remove("on"); S.look = S.t; S.fading = false; if (S.queued != null && S.queued !== k) { const q = S.queued; S.queued = null; show(q); } else S.queued = null; }, 90); }, 300);
+      const t1 = setTimeout(() => {
+        if (this.cs !== S) { f.classList.remove("on"); return; }
+        this.wear(OUTFITS[k][0]); this.snd("zipper", { vol: 0.35 });
+        const t2 = setTimeout(() => {
+          f.classList.remove("on");
+          if (this.cs !== S) return;
+          S.look = S.t; S.fading = false;
+          if (S.queued != null && S.queued !== k) { const q = S.queued; S.queued = null; show(q); } else S.queued = null;
+        }, 90);
+        S.timers.push(t2);
+      }, 300);
+      S.timers.push(t1);
     };
     const close = (cancel) => {
       if (S.phase !== "pick") return;
@@ -410,18 +474,23 @@ export class HomeLife {
       const turnOut = seg(t, 1.55, 2.75), turnBack = S.phase === "close" ? seg(t - S.closeT, 0.0, 1.1) : 0;
       this.player.yaw = yaw0 + dYaw * (turnOut - turnBack);
     };
+    const knob0 = this.W(8.78, 1.05, 6.55 + 0.825 - 0.06), knob1 = this.W(8.78, 1.05, 8.2 - 0.825 + 0.06);
+    const I = this.I();
     S.body = (t) => {
-      const { f, r } = this.frame(), B = this.body;
-      const knobs = [this.W(8.78, 1.05, 6.55 + 0.825 - 0.06), this.W(8.78, 1.05, 8.2 - 0.825 + 0.06)];
+      const B = this.body;
       let open = seg(t, 0.3, 1.2), hk = seg(t, 0, 0.35) - seg(t, 0.9, 1.3);
       if (S.phase === "close") { const tc = t - S.closeT; open = 1 - seg(tc, 1.2, 2.1); hk = seg(tc, 0.95, 1.2) - seg(tc, 2.1, 2.4); }
       P.door(open);
-      if (hk > 0.001) { B.arm("R", knobs[0], B.armPole("R"), hk); B.arm("L", knobs[1], B.armPole("L"), hk); B.grip("R", hk); B.grip("L", hk); }
-      if (S.phase === "open" && t > 0.9 && t < 1.7) { const k = seg(t, 0.9, 1.15) - seg(t, 1.45, 1.7); B.arm("R", this.W(8.55, 1.55, 7.25 + 0.2 * Math.sin(t * 5)), B.armPole("R"), k); B.grip("R", k * 0.6); }   // a hand along the rail
+      if (hk > 0.001) { B.arm("R", knob0, B.armPole("R"), hk); B.arm("L", knob1, B.armPole("L"), hk); B.grip("R", hk); B.grip("L", hk); }
+      if (S.phase === "open" && t > 0.9 && t < 1.7) {
+        const k = seg(t, 0.9, 1.15) - seg(t, 1.45, 1.7);
+        _hV1.set(I.ox + 8.55, 1.55, I.oz + 7.25 + 0.2 * Math.sin(t * 5));
+        B.arm("R", _hV1, B.armPole("R"), k); B.grip("R", k * 0.6);
+      }   // a hand along the rail
       // a new outfit: a look down at it, hands out a little from her sides, then back up
       const lk = seg(t - S.look, 0, 0.45) - seg(t - S.look, 1.3, 1.9);
-      if (lk > 0.001) { this.turn("neck01", V(1, 0, 0), 0.28 * lk); this.turn("head", V(1, 0, 0), 0.22 * lk); for (const sd of ["L", "R"]) { const sg = sd === "R" ? 1 : -1; this.turn("upperarm01_" + sd, V(0, 0, 1), -sg * 0.32 * lk); this.turn("upperarm01_" + sd, V(1, 0, 0), -0.12 * lk); } }
-      if (S.phase === "pick") this.turn("spine04", V(0, 0, 1), 0.03 * Math.sin(t * 0.7));   // standing easy, the weight going side to side
+      if (lk > 0.001) { this.turn("neck01", _AX, 0.28 * lk); this.turn("head", _AX, 0.22 * lk); for (const sd of ["L", "R"]) { const sg = sd === "R" ? 1 : -1; this.turn("upperarm01_" + sd, _AZ, -sg * 0.32 * lk); this.turn("upperarm01_" + sd, _AX, -0.12 * lk); } }
+      if (S.phase === "pick") this.turn("spine04", _AZ, 0.03 * Math.sin(t * 0.7));   // standing easy, the weight going side to side
     };
     S.done = () => P.door(0);
     return S;
