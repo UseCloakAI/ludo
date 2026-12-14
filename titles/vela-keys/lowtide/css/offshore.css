@@ -308,7 +308,7 @@ body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-web
 .hitmark.head i{background:#E5484D;width:3px;height:12px}
 .hitmark.head::after{content:"HEADSHOT";position:absolute;left:50%;top:22px;translate:-50% 0;font:italic 900 13px/1 var(--fd);letter-spacing:.12em;color:#E5484D;text-shadow:0 2px 0 rgba(0,0,0,.6);white-space:nowrap}
 /* the bullet cam: the HUD steps aside and the frame letterboxes */
-.hud.cine>*:not(.subtitle){opacity:0!important}
+.hud.cine>*:not(.subtitle,.case-notes,.cs-skip,.wardrobe-menu){opacity:0!important}
 /* interiors: the cut through a door, the door prompt's label, no radar indoors */
 .fade{position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .28s linear;z-index:7}
 .fade.on{opacity:1}
@@ -698,3 +698,37 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
 .p-abar{height:4px;background:rgba(255,255,255,.09);overflow:hidden}
 .p-abar i{display:block;height:100%;background:var(--gold);transition:width .4s var(--e-out)}
 @media (max-width:860px){.stats-layout{grid-template-columns:1fr}.p-char3d{height:220px}}
+
+/* In-car instruments leave the navigation corner free. */
+.driver-dash:not([hidden]){position:absolute;right:3vw;bottom:5vh;display:flex;align-items:baseline;gap:9px;padding:9px 13px 12px;background:linear-gradient(90deg,#121a2cb8,#111a2ded);color:#fff6ed;font:600 18px/1 var(--fc-cond);font-variant-numeric:tabular-nums;pointer-events:none}
+.driver-dash strong{font-size:38px;min-width:3ch;text-align:right}
+.driver-dash span{align-self:center;border:1px solid #fff6ed70;min-width:1.36em;text-align:center;padding:2px}
+.driver-dash i{position:absolute;bottom:0;left:0;width:100%;height:3px;transform-origin:left}
+.hud.motoring .area{bottom:calc(5vh + 74px);right:3vw}
+.clickplay{top:auto;bottom:8vh;transform:translateX(-50%);border:0;border-bottom:3px solid #ffabc1;background:#171e30e6;font:700 14px/1 var(--fu);letter-spacing:.08em}
+#credits{position:fixed;inset:0;margin:auto;width:min(470px,90vw);padding:clamp(24px,4vw,44px);background:#171e30;color:var(--off);font:500 16px/1.5 var(--fu);border:0;border-top:3px solid #ffabc1}
+#credits::backdrop{background:#0d14218c}
+#credits h2{font:800 clamp(32px,5vw,54px)/1.2 var(--fc-cond);text-transform:uppercase}
+#credits small{font-size:13px;text-transform:uppercase;letter-spacing:.14em;color:#ffabc1}
+#credits dl{margin:24px 0;display:grid;grid-template-columns:auto 1fr;gap:8px 14px}
+#credits dt{color:#c4cddd}
+#credits button{font:700 16px/1 var(--fu);padding:.7em 1.4em;background:var(--off);color:var(--night);border:0;cursor:pointer}
+#credits button:focus-visible{outline:2px solid #ffabc1;outline-offset:4px}
+.main-menu:before{content:"";position:absolute;inset:-15% -22% -16% -30%;background:radial-gradient(ellipse at 36% 50%,#111a2cc9,transparent 69%);z-index:-1;pointer-events:none}
+.main-menu li:not(.sel) span{color:#fff6ecde}
+.doorp span{background:#111a2dd6;padding:7px 10px;letter-spacing:.055em;font-size:12px;line-height:1.2}
+.doorp.unavailable kbd{display:none}
+@media(prefers-reduced-motion:reduce){.doorp,.driver-dash{transition:none}}
+.case-notes{position:absolute;z-index:9;right:5vw;top:50%;transform:translateY(-50%);background:#11192ef2;color:var(--off);width:min(460px,89vw);max-height:95vh;overflow:auto;padding:clamp(15px,3vh,32px);border-left:3px solid #ffabc1;font:500 clamp(13px,1.85vh,16px)/1.35 var(--fu)}
+.case-notes small,.case-notes h3{font:700 .82em var(--fu);letter-spacing:.12em;text-transform:uppercase;color:#ffabc1}
+.case-notes h2{font:700 2.2em/1.2 var(--fc-cond)}
+.case-notes>p{margin:.5em 0 .9em}
+.case-notes div{margin:.5em 0 1em}
+.case-notes div p{display:flex;justify-content:space-between;gap:10px;padding:.29em .6em;font-variant-numeric:tabular-nums}
+.case-notes .chosen{background:var(--off);color:#171e30}
+.case-notes .unlocated{opacity:.66}
+.case-notes footer{font-size:.84em}
+.hud:has(.case-notes) .subtitle{left:3vw;max-width:44vw;transform:none;text-align:left;bottom:15vh}
+@media(max-height:620px){.case-notes{padding:12px 18px;font-size:13px}.case-notes div p{padding:.16em .5em}.case-notes>p{margin:.4em 0}}
+@media(max-width:920px){.case-notes{width:53vw;right:2vw}.hud:has(.case-notes) .subtitle{max-width:38vw;font-size:14px}}
+.case-notes kbd{font:700 1em var(--fu);color:#ffabc1}

@@ -1,10 +1,6 @@
-/* Offshore, in game. Loaded on demand from the main menu (Story Mode).
-   Builds the renderer, Vela Keys, the dynamic sky/weather and sea, the player
-   and HUD, then runs the loop. The picture is authentic indie PS1 horror (ps1.js):
-   clean full-resolution display (zero screen gridlines), with vertex jitter,
-   affine UV swim, nearest-neighbour posterized textures, baked vertex AO, and
-   contact shadows living directly on the 3D models & textures. */
+/* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
 import { FramePacer } from "./framepacer.js?v=dev";
+import { DrawTimer, FrameBudget, PropView, renderSize } from "./graphics.js?v=dev";
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
@@ -101,14 +97,15 @@ export async function start(o) {
   // the shop-window raymarch is a very large fragment shader; compiling it on a Chromebook
   // (or anything on SwiftShader) wedges the GPU process and the tab stays black
   setRoomDetail(isChromebook || hw.veryWeak ? "simple" : "full");
-  const ratio = 1;
+  const software=/swiftshader|llvmpipe|software rasterizer/i.test(hw.name);
+  const budget = new FrameBudget();
+  const initialTier = veryLowLoad ? 2 : lowLoad ? 1 : 0;
   renderer.setPixelRatio(1); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   o.mount.appendChild(renderer.domElement);
   // Render target matched 1:1 to display on High (no wasted 2.25x Retina supersampling) and scaled down on Low/Very Low
-  const rtScale = veryLowLoad ? 0.58 : lowLoad ? 0.72 : 1;
-  const rtW = Math.max(320, Math.round(innerWidth * rtScale)), rtH = Math.max(200, Math.round(innerHeight * rtScale));
+  const {w:rtW,h:rtH} = renderSize(innerWidth,innerHeight,initialTier,0,software);
   // HDR target when the framebuffer is actually complete. Advertising EXT_color_buffer_float
   // is not enough: a half-float target that fails the completeness check draws black.
   const halfFloat = (() => {
@@ -140,9 +137,14 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
+  let leftFoot=false;
   player.onStep = (n, surface) => {
     if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
-    if (o.sfx) surface === "water" ? o.sfx.splash && o.sfx.splash(6 - n * 3) : o.sfx.step && o.sfx.step(0.45 + n * 0.55, surface);
+    if(surface==="water") o.sfx?.splash?.(6-n*3);
+    else {
+      leftFoot=!leftFoot;
+      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && sky.wetness>.28);
+    }
   };
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
@@ -431,27 +433,54 @@ export async function start(o) {
     const c = vehicles.car; if (c && !tipFlip && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && (tipFlip = true)) hud.tipOnce("rightCar", "Upside down? Hold {W} or steer to rock the car back onto its wheels, or {E} to climb out.");
   };
 
-  // PS1: nearest-neighbour textures + live vertex jitter & affine UV swim directly on 3D models/materials
-  crunch(scene, SET.get("ps1") !== false);
+  // Legacy filtering remains an opt-in display setting.
+  const pavingSamples=software ? 1 : hw.weak ? 2 : 4;
+  crunch(scene, SET.get("ps1") !== false,pavingSamples);
   scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
-  const blobGeo = new THREE.CircleGeometry(0.42, 10).rotateX(-Math.PI / 2), blobMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-  const blob = (g) => { const m = new THREE.Mesh(blobGeo, blobMat); m.position.y = 0.03; m.renderOrder = 3; g.add(m); };
-  if (player.model) blob(player.model);
+  const sm=document.createElement("canvas");sm.width=sm.height=64;
+  const ctx=sm.getContext("2d"),soft=ctx.createRadialGradient(32,32,0,32,32,32);
+  soft.addColorStop(0,"#000000c0");soft.addColorStop(.46,"#00000074");soft.addColorStop(1,"#00000000");
+  ctx.fillStyle=soft;ctx.fillRect(0,0,64,64);
+  const blobGeo = new THREE.PlaneGeometry(1.32,1.06).rotateX(-Math.PI / 2), blobMat = new THREE.MeshBasicMaterial({ map:new THREE.CanvasTexture(sm), transparent: true, opacity: .82, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const blob = (g) => { const m = new THREE.Mesh(blobGeo, blobMat); m.position.y = 0.03; m.renderOrder = 3; g.add(m); return m; };
+  const contact = player.model && blob(player.model);
   if (peds) for (const pd of peds.peds) blob(pd.h.group);
 
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
-  const seen = { calls: 0, tris: 0 };
-  let tier = 0, low = false, veryLow = false, ps1 = SET.get("ps1") !== false;
+  const seen = { calls: 0, tris: 0, frame: 0 };
+  const timer = TIMING ? new DrawTimer(gl0) : null;
+  const lightDir=new THREE.Vector3();
+  let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
+  const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
+  const refreshView = () => {
+    const detail = 1 - budget.pressure*.09;
+    if((!interiors.inside || homeLife.outsideShot) && !customs.inBay && !travel.active)world.shade.update(camera.position,
+      lightDir.subVectors(sky.sun.position,sky.sun.target.position).normalize(),sky.rainLevel,sky.nightFactor);
+    world.surfaces.update(camera,tier,travel.active,detail);
+    props.update(world.surfaces.frustum,camera.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
+  };
+  const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
   const draw = () => {
+    refreshView();
+    if(contact){
+      const p=player.pos, lift=interiors.inside ? 0 : Math.max(0,p.y-world.heightAt(p.x,p.z));
+      contact.visible=!vehicles.driving && !player.swim && lift<1.85;
+      contact.position.y=.028-lift;
+      contact.scale.setScalar(1+.18*lift);
+    }
+    const night = sky.nightFactor || 0;
+    for (const mat of litMaterials) mat.emissiveIntensity = mat === world.materials.signs || mat === world.materials.blades ? .32+night : .07+.65*night;
     vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
     NIGHT.update(camera, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
-    // every tier goes through the blit (one quad at <=400p on Very Low) so the grade/tint matches High
+    // All tiers use the same display transform.
+    timer?.begin();
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+    timer?.end(); seen.frame++;
   };
   await step(0.96, "people");
   if (lost()) throw new Error("WebGL context lost");
@@ -460,6 +489,7 @@ export async function start(o) {
   // loading screen never leaves. Those machines draw the view once; a desktop GPU still
   // warms every material, and gives up if a batch runs long.
   const easyGpu = !isChromebook && !hw.veryWeak;
+  refreshView();
   const travelWarm = travel.warm();
   for (const m of travelWarm) m.visible = true;
   if (easyGpu && renderer.compileAsync) {
@@ -472,28 +502,8 @@ export async function start(o) {
   }
   for (const m of travelWarm) m.visible = false;
   await step(0.97, "shaders");
-  if (easyGpu) {
-    const all = []; scene.traverse((m) => { if ((m.isMesh || m.isLine || m.isPoints || m.isSprite) && m.visible) all.push(m); });
-    all.forEach((m) => (m.visible = false));
-    renderer.setRenderTarget(rt);
-    const tBudget = performance.now();
-    for (let i = 0; i < all.length; i += 6) {
-      if (lost()) throw new Error("WebGL context lost");
-      const t0 = performance.now();
-      for (let k = i; k < Math.min(all.length, i + 6); k++) all[k].visible = true;
-      renderer.render(scene, camera);
-      if (TIMING && performance.now() - t0 > 300) console.info("lowtide load slow batch", Math.round(performance.now() - t0), all.slice(i, i + 6).map((m) => (m.material && m.material.type) + ":" + (m.name || m.parent && m.parent.name)).join(", "));
-      if (o.progress && i % 24 === 0) o.progress(0.97 + 0.02 * (i / Math.max(1, all.length)));
-      if (performance.now() - tBudget > 20000) { for (let k = i + 6; k < all.length; k++) all[k].visible = true; break; }
-      await frame();
-    }
-    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
-  } else {
-    // one frame of what's actually in front of the camera. Walking the whole city a
-    // handful of meshes at a time is what pinned ChromeOS's GPU process.
-    renderer.setRenderTarget(rt); renderer.render(scene, camera);
-    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
-  }
+  // Draw the culled view once. The old incremental warm-up resubmitted all
+  // previous batches every six meshes, including invisible pooled characters.
   if (lost()) throw new Error("WebGL context lost");
   await step(0.99, "warm-up");
   draw();
@@ -505,18 +515,8 @@ export async function start(o) {
   if (veryLowLoad && qLoad === "auto") perf.stage = 3;
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
-    // 1:1 native display resolution on High (eliminates wasted 2.25x Retina supersampling into a 1x canvas);
-    // scaled down on Low (0.72x) and Very Low (0.50x capped at 400p) for smooth 60 FPS on Chromebooks.
     const asp = innerWidth / Math.max(1, innerHeight);
-    let w, h;
-    if (veryLow) {
-      h = Math.max(200, Math.min(Math.round(innerHeight * 0.5), 400));
-      w = Math.max(320, Math.round(h * asp));
-    } else {
-      const k = low ? 0.72 : 1;
-      w = Math.max(320, Math.round(innerWidth * k));
-      h = Math.max(200, Math.round(innerHeight * k));
-    }
+    const {w,h} = renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
@@ -524,11 +524,11 @@ export async function start(o) {
     const grit = ps1 ? (SET.get("ps1Grit") || "classic") : "off";
     setPs1Grit(grit, asp);
     const cv = renderer.domElement;
-    if (low) { renderer.setSize(w, h, false); cv.style.imageRendering = "auto"; }
-    else { renderer.setSize(innerWidth, innerHeight, false); cv.style.imageRendering = ""; }
+    if (cv.width !== w || cv.height !== h) renderer.setSize(w,h,false);
+    cv.style.imageRendering = "auto";
     cv.style.width = innerWidth + "px"; cv.style.height = innerHeight + "px";
   };
-  /* PS1 / low: people in crisp Lambert shading with live PS1 vertex snap (no glossy plastic sheen) */
+  // Reuse cheaper Lambert materials when switching to a lighter preset.
   const liteMat = (m) => {
     if (m.userData.lite) return m.userData.lite;
     const l = new THREE.MeshLambertMaterial({ map: m.map, color: m.color ? m.color.clone() : 0xffffff, alphaTest: m.alphaTest, transparent: m.transparent, depthWrite: m.depthWrite, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor });
@@ -545,16 +545,17 @@ export async function start(o) {
     });
   };
   const pacer = new FramePacer();
-  let fpsCap = 0, viewR = Infinity, cullT = 0, lastCullX = 1e9, lastCullZ = 1e9;
+  let fpsCap = 0;
+  const visualBudget=()=>{
+    ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
+    NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : 16)-budget.pressure);
+  };
   const lowKit = (lv) => {
     const isLow = lv >= 1, isVLow = lv >= 2;
-    viewR = isVLow ? 135 : isLow ? 260 : Infinity;
-    lastCullX = 1e9; lastCullZ = 1e9;
     FOG0 = sky.fogDensity * (isVLow ? 1.9 : isLow ? 1.4 : 1); setFog(0);
     camera.far = isVLow ? 480 : isLow ? 900 : 2200; camera.updateProjectionMatrix();
     if (sky.sky) sky.sky.scale.setScalar(isVLow ? 0.2 : isLow ? 0.36 : 0.85);
-    ROOMS_ON.value = isVLow ? 0 : isLow ? 45 : 140;
-    NIGHT.maxLights = isVLow ? 4 : isLow ? 10 : 16;
+    visualBudget();
     if (sky.seaDetail) sky.seaDetail(lv);
     if (vehicles.fleet) { vehicles.fleet.range = isVLow ? 105 : isLow ? 165 : 260; vehicles.fleet.veryLow = isVLow; }
     liteHumans(isLow || ps1);
@@ -566,66 +567,6 @@ export async function start(o) {
     if (drones && drones.setPerf) drones.setPerf(lv);
     if (window.LT && LT.lowAudio) LT.lowAudio(isLow);
     if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
-    if (!isLow) for (const m of world.chunks) m.visible = true;
-  };
-  /* static scenery drawn as instances: on low quality, compact both instanceMatrix AND instanceColor */
-  const dynamic = new Set([world.props.hydrantMesh, world.props.redMesh, world.props.amberMesh, world.props.greenMesh, ...vehicles.fleet.meshes, ...street.meshes, gore.splats, gore.gibMesh, arsenal.fx.holes, arsenal.fx.brass, arsenal.fx.hulls]);
-  if (world.props.lampMeshes) for (const k of ["pI", "hI", "lI"]) dynamic.add(world.props.lampMeshes[k]);
-  const statics = [];
-  scene.traverse((o) => {
-    if (o.isInstancedMesh && !dynamic.has(o) && o.count > 8) {
-      const n = o.count, m = new THREE.Matrix4(), c = new Float32Array(n * 2);
-      for (let i = 0; i < n; i++) { o.getMatrixAt(i, m); c[i * 2] = m.elements[12]; c[i * 2 + 1] = m.elements[14]; }
-      statics.push({ o, all: o.instanceMatrix.array.slice(), col: o.instanceColor ? o.instanceColor.array.slice() : null, c, n });
-    }
-  });
-  /* the instanced statics are re-culled a few meshes a frame, uploading only the part of each buffer in use: doing all
-     of them (and whole buffers) at once every few metres was a hitch you could feel as a regular stutter while driving */
-  let cq = statics.length, cqX = 0, cqZ = 0, cqR2 = 0;
-  const cullSome = () => {
-    let budget = veryLow ? 2500 : 4500;
-    while (cq < statics.length && budget > 0) {
-      const S = statics[cq++]; budget -= S.n;
-      const arr = S.o.instanceMatrix.array, cArr = S.col && S.o.instanceColor ? S.o.instanceColor.array : null;
-      let k = 0;
-      for (let i = 0; i < S.n; i++) {
-        const dx = S.c[i * 2] - cqX, dz = S.c[i * 2 + 1] - cqZ;
-        if (dx * dx + dz * dz < cqR2) {
-          const A = S.all, o = k * 16, f = i * 16;
-          for (let j = 0; j < 16; j++) arr[o + j] = A[f + j];
-          if (cArr) { const C = S.col; cArr[k * 3] = C[i * 3]; cArr[k * 3 + 1] = C[i * 3 + 1]; cArr[k * 3 + 2] = C[i * 3 + 2]; }
-          k++;
-        }
-      }
-      S.o.count = k;
-      const im = S.o.instanceMatrix; im.clearUpdateRanges(); im.addUpdateRange(0, Math.max(16, k * 16)); im.needsUpdate = true;
-      if (cArr) { const ic = S.o.instanceColor; ic.clearUpdateRanges(); ic.addUpdateRange(0, Math.max(3, k * 3)); ic.needsUpdate = true; }
-    }
-  };
-  const cull = (dt) => {
-    if (cq < statics.length && !travel.active) cullSome();
-    if (!(travel.active && cull.on) && (cullT -= dt) > 0) return; cullT = veryLow ? 0.4 : 0.25;
-    // fast travel: nothing culled while up in the air (the cull ring is centred under the camera, so it pops at the frame edges)
-    const cx = camera.position.x, cz = camera.position.z, R = travel.active ? Infinity : viewR;
-    if (R === Infinity) {
-      if (cull.on) {
-        cull.on = false; lastCullX = 1e9; lastCullZ = 1e9; cq = statics.length;
-        for (const m of world.chunks) m.visible = true;
-        for (const S of statics) {
-          S.o.instanceMatrix.array.set(S.all); S.o.instanceMatrix.clearUpdateRanges();
-          if (S.col && S.o.instanceColor) { S.o.instanceColor.array.set(S.col); S.o.instanceColor.clearUpdateRanges(); S.o.instanceColor.needsUpdate = true; }
-          S.o.count = S.n; S.o.instanceMatrix.needsUpdate = true;
-        }
-      }
-      return;
-    }
-    // skip redundant GPU buffer uploads if camera barely moved
-    if (cull.on && (cx - lastCullX) ** 2 + (cz - lastCullZ) ** 2 < (veryLow ? 36 : 16)) return;
-    lastCullX = cx; lastCullZ = cz;
-    cull.on = true;
-    for (const m of world.chunks) { const sp = m.geometry.boundingSphere; m.visible = Math.hypot(sp.center.x - cx, sp.center.z - cz) - sp.radius < R; }
-    cqX = cx; cqZ = cz; cqR2 = (R * (veryLow ? 0.45 : 0.55)) ** 2; cq = 0;
-    cullSome();
   };
   const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.4, 0.35][Math.min(4, stage)]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
   const applyQuality = () => {
@@ -639,10 +580,15 @@ export async function start(o) {
     applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {
-    if (k === "fpsLimit") { pacer.reset(); perf.n = perf.sum = 0; return; }
+    if (k === "fpsLimit") {
+      pacer.reset();
+      budget.reset();
+      perf.n = perf.sum = 0;
+      return;
+    }
     if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
-    if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on); } }
-    if (k === "quality") { perf.n = 0; perf.sum = 0; perf.cap30 = false; }
+    if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on,pavingSamples); } }
+    if (k === "quality" || k === null) { budget.reset(); perf.n = 0; perf.sum = 0; perf.cap30 = false; }
     applyQuality();
   });
   function adapt(dt) {   // target 60 FPS; step down quality in Auto, and drop to steady 30 FPS if even Low/Very Low can't hold 60
@@ -657,14 +603,14 @@ export async function start(o) {
       // >22 ms (<45 FPS): step down toward Low -> Very Low -> steady 30 FPS
       if (avg < 0.022) return;
       perf.stage++; applyQuality();
-      if (perf.stage === 2) hud.tip("Switched to Low quality to hold 60 FPS. Change anytime in Settings.");
+      if (perf.stage === 2) hud.tip("Graphics adjusted for smoother play.");
       else if (perf.stage === 3) hud.tip("Switched to Very Low quality for smoother performance.");
-      else if (perf.stage === 4) hud.tip("Capped frame rate to a steady 30 FPS.");
+      else if (perf.stage === 4) hud.tip("Frame limit set to 30 FPS.");
       console.info("Offshore quality step", perf.stage, "avg frame", (avg * 1000).toFixed(1), "ms");
     } else if (avg > 0.026) {
       // Low or Very Low couldn't hold ~60 FPS (<38 FPS sustained): drop to steady 30 FPS
       perf.cap30 = true; fpsCap = 30;
-      hud.tip("Capped frame rate to a steady 30 FPS for smoother pacing.");
+      hud.tip("Frame limit set to 30 FPS.");
       console.info("Offshore 30fps fallback on", q, "avg frame", (avg * 1000).toFixed(1), "ms");
     }
   }
@@ -681,13 +627,16 @@ export async function start(o) {
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
   const syncAtmosphere = (dt, indoors) => {
+    if(homeLife.outsideShot)indoors=false;
     if (customs.inBay) indoors = true;   // the garage's bay: a room's light, no sky or sea
     const inLight = customs.inBay ? customs.bay.light : indoors && interiors && interiors.inside ? interiors.inside.light : null;
-    sky.update(t, player.pos, camera.position, clockMin, dt, inLight);
+    sky.update(t, homeLife.outsideShot ? camera.position : player.pos, camera.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
-    const baseVig = indoors ? 0.28 : Math.max(0.24, sky.moodVig);
+    const exposure = indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
+    renderer.toneMappingExposure += (exposure-renderer.toneMappingExposure)*(dt ? 1-Math.exp(-3*dt) : 1);
+    const baseVig = indoors ? .16 : Math.max(.13, sky.moodVig*.76);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
     if (!travel.active) {
       blit.mat.uniforms.uBlurVec.value.copy(rig.blurVec);
@@ -749,9 +698,10 @@ export async function start(o) {
     const manual = SET.get("fpsLimit");
     if (!last) pacer.reset();
     if (!pacer.due(now, manual || fpsCap)) return;
+    const elapsed = last ? now-last : 0;
     const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
-    cull(dt); fpsTick(now); const w0 = performance.now();
+    fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
     if (bulletcam.active) {
       if (life.dead || life.busted) { bulletcam.cancel(); input.take(); }
@@ -815,7 +765,7 @@ export async function start(o) {
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
-    else if (menuNow && !inCar) { player.animate(dw); }
+    else if ((menuNow || interiors.doorAction) && !inCar) { player.animate(dw); }
     else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !life.down && !vehicles.busy) player.animate(dw);
     if (vehicles.reach) vehicles.panelPose(dw);
@@ -829,14 +779,19 @@ export async function start(o) {
     syncAtmosphere(dt, indoors);
     feel.update(dt);
     mental.update(dt, { indoors, paused: !input.locked || life.down || menuNow || homeLife.active || interiors.watching || interiors.grabbing, inCar, night: sky.nightFactor || 0, swimming: !!player.swim });
+    hud.instruments(inCar && !customs.inBay ? vehicles.car : null);
     hud.update(player, rig.yaw);
     if (player.swim && !inCar) {
       hud.tipOnce("swim", "Swimming. {Shift} swims faster. {Space} at a wall or a pool edge climbs out.");
       if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
-    draw(); work.ms += performance.now() - w0; work.n++;
+    draw(); const workTime = performance.now() - w0; work.ms += workTime; work.n++;
     if (!manual) adapt(dt);
+    if (SET.get("quality") !== "high" && budget.sample(manual ? workTime : elapsed, !manual && !!fpsCap)) {
+      applyRes();
+      visualBudget();
+    }
   }
   addEventListener("resize", () => {
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyRes();
@@ -900,7 +855,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { calls: seen.calls, tris: seen.tris, ratio, stage: perf.stage }; },
+    info() { return { ...seen, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots

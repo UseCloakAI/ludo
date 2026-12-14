@@ -116,7 +116,13 @@ export class Player {
     } else this.lean *= 1 - Math.min(1, dt * 8);
 
     const jumpNow = input.down("Space") && !this._jumpHeld;
-    if (this.ground && !this.swim && !this.burden && jumpNow && this.wade < 0.6) { this.vel.y = JUMP; this.ground = false; }
+    this._grace=this.ground ? .085 : Math.max(0,(this._grace||0)-dt);
+    this._queuedJump=jumpNow ? .116 : Math.max(0,(this._queuedJump||0)-dt);
+    if(this.swim || this.burden || this.wade>=.6)this._queuedJump=0;
+    if(this._grace && this._queuedJump) {
+      this._grace=this._queuedJump=0;
+      this.vel.y=JUMP; this.ground=false;
+    }
     this._jumpHeld = input.down("Space");
     const p = this.pos;
     if (this.swim) {
@@ -132,8 +138,19 @@ export class Player {
     if (this.swim && !wasSwim && this.onPlunge && this._fallV > 2.5) this.onPlunge(Math.min(1, this._fallV / 14));
     this._fallV = Math.max(0, -this.vel.y);
 
-    p.x += this.vel.x * dt; p.z += this.vel.z * dt; p.y += this.vel.y * dt;
-    this.w.grid.resolve(p, R, p.y + 0.35, TALL);
+    // Sweep in intervals shorter than the capsule radius at sprint speed.
+    const sx=p.x, sz=p.z, steps=Math.max(1,Math.ceil(this.speed*dt/(R*.84)));
+    for(let i=0;i<steps;i++) {
+      p.x+=this.vel.x*dt/steps;p.z+=this.vel.z*dt/steps;p.y+=this.vel.y*dt/steps;
+      this.w.grid.resolve(p,R,p.y+.35,TALL);
+    }
+    if(dt>.0001 && this.ground) {
+      const dx=(p.x-sx)/dt,dz=(p.z-sz)/dt;
+      if(Math.hypot(dx,dz)<this.speed-.08) {
+        this.vel.x=dx;this.vel.z=dz;
+        this.speed=Math.hypot(dx,dz);
+      }
+    }
     const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
     // over water the floor is the bottom of it (a pool's deck reads as solid ground otherwise)
     const g = w2 ? Math.min(this.w.heightAt(p.x, p.z), w2.bed) : this.w.heightAt(p.x, p.z);
@@ -143,7 +160,7 @@ export class Player {
       p.y = g; this.vel.y = Math.max(0, this.vel.y); this.ground = this.vel.y === 0;
       if (this.vel.y > 0) this.ground = false;
     } else this.ground = false;
-    this.surface = w2 ? "water" : this.w.districtAt(p.x, p.z) === "pier" ? "wood" : g < -0.01 ? "sand" : "stone";
+    this.surface = w2 ? "water" : this.w.surfaceAt?.(p.x,p.z) || "stone";
     this.animate(dt);
   }
   // swimming, at a wall: if there's dry footing just ahead and not too high, climb up onto it
@@ -195,6 +212,7 @@ export class Player {
     const contact = this.motion ? .23 + .08*this.wt[2] : .02;
     if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
     this.lastPh = ph;
+    if(this.reachDoor && Number.isFinite(this.doorFacing))this.yaw+=ang(this.doorFacing-this.yaw)*(1-Math.exp(-dt*14));
     this.model.position.copy(this.pos);
     // in the water: lie forward into a stroke when moving, upright and treading when still
     if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }

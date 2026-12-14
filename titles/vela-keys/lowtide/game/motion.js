@@ -82,6 +82,7 @@ export class Motion {
   constructor(human) {
     this.b = Object.fromEntries(human.bones.map(b=>[b.name,b]));
     this.height = human.height;
+    this.turn=this.load=this.pace=0;
     this.air = this.impact = this.swim = this.cycle = this.fall = 0;
   }
   pose(p, dt) {
@@ -91,6 +92,22 @@ export class Motion {
     this.fall = p.swim ? 0 : Math.max(0,-vy);
     this.impact *= Math.exp(-dt*11);
     this.swim += ((p.swim?1:0)-this.swim)*(1-Math.exp(-dt*8));
+    // Anticipate a turn with the shoulders. Transfer weight over the planted
+    // leg on acceleration and ease back when the feet stop.
+    const response=1-Math.exp(-dt*9), planted=(1-this.swim)*(1-this.air);
+    this.turn+=((p.lean||0)-this.turn)*response;
+    this.load+=(clamp((p.speed-this.pace)*.09,-.1,.14)-this.load)*response;
+    this.pace+=(p.speed-this.pace)*(1-Math.exp(-dt*4));
+    b.spine03.rotateX(this.load*planted);
+    b.spine03.rotateY(-this.turn*.7*planted);
+    b.spine03.rotateZ(this.turn*.42*planted);
+    b.upperarm01_L.rotateX(this.load*planted*.62);
+    b.upperarm01_R.rotateX(this.load*planted*.62);
+    if(p.reachDoor) {
+      b.spine03.rotateY(.19*p.reachDoor);
+      b.upperarm01_R.rotateX(-.93*p.reachDoor);
+      b.lowerarm01_R.rotateX(-.36*p.reachDoor);
+    }
     if (this.air + this.impact > .001) {
       const tuck = this.air*clamp(.74+vy*.085,.14,1);
       const bend = this.impact*.46;
@@ -101,8 +118,11 @@ export class Motion {
       b.lowerleg01_L.rotateX(.78*tuck+2*bend);
       b.lowerleg01_R.rotateX(.64*tuck+2*bend);
       b.foot_L.rotateX(-bend); b.foot_R.rotateX(-bend);
-      b.upperarm01_L.rotateZ(.33*this.air);
-      b.upperarm01_R.rotateZ(-.33*this.air);
+      const brace=this.air*clamp(-vy/6,0,1);
+      b.upperarm01_L.rotateX(-.41*tuck-.22*brace);
+      b.upperarm01_R.rotateX(.38*tuck-.22*brace);
+      b.upperarm01_L.rotateZ(.33*this.air+.34*brace);
+      b.upperarm01_R.rotateZ(-.33*this.air-.34*brace);
     }
     if (this.swim < .001) return;
     const w=this.swim, reach=clamp(p.speed/1.5,0,1);

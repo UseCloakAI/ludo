@@ -1,3 +1,5 @@
+import { crown, leaves } from "./city/garden.js?v=dev";
+import { StreetShade } from "./city/shade.js?v=dev";
 /* Vela Keys (~860 m x 896 m): expanded open-world island with real 3D elevation
    (Bellwether +10.5 m coastal bluff, Downtown rise, Central Park knoll), carved
    Marlowe Marina Basin with moored boats, Port Salt cargo freighter, drivable
@@ -9,10 +11,12 @@ import { CollisionGrid } from "../lge/grid.js?v=dev";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
-import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, ROOMS } from "./city/build.js?v=dev";
+import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
+import { streetTile, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
+import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
-import { flat, bakePS1Canvas } from "./ps1.js?v=dev";
+import { flat } from "./ps1.js?v=dev";
 import { pickHome, homeFront } from "./home.js?v=dev";
 export { lanePoint, linkPath, laneEndPos } from "./city/roads.js?v=dev";
 
@@ -252,8 +256,14 @@ function rasterPoly(mask, P, v) {
 }
 
 export async function buildWorld(scene, opts = {}) {
+  const firstWorldMesh = scene.children.length;
   const R = seeded(20261201), grid = new Grid(16);
   const add = (mesh, cast, recv) => { mesh.castShadow = !!cast; mesh.receiveShadow = !!recv; mesh.matrixAutoUpdate = false; mesh.updateMatrix(); scene.add(mesh); return mesh; };
+  const chunks = [];
+  const batch = (mesh, options = {}) => {
+    mesh.userData.batch = options;
+    chunks.push(add(mesh, false, true));
+  };
   const X0 = EDGE.w - 20, Z0 = EDGE.n - 20, X1 = EDGE.e + 20, Z1 = EDGE.s + 16;
   const outline = islandOutline();
   const mask = new Mask(X0, Z0, X1, Z1), land = new Mask(X0, Z0, X1, Z1), occ = new Mask(X0, Z0, X1, Z1), bocc = new Mask(X0, Z0, X1, Z1);
@@ -262,6 +272,7 @@ export async function buildWorld(scene, opts = {}) {
   await breathe();
 
   const kit = makeKit(R), B = kit.B;
+  kit.shrubs=[];
   // Allocate actual tenants before drawing signs or creating doors.
   const tenants = new Map(), counts = new Map();
   const limits = { store:4, liquor:2, pharmacy:3, hardware:2, pawn:2,
@@ -297,18 +308,11 @@ export async function buildWorld(scene, opts = {}) {
   };
 
   /* ---- roads, sidewalks, kerbs, junction discs & crossings following 3D terrainY ---- */
-  const roadTex = ptex(canvas(96, 64, (g) => {
-    for (let c = 0; c < 3; c++) {
-      const x = c * 32; g.fillStyle = c === 2 ? "#323338" : "#373840"; g.fillRect(x, 0, 32, 64);
-      for (let i = 0; i < 260; i++) { g.fillStyle = `rgba(${R() < .5 ? "0,0,0" : "255,255,255"},${0.14 * R()})`; g.fillRect(x + ((R() * 32) | 0), (R() * 64) | 0, 1, 1); }
-      if (c < 2) { g.fillStyle = "#b8b2a6"; g.fillRect(x + 1, 0, 1, 64); g.fillRect(x + 30, 0, 1, 64); }
-      if (c === 0) { g.fillStyle = "#c8962e"; g.fillRect(x + 15, 0, 1, 64); g.fillRect(x + 17, 0, 1, 64); }
-      if (c === 1) { g.fillStyle = "#c8c2b4"; g.fillRect(x + 16, 0, 1, 24); }
-      g.fillStyle = "rgba(0,0,0,.15)"; g.fillRect(x + 5, 0, 4, 64); g.fillRect(x + 23, 0, 4, 64);
-    }
-  }));
-  roadTex.wrapS = THREE.ClampToEdgeWrapping;
-  const walkTex = ptex(canvas(32, 32, (g) => { g.fillStyle = "#9b968c"; g.fillRect(0, 0, 32, 32); speckle(g, 32, 32, 160, 0.16, R); g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, 0, 32, 1); g.fillRect(0, 0, 1, 32); }));
+  // Preserve the legacy seed stream used for property and parking placement.
+  const reserve = n => { for (let i=0;i<n;i++) R(); };
+  reserve(4*(3*260+160));
+  const roadTex=streetTile("road"), walkTex=streetTile("walk");
+  roadTex.wrapS=THREE.ClampToEdgeWrapping;
 
   const RB = { p: [], n: [], u: [], c: [] }, WB = { p: [], n: [], u: [], c: [] };
   const white = new THREE.Color(1, 1, 1), kerbCol = new THREE.Color(0.72, 0.70, 0.66);
@@ -369,9 +373,9 @@ export async function buildWorld(scene, opts = {}) {
   // corner fans sit 8 mm proud of the strips they lap over at tight junctions (same mesh, so no polygonOffset)
   for (const c of roads.corners) fan(c.inner, c.outer, KERB + 0.008);
   for (const c of roads.caps) fan(c.inner, c.outer, KERB + 0.008);
-  add(new THREE.Mesh(geometry(RB), L({ map: roadTex, vertexColors: true, ...flat() })), false, true);
+  batch(new THREE.Mesh(geometry(RB), surfaceSheen(L({ map: roadTex, vertexColors: true, ...flat() }))));
   const walkMat = L({ map: walkTex, vertexColors: true, side: THREE.DoubleSide, ...flat() });
-  add(new THREE.Mesh(geometry(WB), walkMat), false, true);
+  batch(new THREE.Mesh(geometry(WB), walkMat));
 
   const discs = [];
   const cornersOf = new Map(); for (const c of roads.corners) { if (!cornersOf.has(c.n)) cornersOf.set(c.n, []); cornersOf.get(c.n).push(c); }
@@ -415,9 +419,10 @@ export async function buildWorld(scene, opts = {}) {
     g.setAttribute("uv", new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0), 2));
     discs.push(g);
   }
-  const plainRoad = ptex(canvas(16, 16, (g) => { g.fillStyle = "#373840"; g.fillRect(0, 0, 16, 16); for (let i = 0; i < 48; i++) { g.fillStyle = `rgba(${R() < .5 ? "0,0,0" : "255,255,255"},${0.13 * R()})`; g.fillRect((R() * 16) | 0, (R() * 16) | 0, 1, 1); } }));
+  reserve(48*4);
+  const plainRoad=streetTile("junction");
   const discGeo = mergeGeometries(discs); { const p = discGeo.attributes.position, uv = discGeo.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / 5.6, p.getZ(k) / 5.6); }
-  add(new THREE.Mesh(discGeo, L({ map: plainRoad, side: THREE.DoubleSide, ...flat(-1) })), false, true);
+  batch(new THREE.Mesh(discGeo, surfaceSheen(L({ map: plainRoad, side: THREE.DoubleSide, ...flat(-1) }))));
 
   const zeb = [];
   for (const z of roads.zebras) for (let k = -z.w / 2 + 0.8; k < z.w / 2 - 0.4; k += 1.2) {
@@ -450,8 +455,10 @@ export async function buildWorld(scene, opts = {}) {
   const sideFree = (pts) => pts.every(([x, z]) => mask.get(x, z) === 0 && occ.get(x, z) === 0 && land.get(x, z) === 1 && !inMarina(x, z) && z < promenade(x) - 1.5);
   const footprint = (F, W, D, step = 2) => { const out = []; for (let i = 0; i <= Math.ceil(W / step); i++) for (let j = 0; j <= Math.ceil(D / step); j++) { const p = F.p(Math.min(W, i * step), Math.min(D, j * step), 0); out.push([p[0], p[2]]); } return out; };
   const corners4 = (F, W, D, pad = 0) => [F.p(-pad, -pad, 0), F.p(W + pad, -pad, 0), F.p(W + pad, D + pad, 0), F.p(-pad, D + pad, 0)].map((p) => ({ x: p[0], z: p[2] }));
+  const occluders=[];
   const solid = (F, u0, u1, v0, v1, h, drop = 4) => {
     const c = F.p((u0 + u1) / 2, (v0 + v1) / 2, 0), ang = Math.atan2(F.t[2], F.t[0]);
+    if(h>.35) occluders.push({h,p:[F.p(u0,v0,0),F.p(u1,v0,0),F.p(u1,v1,0),F.p(u0,v1,0)]});
     grid.obb(c[0], c[2], (u1 - u0) / 2, (v1 - v0) / 2, ang, F.o[1] + h, F.o[1] - drop);
   };
   const platforms = [];
@@ -720,7 +727,8 @@ export async function buildWorld(scene, opts = {}) {
 
   /* ---- Marlowe Marina Basin: Wooden Finger Piers, Slip Pilings & Moored Boats ---- */
   {
-    const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.14})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
+    reserve(8+120*4);
+    const wood = ptex(timber("wood"));
     const dockParts = [], slipPiles = [], boatHulls = [], boatCabs = [];
     // North boardwalk quay + 4 long finger piers extending south into the basin (all walkable!)
     const dockY = 0.22;
@@ -996,9 +1004,10 @@ export async function buildWorld(scene, opts = {}) {
   const amberMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), new THREE.MeshBasicMaterial({ color: 0xffb830 }), signals);
   const greenMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[2], SH.z), new THREE.MeshBasicMaterial({ color: 0x3bff8a }), signals);
 
-  const treeTrunk = new THREE.CylinderGeometry(0.15, 0.22, 3, 6).translate(0, 1.5, 0), canopy = new THREE.IcosahedronGeometry(2.4, 0).scale(1, 0.85, 1).translate(0, 4.4, 0);
-  instanced(scene, treeTrunk, L({ color: 0x5c4838 }), trees);
-  instanced(scene, canopy, L({ color: 0xffffff, flatShading: true }), trees.map((t, i) => ({ ...t, c: i % 3 ? 0x3a6430 : 0x4c7436 })));
+  const treeTrunk = new THREE.CylinderGeometry(0.15, 0.22, 3, 6).translate(0, 1.5, 0), leaf=leaves();
+  instanced(scene,treeTrunk,L({color:0x5c4838}),trees).userData.landscape=true;
+  instanced(scene,crown(5.6,5,4.4),leaf,trees.map((t,i)=>({...t,c:i%3 ? 0xc3dfa8 : 0xffe2ad}))).userData.landscape=true;
+  instanced(scene,crown(1.3,1.34,.38),leaf,kit.shrubs);
 
   const carList = cars.map((c) => { R(); const k = { x: c.x, z: c.z, a: c.a, obb: c.obb, slot: c.slot || null }; if (c.slot) c.slot.car = k; return k; });
   const carMeshes = [];
@@ -1045,7 +1054,7 @@ export async function buildWorld(scene, opts = {}) {
       map.lots.push(poly.map(([x, y]) => ({ x: x / GS + X0, z: y / GS + Z0 })));
     }
   });
-  bakePS1Canvas(groundC, 48, 0.18, 0.04);
+
   const groundT = ptex(groundC, false, false);
   // Subdivided 3D terrain mesh following terrainY(x, z), dipping cleanly underwater outside island outline
   const gxSeg = Math.ceil((X1 - X0) / 8), gzSeg = Math.ceil((Z1 - Z0) / 8);
@@ -1083,7 +1092,7 @@ export async function buildWorld(scene, opts = {}) {
       `#include <map_fragment>
        diffuseColor.rgb *= .45 + .70 * texture2D(detailTile, vMapUv * vec2(${(X1-X0)/8}, ${(Z1-Z0)/8})).rgb;`);
   };
-  add(new THREE.Mesh(gg, soil), false, true);
+  batch(new THREE.Mesh(gg, soil), { ground: true, cellSize: 48 });
 
   // A single batch for every lot, including paint. Local coordinates follow
   // the property's rotation. Subdivide on slopes to keep paint on the tarmac.
@@ -1116,9 +1125,9 @@ export async function buildWorld(scene, opts = {}) {
     for (const dx of [-.76,.76]) lotStrip(l,cu+dx-.15,cu+dx+.15,v+.8,v+4.55,worn,.045);
     lastLot = l; lastEdge = b;
   }
-  const lots = new THREE.Mesh(geometry(pavement), L({map: grit, vertexColors:true, ...flat()}));
+  const lots = new THREE.Mesh(geometry(pavement), surfaceSheen(L({map: grit, vertexColors:true, ...flat()})));
   lots.name = "Parking lots";
-  add(lots, false, true);
+  batch(lots);
   await breathe();
 
   /* ---- coastline quay, boulders, port cranes, tanks & Connected Drivable Mainland Viaduct Bridge ---- */
@@ -1198,7 +1207,8 @@ export async function buildWorld(scene, opts = {}) {
   }
 
   /* ---- Tideline Beach, Elevated Boardwalk, Lifeguard Towers, Lit 220m Pier & Enterable Ruelas Bait & Ice ---- */
-  const sandC = ptex(canvas(64, 64, (g, w, h) => { g.fillStyle = "#C8B388"; g.fillRect(0, 0, w, h); speckle(g, w, h, 520, 0.16, R); }));
+  reserve(520*4);
+  const sandC=streetTile("sand");
   const beachG = new THREE.PlaneGeometry(X1 - X0 + 60, 230, Math.ceil((X1 - X0 + 60) / 4), 80).rotateX(-Math.PI / 2);
   beachG.translate((X0 + X1) / 2, 0, promenade(0) + 74);
   {
@@ -1210,7 +1220,7 @@ export async function buildWorld(scene, opts = {}) {
     }
     beachG.computeVertexNormals();
   }
-  add(new THREE.Mesh(beachG, L({ map: sandC, ...flat(2) })), false, true);
+  batch(new THREE.Mesh(beachG, surfaceSheen(L({ map: sandC, ...flat(2) }),true)), { ground: true, cellSize: 48 });
 
   // No wall at the sea: the beach runs out into the water and you can swim (or drive) out into it.
   // Far out, a current turns swimmers and sinking cars back (waterAt's `far`), so nobody leaves the map.
@@ -1240,7 +1250,8 @@ export async function buildWorld(scene, opts = {}) {
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
   // Elevated Tideline Timber Boardwalk: smooth continuous curved ribbon flush with Tideline Avenue sidewalk (zero gap, zero blocks!)
-  const wood = ptex(canvas(32, 32, (g, w, h) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, w, h); for (let y = 0; y < h; y += 4) { g.fillStyle = `rgba(0,0,0,${0.12 + R() * 0.16})`; g.fillRect(0, y, w, 1); } speckle(g, w, h, 120, 0.16, R); }));
+  reserve(8+120*4);
+  const wood = ptex(timber("wood"));
   const BW_X0 = -260, BW_X1 = 148, BW_N = 0, BW_S = 4.45, BW_Y = KERB + 0.04;
   {
     const bwWood = wood.clone(); bwWood.needsUpdate = true; bwWood.wrapS = bwWood.wrapT = THREE.RepeatWrapping;
@@ -1343,26 +1354,16 @@ export async function buildWorld(scene, opts = {}) {
     tx.magFilter = THREE.NearestFilter; tx.minFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.needsUpdate = true; ROOMS.value = tx;
   }
 
-  // Single unified chunked flush (FIXED duplicate flush draw-call bug!)
-  const CHUNK = 96, chunks = [];
-  for (const [k, Bf] of Object.entries(B)) {
-    if (!Bf.p.length) continue;
-    const nv = Bf.p.length / 3, cells = new Map(), hasR = Bf.r && Bf.r.length === nv;
-    for (let t = 0; t < nv; t += 3) {
-      const i = t * 3, cx = (Bf.p[i] + Bf.p[i + 3] + Bf.p[i + 6]) / 3, cz = (Bf.p[i + 2] + Bf.p[i + 5] + Bf.p[i + 8]) / 3;
-      const key = Math.floor(cx / CHUNK) + "," + Math.floor(cz / CHUNK); let c = cells.get(key);
-      if (!c) cells.set(key, c = { p: [], n: [], u: [], c: [], r: hasR ? [] : null });
-      for (let q = 0; q < 3; q++) {
-        const vi = t + q;
-        c.p.push(Bf.p[vi * 3], Bf.p[vi * 3 + 1], Bf.p[vi * 3 + 2]);
-        c.n.push(Bf.n[vi * 3], Bf.n[vi * 3 + 1], Bf.n[vi * 3 + 2]);
-        c.u.push(Bf.u[vi * 2], Bf.u[vi * 2 + 1]);
-        c.c.push(Bf.c[vi * 3], Bf.c[vi * 3 + 1], Bf.c[vi * 3 + 2]);
-        if (hasR) c.r.push(Bf.r[vi]);
-      }
-    }
-    for (const c of cells.values()) { const m = add(new THREE.Mesh(geometry(c), kit.M[k]), false, true); m.geometry.computeBoundingSphere(); chunks.push(m); }
+  // Coplanar faces are settled. Release the build-time quad registry and
+  // source arrays before allocating the next material's visibility index.
+  resetZf();
+  for (const [k, buf] of Object.entries(B)) {
+    if (!buf.p.length) continue;
+    batch(new THREE.Mesh(geometry(buf), kit.M[k]), { detail: true });
+    delete B[k];
   }
+  const surfaces = new SurfaceView(chunks);
+  const shade = new StreetShade(chunks.filter(m=>!m.userData.batch.detail),occluders,trees,palms);
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
   const platformY = (x, z) => {
@@ -1393,6 +1394,22 @@ export async function buildWorld(scene, opts = {}) {
     if (z > promenade(x)) return Math.max(SEABED, beachY(x, z));
     if (land.get(x, z) !== 1) return SEABED;   // off the quay: open water down to the seabed
     return terrainY(x, z) + (mask.get(x, z) === 1 ? KERB : 0);
+  };
+  const surfaceAt=(x,z)=>{
+    if(x>EDGE.e+200)return "stone";
+    if(x>PIER.x0 && x<PIER.x1 && z>PIER.z0 && z<PIER.z1)return "wood";
+    const d=z-promenade(x);
+    if(x>=BW_X0 && x<=BW_X1 && d>=BW_N && d<=BW_S)return "wood";
+    if(bridgeDeckY(x,z)!==null)return "road";
+    const m=mask.get(x,z);
+    if(m)return m===2?"road":"stone";
+    if(platformY(x,z)>-1e6)return "stone";
+    if(d>0)return beachY(x,z)<SEA ? "water":"sand";
+    const district=districtOf(x,z);
+    if(district==="park" && Math.hypot(x-10,z-14)>19 ||
+      district==="centralpark" && Math.abs(x+198)>3.2 && Math.abs(z+254)>3.2 ||
+      district==="bellwether")return "grass";
+    return "stone";
   };
   /* ---- water: where it is, its surface and its bed. null on dry land (and on the pier, the bridge and docks).
      far: 0..1, how far out past the swim limit (a current pushes back) ---- */
@@ -1437,7 +1454,8 @@ export async function buildWorld(scene, opts = {}) {
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
   return {
-    chunks, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
+    materials: kit.M, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
+    chunks, surfaces, shade, surfaceAt, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
     // the garage at home, in the house's frame (o, t along the street, n into the lot): homegarage.js
     homeGarage: homeLot && homeLot.r.garage ? Object.assign({ o: homeLot.F.o.slice(), t: homeLot.F.t.slice(), n: homeLot.F.n.slice() }, homeLot.r.garage) : null,
@@ -1452,21 +1470,22 @@ function buildPalms(scene, palms, R, add) {
   trunk.computeVertexNormals();
   const fronds = [];
   for (let f = 0; f < 9; f++) {
-    const g = new THREE.PlaneGeometry(0.9, 4, 1, 6).translate(0, 2, 0).rotateX(-Math.PI / 2);
+    const g = new THREE.PlaneGeometry(1.48, 4, 1, 5).translate(0, 2, 0).rotateX(-Math.PI / 2);
     const p = g.attributes.position;
-    for (let k = 0; k < p.count; k++) { const z = -p.getZ(k); p.setY(k, p.getY(k) - z * z * 0.09); p.setX(k, p.getX(k) * (1 - z / 4.4)); }
+    for (let k = 0; k < p.count; k++) { const z = -p.getZ(k); p.setY(k, p.getY(k) + z*(.46+.24*Math.sin(f*4)) - z*z*.18); p.setX(k, p.getX(k) * (1 - z / 4.4)); }
     g.rotateZ((R() - 0.5) * 0.3).rotateY(f / 9 * Math.PI * 2 + R() * 0.3).translate(0.9, 9, 0);
     fronds.push(g);
   }
   const crown = mergeGeometries(fronds); crown.computeVertexNormals();
   const tI = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ color: 0x6b5644 }), palms.length);
-  const cI = new THREE.InstancedMesh(crown, new THREE.MeshLambertMaterial({ color: 0x355c30, side: THREE.DoubleSide }), palms.length);
+  const cI = new THREE.InstancedMesh(crown, leaves(true), palms.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   palms.forEach(([x, z, maxS], n) => {
     const s = Math.min(0.85 + R() * 0.35, maxS ?? 9), v = new THREE.Vector3(s, s, s);
     q.setFromAxisAngle(up, R() * Math.PI * 2); m.compose(new THREE.Vector3(x, terrainY(x, z), z), q, v);
     tI.setMatrixAt(n, m); cI.setMatrixAt(n, m);
   });
+  tI.userData.landscape=cI.userData.landscape=true;
   add(tI, true, false); add(cI, true, false);
 }
 

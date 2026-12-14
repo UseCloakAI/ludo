@@ -758,6 +758,14 @@ export function buildOutfitGeometry(M, outfitId) {
     { v: 0.93, b0: B.spine02, w0: 0.92, b1: B.neck01,  w1: 0.08, pt: torsoPt(shX * 0.94,    chestD * 0.80, yShould + 0.014 * s, -0.010 * s) },
     { v: 0.98, b0: B.neck01,  w0: 0.40, b1: B.spine02, w1: 0.60, pt: torsoPt(neckR * 1.32,  neckR * 1.24,  yNeckB - 0.008 * s,  -0.010 * s) }
   ], M.lite ? 10 : 16);
+  // A turned collar follows the neck. Ease the hem over the waist and
+  // gather the trouser fabric into the cuffs on the close rig only.
+  if(!M.lite && !def.jacket) {
+    mb.addLoft([0,1,2].map((i)=>({
+      v:.949+i*.014,b0:B.neck01,w0:.42,b1:B.spine02,w1:.58,
+      pt:(sn,cs)=>[sn*neckR*(1.43-i*.086),yNeckB+s*(-.019+i*.018-.016*Math.max(0,cs)),cs*neckR*(1.34-i*.07)-.01*s]
+    })),14);
+  }
   if (!def.skirt) {
     mb.capRing(torsoRings[0], 0, yCrotch, 0.002 * s, 0.5, 0.38, B.root, 1, 0, 0, [0, -1, 0]);
   }
@@ -821,6 +829,11 @@ export function buildOutfitGeometry(M, outfitId) {
         legSpecs.push(
           { v: 0.23, b0: ul, w0: 0.52, b1: ll, w1: 0.48, pt: (sa, ca) => [sg * hipX + sa * calfR * 1.30 * pPad, yKnee, 0.006 * s + ca * calfR * 1.30 * pPad] },
           { v: 0.12, b0: ll, w0: 0.92, b1: ft, w1: 0.08, pt: (sa, ca) => [sg * hipX + sa * calfR * 1.22 * pPad, lerp(yAnkle, yKnee, 0.50), -0.002 * s + ca * calfR * 1.22 * pPad] },
+          ...(!M.lite ? [.074,.049,.03].map((dy,i)=>({
+            v:.039+dy*.32,b0:ll,w0:.81,b1:ft,w1:.19,pt:(sn,cs)=>[
+              sg*hipX+sn*calfR*pPad*(i===1 ? 1.13 : 1.24),
+              yAnkle+s*(dy+cs*.008),-.006*s+cs*calfR*1.25*pPad]
+          })) : []),
           { v: 0.03, b0: ft, w0: 0.35, b1: ll, w1: 0.65, pt: (sa, ca) => [sg * hipX + sa * calfR * 1.10 * pPad, yAnkle + 0.004 * s, -0.008 * s + ca * calfR * 1.12 * pPad] }
         );
       }
