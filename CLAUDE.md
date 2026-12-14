@@ -32,6 +32,7 @@ Must stay light on Chromebooks. Run: `python3 -m http.server 8000`. Deploy: push
 | `apps/<id>/` | Downloadable apps built in this repo (catalogued in games.js with `kind: 'app'`); each gets its own `ludo.json` at build, versioned by `apps/<id>/releases.json` |
 | `.agents/skills/vela-ui-skill/` | **Vela UI Skill (VUS)**: framework skill for generating AAA browser video game UI for Ludo games (GTA VI-inspired patterns, 48-gate binary anti-slop audit, Chromebook Lite + controller/keyboard/mouse parity, plus Vela Keys home menu example). Also symlinked at `.claude/skills/vela-ui-skill` (not shipped to `_site`) |
 | `.agents/skills/game-ai-behavior/` | **Game AI Behavior**: skill for designing and implementing game AI systems (behavior trees, FSMs, GOAP, utility AI, pathfinding, steering, perception, tactical AI, and performance budgeting), sourced from `omer-metin/skills-for-antigravity`. Also symlinked at `.claude/skills/game-ai-behavior` (not shipped to `_site`) |
+| `.agents/skills/game-ui-design/` | **Game UI Design**: skill for designing game HUDs, menus, diegetic/spatial interfaces, controller/gamepad navigation, accessibility, and responsive scaling, sourced from `omer-metin/skills-for-antigravity`. Also symlinked at `.claude/skills/game-ui-design` (not shipped to `_site`) |
 
 ## Conventions
 - Games run in a full-screen iframe; the game side of the bridge lives in `titles/vela-keys/lowtide/js/ludo.js`.
