@@ -417,7 +417,11 @@ export class Gore {
   }
   // the part itself: a clone of the whole rig with everything but this bone's chain shrunk away
   piece(pd, bone, spec, cutAt, dir, o) {
-    const src = pd.h.group, c = cloneRig(src), by = {};
+    // the rig's userData holds its Body (bones and the group itself), which three copies with JSON and
+    // throws on as circular: clone without it, then put it back
+    const src = pd.h.group, ud = src.userData; src.userData = {};
+    let c; try { c = cloneRig(src); } finally { src.userData = ud; }
+    const by = {};
     c.traverse((n) => { if (n.isBone) by[n.name] = n; if (n.isMesh) { n.frustumCulled = false; n.castShadow = false; } });
     // only what's skinned to the rig (or hangs off a bone) comes with it: no blob shadows, phones, held props
     for (const ch of c.children) if (!ch.isBone && !ch.isSkinnedMesh) ch.visible = false;

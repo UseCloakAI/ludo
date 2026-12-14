@@ -47,6 +47,13 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
     }
     left=Math.max(left,lo); right=Math.min(right,hi);
   }
+  // A grazing touch (overlap near zero) can miss every edge in floating point: no span, so the
+  // midpoint was NaN and the NaN spread through both cars, the player and the camera. Use the
+  // deepest corner of a instead, as a point contact.
+  if (!(left<=right) || !Number.isFinite(left+right)) {
+    let k=0, m=Infinity; for (let i=0;i<8;i+=2) { const d=A[i]*n0+A[i+1]*n1; if (d<m) { m=d; k=i; } }
+    return { n:[n0,n1], depth:best, p:[A[k],A[k+1]], width:0 };
+  }
   const mid=(left+right)*.5;
   return { n:[n0,n1], depth:best, p:[plane*n0+mid*n1,plane*n1-mid*n0], width:Math.max(0,right-left) };
 }
