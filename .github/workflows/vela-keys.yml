@@ -1,0 +1,51 @@
+name: Publish to Ludo (private)
+
+# Uploads each build of The Vela Keys to Ludo's private `games` bucket (Supabase Storage, via its S3 API).
+# Ludo only hands these files to accounts holding a license, through short-lived signed links: nothing here
+# is ever public. Files are stored by sha256 (games/vela-keys/blobs/<hash>), so a release uploads only what
+# changed; the manifest (games/vela-keys/ludo.json) goes up last, so players never see a half-uploaded build.
+# The `beta` branch publishes the same way as games/vela-keys/beta.json (version "+beta.<build>"): Ludo's Beta
+# channel installs that one, for testers only. Regular players only ever get ludo.json from main.
+# Needs repo secrets LUDO_S3_KEY / LUDO_S3_SECRET (Supabase › Storage › S3 Connection). Skips until they exist.
+
+on:
+  push:
+    branches: [main, beta]
+    paths: ["titles/vela-keys/**", "lge/**", "tools/build_vela.py", "tools/sync_lge.py", "tools/manifest.py", ".github/workflows/vela-keys.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ludo-private-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  S3: https://ueveeulategzpqgluvam.supabase.co/storage/v1/s3
+  DEST: s3://games/vela-keys
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    if: github.ref_name == 'main' || github.ref_name == 'beta'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Test shared engine and game adapters
+        run: node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+      - name: Package the private game
+        run: python3 tools/build_vela.py ${{ github.ref_name == 'beta' && '--beta' || '' }}
+      - name: Publish verified files, then switch the manifest
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.LUDO_S3_KEY }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.LUDO_S3_SECRET }}
+          AWS_DEFAULT_REGION: ${{ vars.LUDO_S3_REGION || 'us-east-1' }}
+        run: |
+          if [ -z "$AWS_ACCESS_KEY_ID" ] || [ -z "$AWS_SECRET_ACCESS_KEY" ]; then
+            echo "::warning::Missing Ludo S3 credentials. Built the game without publishing."
+            exit 0
+          fi
+          python3 titles/vela-keys/tools/ludo_publish.py "_private/$GITHUB_REF_NAME/vela-keys" "$S3" "$DEST" "${{ github.ref_name == 'beta' && 'beta.json' || 'ludo.json' }}"

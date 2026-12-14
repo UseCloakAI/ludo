@@ -1,0 +1,392 @@
+{
+  "baseCommit": "2475e368",
+  "driver": "Chromium 156.0.8078.79, Linux, ANGLE SwiftShader, WebGL 2",
+  "viewport": [
+    1366,
+    768
+  ],
+  "logicalCpuQuota": 2,
+  "memoryGiB": 8,
+  "quality": "auto",
+  "scope": "Single local runs. Original measures animation frame intervals, Phase One counts submitted frames. Game work includes graphics submission. GPU values are asynchronous software renderer queries, unavailable in original. See PHASE-ONE.md for limitations.",
+  "original": {
+    "timing": [
+      {
+        "step": "0.04",
+        "intervalMs": 0
+      },
+      {
+        "step": "0.12",
+        "intervalMs": 3975
+      },
+      {
+        "step": "0.25",
+        "intervalMs": 1611
+      },
+      {
+        "step": "0.7",
+        "intervalMs": 12588
+      },
+      {
+        "step": "0.82",
+        "intervalMs": 361
+      },
+      {
+        "step": "people",
+        "intervalMs": 22648
+      },
+      {
+        "step": "shaders",
+        "intervalMs": 189
+      },
+      {
+        "step": "warm-up",
+        "intervalMs": 25384
+      },
+      {
+        "step": "1",
+        "intervalMs": 697
+      }
+    ],
+    "scenes": {
+      "porch": {
+        "fps": 1.48,
+        "onePercentLow": 0.97,
+        "frameMs": {
+          "n": 24,
+          "mean": 677.06,
+          "median": 583.4,
+          "p95": 1016.6,
+          "p99": 1033.2
+        },
+        "gpuMs": null,
+        "workMs": 35.58,
+        "calls": 200,
+        "triangles": 329235,
+        "geometries": 567,
+        "textures": 132,
+        "heapMiB": 214.16,
+        "stage": 3,
+        "buffer": [
+          683,
+          384
+        ]
+      },
+      "coast": {
+        "fps": 2.39,
+        "onePercentLow": 2,
+        "frameMs": {
+          "n": 15,
+          "mean": 417.75,
+          "median": 400,
+          "p95": 500,
+          "p99": 500
+        },
+        "gpuMs": null,
+        "workMs": 12.54,
+        "calls": 81,
+        "triangles": 279459,
+        "geometries": 559,
+        "textures": 124,
+        "heapMiB": 214.48,
+        "stage": 3,
+        "buffer": [
+          683,
+          384
+        ]
+      },
+      "avenue": {
+        "fps": 1.88,
+        "onePercentLow": 1.43,
+        "frameMs": {
+          "n": 20,
+          "mean": 532.48,
+          "median": 550,
+          "p95": 666.7,
+          "p99": 699.9
+        },
+        "gpuMs": null,
+        "workMs": 50.29,
+        "calls": 165,
+        "triangles": 297540,
+        "geometries": 585,
+        "textures": 129,
+        "heapMiB": 216.2,
+        "stage": 3,
+        "buffer": [
+          683,
+          384
+        ]
+      },
+      "shop": {
+        "fps": 3.44,
+        "onePercentLow": 1.94,
+        "frameMs": {
+          "n": 16,
+          "mean": 290.61,
+          "median": 283.3,
+          "p95": 516.6,
+          "p99": 516.6
+        },
+        "gpuMs": null,
+        "workMs": 9.42,
+        "calls": 92,
+        "triangles": 114136,
+        "geometries": 739,
+        "textures": 177,
+        "heapMiB": 208.91,
+        "stage": 4,
+        "buffer": [
+          683,
+          384
+        ]
+      }
+    },
+    "readySeconds": 72.106,
+    "playSeconds": 85.325,
+    "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "spawn": {
+      "x": 155.27296461279153,
+      "z": 160.73675049949134,
+      "yaw": -1.4839786600530145
+    },
+    "sceneChildren": 1380,
+    "cityMeshes": 1002,
+    "entrances": 429,
+    "pointerLocked": false
+  },
+  "phaseOne": {
+    "timing": [
+      {
+        "step": "0.04",
+        "intervalMs": 0
+      },
+      {
+        "step": "0.12",
+        "intervalMs": 2483
+      },
+      {
+        "step": "0.25",
+        "intervalMs": 1165
+      },
+      {
+        "step": "0.7",
+        "intervalMs": 13344
+      },
+      {
+        "step": "0.82",
+        "intervalMs": 225
+      },
+      {
+        "step": "people",
+        "intervalMs": 4603
+      },
+      {
+        "step": "shaders",
+        "intervalMs": 467
+      },
+      {
+        "step": "warm-up",
+        "intervalMs": 116
+      },
+      {
+        "step": "1",
+        "intervalMs": 20992
+      }
+    ],
+    "scenes": {
+      "porch": {
+        "buffer": [
+          683,
+          384
+        ],
+        "fps": 1.33,
+        "onePercentLow": 0.85,
+        "frameMs": {
+          "n": 24,
+          "mean": 751.36,
+          "median": 683.3,
+          "p95": 1150,
+          "p99": 1183.2
+        },
+        "workMs": 28.45,
+        "gpuMs": {
+          "n": 23,
+          "mean": 696.76,
+          "median": 652.03,
+          "p95": 871.14,
+          "p99": 1008.49
+        },
+        "calls": 142,
+        "triangles": 71990,
+        "stage": 3,
+        "pressure": 0,
+        "geometries": 170,
+        "textures": 121,
+        "heapMiB": 268.05
+      },
+      "coast": {
+        "buffer": [
+          683,
+          384
+        ],
+        "fps": 3.24,
+        "onePercentLow": 1.71,
+        "frameMs": {
+          "n": 15,
+          "mean": 308.87,
+          "median": 300,
+          "p95": 583.3,
+          "p99": 583.3
+        },
+        "workMs": 16.27,
+        "gpuMs": {
+          "n": 14,
+          "mean": 264.39,
+          "median": 254.98,
+          "p95": 363.89,
+          "p99": 363.89
+        },
+        "calls": 51,
+        "triangles": 55450,
+        "stage": 3,
+        "pressure": 1,
+        "geometries": 166,
+        "textures": 114,
+        "heapMiB": 284.72
+      },
+      "avenue": {
+        "buffer": [
+          683,
+          384
+        ],
+        "fps": 2.29,
+        "onePercentLow": 1.18,
+        "frameMs": {
+          "n": 20,
+          "mean": 437.49,
+          "median": 416.7,
+          "p95": 550,
+          "p99": 850
+        },
+        "workMs": 19.7,
+        "gpuMs": {
+          "n": 19,
+          "mean": 386.67,
+          "median": 376.41,
+          "p95": 476.36,
+          "p99": 476.36
+        },
+        "calls": 135,
+        "triangles": 69347,
+        "stage": 3,
+        "pressure": 1,
+        "geometries": 183,
+        "textures": 120,
+        "heapMiB": 276.99
+      },
+      "night": {
+        "buffer": [
+          640,
+          360
+        ],
+        "fps": 1.94,
+        "onePercentLow": 0.73,
+        "frameMs": {
+          "n": 12,
+          "mean": 515.25,
+          "median": 450,
+          "p95": 1366.6,
+          "p99": 1366.6
+        },
+        "workMs": 25.95,
+        "gpuMs": {
+          "n": 10,
+          "mean": 424.41,
+          "median": 413.32,
+          "p95": 478.13,
+          "p99": 478.13
+        },
+        "calls": 135.83,
+        "triangles": 69285,
+        "stage": 3,
+        "pressure": 2,
+        "geometries": 185,
+        "textures": 120,
+        "heapMiB": 139.86
+      },
+      "shop": {
+        "buffer": [
+          640,
+          360
+        ],
+        "fps": 3.64,
+        "onePercentLow": 2,
+        "frameMs": {
+          "n": 16,
+          "mean": 274.99,
+          "median": 266.6,
+          "p95": 500,
+          "p99": 500
+        },
+        "workMs": 9.57,
+        "gpuMs": {
+          "n": 15,
+          "mean": 231.87,
+          "median": 215.13,
+          "p95": 310.75,
+          "p99": 310.75
+        },
+        "calls": 91,
+        "triangles": 37022,
+        "stage": 4,
+        "pressure": 2,
+        "geometries": 243,
+        "textures": 161,
+        "heapMiB": 145.14
+      },
+      "driving": {
+        "buffer": [
+          640,
+          360
+        ],
+        "fps": 2.03,
+        "onePercentLow": 1.09,
+        "frameMs": {
+          "n": 22,
+          "mean": 491.65,
+          "median": 466.6,
+          "p95": 816.7,
+          "p99": 916.7
+        },
+        "workMs": 22.11,
+        "gpuMs": {
+          "n": 21,
+          "mean": 445.35,
+          "median": 409.08,
+          "p95": 613.14,
+          "p99": 734.46
+        },
+        "calls": 101.55,
+        "triangles": 74958.86,
+        "stage": 4,
+        "pressure": 3,
+        "geometries": 267,
+        "textures": 177,
+        "heapMiB": 155.85
+      }
+    },
+    "readySeconds": 46.004,
+    "playSeconds": 61.561,
+    "gpu": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "spawn": {
+      "x": 155.27296461279153,
+      "z": 160.73675049949134,
+      "yaw": -1.4839786600530145
+    },
+    "sceneChildren": 417,
+    "cityMeshes": 32,
+    "entrances": 429,
+    "pointerLocked": true
+  }
+}

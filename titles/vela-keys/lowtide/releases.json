@@ -1,0 +1,227 @@
+{
+  "name": "The Vela Keys",
+  "unreleased": {
+    "notes": [
+      "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
+      "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
+      "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
+      "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
+      "A new save now receives the intended starting cash. Existing balances are preserved."
+    ]
+  },
+  "releases": [
+    {
+      "version": "0.9.1",
+      "date": "2026-12-14",
+      "title": "Street Smarts",
+      "notes": [
+        "Police squads now coordinate cover, flanking and suppression fire on foot, sweep search grids that stay reactive as blocks go cold, and use tighter pursuit routing and PIT maneuvers.",
+        "Bank guards patrol, investigate disturbances, trigger alarms and adapt during heists, while indoor breach teams stack up, flank and use cover around furniture.",
+        "Pedestrians react to gunshots, crashes, intimidation and your mental state—deciding whether to flee, take cover, fight back or call 911—and remember how you treat them.",
+        "Drones track with predictive intercept steering and coordinated EMP-strike lock-ons; indoor NPCs route cleanly around furniture, queue at counters and respond to threats.",
+        "Street life, encounters, cats, charity moments and home routines react more dynamically to neighborhood, time of day and composure, with a new AI debug overlay and 3D gizmos in the debug menu."
+      ]
+    },
+    {
+      "version": "0.9.0",
+      "date": "2026-12-13",
+      "title": "Night Run",
+      "notes": [
+        "A ten-second opening follows a Manta GT down Tideline Avenue into the Cloak Studios logo. Shorter cuts rotate on repeat visits. Press Space, Enter or Escape to skip it.",
+        "Look for Brinebird Surf Shop, Sawgrass Gas, Sunspoke Orange Soda and Moonwake Donuts around Vela Keys."
+      ]
+    },
+    {
+      "version": "0.8.0",
+      "date": "2026-12-13",
+      "title": "Crumple Zones",
+      "notes": [
+        "Parking taps leave cars intact. Harder impacts bend individual panels, buckle lids and can tear off the actual bumper or grille.",
+        "Crash damage depends on contact angle, vehicle mass and where the hit lands. A damaged corner can pull the steering, while a crushed nose can cause coolant loss and engine trouble."
+      ]
+    },
+    {
+      "version": "0.7.0",
+      "date": "2026-12-13",
+      "title": "Under the Hood",
+      "notes": [
+        "Two new cars join the island fleet, the all-wheel-drive Bulwark Osprey and the rear-wheel-drive Halvard Manta GT.",
+        "Every model has revised bodywork, wheels, cabin trim, an engine bay and a detailed underside.",
+        "Walk up to a parked car and press E to open or close the nearest passenger door, hood, trunk or tailgate. At the driver door, V toggles the door and E gets in. On a controller, use D-pad left to toggle the driver door.",
+        "Windows and mirrors break separately. A severe frontal crash can throw the driver through the windshield."
+      ]
+    },
+    {
+      "version": "0.6.0",
+      "date": "2026-12-13",
+      "title": "Cypress Sound",
+      "notes": [
+        "Explore Cypress Sound, with a waterfront walk, new streets and quieter residential blocks. Shops are spaced farther apart and the map shows street names when zoomed in.",
+        "Nearby exits take priority when you press E, even with a body in the doorway.",
+        "Look for new interior details, animated cash exchanges and bystanders who flinch, raise their hands or kneel.",
+        "Blood trails and pools now vary in shape and direction."
+      ]
+    },
+    {
+      "version": "0.5.2",
+      "date": "2026-12-12",
+      "title": "Level satellite camera",
+      "notes": [
+        "The fast-travel camera now stays level as it crosses the island, even between locations at different elevations."
+      ]
+    },
+    {
+      "version": "0.5.1",
+      "date": "2026-12-12",
+      "title": "Cinematic fast travel",
+      "notes": [
+        "Fast travel now holds the aerial views longer, accelerates across the island and bends the lens more strongly through each cut.",
+        "A heavier shutter sound, rushing wind and deep bass replace the electronic travel cues."
+      ]
+    },
+    {
+      "version": "0.5.0",
+      "date": "2026-12-12",
+      "title": "Island fast travel, clearer streets and character upgrades",
+      "notes": [
+        "Fast travel sweeps over the island and drops back behind Hollis, with new sound cues and a lighter effect on Very Low.",
+        "Parking lots have crisp bay lines, gold stop marks and tire wear. Asphalt and terrain have finer detail up close.",
+        "Hollis has more detailed hair, hands, clothing and shoes. Walking and running blend more smoothly, with new jump, landing and swim motion.",
+        "Fixed crouch jitter and pedestrians holding a running pose during conversations."
+      ]
+    },
+    {
+      "version": "0.4.0",
+      "date": "2026-12-12",
+      "title": "Cars, customs, garages, police, ragdolls and swimming",
+      "notes": [
+        "Bank: the police kick in the locked staff door to get to you, so you can't hide in the back hallway.",
+        "Fixes: about 35 crashes, softlocks and stuck states fixed, plus tighter driving, shooting and on-foot handling.",
+        "Cars: the gap in every car's rear side windows is gone; bodies have rounded shoulders; six made-up makers (Varo, Pico, Halvard, Bulwark, Ardent, Ostra), each with its own grille, lamps and badges.",
+        "Salt Line Customs: drive up to the shop door and press G (d-pad down) for paint, seven new wheel sets, lowered springs, spoilers, window tint and repairs. Previews live; leave without paying and it all goes back.",
+        "Garages: the old chop shop is now Salt Line Customs inside and out (lift with a car up, covered bay, tyre rack, tool wall, shop lights). The Pier 9 parking garage has level colours, painted stalls, parked cars, deck lights, a clearance bar and a pay booth.",
+        "People: witnesses stop and take it in before doing anything. Most stare, mutter or walk on; only some call the police, and only after a beat. Small stuff can go unreported.",
+        "Street encounters: odd moments now turn up on their own near you. Go and find them.",
+        "Strong language: people on the street swear now. Settings > Strong language turns it off (no slurs either way).",
+        "TV: the shows are set up to be re-shot with the new character models.",
+        "Title screen: the Vela Keys wordmark reveal is reanimated (camera settle, waterline flare, letters rise and sink with a settle, light sweep).",
+        "Police: smarter pursuits with PIT and box-in moves, squads that spread out on foot, a new Hard setting, and lighter budgets on Chromebooks. Cruisers are solid to traffic and shove cars aside on a chase.",
+        "Getting spotted: a ring fills round the ? over whoever has noticed you, then snaps to ! when they're sure. A cop who's looking right at you comes for you without waiting for the radio.",
+        "Gunpoint: people react to a gun in their face in their own way, and some try to grab it.",
+        "Water: swim in the sea, the marina and pools. Cars float, then sink and flood, and you can drown.",
+        "Ragdolls: LGE: Pulse Reflex active ragdolls (people brace, stumble, clutch a wound and get back up). LGE: Pulse Instinct Light is in Settings > Ragdolls to try.",
+        "Driving: firmer suspension you can lower at Customs, real body roll that never digs into the road, vans and pickups can roll over, burnouts, and a home garage.",
+        "Mental state: slow, rare horror moments instead of constant hallucinations.",
+        "Title: no more white flash on the way into the title screen."
+      ]
+    },
+    {
+      "version": "0.3.5-alpha",
+      "date": "2026-12-06",
+      "title": "Critically damped fast-travel camera & lens",
+      "notes": [
+        "Fast travel feel: critically damped the lens distortion and camera roll springs and dialed back FOV pump and angular shake so every GTA V hard cut hits cleanly and settles monotonically with zero rubbery bounce."
+      ]
+    },
+    {
+      "version": "0.3.4-alpha",
+      "date": "2026-12-06",
+      "title": "Fast-travel beat pacing polish",
+      "notes": [
+        "Fast travel pacing: slowed the interval between the ascending and descending satellite cuts (~0.80 s GTA V beat cadence), extended the apex and arrival holds, smoothed the final shoulder dive-in, and let each switch thump tail breathe cleanly into the next beat."
+      ]
+    },
+    {
+      "version": "0.3.3-alpha",
+      "date": "2026-12-06",
+      "title": "GTA V satellite fast-travel switch",
+      "notes": [
+        "Fast travel overhaul: authentic GTA V 3-step hard-cut satellite zoom-out and drop-in (~0.52 s beat cadence), near-nadir top-down aerial framing, a 3D high-altitude cloud deck, and a crisp final dive behind your shoulders.",
+        "Switch optics & performance: kept and upgraded spring-driven Brown-Conrady pincushion/barrel lens distortion with Offshore Tide/Gold brand-tinted cut flashes, brief satellite scan shimmer, pre-warmed aerial geometry, and an adaptive shader (3–21 taps vs 36).",
+        "Switch SFX & haptics: rebuilt WebAudio sound design in Offshore's D-minor key (punchy shutter/static snaps, tight chest-thump beats, stereo cloud-pan swoosh, and street ambience rushing back on touchdown) plus DualSense HD haptics and rumble."
+      ]
+    },
+    {
+      "version": "0.3.2-alpha",
+      "date": "2026-12-06",
+      "title": "Dynamic mental state, hallucinations & debug controls",
+      "notes": [
+        "Mental State killing sprees: killing innocent or unprovoked pedestrians, executing helpless targets, and vehicular slaughter now dynamically ding Mental State with escalating severity from single kills up to Massacre and Rampage tiers.",
+        "Harder, deeper psychological progression: stronger extremity resistance keeps deep insanity genuinely hard to reach, with persistent crime memory, temporary agitation after violence, and slow passive steadying during calm stretches.",
+        "Hallucinations & creepy voices: at deep Frayed, Unstable, and Fractured states, stereo-panned distorted voices whisper lines referencing your actual crimes alongside peripheral visual dread, chromatic glitch pulses, and 3D shadow apparitions that watch from your periphery and vanish when you look at them.",
+        "Debug menu: added Player Level (Lv 1–99) and Mental State controls."
+      ]
+    },
+    {
+      "version": "0.3.1-alpha",
+      "date": "2026-12-06",
+      "title": "Mental HUD polish & house foundations",
+      "notes": [
+        "Mental State HUD: moved right beneath the cash counter and restyled to match The Vela Keys' sharp top-right HUD with animated split-bar fills, diamond needle, delta sweep, and tremor effects.",
+        "Mental State balance: reduced the penalty for stowing bodies and severed parts in car trunks so cleaning up parts doesn't tank composure.",
+        "Bellwether house foundations: houses on sloped streets now sit naturally near sidewalk level instead of behind tall retaining walls, with solid foundations, smoothly graded driveways/walkways, and walkable porch steps and pool decks."
+      ]
+    },
+    {
+      "version": "0.3.0-alpha",
+      "date": "2026-12-06",
+      "title": "Gore, melee, trunks & mental state",
+      "notes": [
+        "Gore & melee overhaul: 3-hit bat and machete combos, right-click heavy cleaves and knockout blows, downward ground hacking, progressive limb dismemberment, torso bisection, slash lacerations, and visceral chop SFX.",
+        "Car trunks: pick up knocked-out, incapacitated, or dead people — as well as severed body parts — and press E behind a car to stow or unload them from the trunk.",
+        "Knocked-out wake-ups: people you knock out eventually wake up unable to call the police, shouting for nearby pedestrians and NPCs to help instead.",
+        "Pedestrian defusal: hold G on tense, fighting, scared, or 911-calling pedestrians and press Q to defuse with scenario voice lines and a balanced chance they calm down and leave.",
+        "Mental State system: a spring-animated bottom HUD meter and subtle tips tracking composure from Lucid to Fractured, with escalating horror and violin screech SFX on severe acts.",
+        "Pause menu 3D player view: the Stats tab now features an interactive drag-to-rotate 3D preview of your character alongside your Player Level, XP progress, Mental State, and attributes.",
+        "Bank: once the police are called, the response time is realistic and different every time (about 35 seconds to a minute and a half). The ETA comes over the radio and you hear the sirens closing in. Then the team stacks up, breaches the front door with a flashbang and comes through it one officer at a time."
+      ]
+    },
+    {
+      "version": "0.2.2-alpha",
+      "date": "2026-12-06",
+      "title": "Bank fixes",
+      "notes": [
+        "Bank fixes: the staff exit area now opens into the back hallway, and holding E to bypass the alarm panel no longer walks you straight back out the door."
+      ]
+    },
+    {
+      "version": "0.2.1-alpha",
+      "date": "2026-12-06",
+      "title": "Bank overhaul",
+      "notes": [
+        "Bank overhaul: Keys Federal has a locked staff hallway (snap gun mini-game) with the vault across from it and a security office, a vault drill mini-game, tellers who phone the police when they see you, a hallway guard with a two-second alarm clock over his head, a real alarm with sirens, cash grab animations and a visible bag. Delete the camera footage on the office PC, or the bank's automated line reads your description over the police radio. New icons under the stars show when police have your description or you're on camera. Cutting the power is gone."
+      ]
+    },
+    {
+      "version": "0.2.0-alpha",
+      "date": "2026-12-04",
+      "title": "Heist update",
+      "notes": [
+        "Map: every legend entry now has its own icon, and convenience stores show on the map with a shopping basket.",
+        "Fast travel: the camera move is smooth now, with no jitter on the way up, and the glide lines up cleanly.",
+        "Your gun no longer floats in the air when you get in or out of a car.",
+        "Traffic lights on hills: the lit lights now sit inside their housing instead of floating below it.",
+        "Controller: Options / Menu now pauses the game (Create belongs to Ludo), the pause map works fully on a controller (cursor, pan, zoom, set a point and travel), and L1 / R1 switch pause pages.",
+        "Bank heists: rob Keys Federal on Ashby Boulevard by day or after hours. Go quiet or loud, crack the vault, wear a mask, and get the cash bag home.",
+        "Smarter police: officers grow suspicious before they're sure, radio sightings in, search the area cell by cell, set up perimeters and check out gunshots.",
+        "Police setting: Easy (default) or Normal, in Settings.",
+        "A hidden sixth star, for those who keep pushing at five.",
+        "Bank guards carry sidearms; police cars show their whole crew; you can shoot through car windows."
+      ]
+    },
+    {
+      "version": "0.1.0-alpha",
+      "date": "2026-12-04",
+      "title": "First alpha",
+      "notes": [
+        "Version numbers: The Vela Keys now shows its version on the title screen, starting at 0.1.0-alpha.",
+        "Explore the Vela Keys: Tideline Pier, Marlowe Marina, the Port, Downtown, Midtown and the Bellwether suburbs, starting from your own house.",
+        "Full controller support for DualSense, Xbox and other pads, with HD haptics and adaptive triggers on DualSense.",
+        "Police that escalate with your wanted level, with arrests, bail and witness call-ins.",
+        "Gore setting: Full, Medium, Low, Confetti or None.",
+        "Low and Very Low quality modes so it runs on Chromebooks.",
+        "Plays inside Ludo: quick menu, Quit back to Ludo, and offline play once installed."
+      ]
+    }
+  ]
+}

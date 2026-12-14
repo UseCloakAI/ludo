@@ -1,0 +1,523 @@
+/* The player: input, a third-person controller with collision, a camera rig
+   that keeps out of walls, and the character: a rigged model (Michelle, from
+   Mixamo) blending idle, walk and run by speed. If the model can't load, a
+   stand-in figure with a procedural walk cycle takes her place. */
+import { Motion, gait } from "./motion.js?v=dev";
+import * as THREE from "three";
+
+/* ---------- input ---------- */
+export class Input {
+  constructor(el) {
+    this.el = el; this.keys = new Set(); this.dx = 0; this.dy = 0; this.mouseLock = false; this.active = true;
+    // a controller (js/pad.js) writes pad (sticks, triggers) and padLive; its buttons arrive as key codes in keys
+    this.pad = null; this.padLive = false;
+    this.onLock = null; this.wheel = 0; this.pressed = new Set();
+    addEventListener("keydown", (e) => { if (!this.active) return; this.keys.add(e.code); if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); });
+    addEventListener("keyup", (e) => { this.keys.delete(e.code); this.pressed.delete(e.code); });
+    addEventListener("blur", () => { this.keys.clear(); this.pressed.clear(); });
+    addEventListener("mousemove", (e) => { if (this.mouseLock) { this.dx += e.movementX; this.dy += e.movementY; } });
+    // mouse buttons read like keys: Mouse0 fires, Mouse2 aims; the wheel switches weapons
+    el.addEventListener("mousedown", (e) => { if (this.mouseLock && this.active) { this.keys.add("Mouse" + e.button); e.preventDefault(); } });
+    addEventListener("mouseup", (e) => { this.keys.delete("Mouse" + e.button); this.pressed.delete("Mouse" + e.button); });
+    el.addEventListener("contextmenu", (e) => e.preventDefault());
+    addEventListener("wheel", (e) => { if (this.mouseLock) this.wheel += Math.sign(e.deltaY); }, { passive: true });
+    document.addEventListener("pointerlockchange", () => {
+      this.mouseLock = document.pointerLockElement === el;
+      if (!this.mouseLock) { this.keys.clear(); this.pressed.clear(); }
+      if (this.onLock) this.onLock(this.mouseLock);
+    });
+  }
+  // playing: the mouse is captured, or a controller is in hand
+  get locked() { return this.mouseLock || (this.padLive && this.active); }
+  lock() { const p = this.el.requestPointerLock && this.el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
+  down(...codes) { return codes.some((c) => this.keys.has(c)); }
+  // true once per press
+  hit(code) { const d = this.keys.has(code); if (d && !this.pressed.has(code)) { this.pressed.add(code); return true; } if (!d) this.pressed.delete(code); return false; }
+  take() { const d = [this.dx, this.dy]; this.dx = this.dy = 0; return d; }
+}
+
+/* ---------- stand-in figure ---------- */
+function makeFigure() {
+  const M = (c) => new THREE.MeshLambertMaterial({ color: c });
+  const skin = M(0xB98262), shirt = M(0x1E5A64), shirt2 = M(0xE9E2D6), jeans = M(0x2A3346), shoe = M(0xEDE6DA), hair = M(0x17110D);
+  const mesh = (g, m, x, y, z) => { const o = new THREE.Mesh(g, m); o.position.set(x || 0, y || 0, z || 0); o.castShadow = true; return o; };
+  const root = new THREE.Group(), hips = new THREE.Group(), torso = new THREE.Group();
+  hips.position.y = 0.96; root.add(hips); hips.add(torso);
+  hips.add(mesh(new THREE.BoxGeometry(0.34, 0.16, 0.2), jeans));
+  torso.add(mesh(new THREE.CapsuleGeometry(0.17, 0.3, 4, 10).scale(1.15, 1, 0.72), shirt, 0, 0.3, 0));
+  torso.add(mesh(new THREE.BoxGeometry(0.1, 0.36, 0.02), shirt2, 0, 0.3, 0.125));          // open shirt over a white tee
+  torso.add(mesh(new THREE.CylinderGeometry(0.05, 0.055, 0.1, 8), skin, 0, 0.6, 0));
+  const head = new THREE.Group(); head.position.y = 0.73; torso.add(head);
+  head.add(mesh(new THREE.SphereGeometry(0.115, 14, 10).scale(0.95, 1.12, 1), skin));
+  head.add(mesh(new THREE.SphereGeometry(0.12, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55).scale(1, 1.05, 1.05), hair, 0, 0.025, -0.01));
+  const limb = (parent, x, y, len, r, mat, endMat, endGeo) => {
+    const top = new THREE.Group(); top.position.set(x, y, 0); parent.add(top);
+    top.add(mesh(new THREE.CapsuleGeometry(r, len - r * 2, 3, 8), mat, 0, -len / 2, 0));
+    const joint = new THREE.Group(); joint.position.y = -len; top.add(joint);
+    joint.add(mesh(new THREE.CapsuleGeometry(r * 0.85, len - r * 2, 3, 8), endMat || mat, 0, -len / 2, 0));
+    if (endGeo) joint.add(mesh(endGeo[0], endGeo[1], 0, -len - 0.02, endGeo[2]));
+    return [top, joint];
+  };
+  const [armL, elbowL] = limb(torso, 0.22, 0.52, 0.29, 0.055, shirt, skin, [new THREE.SphereGeometry(0.045, 8, 6), skin, 0]);
+  const [armR, elbowR] = limb(torso, -0.22, 0.52, 0.29, 0.055, shirt, skin, [new THREE.SphereGeometry(0.045, 8, 6), skin, 0]);
+  const [legL, kneeL] = limb(hips, 0.1, -0.02, 0.45, 0.075, jeans, jeans, [new THREE.BoxGeometry(0.1, 0.07, 0.26), shoe, 0.05]);
+  const [legR, kneeR] = limb(hips, -0.1, -0.02, 0.45, 0.075, jeans, jeans, [new THREE.BoxGeometry(0.1, 0.07, 0.26), shoe, 0.05]);
+  armL.rotation.z = 0.08; armR.rotation.z = -0.08;
+  return { root, hips, torso, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR };
+}
+
+const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
+// swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
+const SWIM = 1.6, SWIM_FAST = 2.8, FLOAT = 1.3, WADE = 0.45;
+const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+
+/* ---------- controller ---------- */
+export class Player {
+  constructor(scene, world, model) {
+    this.w = world;
+    if (model) this.rig(scene, model); else { this.fig = makeFigure(); scene.add(this.fig.root); }
+    this.pos = new THREE.Vector3(world.spawn.x, world.heightAt(world.spawn.x, world.spawn.z), world.spawn.z);
+    this.vel = new THREE.Vector3(); this.yaw = world.spawn.yaw; this.ground = true; this.phase = 0; this.lean = 0;
+    this.speed = 0; this.sprinting = false; this.onStep = null; this.surface = "stone";
+    this.aimYaw = null; this.afterPose = null;   // set by the weapons while aiming; afterPose runs IK after the clips
+  }
+  update(dt, input, camYaw) {
+    let f = (input.down("KeyW", "ArrowUp") ? 1 : 0) - (input.down("KeyS", "ArrowDown") ? 1 : 0);
+    let s = (input.down("KeyD", "ArrowRight") ? 1 : 0) - (input.down("KeyA", "ArrowLeft") ? 1 : 0);
+    // a stick: direction from the stick, and how far it's pushed sets the pace (a nudge walks, all the way runs)
+    const pad = input.pad, stick = pad && pad.on ? Math.min(1, Math.hypot(pad.lx, pad.ly)) : 0;
+    if (stick > 0.02) { f = -pad.ly; s = pad.lx; }
+    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
+    let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
+    if (wl > 0) { wx /= wl; wz /= wl; }
+    const aiming = this.aimYaw !== null;
+    this.sprinting = wl > 0 && !aiming && !this.burden && !this.bag && input.down("ShiftLeft", "ShiftRight");   // the heist bag: no running with it
+    // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
+    const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
+    // water here: the sea, the marina, a pool (null on dry land)
+    const wt = this.w.waterAt ? this.w.waterAt(this.pos.x, this.pos.z) : null;
+    const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
+    this.swim = !!wt && deep > FLOAT + 0.15 && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
+    this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
+    if (this.swim) this.sprinting = wl > 0 && input.down("ShiftLeft", "ShiftRight");
+    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
+    if (this.swim) target = wl ? (this.sprinting ? SWIM_FAST : SWIM * Math.max(0.5, stick || 1)) : 0;
+    else if (this.wade > 0) target *= 1 - this.wade * 0.6;   // wading: the water drags at your legs
+    const acc = this.swim ? 3.2 : this.ground ? (target > this.speed ? 22 : 30) : 4;
+    const k = 1 - Math.exp(-acc * dt * 0.35);
+    this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;
+    this.speed = Math.hypot(this.vel.x, this.vel.z);
+
+    if (aiming) { this.yaw += ang(this.aimYaw - this.yaw) * Math.min(1, dt * 16); this.lean *= 1 - Math.min(1, dt * 8); }
+    else if (this.speed > 0.3) {   // turn to face where we're going; lean into the turn
+      const want = Math.atan2(this.vel.x, this.vel.z), d = ang(want - this.yaw);
+      this.yaw += d * Math.min(1, dt * (this.ground ? 11 : 4));
+      this.lean += (THREE.MathUtils.clamp(-d * 0.6, -0.25, 0.25) * (this.speed / SPRINT) - this.lean) * Math.min(1, dt * 8);
+    } else this.lean *= 1 - Math.min(1, dt * 8);
+
+    const jumpNow = input.down("Space") && !this._jumpHeld;
+    this._grace=this.ground ? .085 : Math.max(0,(this._grace||0)-dt);
+    this._queuedJump=jumpNow ? .116 : Math.max(0,(this._queuedJump||0)-dt);
+    if(this.swim || this.burden || this.wade>=.6)this._queuedJump=0;
+    if(this._grace && this._queuedJump) {
+      this._grace=this._queuedJump=0;
+      this.vel.y=JUMP; this.ground=false;
+    }
+    this._jumpHeld = input.down("Space");
+    const p = this.pos;
+    if (this.swim) {
+      // afloat: the water holds you at the surface, with a slow bob; a fall in sinks you a little first
+      this.swimT = (this.swimT || 0) + dt;
+      const want = wt.y - FLOAT + Math.sin(this.swimT * 2.1) * 0.05;
+      this.vel.y += ((want - p.y) * 9 - this.vel.y * 4.5) * dt;
+      // out past the edge of the map: a current turns you back toward the island
+      if (wt.far > 0) { const l = Math.hypot(p.x, p.z) || 1; this.vel.x -= p.x / l * wt.far * 6 * dt; this.vel.z -= p.z / l * wt.far * 6 * dt; this.farT = (this.farT || 0) + dt; }
+      if (jumpNow) this.climbOut();   // Space at a quay, a pool edge or a jetty: pull yourself out
+      if (this.speed > 0.3 && (this.strokeT = (this.strokeT || 0) - dt) <= 0) { this.strokeT = this.sprinting ? 0.55 : 0.85; if (this.onStroke) this.onStroke(this.sprinting ? 0.9 : 0.6); }
+    } else { this.vel.y -= GRAV * dt; this.swimT = 0; }
+    if (this.swim && !wasSwim && this.onPlunge && this._fallV > 2.5) this.onPlunge(Math.min(1, this._fallV / 14));
+    this._fallV = Math.max(0, -this.vel.y);
+
+    // Sweep in intervals shorter than the capsule radius at sprint speed.
+    const sx=p.x, sz=p.z, steps=Math.max(1,Math.ceil(this.speed*dt/(R*.84)));
+    for(let i=0;i<steps;i++) {
+      p.x+=this.vel.x*dt/steps;p.z+=this.vel.z*dt/steps;p.y+=this.vel.y*dt/steps;
+      this.w.grid.resolve(p,R,p.y+.35,TALL);
+    }
+    if(dt>.0001 && this.ground) {
+      const dx=(p.x-sx)/dt,dz=(p.z-sz)/dt;
+      if(Math.hypot(dx,dz)<this.speed-.08) {
+        this.vel.x=dx;this.vel.z=dz;
+        this.speed=Math.hypot(dx,dz);
+      }
+    }
+    const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
+    // over water the floor is the bottom of it (a pool's deck reads as solid ground otherwise)
+    const g = w2 ? Math.min(this.w.heightAt(p.x, p.z), w2.bed) : this.w.heightAt(p.x, p.z);
+    if (this.swim && w2 && p.y > g + 0.05) { this.ground = false; }
+    else if (p.y <= g + (this.ground ? 0.4 : 0)) {   // stick to the ground and step up curbs
+      if (!this.ground && this.vel.y < -6 && this.onLand) this.onLand(-this.vel.y);
+      p.y = g; this.vel.y = Math.max(0, this.vel.y); this.ground = this.vel.y === 0;
+      if (this.vel.y > 0) this.ground = false;
+    } else this.ground = false;
+    this.surface = w2 ? "water" : this.w.surfaceAt?.(p.x,p.z) || "stone";
+    this.animate(dt);
+  }
+  // swimming, at a wall: if there's dry footing just ahead and not too high, climb up onto it
+  climbOut() {
+    const p = this.pos, fx = Math.sin(this.yaw), fz = Math.cos(this.yaw), wt = this.w.waterAt(p.x, p.z);
+    if (!wt) return false;
+    for (const d of [0.9, 1.4, 2.0]) {
+      const x = p.x + fx * d, z = p.z + fz * d;
+      if (this.w.waterAt(x, z)) continue;
+      const h = this.w.heightAt(x, z);
+      if (h - wt.y > 2.3 || h < wt.y - 0.3) return false;
+      const q = new THREE.Vector3(x, h, z); this.w.grid.resolve(q, R, h + 0.35, TALL);
+      if (Math.hypot(q.x - x, q.z - z) > 0.05) continue;   // something in the way up there
+      p.set(x, h, z); this.vel.set(fx * 1.2, 0, fz * 1.2); this.swim = false; this.ground = true;
+      if (this.onClimb) this.onClimb();
+      return true;
+    }
+    return false;
+  }
+  rig(scene, { scene: obj, clips, human }) {
+    this.motion = human ? new Motion(human) : null;
+    this.model = obj;
+    obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
+    scene.add(obj);
+    this.mixer = new THREE.AnimationMixer(obj); this.act = {};
+    for (const c of clips) { const a = this.mixer.clipAction(c); a.play(); a.setEffectiveWeight(0); this.act[c.name] = a; }
+    this.wt = [1, 0, 0]; this.lastPh = 0;
+  }
+  // blend idle -> walk -> run by speed, keep the cycles in step, fire footsteps on contacts
+  animateRig(dt) {
+    const v = this.speed, A = this.act, want = v < 0.15 ? [1, 0, 0] : v < WALK ? [1 - v / WALK, v / WALK, 0]
+      : v < RUN ? [0, 1 - (v - WALK) / (RUN - WALK), (v - WALK) / (RUN - WALK)] : [0, 0, 1];
+    const k = 1 - Math.exp(-dt * 10);
+    for (let i = 0; i < 3; i++) this.wt[i] += (want[i] - this.wt[i]) * k;
+    A.idle.setEffectiveWeight(this.wt[0]); A.walk.setEffectiveWeight(this.wt[1]); A.run.setEffectiveWeight(this.wt[2]);
+    const air = this.ground ? 1 : 0.18;
+    if (this.motion) {
+      gait(A, v, this.wt[2], this.motion.height, air);
+    } else {
+      A.walk.timeScale = THREE.MathUtils.clamp(v / 1.45, 0.7, 1.5) * air;
+      A.run.timeScale = THREE.MathUtils.clamp(v / 4.8, 0.8, 1.45) * air;
+      const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
+      if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
+    }
+    this.mixer.update(dt);
+    this.motion?.pose(this, dt);
+    const loco = this.wt[2] > this.wt[1] ? A.run : A.walk, ph = (loco.time / loco.getClip().duration) % 1;
+    const crossed = (a, b, x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
+    const contact = this.motion ? .23 + .08*this.wt[2] : .02;
+    if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
+    this.lastPh = ph;
+    if(this.reachDoor && Number.isFinite(this.doorFacing))this.yaw+=ang(this.doorFacing-this.yaw)*(1-Math.exp(-dt*14));
+    this.model.position.copy(this.pos);
+    // in the water: lie forward into a stroke when moving, upright and treading when still
+    if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
+    this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
+    if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
+  }
+  animate(dt) {
+    this.swimLay = (this.swimLay || 0) + (((this.swim ? (this.speed > 0.4 ? 1 : 0.25) : 0)) - (this.swimLay || 0)) * Math.min(1, dt * 4);
+    if (this.mixer) return this.animateRig(dt);
+    const F = this.fig, n = Math.min(1, this.speed / SPRINT), moving = this.speed > 0.25;
+    const prev = Math.sin(this.phase);
+    this.phase += dt * (moving ? 4.2 + this.speed * 1.05 : 0);
+    const sw = Math.sin(this.phase), amp = moving ? 0.25 + n * 0.75 : 0;
+    if (moving && this.ground && Math.sign(prev) !== Math.sign(sw) && this.onStep) this.onStep(n, this.surface);
+    const ease = Math.min(1, dt * 14), set = (o, v) => { o.rotation.x += (v - o.rotation.x) * ease; };
+    if (!this.ground) {   // airborne: knees up, arms out
+      set(F.legL, -0.5); set(F.legR, 0.2); set(F.kneeL, 0.9); set(F.kneeR, 0.4); set(F.armL, -0.6); set(F.armR, -0.3);
+    } else {
+      set(F.legL, sw * amp * 0.85); set(F.legR, -sw * amp * 0.85);
+      set(F.kneeL, Math.max(0, Math.sin(this.phase + 1.7)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0));
+      set(F.kneeR, Math.max(0, Math.sin(this.phase + 1.7 + Math.PI)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0));
+      set(F.armL, -sw * amp * 0.75); set(F.armR, sw * amp * 0.75);
+    }
+    set(F.elbowL, -(0.15 + n * 1.1)); set(F.elbowR, -(0.15 + n * 1.1));
+    const t = performance.now() / 1000;
+    F.torso.rotation.x = 0.03 + n * 0.22 + (moving ? 0 : Math.sin(t * 1.6) * 0.012);
+    F.torso.rotation.y = moving ? -sw * 0.12 * amp : 0;
+    F.hips.position.y = 0.96 - n * 0.05 + (moving ? Math.abs(Math.cos(this.phase)) * (0.03 + n * 0.05) : Math.sin(t * 1.6) * 0.004);
+    F.root.position.copy(this.pos); F.root.position.y += this.swimLay * 0.85;
+    F.root.rotation.set(this.swimLay * 1.15, this.yaw, this.lean, "YXZ");
+  }
+}
+
+/* ---------- camera rig ---------- */
+const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3(), _tmpC = new THREE.Vector3();
+const _sv = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _cOff = new THREE.Vector3(), _cEnd = new THREE.Vector3();
+export class CamRig {
+  constructor(camera, world, yaw) {
+    this.cam = camera; this.w = world; this.yaw = yaw + Math.PI; this.pitch = 0.16; this.dist = 4.3;
+    this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.shT = 0; this.kO = new THREE.Vector3(); this.kV = new THREE.Vector3(); this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
+    this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1; this.motionBlur = true;   // from the settings
+    this.lastDx = 0; this.lastDy = 0;
+    // dynamic third-person camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
+    this.curDist = this.dist; this.curSh = 0.52;
+    this.bobPh = 0; this.bobAmp = 0;
+    this.landDip = 0; this.landVel = 0; this._wasGround = true; this._airVy = 0;
+    this.roll = 0; this.lookAhead = new THREE.Vector3();
+    this.carLead = 0; this.carElast = 0; this.carPrevSp = 0; this.carVibT = 0;
+    this.blurVec = new THREE.Vector2(); this.blurRad = 0; this.dynVig = 0;
+  }
+  // 5-ray frustum cone from safe origin `from` to `to ± camera radius`: prevents near-plane clipping into buildings & alley corners
+  _probe(from, to, rx, rz, rad = 0.4) {
+    let best = this.w.grid.ray(from, to);
+    const U = rad * 0.65;
+    _tmpB.set(to.x + rx * rad, to.y, to.z + rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x - rx * rad, to.y, to.z - rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x, to.y + U, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    return best;
+  }
+  // a shove from a blast: push the camera along dir (world), it springs back
+  kick(dir, amt) { this.kV.addScaledVector(dir, Math.min(6, amt)); }
+  update(dt, input, player) {
+    const [dx, dy] = input.take(), sens = 0.0022 * this.sens * (1 - this.aim * 0.35) * this.slow;
+    this.lastDx = dx; this.lastDy = dy;
+    const manualLook = Math.abs(dx) > 0.01 || Math.abs(dy) > 0.01;
+    // recoil kicks the view up; the player pulls it back down
+    const kick = this.recoil * Math.min(1, dt * 30); this.recoil -= kick;
+    const dYawInput = -dx * sens, dPitchInput = dy * sens * (this.invert ? -1 : 1);
+    this.yaw += dYawInput;
+    this.pitch = THREE.MathUtils.clamp(this.pitch + dPitchInput - kick, -0.45 - this.aim * 0.4, 1.15);
+    this.idle = manualLook ? 0 : this.idle + dt;
+
+    // non-fighting follow: mouse ALWAYS wins; gentle drift behind travel direction only after idle grace period
+    if (this.car) {
+      const c = this.car;
+      const sp = Math.hypot(c.vx || 0, c.vz || 0), fSp = c.speed || 0;
+      const vh = sp > 3.5 && fSp > 0 ? Math.atan2(c.vx, c.vz) : c.a;
+      const head = c.a + ang(vh - c.a) * 0.55;
+      // smooth turn-in anticipation: camera leads slightly INTO corners so you see the apex!
+      const spK = Math.min(1, sp / 16);
+      const rawLead = fSp >= -0.5 ? THREE.MathUtils.clamp(((c.om || 0) * 0.22 + (c.steer || 0) * 0.14) * spK, -0.28, 0.28) : 0;
+      this.carLead += (rawLead - this.carLead) * (1 - Math.exp(-dt * 5.5));
+      // elastic accel/brake G-force pull-back & tuck-in
+      const acc = dt > 0 ? THREE.MathUtils.clamp((fSp - this.carPrevSp) / Math.max(dt, 0.008), -22, 22) : 0;
+      this.carPrevSp = fSp;
+      const wantElast = THREE.MathUtils.clamp(acc * 0.042, -0.38, 0.62);
+      this.carElast += (wantElast - this.carElast) * (1 - Math.exp(-dt * 4.5));
+      if (this.idle > 0.6 && sp > 1.5) {
+        const ramp = Math.min(1, (this.idle - 0.6) * 1.6);
+        const want = head + (fSp < -0.5 ? 0 : Math.PI) + this.carLead;
+        this.yaw += ang(want - this.yaw) * Math.min(1, dt * (2.6 + spK * 1.2) * ramp);
+        const wantPitch = 0.155 + Math.min(0.045, sp * 0.0014);
+        this.pitch += (wantPitch - this.pitch) * Math.min(1, dt * 2.1 * ramp);
+      }
+      if (sp > 18) this.carVibT += dt * (18 + sp * 0.45);
+    } else {
+      this.carLead *= 1 - Math.min(1, dt * 8); this.carElast *= 1 - Math.min(1, dt * 8); this.carPrevSp = 0;
+      if (this.idle > 1.35 && this.aim < 0.05 && player.speed > 1.3) {
+        // on foot: gently arc behind forward/diagonal travel, NEVER spin 180° when walking toward the camera!
+        const moveYaw = Math.atan2(player.vel.x, player.vel.z);
+        const wantYaw = moveYaw + Math.PI;
+        const d = ang(wantYaw - this.yaw);
+        if (Math.cos(d) > -0.25) {
+          const ramp = Math.min(1, (this.idle - 1.35) * 0.85);
+          const spK = Math.min(1, player.speed / SPRINT);
+          this.yaw += d * Math.min(1, dt * (0.65 + 0.75 * spK) * ramp);
+        }
+        if (this.idle > 1.75) {
+          const rampP = Math.min(1, (this.idle - 1.75) * 0.7);
+          this.pitch += (0.15 - this.pitch) * Math.min(1, dt * 0.9 * rampP);
+        }
+      }
+    }
+
+    // shake is trauma: it eases off (fast at first, then gently), and what you see is its square (see below)
+    this.shake = Math.max(0, this.shake * Math.exp(-dt * 2.2) - dt * 0.18); this.shT += dt;
+    // a blast's shove: a damped spring on the camera's position (overshoots a touch, then settles)
+    this.kV.addScaledVector(this.kO, -170 * dt).multiplyScalar(Math.exp(-15 * dt)); this.kO.addScaledVector(this.kV, dt);
+
+    // footstep bob + landing spring (weighted, tuned for third person, quiet while aiming)
+    const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
+    if (!this.car) {
+      if (player.swim) { this._airVy = 0; this._wasGround = true; }   // afloat: no landing dip when you climb out
+      else if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);
+      else {
+        if (!this._wasGround && this._airVy < -1.8) {
+          this.landVel -= Math.min(0.95, Math.max(0.16, -this._airVy * 0.085)) * (this.shakeMul > 0 ? 1 : 0.3);
+        }
+        this._airVy = 0;
+      }
+      this._wasGround = player.ground;
+      // critically damped landing spring
+      const accL = -95 * this.landDip - 15 * this.landVel;
+      this.landVel += accL * dt; this.landDip = THREE.MathUtils.clamp(this.landDip + this.landVel * dt, -0.22, 0.08);
+      const moving = player.ground && player.speed > 0.35;
+      const wantAmp = moving ? THREE.MathUtils.clamp(player.speed / SPRINT, 0.18, 1) : 0;
+      this.bobAmp += (wantAmp - this.bobAmp) * (1 - Math.exp(-dt * 9));
+      if (this.bobAmp > 0.01) this.bobPh += dt * (4.3 + player.speed * 1.12);
+    } else {
+      this.bobAmp *= 1 - Math.min(1, dt * 10); this.landDip *= 1 - Math.min(1, dt * 10); this.landVel = 0; this._wasGround = true;
+    }
+    const bobY = Math.sin(this.bobPh * 2) * this.bobAmp * 0.038 * bobScale + this.landDip;
+    const bobX = Math.cos(this.bobPh) * this.bobAmp * 0.024 * bobScale;
+
+    // dynamic movement look-ahead & smooth weighted pivot
+    const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+    const vx = this.car ? (this.car.vx || 0) : player.vel.x, vz = this.car ? (this.car.vz || 0) : player.vel.z;
+    const aheadMul = this.car ? 0.055 : (1 - this.aim * 0.85) * 0.065;
+    _tmpA.set(THREE.MathUtils.clamp(vx * aheadMul, -1.1, 1.1), 0, THREE.MathUtils.clamp(vz * aheadMul, -1.1, 1.1));
+    this.lookAhead.lerp(_tmpA, 1 - Math.exp(-dt * 6));
+
+    // vehicle-scaled pivot height (low & sleek on coupes/sedans, clear over roof on vans/trucks)
+    const carH = this.car ? ((this.car.m && this.car.m.cab ? this.car.m.cab.roof * 0.86 : 1.3) + 0.18) : 0;
+    const carVib = this.car && this.shakeMul > 0 ? Math.sin(this.carVibT) * Math.min(0.012, Math.max(0, (Math.abs(this.car.speed || 0) - 20) * 0.0005)) : 0;
+    const ax = this.car ? this.car.x : player.pos.x;
+    let ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY;
+    // swimming: the pivot rides a little above the waterline so you see the water ahead, not a wall of it
+    this.swimK = (this.swimK || 0) + ((!this.car && player.swim ? 1 : 0) - (this.swimK || 0)) * Math.min(1, dt * 3);
+    if (this.swimK > 0.01) ay += this.swimK * 0.55;
+    // a car gone under: keep watching from the surface
+    if (this.car && this.w.waterAt) { const wt = this.w.waterAt(this.car.x, this.car.z); if (wt && ay < wt.y + 0.6) ay = wt.y + 0.6; }
+    const az = this.car ? this.car.z : player.pos.z;
+    // clamp lookAhead against walls so pushing into a building NEVER pushes the pivot inside the wall!
+    _tmpB.set(ax, ay, az);
+    const target = _tmpC.set(ax + this.lookAhead.x, ay, az + this.lookAhead.z);
+    if (!this.car) {
+      const tLA = this.w.grid.ray(_tmpB, target);
+      if (tLA < 1) target.copy(_tmpB).lerp(target, Math.max(0, tLA - 0.18));
+    }
+    const pivRate = this.aim > 0.05 ? 24 : (this.car ? 20 : 13.5);
+    if (!this.cur) {
+      this.pivot.copy(target); this.curDist = this.car ? 5.0 : this.dist; this.curSh = this.car ? 0 : (this.bounds ? 0.34 : 0.52);
+      this.landDip = 0; this.landVel = 0; this.roll = 0; this.carLead = 0; this.carElast = 0; this.blurVec.set(0, 0); this.blurRad = 0;
+    } else {
+      this.pivot.lerp(target, 1 - Math.exp(-dt * pivRate));
+    }
+    if (!this.car && !this.bounds) this.w.grid.resolve(this.pivot, 0.34, this.pivot.y - 0.2, 0.4);
+
+    // centered behind car (with subtle apex look-into-turn shift); alley-aware right-shoulder on foot
+    const wallPad = this.bounds ? 0.32 : 0.42;
+    const wantSh = this.car ? -this.carLead * 1.65 : ((this.bounds ? 0.32 : 0.52) + this.aim * 0.22);
+    let safeSh = wantSh;
+    if (!this.car) {
+      _tmpB.set(this.pivot.x + rx * (wantSh + wallPad), this.pivot.y, this.pivot.z + rz * (wantSh + wallPad));
+      const tsR = this.w.grid.ray(this.pivot, _tmpB);
+      safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + wallPad) - wallPad) : wantSh;
+    }
+    this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 24 : 6)));
+    const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
+    // extra safety: verify pivot->look is never obstructed & resolve outside exterior walls
+    const ts = this.w.grid.ray(this.pivot, look);
+    if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.16));
+    if (!this.car && !this.bounds) this.w.grid.resolve(look, 0.32, look.y - 0.2, 0.4);
+
+    const cp = Math.cos(this.pitch);
+    const back = new THREE.Vector3(Math.sin(this.yaw) * cp, Math.sin(this.pitch), Math.cos(this.yaw) * cp);
+    const carBaseDist = this.car ? 3.85 + (this.car.m ? this.car.m.L * 0.24 : 1.1) : 0;
+    const idealDist = this.car
+      ? Math.max(4.1, carBaseDist + Math.min(1.05, Math.abs(this.car.speed || 0) * 0.028) + this.carElast)
+      : THREE.MathUtils.lerp((this.bounds ? Math.min(this.dist, 2.95) : this.dist) + (player.sprinting ? 0.45 : 0), 1.72, this.aim);
+    const wantPos = look.clone().addScaledVector(back, idealDist);
+
+    // 5-ray cone probe + asymmetric distance smoothing (fast pull-in, gentle ease-out = ZERO alley strobing!)
+    const tHit = this._probe(look, wantPos, rx, rz, wallPad);
+    const clearDist = tHit < 1 ? Math.max(0.14, tHit * idealDist - wallPad) : idealDist;
+    if (clearDist < this.curDist) {
+      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 28));
+      // hard cap so camera never penetrates a wall even for a single frame
+      if (tHit < 1) this.curDist = Math.min(this.curDist, Math.max(0.14, tHit * idealDist - wallPad * 0.85));
+    } else {
+      this.curDist += (clearDist - this.curDist) * (1 - Math.exp(-dt * 5.2));
+    }
+    const pos = look.clone().addScaledVector(back, this.curDist);
+    // sphere-radius wall resolve so grazing building corners or pushing against walls NEVER clips the near plane
+    this.w.grid.resolve(pos, wallPad, pos.y - 0.18, 0.36);
+    pos.y = Math.max(pos.y, this.w.heightAt(pos.x, pos.z) + 0.32);
+    if (this.bounds) {
+      const b = this.bounds;
+      pos.x = Math.max(b.x0, Math.min(b.x1, pos.x));
+      pos.z = Math.max(b.z0, Math.min(b.z1, pos.z));
+      pos.y = Math.min(pos.y, b.y1);
+    }
+    if (!this.cur) {
+      this.cur = pos.clone(); this._co = null;
+    } else if (this.car) {
+      // at the wheel: ease the camera's offset from the look point, not its place in the world. A world-space ease trails
+      // a metre or more behind at speed, so every lamp post or parked car crossing the sight line snapped it forward by
+      // that much: the steady little stutter while driving. The offset only lags the turning, so a snap is tiny
+      _cOff.copy(pos).sub(look);
+      if (!this._co) this._co = _cOff.clone();
+      const cut = tHit < 1 || this.w.grid.ray(look, _cEnd.copy(look).add(this._co)) < 0.99;
+      if (cut) this._co.copy(_cOff); else this._co.lerp(_cOff, 1 - Math.exp(-dt * 22));
+      this.cur.copy(look).add(this._co);
+    } else {
+      this._co = null;
+      // If wall-blocked or if lerping from old position would cut through a wall corner, snap cleanly to safe `pos`
+      const cutWall = tHit < 1 || this.w.grid.ray(look, this.cur) < 0.99 || this.w.grid.ray(this.cur, pos) < 0.99;
+      if (cutWall) this.cur.copy(pos);
+      else this.cur.lerp(pos, 1 - Math.exp(-dt * 22));
+    }
+    // final post-lerp guarantee: camera can NEVER sit inside an exterior building
+    this.w.grid.resolve(this.cur, wallPad, this.cur.y - 0.18, 0.36);
+    if (this.bounds) {
+      const b = this.bounds;
+      this.cur.x = Math.max(b.x0, Math.min(b.x1, this.cur.x));
+      this.cur.z = Math.max(b.z0, Math.min(b.z1, this.cur.z));
+      this.cur.y = Math.min(this.cur.y, b.y1);
+    }
+    this.cam.position.copy(this.cur);
+
+    // smooth shake: layered sine noise (no frame-to-frame jitter), on the camera's own right/up, plus a little roll and pitch
+    let shR = 0, shP = 0;
+    if (this.shakeMul > 0 && (this.shake > 0.001 || this.kO.lengthSq() > 1e-6)) {
+      const a = Math.min(1.6, this.shake), amp = a * (0.45 + 0.55 * a) * this.shakeMul, t = this.shT;
+      const n = (f, s) => Math.sin(t * f + s) * 0.55 + Math.sin(t * f * 1.73 + s * 2.1) * 0.3 + Math.sin(t * f * 2.91 + s * 3.7) * 0.15;
+      const fq = 11 + a * 6;   // big shakes rattle faster
+      const fwd = _sv.copy(look).sub(this.cam.position).normalize(), right = _sr.crossVectors(fwd, _su.set(0, 1, 0)).normalize(), upv = _su.crossVectors(right, fwd);
+      this.cam.position.addScaledVector(right, n(fq, 0.3) * amp * 0.11).addScaledVector(upv, n(fq * 1.1, 1.7) * amp * 0.09).addScaledVector(this.kO, this.shakeMul);
+      shR = n(fq * 0.8, 4.1) * amp * 0.022; shP = n(fq * 0.9, 2.6) * amp * 0.012;
+      if (!this.bounds) this.w.grid.resolve(this.cam.position, wallPad * 0.85, this.cam.position.y - 0.18, 0.36);
+    }
+    // never under the water's surface: the sea and pools are only drawn from above
+    if (this.w.waterAt) { const wt = this.w.waterAt(this.cam.position.x, this.cam.position.z); if (wt && this.cam.position.y < wt.y + 0.3) this.cam.position.y = wt.y + 0.3; }
+    this.cam.lookAt(look);
+    if (shP) this.cam.rotateX(shP);
+    if (shR) this.cam.rotateZ(shR);
+
+    // subtle dynamic banking roll on strafe/turns/cornering (zeroed while aiming)
+    const latSpeed = vx * rx + vz * rz;
+    const wantRoll = this.aim > 0.1 || this.shakeMul === 0 ? 0
+      : this.car ? THREE.MathUtils.clamp(((this.car.om || 0) * 0.014 + (this.car.steer || 0) * 0.015) * Math.min(1, Math.abs(this.car.speed || 0) / 12), -0.028, 0.028)
+      : THREE.MathUtils.clamp(-latSpeed * 0.0028 + dYawInput * 0.08, -0.02, 0.02);
+    this.roll += (wantRoll - this.roll) * (1 - Math.exp(-dt * 8));
+    if (Math.abs(this.roll) > 1e-4) this.cam.rotateZ(this.roll);
+
+    // dynamic FOV breathing (sprint, high-speed driving, aiming)
+    const F0 = this.baseFov;
+    const speedFov = this.car ? Math.min(11, Math.abs(this.car.speed) * 0.35) : (player.sprinting ? 5.5 : (player.speed > 1 ? 1.5 : 0));
+    const targetFov = THREE.MathUtils.lerp(F0 + speedFov, F0 - 18, this.aim);
+    this.fov += (targetFov - this.fov) * Math.min(1, dt * (this.aim > 0.05 ? 10 : 4.5));
+    if (Math.abs(this.cam.fov - this.fov) > 0.01) { this.cam.fov = this.fov; this.cam.updateProjectionMatrix(); }
+
+    // subtle dynamic vignette boost (sprint / high-speed / aiming)
+    const wantVig = this.aim * 0.09 + (this.car ? Math.min(0.08, Math.max(0, (Math.abs(this.car.speed) - 16) * 0.003)) : (player.sprinting ? 0.055 : 0));
+    this.dynVig += (wantVig - this.dynVig) * (1 - Math.exp(-dt * 6));
+
+    // toggleable slight motion blur (balanced directional on fast turns + light peripheral radial at high speed)
+    if (this.motionBlur && dt > 0) {
+      const bx = THREE.MathUtils.clamp(-dYawInput * 0.11, -0.0072, 0.0072);
+      const by = THREE.MathUtils.clamp(dPitchInput * 0.09, -0.0058, 0.0058);
+      const mbK = 1 - Math.exp(-dt * 20);
+      this.blurVec.x += (bx - this.blurVec.x) * mbK;
+      this.blurVec.y += (by - this.blurVec.y) * mbK;
+      const fwdSpeed = Math.max(0, vx * fx + vz * fz);
+      const wantRad = this.car ? THREE.MathUtils.clamp((Math.abs(this.car.speed) - 14) * 0.00034, 0, 0.0085)
+        : (player.sprinting && fwdSpeed > 3.2 ? 0.0036 : 0);
+      this.blurRad += (wantRad - this.blurRad) * (1 - Math.exp(-dt * 8));
+    } else {
+      const mbOff = 1 - Math.exp(-dt * 18);
+      this.blurVec.multiplyScalar(1 - mbOff);
+      this.blurRad *= 1 - mbOff;
+    }
+    if (this.blurVec.lengthSq() < 2.5e-7) this.blurVec.set(0, 0);
+    if (this.blurRad < 0.0004) this.blurRad = 0;
+  }
+}

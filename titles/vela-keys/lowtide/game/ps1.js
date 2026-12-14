@@ -1,0 +1,336 @@
+/* Single display pass for tone mapping, weather tint, travel and action effects.
+   Keep the legacy exports for title tools and the optional retro filter. */
+import * as THREE from "three";
+
+export const PS1 = { h: 270, w: 480, grit: "off" };
+export const PS1_UNIFORMS = {
+  uPs1Grid: { value: new THREE.Vector2(220, 124) },
+  uPs1Snap: { value: 0.0 },
+  uPs1Affine: { value: 0.0 }
+};
+
+let aspectNow = 16 / 9;
+
+export function setPs1Grit(mode = "off", aspect = aspectNow) {
+  aspectNow = aspect || aspectNow;
+  PS1.grit = "off";
+  PS1_UNIFORMS.uPs1Snap.value = 0.0;
+  PS1_UNIFORMS.uPs1Affine.value = 0.0;
+}
+
+// call once at boot (and on resize) with viewport aspect
+export function configure(aspect) {
+  aspectNow = aspect || 16 / 9;
+  PS1.w = Math.round(PS1.h * aspectNow / 2) * 2;
+  setPs1Grit("off", aspectNow);
+}
+
+// hand-written vertex shader helper (identity — zero vertex wobble)
+export const snapGLSL = () => "vec4 snap(vec4 c){return c;}";
+
+// flat ground/road/decal helper with optional polygonOffset
+export const flat = (offset = 0) => ({
+  userData: { ps1NoSnap: true },
+  ...(offset ? { polygonOffset: true, polygonOffsetFactor: offset, polygonOffsetUnits: offset } : {})
+});
+
+// no-op: vertex wobble and affine UV distortion removed so roads & 3D window interiors stay rock-solid
+export function applyPS1(mat) {
+  return mat;
+}
+
+// 4x4 ordered dither table used EXCLUSIVELY inside texture canvases (never on the display!)
+const BAYER4 = [
+  0, 8, 2, 10,
+  12, 4, 14, 6,
+  3, 11, 1, 9,
+  15, 7, 13, 5
+];
+
+// bake authentic PS1 15-bit posterization, micro-dither, and subtle weathering directly into a texture canvas
+export function bakePS1Canvas(c, levels = 22, dither = 0.72, grime = 0.14) {
+  if (!c || !c.getContext) return c;
+  const ctx = c.getContext("2d");
+  if (!ctx || !ctx.getImageData) return c;
+  const w = c.width, h = c.height;
+  let img;
+  try { img = ctx.getImageData(0, 0, w, h); } catch (e) { return c; }
+  const d = img.data, invL = 1 / Math.max(4, levels);
+  for (let y = 0; y < h; y++) {
+    const row = (y & 3) * 4;
+    // subtle top/bottom damp grime falloff baked into tile
+    const yNorm = y / Math.max(1, h - 1);
+    const damp = grime > 0 ? 1 - grime * (Math.pow(yNorm, 2.2) * 0.75 + Math.pow(1 - yNorm, 3.0) * 0.35) : 1;
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (d[i + 3] < 8) continue;
+      const b = (BAYER4[row + (x & 3)] / 16 - 0.47) * dither * invL * 255;
+      for (let ch = 0; ch < 3; ch++) {
+        const v = d[i + ch] * damp + b;
+        const q = Math.round(Math.max(0, Math.min(255, v)) / 255 * levels) / levels * 255;
+        d[i + ch] = q;
+      }
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return c;
+}
+
+// clean full-res display blit: ZERO screen gridlines, ZERO Bayer screen lattice.
+// Applies tone-mapping, horror/weather vignette, fast-travel chromatic aberration, and ultra-fine native grain.
+export function makeBlit() {
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      tSrc: { value: null },
+      res: { value: new THREE.Vector2(1280, 720) },
+      uTime: { value: 0 },
+      uGrey: { value: 0 },
+      uRetro: { value: 1 },
+      uFlash: { value: 0 },
+      uAb: { value: 0 },
+      uDesat: { value: 0 },
+      uVig: { value: 0 },
+      uMoodVig: { value: 0.24 },
+      uLowHp: { value: 0 },
+      uBeat: { value: 0 },
+      uBlurVec: { value: new THREE.Vector2(0, 0) },
+      uBlurRad: { value: 0 },
+      uPlayerBot: { value: new THREE.Vector2(0.45, 0.25) },
+      uPlayerTop: { value: new THREE.Vector2(0.45, 0.62) },
+      uPlayerRad: { value: 0 },
+      // fast-travel "switch" lens: optical barrel/pincushion, zoom + vertical streak blur,
+      // tilt-shift at altitude, coastal-steel switch grade, brand-tinted flash, scan tear
+      uTravel: { value: 0 }, uLens: { value: 0 }, uZoom: { value: 0 }, uStreak: { value: 0 },
+      uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
+      uStatic: { value: 0 },
+      uSwitchTint: { value: new THREE.Color(0.22, 0.88, 0.84) },
+      uFastBlit: { value: 0 },
+      uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
+    },
+    vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
+    fragmentShader: `
+      uniform sampler2D tSrc; uniform vec2 res;
+      uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad, uFastBlit;
+      uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
+      uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift, uStatic;
+      uniform vec3 uMoodTint, uSwitchTint;
+      varying vec2 vUv;
+      float grain(vec2 p, float t){
+        vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(t * 7.13));
+        q += dot(q, q.yzx + 33.33);
+        return fract((q.x + q.y) * q.z) - 0.5;
+      }
+      float ign(vec2 p, float t){
+        return fract(52.9829189 * fract(dot(p + fract(t * 17.3) * 113.0, vec2(0.06711056, 0.00583715))));
+      }
+      float h1(float n){ return fract(sin(n * 127.1) * 43758.5453); }
+      // switch optics, single-pass and adaptive: Brown-Conrady radial lens distortion
+      // (pincushion <-> barrel spring) with edge-safe scaling, IGN-dithered zoom/streak/motion/tilt blur,
+      // and radial chromatic prism split — 3 taps when still, 6-9 in glide/hold, 21 on cut impact, 3 maximum on Very Low.
+      vec3 switchLens(vec2 dc){
+        vec2 a = vec2(res.x / max(res.y, 1.0), 1.0);
+        if (uTear > 0.001) {
+          float row = floor(vUv.y * 48.0), fr = floor(uTime * 30.0);
+          float on = step(0.74, h1(row * 1.7 + fr * 3.1));
+          dc.x += (h1(row + fr * 7.3) - 0.5) * uTear * 0.038 * on;
+        }
+        // Normalize at the frame corners. Negative pulses use a reciprocal
+        // curve so even a strong dive never folds the edge back on itself.
+        float r2 = 4.0 * dot(dc * a, dc * a) / dot(a, a);
+        float bend = r2 * (0.8 + 0.2 * r2);
+        float pull = max(uLens, 0.0);
+        float push = max(-uLens, 0.0);
+        vec2 q0 = dc * (1.0 + pull * bend) / ((1.0 + pull) * (1.0 + push * bend));
+        float ca = uAb * 0.015 + abs(uLens) * 0.016 + uZoom * 0.012 + 0.0022 * uGrade;
+        float tb = uTilt * 0.0068 * smoothstep(0.08, 0.46, abs(dc.y) + 0.22 * abs(dc.x));
+        float mbMag = length(uBlurVec);
+        tb *= 1.0 - clamp(mbMag * 26.0, 0.0, 0.85);
+        float blurMag = uZoom * 0.16 + abs(uStreak) * 0.06 + mbMag + tb;
+
+        // Fast path: crisp settled frame (only 3 taps instead of 36)
+        if (blurMag < 0.0018) {
+          vec2 uG = clamp(0.5 + q0, 0.001, 0.999);
+          if (ca < 0.0005) return texture2D(tSrc, uG).rgb;
+          vec2 uR = clamp(0.5 + q0 * (1.0 + ca), 0.001, 0.999);
+          vec2 uB = clamp(0.5 + q0 * (1.0 - ca), 0.001, 0.999);
+          return vec3(texture2D(tSrc, uR).r, texture2D(tSrc, uG).g, texture2D(tSrc, uB).b);
+        }
+
+        // One RGB fetch per sample on budget devices. Keep the center sharp
+        // and bias the outer samples toward red and blue at opposite ends.
+        if (uFastBlit > 0.5) {
+          vec2 span = q0 * (uZoom * .16 + ca) - vec2(0., uStreak * .06) - uBlurVec;
+          vec2 mid = .5 + q0 * (1. - uZoom * .08);
+          vec3 left = texture2D(tSrc, clamp(mid - span * .5, .001, .999)).rgb;
+          vec3 right = texture2D(tSrc, clamp(mid + span * .5, .001, .999)).rgb;
+          return texture2D(tSrc, clamp(mid, .001, .999)).rgb * .5
+               + left * vec3(.12,.25,.38) + right * vec3(.38,.25,.12);
+        }
+        float j = ign(gl_FragCoord.xy, uTime);
+        // Active cut punch: radial zoom + vertical streak + true per-channel chromatic dispersion
+        if (uZoom + abs(uStreak) > 0.035 || uAb > 0.18) {
+          const int N = 7;
+          float invN = 1.0 / float(N);
+          vec3 acc = vec3(0.0); float wsum = 0.0;
+          for (int i = 0; i < 7; i++) {
+            if (i >= N) break;
+            float f = (float(i) + 0.2 + 0.6 * j) * invN;
+            float t = f - 0.5;
+            float w = 1.0 - 0.9 * abs(t);
+            float ang = float(i) * 2.39996 + j * 3.14159;
+            vec2 q = q0 * (1.0 - uZoom * 0.16 * f) + vec2(0.0, uStreak * 0.065 * f) + uBlurVec * t;
+            q += vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
+            acc.r += texture2D(tSrc, clamp(0.5 + q * (1.0 + ca), 0.001, 0.999)).r * w;
+            acc.g += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).g * w;
+            acc.b += texture2D(tSrc, clamp(0.5 + q * (1.0 - ca), 0.001, 0.999)).b * w;
+            wsum += w;
+          }
+          return acc / wsum;
+        }
+
+        // Steady aerial glide / tilt-shift hold: 4-7 smooth RGB taps + 2 edge CA taps (4x-6x faster)
+        const int M = 7;
+        float invM = 1.0 / float(M);
+        vec3 acc = vec3(0.0); float wsum = 0.0;
+        for (int i = 0; i < 7; i++) {
+          if (i >= M) break;
+          float f = (float(i) + 0.275 + 0.45 * j) * invM;
+          float t = f - 0.5;
+          float w = 1.0 - 0.85 * abs(t);
+          float ang = float(i) * 2.39996 + j * 1.5708;
+          vec2 q = q0 + uBlurVec * t + vec2(cos(ang) / a.x, sin(ang)) * sqrt(f + 0.05) * tb;
+          acc += texture2D(tSrc, clamp(0.5 + q, 0.001, 0.999)).rgb * w;
+          wsum += w;
+        }
+        vec3 col = acc / wsum;
+        if (ca > 0.0006) {
+          float cr = texture2D(tSrc, clamp(0.5 + q0 * (1.0 + ca), 0.001, 0.999)).r;
+          float cb = texture2D(tSrc, clamp(0.5 + q0 * (1.0 - ca), 0.001, 0.999)).b;
+          float caMix = clamp(ca * 55.0, 0.0, 0.62) * (1.0 - clamp(mbMag * 22.0, 0.0, 0.65));
+          col.r = mix(col.r, cr, caMix);
+          col.b = mix(col.b, cb, caMix);
+        }
+        return col;
+      }
+      void main(){
+        vec2 dc = vUv - 0.5;
+        vec4 c = vec4(0.0, 0.0, 0.0, 1.0);
+        if (uTravel > 0.5) {
+          c.rgb = switchLens(dc);
+        } else {
+          // low-health heartbeat lens warp (subtle radial breathing pulse)
+          vec2 uv = vUv;
+          if (uLowHp > 0.001) {
+            float warp = uBeat * uLowHp * 0.024;
+            uv = clamp(0.5 + dc * (1.0 - warp * (0.45 + dot(dc, dc) * 2.4)), 0.001, 0.999);
+          }
+          c = texture2D(tSrc, uv);
+          if (dot(uBlurVec, uBlurVec) + uBlurRad * uBlurRad > 2.5e-7) {
+            vec2 mb = uBlurVec + dc * uBlurRad;
+            if (dot(mb, mb) > 2.5e-7) {
+              // Exact live projected player capsule: 0.0 blur on the player model!
+              float pMask = 1.0;
+              if (uPlayerRad > 0.001) {
+                vec2 asp = vec2(res.x / max(res.y, 1.0), 1.0);
+                vec2 pa = (vUv - uPlayerBot) * asp, ba = (uPlayerTop - uPlayerBot) * asp;
+                float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
+                float d = length(pa - ba * h);
+                pMask = smoothstep(uPlayerRad, uPlayerRad * 2.15, d);
+              }
+              mb *= pMask;
+              if (dot(mb, mb) > 2.5e-7) {
+                vec3 acc = c.rgb * 0.34;
+                acc += texture2D(tSrc, clamp(uv + mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+                acc += texture2D(tSrc, clamp(uv - mb * 0.5, 0.001, 0.999)).rgb * 0.21;
+                acc += texture2D(tSrc, clamp(uv + mb, 0.001, 0.999)).rgb * 0.12;
+                acc += texture2D(tSrc, clamp(uv - mb, 0.001, 0.999)).rgb * 0.12;
+                c.rgb = acc;
+              }
+            }
+          }
+          if (uAb > 0.001) {
+            vec2 o = dc * uAb * 0.018;
+            c.r = texture2D(tSrc, clamp(uv + o, 0.001, 0.999)).r;
+            c.b = texture2D(tSrc, clamp(uv - o, 0.001, 0.999)).b;
+          }
+        }
+        float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
+        // subtle atmospheric tint & desaturation (no screen gridlines)
+        c.rgb = mix(c.rgb, c.rgb * uMoodTint, 0.35);
+        c.rgb = mix(c.rgb, vec3(l) * vec3(1.0, 0.97, 0.93) * 0.8, uGrey);
+        c.rgb = mix(c.rgb, vec3(l) * vec3(0.92, 0.97, 1.04), uDesat);
+        float vig = max(uVig, uMoodVig);
+        c.rgb *= 1.0 - vig * smoothstep(0.22, 0.92, dot(dc, dc) * 2.15);
+        // low-health pulsing crimson edge vignette
+        if (uLowHp > 0.001) {
+          float rv = smoothstep(0.18, 0.92, dot(dc, dc) * 2.25) * uLowHp * (0.44 + 0.36 * uBeat);
+          c.rgb = mix(c.rgb, vec3(0.42, 0.015, 0.015), clamp(rv, 0.0, 0.82));
+        }
+        if (uTravel > 0.5) {
+          // satellite grade, Offshore coastal-steel edition: deep navy-teal shadows, crisp highlights
+          float gl = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          vec3 shTint = mix(vec3(0.87, 0.96, 1.05), uSwitchTint * 0.45 + vec3(0.65), 0.25);
+          vec3 hiTint = vec3(1.03, 1.01, 0.97);
+          vec3 gr = mix(shTint, hiTint, smoothstep(0.14, 0.72, gl));
+          vec3 cg = clamp(mix(vec3(gl), c.rgb, 0.72) * 1.15 - 0.022, 0.0, 8.0) * gr;
+          c.rgb = mix(c.rgb, cg, uGrade);
+          // night from altitude: open the exposure up and lift the floor so the island grid reads
+          float lm = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
+          c.rgb = c.rgb * (1.0 + uLift * mix(1.25, 0.05, smoothstep(0.04, 0.4, lm))) + vec3(0.007, 0.012, 0.019) * uLift;
+          // cut exposure bloom + unmistakable Offshore-tinted flash wash
+          float rFall = 1.0 - smoothstep(0.0, 0.95, dot(dc, dc) * 2.1);
+          c.rgb *= 1.0 + uExpo * 1.85;
+          c.rgb += mix(vec3(0.92, 0.97, 1.0), uSwitchTint, 0.62) * uExpo * (0.15 + 0.24 * rFall);
+          // crisp 120ms satellite switch scan-shimmer & static pulse on cut frames only
+          if (uStatic > 0.001) {
+            float scan = 0.5 + 0.5 * sin(gl_FragCoord.y * 1.45 + uTime * 95.0);
+            float n = grain(gl_FragCoord.xy * 0.45, uTime * 3.0);
+            c.rgb *= 1.0 - uStatic * 0.20 * scan;
+            c.rgb += mix(vec3(0.85, 0.96, 1.0), uSwitchTint, 0.55) * (n * uStatic * 0.34);
+          }
+        }
+        vec3 flashCol = uTravel > 0.5 ? mix(vec3(0.94, 0.99, 1.0), uSwitchTint, 0.46) * 1.25 : vec3(1.0, 0.97, 0.93) * 1.15;
+        c.rgb = mix(c.rgb, flashCol, clamp(uFlash * 0.72, 0.0, 0.68));
+        gl_FragColor = vec4(c.rgb, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+        // ultra-fine native-pixel analog film grain (completely grid-free)
+        if (uRetro > 0.5 && uFastBlit < 0.5) gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime) * 0.02;
+      }`,
+    depthTest: false, depthWrite: false
+  });
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat));
+  return { mat, scene, cam };
+}
+
+// crunch every texture in the scene to crisp nearest-neighbour (including human skin mapA/mapB/mapC and aoMap)
+// and wire live PS1 vertex jitter + affine UV swim onto scene materials
+export function crunch(root, nearest = true, pavingSamples = 4) {
+  const seen = new Set();
+  const touchTex = (t) => {
+    if (!t || seen.has(t) || t.isVideoTexture || t.userData?.smoothTerrain) return;
+    seen.add(t);
+    t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
+    t.minFilter = !t.generateMipmaps ? t.magFilter : nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
+    t.anisotropy = nearest ? 1 : (t.userData.paving ? pavingSamples : 1);
+    t.needsUpdate = true;
+  };
+  root.traverse((o) => {
+    const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
+    for (const m of ms) {
+      if (!m) continue;
+      for (const k of ["map", "emissiveMap", "normalMap", "roughnessMap", "alphaMap", "aoMap"]) touchTex(m[k]);
+      // human.js skin textures live on userData.u.mapA/mapB/mapC
+      const u = m.userData && m.userData.u;
+      if (u) {
+        if (u.mapA) touchTex(u.mapA.value);
+        if (u.mapB) touchTex(u.mapB.value);
+        if (u.mapC) touchTex(u.mapC.value);
+      }
+      if (nearest && !m.userData.ps1Applied) {
+        applyPS1(m, { snap: !(m.userData && m.userData.ps1NoSnap), affine: !!m.map && !o.isSkinnedMesh });
+      }
+    }
+  });
+}

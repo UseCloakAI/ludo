@@ -1,0 +1,535 @@
+<!DOCTYPE html>
+<html lang="en" data-input="ps">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>The Vela Keys</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1180 1180'%3E%3CclipPath id='a'%3E%3Crect width='1180' height='758'/%3E%3C/clipPath%3E%3CclipPath id='b'%3E%3Crect y='792' width='1180' height='1180'/%3E%3C/clipPath%3E%3Crect width='1180' height='1180' rx='240' fill='%230B1E2D'/%3E%3Cg fill='%23FFD36E' clip-path='url(%23a)'%3E%3Cg transform='translate(246.5 925)'%3E%3Cpath d='M-24 0V-10Q-5 -12 14.5 -28.5Q34 -45 51 -70Q68 -95 77 -119L341 -765H350L610 -119Q654 -10 708 -10H711V0H391V-10H395Q440 -10 455.5 -37.5Q471 -65 451 -114L391 -263L272 -560L150 -263L94 -124Q76 -81 98.5 -46.5Q121 -12 171 -10V0Z'/%3E%3C/g%3E%3C/g%3E%3Cg fill='%23FFD36E' clip-path='url(%23b)'%3E%3Cg transform='translate(246.5 925)'%3E%3Cpath d='M-24 0V-10Q-5 -12 14.5 -28.5Q34 -45 51 -70Q68 -95 77 -119L341 -765H350L610 -119Q654 -10 708 -10H711V0H391V-10H395Q440 -10 455.5 -37.5Q471 -65 451 -114L391 -263L272 -560L150 -263L94 -124Q76 -81 98.5 -46.5Q121 -12 171 -10V0Z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E">
+  <link rel="stylesheet" href="vus-vela.css">
+</head>
+<body class="state-intro">
+  <!-- Preloaded decoded image pool (zero sandbox refetch or swap flicker) -->
+  <div class="img-pool" aria-hidden="true">
+    <img src="assets/img/art.jpg" alt="">
+    <img src="assets/img/tideline.jpg" alt="">
+    <img src="assets/img/marina.jpg" alt="">
+    <img src="assets/img/downtown.jpg" alt="">
+    <img src="assets/img/port.jpg" alt="">
+    <img src="assets/img/midtown.jpg" alt="">
+  </div>
+
+  <!-- ================================================================
+       SHARED LIVE WORLD LAYER (WebGL Twilight Ocean + Real Vela Keys Stills)
+       ================================================================ -->
+  <div id="world-stage" aria-hidden="true">
+    <div id="world-css-fallback"></div>
+    <canvas id="ocean-gl"></canvas>
+    <img id="world-photo" src="assets/img/art.jpg" alt="">
+    <div id="world-scrim"></div>
+    <div id="world-grain"></div>
+    <div class="letterbox lb-top"></div>
+    <div class="letterbox lb-bot"></div>
+  </div>
+
+  <!-- ================================================================
+       SCREEN 0: COLD OPEN INTRO & WATERLINE TITLE DROP
+       ================================================================ -->
+  <section id="screen-intro" class="screen active" aria-label="Intro and Title">
+    <!-- Beat 1: Official Cloak Studios Cold Open (CL(O)AK blinking orb) -->
+    <div id="intro-studio" class="intro-beat">
+      <div class="studio-lockup">
+        <div class="studio-beam"></div>
+        <div class="cloak-wm" aria-label="Cloak Studios">
+          <span class="cloak-side">CL</span>
+          <span class="cloak-orb" aria-hidden="true">
+            <svg viewBox="0 0 40 40">
+              <path d="M20 3.5 C30 3 37 10.5 36.6 20.4 C36.2 30.4 29.4 36.8 19.6 36.5 C10 36.2 3.2 29.6 3.5 19.8 C3.8 10.6 10.6 4 20 3.5 Z" fill="#E5603E" stroke="#EDE8DF" stroke-width="3.6" stroke-linejoin="round"/>
+              <g class="cloak-lids">
+                <ellipse cx="14.2" cy="19" rx="2.5" ry="3.6" fill="#0A0A0A"/>
+                <ellipse cx="25.8" cy="19" rx="2.5" ry="3.6" fill="#0A0A0A"/>
+              </g>
+            </svg>
+          </span>
+          <span class="cloak-side">AK</span>
+        </div>
+        <div class="studio-sub">STUDIOS</div>
+      </div>
+    </div>
+
+    <!-- Beat 2: Official Sculptural Waterline-Cut THE VELA KEYS Wordmark -->
+    <div id="intro-title" class="intro-beat">
+      <div class="title-anchor">
+        <div class="vk-wordmark-wrap" role="img" aria-label="The Vela Keys">
+          <span class="vk-the">THE</span>
+          <svg class="title-wordmark" viewBox="-67 -820 5435 870" aria-hidden="true">
+            <defs>
+              <clipPath id="vk-sky">
+                <rect x="-67" y="-820" width="5435" height="529"/>
+              </clipPath>
+              <clipPath id="vk-sea">
+                <rect x="-67" y="-277" width="5435" height="364"/>
+              </clipPath>
+            </defs>
+            <rect class="wm-horizon-bar" x="-57" y="-287" width="5415" height="7"/>
+            <path clip-path="url(#vk-sky)" fill="#FFF5EA" d="M333 15 73 -631Q30 -740 -24 -740H-27V-750H293V-740H289Q243 -740 228.0 -712.5Q213 -685 233 -636L411 -186L594 -636Q612 -681 589.5 -709.5Q567 -738 513 -740V-750H708V-740Q689 -739 669.5 -722.0Q650 -705 633.5 -680.5Q617 -656 607 -631L343 15Z M695 0 696 -10H697Q733 -10 755.0 -29.0Q777 -48 777 -84V-660Q777 -696 755.0 -718.0Q733 -740 697 -740L696 -750H1232L1262 -549H1252Q1222 -737 1015 -737H931V-448H1021Q1071 -448 1101.0 -478.5Q1131 -509 1131 -559H1141V-313H1131Q1130 -367 1097.0 -401.0Q1064 -435 1010 -435H931V-84Q931 -13 1001 -13H1043Q1140 -13 1197.0 -63.0Q1254 -113 1270 -220H1280L1250 0Z M1307 0V-10H1308Q1344 -10 1366.0 -29.0Q1388 -48 1388 -84V-660Q1388 -696 1366.0 -718.0Q1344 -740 1308 -740H1307V-750H1626V-740H1622Q1586 -740 1564.0 -718.0Q1542 -696 1542 -660V-80Q1542 -48 1557.5 -30.5Q1573 -13 1612 -13H1633Q1722 -13 1783.0 -68.0Q1844 -123 1860 -223H1870L1840 0Z M1848 0V-10Q1867 -12 1886.5 -28.5Q1906 -45 1923.0 -70.0Q1940 -95 1949 -119L2213 -765H2222L2482 -119Q2526 -10 2580 -10H2583V0H2263V-10H2267Q2312 -10 2327.5 -37.5Q2343 -65 2323 -114L2263 -263L2144 -560L2022 -263L1966 -124Q1948 -81 1970.5 -46.5Q1993 -12 2043 -10V0Z M2855 0V-10H2859Q2895 -10 2917.0 -32.0Q2939 -54 2939 -90V-660Q2939 -696 2917.0 -718.0Q2895 -740 2859 -740H2855V-750H3162V-740H3158Q3122 -740 3100.0 -718.0Q3078 -696 3078 -660V-412L3334 -644Q3375 -681 3375.0 -710.5Q3375 -740 3329 -740H3328V-750H3540V-740Q3520 -739 3492.5 -731.0Q3465 -723 3438.0 -710.5Q3411 -698 3392 -681L3180 -486L3535 -60Q3553 -38 3574.0 -24.0Q3595 -10 3615 -10V0H3319V-10Q3361 -10 3371.5 -26.5Q3382 -43 3360 -69L3078 -407V-90Q3078 -54 3100.0 -32.0Q3122 -10 3158 -10H3162V0Z M3594 0 3595 -10H3596Q3632 -10 3654.0 -29.0Q3676 -48 3676 -84V-660Q3676 -696 3654.0 -718.0Q3632 -740 3596 -740L3595 -750H4131L4161 -549H4151Q4121 -737 3914 -737H3830V-448H3920Q3970 -448 4000.0 -478.5Q4030 -509 4030 -559H4040V-313H4030Q4029 -367 3996.0 -401.0Q3963 -435 3909 -435H3830V-84Q3830 -13 3900 -13H3942Q4039 -13 4096.0 -63.0Q4153 -113 4169 -220H4179L4149 0Z M4353 0 4354 -10H4356Q4392 -10 4414.0 -32.0Q4436 -54 4436 -90V-430L4226 -702Q4213 -719 4195.5 -729.5Q4178 -740 4152 -740H4151V-750H4490V-740Q4435 -740 4422.5 -708.5Q4410 -677 4441 -634L4571 -458L4692 -621Q4730 -673 4721.0 -706.5Q4712 -740 4652 -740V-750H4842V-740Q4808 -738 4781.5 -710.0Q4755 -682 4721 -637L4581 -448V-90Q4581 -55 4603.0 -32.5Q4625 -10 4659 -10H4661L4662 0Z M5066 14Q5040 14 5023.5 12.0Q5007 10 4991.0 7.0Q4975 4 4952.0 2.0Q4929 0 4889 0L4854 -260H4866Q4881 -137 4934.5 -70.5Q4988 -4 5072 -4Q5134 -4 5173.0 -39.0Q5212 -74 5212 -130Q5212 -154 5203.5 -176.0Q5195 -198 5175 -223Q5155 -248 5122.0 -277.5Q5089 -307 5040 -344L4999 -375Q4924 -432 4895.0 -477.0Q4866 -522 4866 -575Q4866 -663 4930.5 -713.5Q4995 -764 5101 -764Q5127 -764 5143.5 -762.0Q5160 -760 5175.5 -757.0Q5191 -754 5212.0 -752.0Q5233 -750 5266 -750L5276 -548H5266Q5252 -641 5206.0 -695.0Q5160 -749 5095 -749Q5049 -749 5021.5 -722.0Q4994 -695 4994 -650Q4994 -611 5019.5 -575.5Q5045 -540 5108 -493L5151 -461Q5217 -413 5255.5 -372.5Q5294 -332 5311.0 -294.0Q5328 -256 5328 -213Q5328 -147 5295.0 -96.0Q5262 -45 5203.5 -16.5Q5145 12 5066 14Z"/>
+            <path clip-path="url(#vk-sea)" fill="#FFD36E" opacity="0.88" d="M333 15 73 -631Q30 -740 -24 -740H-27V-750H293V-740H289Q243 -740 228.0 -712.5Q213 -685 233 -636L411 -186L594 -636Q612 -681 589.5 -709.5Q567 -738 513 -740V-750H708V-740Q689 -739 669.5 -722.0Q650 -705 633.5 -680.5Q617 -656 607 -631L343 15Z M695 0 696 -10H697Q733 -10 755.0 -29.0Q777 -48 777 -84V-660Q777 -696 755.0 -718.0Q733 -740 697 -740L696 -750H1232L1262 -549H1252Q1222 -737 1015 -737H931V-448H1021Q1071 -448 1101.0 -478.5Q1131 -509 1131 -559H1141V-313H1131Q1130 -367 1097.0 -401.0Q1064 -435 1010 -435H931V-84Q931 -13 1001 -13H1043Q1140 -13 1197.0 -63.0Q1254 -113 1270 -220H1280L1250 0Z M1307 0V-10H1308Q1344 -10 1366.0 -29.0Q1388 -48 1388 -84V-660Q1388 -696 1366.0 -718.0Q1344 -740 1308 -740H1307V-750H1626V-740H1622Q1586 -740 1564.0 -718.0Q1542 -696 1542 -660V-80Q1542 -48 1557.5 -30.5Q1573 -13 1612 -13H1633Q1722 -13 1783.0 -68.0Q1844 -123 1860 -223H1870L1840 0Z M1848 0V-10Q1867 -12 1886.5 -28.5Q1906 -45 1923.0 -70.0Q1940 -95 1949 -119L2213 -765H2222L2482 -119Q2526 -10 2580 -10H2583V0H2263V-10H2267Q2312 -10 2327.5 -37.5Q2343 -65 2323 -114L2263 -263L2144 -560L2022 -263L1966 -124Q1948 -81 1970.5 -46.5Q1993 -12 2043 -10V0Z M2855 0V-10H2859Q2895 -10 2917.0 -32.0Q2939 -54 2939 -90V-660Q2939 -696 2917.0 -718.0Q2895 -740 2859 -740H2855V-750H3162V-740H3158Q3122 -740 3100.0 -718.0Q3078 -696 3078 -660V-412L3334 -644Q3375 -681 3375.0 -710.5Q3375 -740 3329 -740H3328V-750H3540V-740Q3520 -739 3492.5 -731.0Q3465 -723 3438.0 -710.5Q3411 -698 3392 -681L3180 -486L3535 -60Q3553 -38 3574.0 -24.0Q3595 -10 3615 -10V0H3319V-10Q3361 -10 3371.5 -26.5Q3382 -43 3360 -69L3078 -407V-90Q3078 -54 3100.0 -32.0Q3122 -10 3158 -10H3162V0Z M3594 0 3595 -10H3596Q3632 -10 3654.0 -29.0Q3676 -48 3676 -84V-660Q3676 -696 3654.0 -718.0Q3632 -740 3596 -740L3595 -750H4131L4161 -549H4151Q4121 -737 3914 -737H3830V-448H3920Q3970 -448 4000.0 -478.5Q4030 -509 4030 -559H4040V-313H4030Q4029 -367 3996.0 -401.0Q3963 -435 3909 -435H3830V-84Q3830 -13 3900 -13H3942Q4039 -13 4096.0 -63.0Q4153 -113 4169 -220H4179L4149 0Z M4353 0 4354 -10H4356Q4392 -10 4414.0 -32.0Q4436 -54 4436 -90V-430L4226 -702Q4213 -719 4195.5 -729.5Q4178 -740 4152 -740H4151V-750H4490V-740Q4435 -740 4422.5 -708.5Q4410 -677 4441 -634L4571 -458L4692 -621Q4730 -673 4721.0 -706.5Q4712 -740 4652 -740V-750H4842V-740Q4808 -738 4781.5 -710.0Q4755 -682 4721 -637L4581 -448V-90Q4581 -55 4603.0 -32.5Q4625 -10 4659 -10H4661L4662 0Z M5066 14Q5040 14 5023.5 12.0Q5007 10 4991.0 7.0Q4975 4 4952.0 2.0Q4929 0 4889 0L4854 -260H4866Q4881 -137 4934.5 -70.5Q4988 -4 5072 -4Q5134 -4 5173.0 -39.0Q5212 -74 5212 -130Q5212 -154 5203.5 -176.0Q5195 -198 5175 -223Q5155 -248 5122.0 -277.5Q5089 -307 5040 -344L4999 -375Q4924 -432 4895.0 -477.0Q4866 -522 4866 -575Q4866 -663 4930.5 -713.5Q4995 -764 5101 -764Q5127 -764 5143.5 -762.0Q5160 -760 5175.5 -757.0Q5191 -754 5212.0 -752.0Q5233 -750 5266 -750L5276 -548H5266Q5252 -641 5206.0 -695.0Q5160 -749 5095 -749Q5049 -749 5021.5 -722.0Q4994 -695 4994 -650Q4994 -611 5019.5 -575.5Q5045 -540 5108 -493L5151 -461Q5217 -413 5255.5 -372.5Q5294 -332 5311.0 -294.0Q5328 -256 5328 -213Q5328 -147 5295.0 -96.0Q5262 -45 5203.5 -16.5Q5145 12 5066 14Z"/>
+          </svg>
+        </div>
+        <div class="title-tagline">DON&rsquo;T WAIT UP.</div>
+      </div>
+
+      <div id="title-prompt" class="title-prompt">
+        <button id="btn-enter-game" class="prompt-btn" type="button">
+          <span>PRESS</span>
+          <span class="g-pill" data-glyph="ok">✕</span>
+          <span>TO CONTINUE</span>
+        </button>
+      </div>
+
+      <div class="title-corner-actions">
+        <button id="btn-replay-intro" class="bare-action" type="button">
+          <span>REPLAY INTRO</span>
+          <span class="g-circle" data-glyph="reset">△</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SCREEN 1: GTA 6 UNCLUTTERED HOME / PAUSE SIDEBAR (VELA KEYS EDITION)
+       ================================================================ -->
+  <section id="screen-home" class="screen" aria-label="Home Menu">
+    <aside class="home-sidebar" aria-label="Primary Navigation">
+      <!-- Official Vela Keys Waterline-Cut Sail-A Crest (slender hollow Sunset Gold outline) -->
+      <div class="home-crest" aria-label="The Vela Keys">
+        <svg viewBox="170 110 840 860" class="vk-monogram" aria-hidden="true">
+          <defs>
+            <clipPath id="crest-above"><rect x="0" y="0" width="1180" height="752"/></clipPath>
+            <clipPath id="crest-below"><rect x="0" y="794" width="1180" height="400"/></clipPath>
+          </defs>
+          <g fill="none" stroke="#FFD36E" stroke-width="20" stroke-linejoin="miter" clip-path="url(#crest-above)">
+            <g transform="translate(246.5 925.0)">
+              <path d="M-24 0V-10Q-5 -12 14.5 -28.5Q34 -45 51.0 -70.0Q68 -95 77 -119L341 -765H350L610 -119Q654 -10 708 -10H711V0H391V-10H395Q440 -10 455.5 -37.5Q471 -65 451 -114L391 -263L272 -560L150 -263L94 -124Q76 -81 98.5 -46.5Q121 -12 171 -10V0Z"/>
+            </g>
+          </g>
+          <g fill="none" stroke="#FFD36E" stroke-width="20" stroke-linejoin="miter" opacity="0.82" clip-path="url(#crest-below)">
+            <g transform="translate(246.5 925.0)">
+              <path d="M-24 0V-10Q-5 -12 14.5 -28.5Q34 -45 51.0 -70.0Q68 -95 77 -119L341 -765H350L610 -119Q654 -10 708 -10H711V0H391V-10H395Q440 -10 455.5 -37.5Q471 -65 451 -114L391 -263L272 -560L150 -263L94 -124Q76 -81 98.5 -46.5Q121 -12 171 -10V0Z"/>
+            </g>
+          </g>
+        </svg>
+      </div>
+
+      <!-- Main 6-row clean navigation stack -->
+      <nav id="home-main-nav" class="home-nav" role="menu">
+        <button class="home-row is-active" type="button" data-action="map" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5L9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v13.5M15 6.5V20" stroke="currentColor" stroke-width="1.6"/></svg>
+          <span>Map</span>
+        </button>
+
+        <button class="home-row" type="button" data-action="story" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span>Story Mode</span>
+        </button>
+
+        <button class="home-row" type="button" data-action="game" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6V4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v5h6V4M9 15h6" stroke="currentColor" stroke-width="1.6"/></svg>
+          <span>Game</span>
+        </button>
+
+        <button class="home-row" type="button" data-action="photo" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4V8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="13.5" r="3.2" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
+          <span>Photo Studio</span>
+        </button>
+
+        <button class="home-row" type="button" data-action="settings" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4v16M12 4v16M18 4v16" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="6" cy="9" r="2.2" fill="currentColor"/><circle cx="12" cy="15" r="2.2" fill="currentColor"/><circle cx="18" cy="10" r="2.2" fill="currentColor"/></svg>
+          <span>Settings</span>
+        </button>
+
+        <button class="home-row" type="button" data-action="help" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M9.6 9.4a2.5 2.5 0 0 1 4.7 1.1c0 1.7-2.3 2-2.3 3.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1" fill="currentColor"/></svg>
+          <span>Help</span>
+        </button>
+      </nav>
+
+      <!-- Nested clean Game sub-menu (replaces main list cleanly inside the same sidebar) -->
+      <nav id="home-game-nav" class="home-nav is-hidden" role="menu" aria-label="Game Options">
+        <div class="sidebar-subhead">GAME</div>
+        <button class="home-row is-active" type="button" data-game-action="resume" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><polygon points="6,4 20,12 6,20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+          <span>Resume Story</span>
+        </button>
+        <button class="home-row" type="button" data-game-action="replay-intro" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 1 2.3 5.6M4 12V7m0 5h5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Replay Cold Open</span>
+        </button>
+        <button class="home-row" type="button" data-game-action="title" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h5v16h-5M10 17l-5-5 5-5M5 12h11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Return to Title</span>
+        </button>
+        <button class="home-row" type="button" data-game-action="back" role="menuitem">
+          <svg class="row-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span>Back</span>
+        </button>
+      </nav>
+    </aside>
+
+    <!-- Subtle top-right hardware toggles (zero boxes/clutter) -->
+    <div class="quiet-util-bar" aria-label="Input and Audio Controls">
+      <button class="util-link" id="btn-cycle-input" type="button" title="Switch Button Glyphs">PS5</button>
+      <span class="util-sep">·</span>
+      <button class="util-link" id="btn-toggle-lowui" type="button" title="Toggle Chromebook Lite Mode">FULL</button>
+      <span class="util-sep">·</span>
+      <button class="util-link" id="btn-toggle-mute" type="button" title="Mute Audio">AUDIO ON</button>
+    </div>
+
+    <!-- Bare bottom-right legend over the open blurred world -->
+    <div class="bare-legend home-legend" aria-hidden="true">
+      <span class="leg-item"><span>SELECT</span><span class="g-circle" data-glyph="ok">✕</span></span>
+      <span class="leg-item"><span>HUD PREVIEW</span><span class="g-circle" data-glyph="reset">△</span></span>
+      <span class="leg-item"><span>BACK</span><span class="g-circle" data-glyph="back">○</span></span>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SCREEN 2: FULL-BLEED INTERACTIVE VELA KEYS MAP
+       ================================================================ -->
+  <section id="screen-map" class="screen" aria-label="Vela Keys Map">
+    <!-- Full-viewport interactive cartography canvas -->
+    <div id="map-viewport">
+      <canvas id="map-canvas"></canvas>
+
+      <!-- Floating Sharp 0px POI Tooltip Card (anchored beside selected marker) -->
+      <div id="map-poi-card" class="map-poi-card" aria-live="polite">
+        <div id="poi-card-title" class="poi-card-title">RUELAS BAIT &amp; ICE</div>
+        <div id="poi-card-desc" class="poi-card-desc">End-of-pier bait shack and ice locker at the southern tip of Tideline Pier.</div>
+        <div class="poi-card-foot">
+          <span id="poi-card-cat">DOCKS</span>
+          <span id="poi-card-sub">BAIT &amp; TACKLE</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Top Slim Translucent Map Navigation Bar -->
+    <header class="map-topbar">
+      <div class="map-clock" id="map-clock">7:12 pm</div>
+      <nav class="map-tabs" aria-label="Map Sections">
+        <span class="g-pill" data-glyph="prev">L1</span>
+        <button class="map-tab" type="button" data-map-tab="character">HOLLIS VANE</button>
+        <button class="map-tab is-active" type="button" data-map-tab="map">MAP</button>
+        <button class="map-tab" type="button" data-map-tab="brief">BRIEF</button>
+        <button class="map-tab" type="button" data-map-tab="progress">PROGRESS</button>
+        <span class="g-pill" data-glyph="next">R1</span>
+      </nav>
+      <div class="map-topbar-spacer"></div>
+    </header>
+
+    <!-- Floating Cash & Green Wallet beneath Top-Right (exact GTA 6 placement) -->
+    <div class="map-cash" aria-label="Cash on hand">
+      <span class="map-cash-val">$4,820</span>
+      <svg class="map-wallet-ico" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.5" y="5.5" width="19" height="13.5" rx="2.5" fill="#25E658" stroke="#0C1119" stroke-width="2"/>
+        <path d="M5 5.5V4a1.5 1.5 0 0 1 1.5-1.5h11A1.5 1.5 0 0 1 19 4v1.5" fill="none" stroke="#25E658" stroke-width="1.8"/>
+        <rect x="14.5" y="10.2" width="7" height="4.2" rx="1.6" fill="#0C1119"/>
+        <circle cx="17.2" cy="12.3" r="1.1" fill="#25E658"/>
+      </svg>
+    </div>
+
+    <!-- Left 38px Vertical Icon Filter Rail -->
+    <aside class="map-filter-rail" aria-label="Map Filters">
+      <button class="filter-btn" type="button" data-filter="player" title="Player Location">
+        <svg viewBox="0 0 24 24"><polygon points="12,3 20,20 12,16.2 4,20" fill="currentColor"/></svg>
+      </button>
+      <button class="filter-btn is-active" type="button" data-filter="all" title="All Locations">
+        <svg viewBox="0 0 24 24"><path d="M3 6.5L9 4l6 2.5L21 4v13.5L15 20l-6-2.5L3 20V6.5z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v13.5M15 6.5V20" stroke="currentColor" stroke-width="1.8"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="cash" title="Jobs & Cash">
+        <svg viewBox="0 0 24 24"><path d="M12 3v18M16 7.5c0-1.7-1.8-3-4-3s-4 1.3-4 3 1.4 2.5 4 3 4 1.4 4 3.2-1.8 3.3-4 3.3-4-1.3-4-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="docks" title="Docks & Marina">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="5.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 8v12M8 11h8M5.5 14.5c0 3.6 2.9 5.5 6.5 5.5s6.5-1.9 6.5-5.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="safehouse" title="Safehouses">
+        <svg viewBox="0 0 24 24"><path d="M4 11l8-6.5L20 11v8.5h-5.5v-5h-5v5H4V11z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="vehicles" title="Vehicles & Garage">
+        <svg viewBox="0 0 24 24"><path d="M4.5 13.5l2-5.5h11l2 5.5v4.5h-2v-1.8h-11V18h-2v-4.5z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="7.8" cy="13.8" r="1.1" fill="currentColor"/><circle cx="16.2" cy="13.8" r="1.1" fill="currentColor"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="weapons" title="Weapons & Tackle">
+        <svg viewBox="0 0 24 24"><path d="M3 8.5h16.5v3.5h-5.2l-1.3 2.5h-2.5L9.2 18H5.5l1.6-6H3V8.5z" fill="currentColor"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="nightlife" title="Clubs & Dining">
+        <svg viewBox="0 0 24 24"><path d="M5 4h14l-6 7.5V19h3.5v1.5h-9V19H11v-7.5L5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+      <button class="filter-btn" type="button" data-filter="law" title="Law & Medical">
+        <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.5-3 7.8-7 9.5-4-1.7-7-5-7-9.5V6l7-3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>
+      </button>
+    </aside>
+
+    <!-- Sub-tab clean overlays for HOLLIS VANE / BRIEF / PROGRESS -->
+    <div id="map-subview" class="map-subview is-hidden" aria-live="polite"></div>
+
+    <!-- Bottom-Right Bare Vertical Legend (exact GTA 6 stack, zero container) -->
+    <div class="map-legend">
+      <button class="bare-leg-btn" type="button" data-map-act="recenter"><span>RECENTER</span><span class="g-circle" data-glyph="center">L3</span></button>
+      <button class="bare-leg-btn" type="button" data-map-act="toggle2d"><span id="map-view-label">2D VIEW</span><span class="g-circle" data-glyph="view">R3</span></button>
+      <button class="bare-leg-btn" type="button" data-map-act="marker"><span>ADD MARKER</span><span class="g-circle" data-glyph="aux">□</span></button>
+      <button class="bare-leg-btn" type="button" data-map-act="waypoint"><span>SET DESTINATION</span><span class="g-circle" data-glyph="ok">✕</span></button>
+      <button class="bare-leg-btn" type="button" data-map-act="exit"><span>EXIT</span><span class="g-circle" data-glyph="back">○</span></button>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SCREEN 3: SUNSET-PLUM GTA 6 SETTINGS (CONTROL SCHEME + LISTS)
+       ================================================================ -->
+  <section id="screen-settings" class="screen" aria-label="Settings">
+    <!-- Lush Atlantic Night coastal palm silhouettes anchored bottom-right -->
+    <svg class="settings-palms" viewBox="0 0 680 460" aria-hidden="true">
+      <g fill="#07131E">
+        <!-- Main central tall royal palm -->
+        <path d="M358,460 C350,350 338,262 322,152 L334,150 C352,260 366,350 378,460 Z"/>
+        <path d="M326,154 C288,112 232,102 184,128 C218,120 250,124 282,140 C244,132 212,138 188,158 C230,144 274,146 318,166 Z"/>
+        <path d="M326,150 C298,92 254,64 204,64 C244,78 274,102 302,134 C272,106 244,92 214,92 C256,108 288,132 320,158 Z"/>
+        <path d="M330,148 C324,90 342,46 382,22 C356,56 346,94 340,144 C354,98 374,66 404,48 C374,78 354,112 338,154 Z"/>
+        <path d="M334,152 C380,110 438,100 490,124 C446,118 408,126 372,144 C414,134 452,140 482,162 C436,146 388,148 340,164 Z"/>
+        <path d="M334,160 C384,156 436,180 468,224 C428,196 388,180 348,174 C386,186 420,208 442,242 C406,210 370,190 332,174 Z"/>
+        <path d="M322,160 C274,168 228,200 198,248 C236,214 274,192 312,178 C276,196 244,222 224,258 C258,220 292,194 326,174 Z"/>
+        <!-- Right leaning coastal palm -->
+        <path d="M524,460 C532,366 546,288 566,204 L576,207 C560,290 548,368 542,460 Z"/>
+        <path d="M568,206 C526,166 474,160 430,184 C470,176 510,184 548,204 C506,192 468,198 438,218 C480,204 522,204 562,216 Z"/>
+        <path d="M570,202 C552,148 564,104 602,76 C580,114 574,152 574,198 C588,156 608,124 638,104 C608,134 588,166 576,206 Z"/>
+        <path d="M574,206 C608,176 646,174 680,194 C644,190 608,198 576,214 C612,206 646,212 674,232 C638,216 604,214 572,220 Z"/>
+        <path d="M564,212 C522,218 482,248 458,290 C494,258 528,236 562,224 C530,242 500,268 482,302 C512,266 540,242 568,224 Z"/>
+        <!-- Foreground lower left palm -->
+        <path d="M174,460 C182,386 194,328 210,268 L220,271 C206,330 196,388 190,460 Z"/>
+        <path d="M214,270 C172,236 122,232 80,256 C118,248 158,256 196,272 C156,264 118,270 92,290 C132,276 172,274 208,282 Z"/>
+        <path d="M216,266 C204,218 220,178 258,156 C236,188 228,222 224,264 C240,226 260,198 290,182 C260,208 240,236 224,270 Z"/>
+        <path d="M218,272 C258,246 304,248 338,274 C300,264 260,268 222,280 C258,276 292,284 318,306 C284,288 252,282 218,284 Z"/>
+        <path d="M210,276 C168,286 132,316 112,354 C146,324 178,302 210,290 C180,308 152,334 136,368 C164,332 190,308 214,292 Z"/>
+      </g>
+    </svg>
+
+    <header class="settings-header">
+      <h1 class="settings-title">SETTINGS</h1>
+      <div class="settings-tabbar" role="tablist" aria-label="Settings Categories">
+        <span class="g-pill" data-glyph="prev">L1</span>
+        <div class="skew-tabs" id="settings-tabs">
+          <button class="skew-tab is-active" type="button" role="tab" data-stab="controls"><span>CONTROL SCHEME</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="controller"><span>CONTROLLER</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="gameplay"><span>GAMEPLAY</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="display"><span>DISPLAY</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="ui"><span>UI</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="camera"><span>CAMERA</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="audio"><span>AUDIO</span></button>
+          <button class="skew-tab" type="button" role="tab" data-stab="accessibility"><span>ACCESSIBILITY</span></button>
+        </div>
+        <span class="g-pill" data-glyph="next">R1</span>
+      </div>
+    </header>
+
+    <!-- Main Settings Body (switches cleanly between Control Scheme split & Hairline Rows list) -->
+    <div id="settings-body" class="settings-body">
+      <!-- SUB-VIEW A: CONTROL SCHEME SPLIT (IMG_3729.png) -->
+      <div id="settings-controls-view" class="controls-split">
+        <div class="controls-left">
+          <div class="set-sec-head">CONTROL SCHEME</div>
+          <div id="scheme-picker" class="set-row is-active" tabindex="0">
+            <span class="set-label" id="scheme-val">Default</span>
+            <span class="set-picker-ctrl">
+              <span class="set-frac" id="scheme-frac">1 / 3</span>
+              <button class="chev-btn" type="button" data-scheme-step="-1" aria-label="Previous scheme">&lsaquo;</button>
+              <button class="chev-btn" type="button" data-scheme-step="1" aria-label="Next scheme">&rsaquo;</button>
+            </span>
+          </div>
+
+          <div class="set-sec-head" style="margin-top:26px">PREVIEW</div>
+          <div id="preview-mode-list" class="radio-list"></div>
+
+          <div class="settings-counter" id="controls-counter">1 / 6</div>
+        </div>
+
+        <div class="controls-right">
+          <div class="diagram-head">
+            <div id="diagram-mode-label" class="diagram-mode-label">ON FOOT</div>
+            <div class="diagram-stem"></div>
+          </div>
+
+          <div class="diagram-stage">
+            <div id="callouts-left" class="callout-col callout-left"></div>
+
+            <!-- Crisp DualSense SVG (swaps cleanly to Keyboard diagram in KB mode) -->
+            <div id="diagram-hardware" class="diagram-hardware"></div>
+
+            <div id="callouts-right" class="callout-col callout-right"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- SUB-VIEW B: HAIRLINE SETTINGS LIST (image_3.png) -->
+      <div id="settings-list-view" class="settings-list-wrap is-hidden">
+        <div id="settings-rows" class="settings-rows" role="listbox"></div>
+        <div class="settings-list-footer">
+          <div class="settings-counter" id="list-counter">1 / 10</div>
+          <div id="subtitle-preview" class="subtitle-preview" aria-live="polite">
+            <span id="sub-prev-speaker" class="sub-speaker"></span>
+            <span id="sub-prev-text">This is a subtitle preview for The Vela Keys.</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom-Right Bare Flat Action Legend -->
+    <div class="bare-legend settings-legend">
+      <button class="bare-leg-btn" type="button" id="btn-set-restore"><span>RESTORE DEFAULT</span><span class="g-circle" data-glyph="aux">□</span></button>
+      <button class="bare-leg-btn" type="button" id="btn-set-back"><span>BACK</span><span class="g-circle" data-glyph="back">○</span></button>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SCREEN 4: LIVE IN-GAME HUD & TRANSLUCENT 3D PERSPECTIVE MINIMAP
+       ================================================================ -->
+  <section id="screen-hud" class="screen" aria-label="In-Game HUD and Minimap">
+    <!-- Top-Left Tactile Black-Outlined Vitals (image.png exact style) -->
+    <div class="hud-top-left" aria-label="Player Vitals">
+      <!-- Health: Sunset Coral Heart + segmented coral bar -->
+      <div class="vital-row">
+        <div class="vital-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2C11.4 19.7 4 14.3 4 8.9 4 6.1 6.1 4 8.7 4c1.5 0 2.8.8 3.3 2 .5-1.2 1.8-2 3.3-2C17.9 4 20 6.1 20 8.9c0 5.4-7.4 10.8-8 11.3z" fill="#FF6B4A"/></svg>
+        </div>
+        <div class="vital-bar-track">
+          <div class="vital-bar-fill fill-health" id="hud-bar-health" style="transform:scaleX(0.86)"></div>
+          <span class="vital-seg-line" style="left:68%"></span>
+        </div>
+      </div>
+
+      <!-- Stamina: Vela Tide Teal Bolt + teal bar -->
+      <div class="vital-row">
+        <div class="vital-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="13.5,2.5 5.5,13.5 11.5,13.5 10.2,21.5 18.5,10.5 12.5,10.5" fill="#19C3B1"/></svg>
+        </div>
+        <div class="vital-bar-track">
+          <div class="vital-bar-fill fill-stamina" id="hud-bar-stamina" style="transform:scaleX(0.74)"></div>
+        </div>
+      </div>
+
+      <!-- Focus: Sunset Gold Eye + gold bar -->
+      <div class="vital-row">
+        <div class="vital-icon">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.7-5.8 9.5-5.8S21.5 12 21.5 12s-3.7 5.8-9.5 5.8S2.5 12 2.5 12z" fill="#FFD36E"/><circle cx="12" cy="12" r="2.9" fill="#0B1E2D"/></svg>
+        </div>
+        <div class="vital-bar-track">
+          <div class="vital-bar-fill fill-focus" id="hud-bar-focus" style="transform:scaleX(0.62)"></div>
+        </div>
+      </div>
+
+      <!-- Contextual Circular Badges: O2, Wallet, Mental State -->
+      <div class="hud-badge-strip">
+        <div class="hud-circle-badge" title="Oxygen">
+          <svg viewBox="0 0 24 24"><path d="M11 4v8.5c0 2.5-1.4 4.5-4.2 4.5-1.8 0-2.8-1-2.8-2.7 0-3.2 2-6.5 4.8-7.8V4h2.2zm2 0v2.5c2.8 1.3 4.8 4.6 4.8 7.8 0 1.7-1 2.7-2.8 2.7-2.8 0-4.2-2-4.2-4.5V4H13z" fill="#19C3B1"/></svg>
+        </div>
+        <div class="hud-circle-badge" title="Wallet">
+          <svg viewBox="0 0 24 24"><rect x="4" y="6.5" width="16" height="11" rx="2.2" fill="#25E658"/><rect x="13.8" y="10.2" width="6.2" height="3.6" rx="1.4" fill="#23252D"/><circle cx="16.2" cy="12" r="1" fill="#25E658"/></svg>
+        </div>
+        <div class="hud-mental-badge" id="hud-mental" title="Mental State"></div>
+        <span class="hud-cash-inline">$4,820</span>
+      </div>
+    </div>
+
+    <!-- Top-Right Wanted Stars + Deep Crimson Police Awareness Intel (image.png exact style) -->
+    <div class="hud-top-right" aria-label="Wanted Level and Police Awareness">
+      <div class="wanted-stars" id="hud-wanted-stars"></div>
+      <div class="police-intel-row" id="hud-police-intel"></div>
+      <div class="hud-weapon-row">
+        <svg class="weapon-sil" viewBox="0 0 74 26" aria-hidden="true">
+          <path d="M6 7h46l3 2.5v4.5H37l-3.5 3.5h-6.5l-3.2 7H14.5l4-10.5H6V7z" fill="#FFFFFF" stroke="#0C0D12" stroke-width="2" stroke-linejoin="round"/>
+        </svg>
+        <span class="hud-ammo" id="hud-ammo">14 <span class="ammo-res">/ 84</span></span>
+      </div>
+    </div>
+
+    <!-- Center Crosshair & Outlined White/Yellow/Red Hitmarkers -->
+    <div class="hud-reticle-wrap" aria-hidden="true">
+      <div class="hud-dot"></div>
+      <svg id="hud-hitmarker" class="hud-hitmarker" viewBox="0 0 48 48">
+        <g stroke="#0A0B0F" stroke-width="6.2" stroke-linecap="round">
+          <line x1="8" y1="8" x2="18" y2="18"/>
+          <line x1="40" y1="8" x2="30" y2="18"/>
+          <line x1="8" y1="40" x2="18" y2="30"/>
+          <line x1="40" y1="40" x2="30" y2="30"/>
+        </g>
+        <g id="hitmarker-inner" stroke="#FFFFFF" stroke-width="2.8" stroke-linecap="round">
+          <line x1="8" y1="8" x2="18" y2="18"/>
+          <line x1="40" y1="8" x2="30" y2="18"/>
+          <line x1="8" y1="40" x2="18" y2="30"/>
+          <line x1="40" y1="40" x2="30" y2="30"/>
+        </g>
+      </svg>
+    </div>
+
+    <!-- Bottom-Left Translucent Light-Frosted 3D Perspective Minimap (image_4.png bottom exact style!) -->
+    <div class="minimap-shell" aria-label="Minimap">
+      <div class="minimap-frame">
+        <canvas id="minimap-canvas" width="536" height="312"></canvas>
+        <div id="minimap-dist" class="minimap-dist">1.68 mi</div>
+        <!-- Bottom-center black circular player directional arrow -->
+        <div class="minimap-player" aria-hidden="true">
+          <svg viewBox="0 0 24 24"><polygon points="12,5 18,18 12,15 6,18" fill="#FFFFFF"/></svg>
+        </div>
+      </div>
+      <!-- Top perimeter magenta-pink circular waypoint dot -->
+      <div class="minimap-pin" id="minimap-pin" aria-hidden="true"></div>
+      <!-- Bottom-left perimeter black circular N compass badge -->
+      <div class="minimap-north" id="minimap-north" aria-hidden="true">N</div>
+    </div>
+
+    <!-- Subtle District Toast Bottom-Right above Legend -->
+    <div class="hud-location">
+      <div id="hud-street" class="hud-street">Tideline Avenue</div>
+      <div id="hud-district" class="hud-district">TIDELINE</div>
+    </div>
+
+    <!-- Unobtrusive Interactive HUD Sandbox Controls (bottom-center bare triggers) -->
+    <div class="hud-test-bar" aria-label="HUD Interactive Controls">
+      <button class="hud-chip" type="button" data-hud-act="wanted">Wanted: <span id="chip-wanted">3</span></button>
+      <button class="hud-chip" type="button" data-hud-act="hit-white">Hit</button>
+      <button class="hud-chip" type="button" data-hud-act="hit-yellow">Down</button>
+      <button class="hud-chip" type="button" data-hud-act="hit-red">Kill</button>
+      <button class="hud-chip" type="button" data-hud-act="damage">Vitals</button>
+      <button class="hud-chip" type="button" data-hud-act="minimap-mode"><span id="chip-mm">3D Radar</span></button>
+      <button class="hud-chip" type="button" data-hud-act="scene">Scene</button>
+      <button class="hud-chip" type="button" data-hud-act="map">Map</button>
+      <button class="hud-chip" type="button" data-hud-act="pause">Menu</button>
+    </div>
+
+    <!-- Bare Bottom-Right Legend -->
+    <div class="bare-legend hud-legend" aria-hidden="true">
+      <span class="leg-item"><span>MAP</span><span class="g-circle">M</span></span>
+      <span class="leg-item"><span>PAUSE MENU</span><span class="g-circle" data-glyph="back">○</span></span>
+    </div>
+  </section>
+
+  <!-- ================================================================
+       SCREEN 5: CLEAN UNCLUTTERED PHOTO STUDIO OVERLAY
+       ================================================================ -->
+  <section id="screen-photo" class="screen" aria-label="Photo Studio">
+    <div class="photo-meta">
+      <div id="photo-title" class="photo-title">TIDELINE PIER</div>
+      <div id="photo-loc" class="photo-loc">Marlowe County · Dusk</div>
+    </div>
+    <div class="bare-legend photo-legend">
+      <button class="bare-leg-btn" type="button" data-photo-act="prev"><span>PREVIOUS</span><span class="g-pill" data-glyph="prev">L1</span></button>
+      <button class="bare-leg-btn" type="button" data-photo-act="next"><span>NEXT</span><span class="g-pill" data-glyph="next">R1</span></button>
+      <button class="bare-leg-btn" type="button" data-photo-act="back"><span>BACK</span><span class="g-circle" data-glyph="back">○</span></button>
+    </div>
+  </section>
+
+  <!-- Current game's real audio engine (verbatim from Red-Light-Riviera/lowtide/js/) -->
+  <audio id="deck-theme" src="assets/audio/theme.mp3" loop preload="metadata"></audio>
+  <audio id="deck-pause" src="assets/audio/pause.mp3" loop preload="metadata"></audio>
+
+  <script src="assets/audio/cues.js"></script>
+  <script src="assets/audio/audio.js"></script>
+  <script type="module" src="vus-vela.js"></script>
+</body>
+</html>

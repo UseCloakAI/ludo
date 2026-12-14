@@ -5,6 +5,10 @@ Browser game console. Static site, no build step.
 - `index.html`, `src/` — console UI (power screen, controller setup, boot, home, quick menu, ambient background, synthesised SFX)
 - `brand/` — brand sheet and mark
 
+## Build a game with LGE
+
+The [Ludo Games Engine](lge/README.md) lives in `lge/`. Start with [Harbor Circuit](lge/examples/racing/race.js) for a working game. The [engine guide](lge/README.md) covers controls, collisions, vehicles, character physics, performance targets and offline packaging.
+
 ## Run locally
 ES modules need a server:
 
@@ -17,7 +21,7 @@ Ludo installs itself on the first visit and every game is downloaded from the St
 - `sw.js`: service worker. Serves Ludo and `installed/<game>/` from the installed version, never the network.
 - `src/disk.js`: downloads a version listed in a `ludo.json` manifest (made by `tools/manifest.py` at deploy: every file with its size and sha256), checks every hash, reuses unchanged files and only then switches over. An interrupted download leaves the old version in place.
 - Updates are never automatic. Ludo updates through Settings > System > Update Ludo, and games through their Update button. A blue dot marks what's available.
-- Each game's own deploy publishes its `ludo.json` (The Vela Keys: `Red-Light-Riviera/.github/scripts/ludo_manifest.py`).
+- [The Vela Keys](titles/vela-keys/README.md) builds separately from this repository. Its private release workflow publishes licensed downloads and beta builds.
 
 ## Controls
 Keyboard: arrows move, Enter selects, Esc goes back, F full screen (Ludo starts windowed; games marked `fullscreen` take it while they run), M toggles sound.

@@ -1,6 +1,6 @@
 /* Ludo bridge for apps (any page Ludo runs in its game frame). Import it once from the app:
      import '../../src/bridge.js';     // from apps/<id>/ (installed at /installed/<id>/, Ludo's files at /src/)
-   It gives the app the same ways back to Ludo's quick menu as the games (Red-Light-Riviera lowtide/js/ludo.js):
+   It gives the app the same ways back to Ludo's quick menu as the games (titles/vela-keys/lowtide/js/ludo.js):
    - the ` key or Home
    - holding Create / Share (View on Xbox) for 450 ms
    - the mouse held against the left edge for 2 s (a Ludo tab with a ring slides out)
