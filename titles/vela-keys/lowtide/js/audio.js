@@ -712,10 +712,16 @@
       chain(cr, ch, cb, cg, cp, d); send(cp, hall, 0.3);
     },
     // footsteps: a soft heel knock, brighter on wood, hushed on sand
-    step: function (vol, surface) {
+    step: function (vol, surface, side, wet) {
       if (!ctx) return; var t = now(), v = vol || 0.6;
+      if (surface === "grass") v *= .66;
+      var pan = side || (rnd()-.5)*.2;
+      var grit = surface==="grass" || surface==="sand", splash = wet && !grit;
+      var scuff = noise("white",t+.028,.13), filter = F("bandpass",grit?2100:splash?3400:760,.65), toe=G(0);
+      perc(toe,t+.028,.016,(grit ? .051 : splash ? .044 : .019)*v,.075);
+      chain(scuff,filter,toe,P(pan),B.sfx);
       var n = noise("white", t, 0.09), hp = F("highpass", surface === "sand" ? 300 : 140), lp = F("lowpass", surface === "wood" ? 2200 : surface === "sand" ? 1600 : 1100, 0.7), g = G(0);
-      perc(g, t, 0.002, (surface === "sand" ? 0.05 : 0.09) * v, surface === "sand" ? 0.09 : 0.06); chain(n, hp, lp, g, P((rnd() - 0.5) * 0.2), B.sfx);
+      perc(g, t, 0.002, (surface === "sand" ? 0.05 : 0.09) * v, surface === "sand" ? 0.09 : 0.06); chain(n, hp, lp, g, P(pan), B.sfx);
       var o = O("sine", surface === "wood" ? 140 : 90, t), og = G(0); perc(og, t, 0.002, (surface === "wood" ? 0.1 : 0.06) * v, 0.05); chain(o, og, B.sfx); o.start(t); o.stop(t + 0.12);
     },
     /* guns: a pistol shot outdoors is a supersonic crack, a short chesty
@@ -1531,14 +1537,19 @@
     engine: function () {
       if (!ctx) return null; var t = now(), a = O("sawtooth", 40, t), b = O("square", 20, t), lp = F("lowpass", 300, 2), g = G(0), sub = G(0.5);
       chain(a, lp); chain(b, sub, lp); chain(lp, g, B.loop); a.start(t); b.start(t); g.gain.linearRampToValueAtTime(0.06, t + 0.3);
-      var rev = 0;
+      var rev = 0, last=t, tyres=noise("white",t,0,true), road=F("bandpass",540,.56), roll=G(0);
+      chain(tyres,road,roll,B.loop);
       return {
-        set: function (speed, thr) {
-          var t2 = now(); rev += ((0.12 + speed * 0.75 + (thr > 0 ? 0.15 : 0)) - rev) * 0.1;
+        set: function (speed, thr, velocity, surface, wet) {
+          var t2 = now(); rev += ((0.12 + speed * 0.75 + (thr > 0 ? 0.15 : 0)) - rev) * (1-Math.exp(-8*(t2-last)));
+          last=t2;
+          var loose=surface==="sand" || surface==="grass", rate=Math.min(1,(velocity||0)/31);
+          road.frequency.setTargetAtTime((loose?220:460)+rate*390+950*(wet||0),t2,.11);
+          roll.gain.setTargetAtTime(rate*((loose ? .105 : .047)+(wet||0)*.046),t2,.09);
           var f = 34 + rev * 120; a.frequency.setTargetAtTime(f, t2, 0.05); b.frequency.setTargetAtTime(f / 2, t2, 0.05);
           lp.frequency.setTargetAtTime(250 + rev * 1600, t2, 0.08); g.gain.setTargetAtTime(0.05 + rev * 0.06, t2, 0.1);
         },
-        stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.08); a.stop(t2 + 0.5); b.stop(t2 + 0.5); }
+        stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.08); a.stop(t2 + 0.5); b.stop(t2 + 0.5); roll.gain.setTargetAtTime(0,t2,.08); tyres.stop(t2+.5); }
       };
     },
     dry: function () {

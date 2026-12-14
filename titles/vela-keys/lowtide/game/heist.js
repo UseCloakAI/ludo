@@ -689,7 +689,12 @@ export class Heist {
     }
     this.poseBag();
     if (this.hud.wantedFlags) this.hud.wantedFlags(!!(P && P.faceKnown), !!(P && performance.now() < (P.footageUntil || 0)));
-    if (!this.room) this.showUI(this.bag > 0 ? "Bag" : null, null, this.bag > 0 ? money(this.bag) + " · get it home" : "");
+    if (!this.room) {
+      const home=this.interiors.home, p=this.player.pos;
+      const distance=home && !this.interiors.inside ? Math.round(Math.hypot(home.x-p.x,home.z-p.z)) : null;
+      const goal=distance===null ? "Return home" : distance<=3 ? "Enter home" : "Home · "+distance+" m";
+      this.showUI(this.bag>0 ? money(this.bag)+" in bag" : null,null,this.bag>0 ? goal : "");
+    }
   }
   // the cameras can be shot out (what they've already recorded stays on the server)
   targets() {

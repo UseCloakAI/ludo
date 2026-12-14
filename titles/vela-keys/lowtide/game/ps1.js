@@ -1,12 +1,5 @@
-/* Authentic Indie PS1 Horror pipeline — applied directly to 3D models & textures
-   with ZERO display gridlines, ZERO vertex wobble, and ZERO affine UV distortion.
-
-   - Clean full-resolution display blit (no 270p pixel lattice or 4x4 screen grid);
-     post-processing handles only filmic tone-mapping, weather/horror vignette,
-     chromatic fast-travel cuts, and ultra-fine native-pixel analog grain.
-   - Crisp nearest-neighbour textures, 15-bit posterization, micro-dithering,
-     and grime baked directly into texture canvases (bakePS1Canvas), plus fixed
-     crunch() covering human skin uniform maps (mapA/mapB/mapC) and aoMap. */
+/* Single display pass for tone mapping, weather tint, travel and action effects.
+   Keep the legacy exports for title tools and the optional retro filter. */
 import * as THREE from "three";
 
 export const PS1 = { h: 270, w: 480, grit: "off" };
@@ -313,14 +306,14 @@ export function makeBlit() {
 
 // crunch every texture in the scene to crisp nearest-neighbour (including human skin mapA/mapB/mapC and aoMap)
 // and wire live PS1 vertex jitter + affine UV swim onto scene materials
-export function crunch(root, nearest = true) {
+export function crunch(root, nearest = true, pavingSamples = 4) {
   const seen = new Set();
   const touchTex = (t) => {
     if (!t || seen.has(t) || t.isVideoTexture || t.userData?.smoothTerrain) return;
     seen.add(t);
     t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
-    t.minFilter = nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
-    t.anisotropy = nearest ? 1 : 4;
+    t.minFilter = !t.generateMipmaps ? t.magFilter : nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
+    t.anisotropy = nearest ? 1 : (t.userData.paving ? pavingSamples : 1);
     t.needsUpdate = true;
   };
   root.traverse((o) => {

@@ -1,18 +1,14 @@
-/* The building kit: authentic PS1-sized weathered textures (64x96 tiles = 4 bays x 4 floors,
-   posterized & micro-dithered in texture-space with damp salt grime), vertex-tinted with
-   baked ground-contact AO, plus a Frame builder laying walls, rounded deco corners, roofs,
-   foundation skirts for hills, fire escapes, awnings, 3D framed signs, and true vertical
-   neon blade signs. All merged per material & chunked for 60fps browser rendering. */
+/* The building kit emits world-space surfaces by material. Paint facade masks
+   at the base bay pitch before adding high-resolution trim and glazing. */
 import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
-import { bakePS1Canvas } from "../ps1.js?v=dev";
+import { glaze, timber, daylight, probe } from "./surfaces.js?v=dev";
 
 /* ---------- textures ---------- */
 export function canvas(w, h, draw) { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); return c; }
-export function ptex(c, rep = true, bake = true) {
-  if (bake) bakePS1Canvas(c, 22, 0.7, 0.12);
+export function ptex(c, rep = true) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
@@ -129,8 +125,8 @@ const ROOM_GLSL = `
     vec3 r=vec3(dot(V,T)/uRoom.x, dot(V,U)/uRoom.y, max(dot(V,-N),1e-3)/uRoom.z);
     vec3 p=vec3(f,0.);
     float tx=(step(0.,r.x)-p.x)/(abs(r.x)<1e-4?1e-4:r.x), ty=(step(0.,r.y)-p.y)/(abs(r.y)<1e-4?1e-4:r.y), tz=1./r.z;
-    float t=min(min(tx,ty),tz); vec3 h=p+r*t; h=floor(h*16.)/16.;
-    float id=ih(cell+floor(wp.xz*0.23)*0.71+N.xz*3.7);
+    float t=min(min(tx,ty),tz); vec3 h=p+r*t;
+    float id=ih(cell+N.xz*3.7);
     vec3 wallC=mix(vec3(.32,.26,.20),vec3(.58,.52,.42),ih(vec2(id,1.)));
     wallC*=mix(vec3(1.),vec3(.60,.74,.88),step(.62,ih(vec2(id,2.))));
     vec3 col;
@@ -285,28 +281,29 @@ function interiorRooms(mat, t) {
   if (ROOM_DETAIL === "off") return;
   const simple = ROOM_DETAIL === "simple";
   mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms,daylight);
     sh.uniforms.uWin = { value: t.win }; sh.uniforms.uCells = { value: new THREE.Vector2(...t.cells) }; sh.uniforms.uRoom = { value: new THREE.Vector3(...t.room) }; sh.uniforms.uRoomsOn = ROOMS_ON;
     if (!simple) sh.uniforms.uRooms = ROOMS;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN;" + (simple ? "" : " attribute float aBld; varying float vBld;"))
       .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal);" + (simple ? "" : " vBld=aBld;"));
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
-      .replace("#include <opaque_fragment>", simple ? `#include <opaque_fragment>
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + probe + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
+      .replace("#include <opaque_fragment>", `#include <opaque_fragment>
         #ifdef USE_MAP
-        if(distance(vIWP,cameraPosition)<uRoomsOn&&texture2D(uWin,vMapUv).r>.5){
-          float litIn=0.;
-          #ifdef USE_EMISSIVEMAP
-          litIn=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
-          #endif
-          gl_FragColor.rgb=interiorRoom(vMapUv,vIWP,vIWN,litIn);
-        }
-        #endif` : `#include <opaque_fragment>
-        #ifdef USE_MAP
-        if(distance(vIWP,cameraPosition)<uRoomsOn&&texture2D(uWin,vMapUv).r>.5){
-          float litIn=0.;
-          #ifdef USE_EMISSIVEMAP
-          litIn=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
-          #endif
-          vec3 sc; if(vBld>.5&&shopRoom(vIWP,sc)) gl_FragColor.rgb=sc; else gl_FragColor.rgb=interiorRoom(vMapUv,vIWP,vIWN,litIn);
+        float nearPane=1.-smoothstep(.65*uRoomsOn,uRoomsOn,distance(vIWP,cameraPosition));
+        float mask=texture2D(uWin,vMapUv).r;
+        if(mask>.02){
+          vec3 ray=reflect(normalize(vIWP-cameraPosition),normalize(vIWN));
+          vec3 pane=gl_FragColor.rgb;
+          if(nearPane>.0) {
+            float litIn=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
+            vec3 room;
+            ${simple ? "" : "if(vBld>.5 && shopRoom(vIWP,room)) {} else"}
+            room=interiorRoom(vMapUv,vIWP,vIWN,litIn);
+            pane=mix(pane,room*(.52+.55*coastNight),nearPane);
+          }
+          float graze=1.-abs(dot(ray,vIWN));
+          vec3 sheen=skyProbe(ray)*(.15+.6*graze*graze);
+          gl_FragColor.rgb=mix(gl_FragColor.rgb,pane*.76+sheen,mask);
         }
         #endif`);
   };
@@ -519,6 +516,8 @@ export function makeKit(R) {
   const M = {};
   for (const [k, t] of Object.entries(T)) {
     if (k === "signs" || k === "blades") continue;
+    if (t.win) glaze(t,k);
+    if (["wood","concrete","tile"].includes(k)) t.map.image=timber(k);
     M[k] = new THREE.MeshLambertMaterial({
       map: t.map, vertexColors: true,
       side: ["roof", "tile", "shingle", "awning", "plain", "concrete", "wood"].includes(k) ? THREE.DoubleSide : THREE.FrontSide,
@@ -537,6 +536,7 @@ export function makeKit(R) {
   for (const k of ["signs", "blades", "lamp", "door", "entry", "glass", "water"]) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   for (const k in M) M[k].name = k;   // kit key on every material: makes tools/zfight reports readable
   const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [], ds: M[k].side === THREE.DoubleSide }]));
+  for(const [key,t] of Object.entries(T)) if(t.cells) B[key].cells=t.cells;
   resetZf();
   return { M, B, T, signs, blades };
 }
@@ -639,6 +639,12 @@ export class Frame {
   wall(B, u0, v0, u1, v1, y0, y1, col, tw = 16, th = 14, uo = 0) {
     const a = this.p(u0, v0, y0), b = this.p(u1, v1, y0), c = this.p(u1, v1, y1), d = this.p(u0, v0, y1);
     const dx = b[0] - a[0], dz = b[2] - a[2], L = Math.hypot(dx, dz) || 1, n = [-dz / L, 0, dx / L];
+    // End complete bays at corners, including narrow end walls.
+    if (B.cells && L > 1.8) {
+      const bays = B.cells[0];
+      uo=Math.round(uo*bays)/bays;
+      tw=L*bays/Math.max(1,Math.round(L*bays/tw));
+    }
     const aoBot = y0 <= 0.15 ? 0.68 : (y0 < 2.2 ? 0.85 : 0.96);
     const aoTop = y1 <= 0.6 ? 0.80 : 1.0;
     emit(B, a, b, c, d, n, [[uo, y0 / th], [uo + L / tw, y0 / th], [uo + L / tw, y1 / th], [uo, y1 / th]], col, aoBot, aoTop);

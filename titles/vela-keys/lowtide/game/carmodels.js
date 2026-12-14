@@ -19,7 +19,7 @@
 
    Car frame: +z forward, +y up, +x the driver's side (Vela Keys drives on the right, wheel on the left). */
 import * as THREE from "three";
-import { bakePS1Canvas } from "./ps1.js?v=dev";
+import { daylight, probe } from "./city/surfaces.js?v=dev";
 
 const TRIM = [0.09, 0.09, 0.1], CHROME = [0.62, 0.63, 0.66], RUBBER = [0.06, 0.06, 0.065], DASH = [0.11, 0.11, 0.12];
 
@@ -1164,12 +1164,12 @@ function carTex() {
   gr.addColorStop(1.0, "#d2d4d8");
   g.fillStyle = gr;
   g.fillRect(0, 0, 64, 64);
-  bakePS1Canvas(c, 28, 0.35, 0.04);
+
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestMipmapLinearFilter;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
   CAR_TEX = t;
   return t;
 }
@@ -1181,7 +1181,8 @@ export function bodyMaterial(instanced) {
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...(tex ? { map: tex } : {}) });
   const u = { uPaint: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: 1 } }; m.userData.u = u;
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, u);
+    Object.assign(sh.uniforms, u, daylight);
+    sh.fragmentShader=probe+sh.fragmentShader;
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aPaint; attribute float aGlow; varying float vGlow; varying float vCoat; uniform vec3 uPaint;")
       .replace("#include <color_vertex>", `#include <color_vertex>
         vGlow = aGlow; vCoat = aPaint;
@@ -1193,7 +1194,9 @@ export function bodyMaterial(instanced) {
     sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nvarying float vGlow; varying float vCoat; uniform float uGlow;")
       .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n totalEmissiveRadiance += vColor.rgb * vGlow * uGlow * 1.25;")
       .replace("#include <opaque_fragment>", `float rim = 1.0 - abs(dot(normal,normalize(vViewPosition)));
-        outgoingLight += vCoat * rim*rim * (outgoingLight*.38 + vec3(.026,.035,.046));
+        vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+        float shine=pow(max(0.,dot(reflected,coastSun)),96.);
+        outgoingLight += vCoat*(skyProbe(reflected)*(.048+.3*rim*rim+.07*coastRain)+coastLight*shine*.65);
         #include <opaque_fragment>`);
 
   };
@@ -1203,11 +1206,46 @@ export function bodyMaterial(instanced) {
 export function glassMaterial() {
   const glass = new THREE.MeshLambertMaterial({ color: 0x253949, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors: true });
   glass.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <opaque_fragment>", `
+    Object.assign(shader.uniforms,daylight);
+    shader.fragmentShader = probe+shader.fragmentShader.replace("#include <opaque_fragment>", `
       float grazing = 1.0 - abs(dot(normal, normalize(vViewPosition)));
-      outgoingLight += grazing*grazing * vec3(.095,.138,.166);
+      vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+      outgoingLight += skyProbe(reflected)*(.27+.54*grazing*grazing);
+      diffuseColor.a = .46+.48*grazing;
       #include <opaque_fragment>`);
   };
   return glass;
 }
 export function wheelMaterial() { return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); }
+
+// A closed, opaque version for cars below about 45 pixels across. Reuse
+// the real side profile, roof rake, wheelbase and livery. A separate wheel
+// batch keeps tyres rotating without drawing brake rotors at this distance.
+export function distantBody(m) {
+  const p=new Parts(), c=m.cab, w=m.W*.49, roof=w-c.inset;
+  const paint=m.livery ? 0 : 1;
+  const body=m.livery==="taxi" ? [.94,.68,.09] : m.livery ? [.1,.11,.14] : [1,1,1];
+  const hull=new THREE.Shape(m.outline.map(([z,y])=>new THREE.Vector2(-z,y)));
+  p.add(new THREE.ExtrudeGeometry(hull,{depth:w*2,bevelEnabled:false}).translate(0,0,-w).rotateY(Math.PI/2),body,paint);
+  const glass=[.073,.115,.148], h=c.roof-.045;
+  const panel=(a,b,c,d)=>p.pos([...a,...b,...c,...a,...c,...d],glass);
+  const l=[-w,c.belt,c.zf], r=[w,c.belt,c.zf], a=[-roof,h,c.zrf], b=[roof,h,c.zrf];
+  const j=[-w,c.belt,c.zr], k=[w,c.belt,c.zr], f=[-roof,h,c.zrr], g=[roof,h,c.zrr];
+  panel(l,r,b,a); panel(k,j,f,g); panel(r,k,g,b); panel(j,l,a,f);
+  p.box(roof*2,.055,c.zrf-c.zrr,0,h+.026,(c.zrf+c.zrr)*.5,body,paint);
+  for (const side of [-1,1]) {
+    if (m.livery==="police") p.box(.026,.6,1.1,side*w,.62,.06,[.84,.84,.83]);
+    for (const end of ["head","tail"]) {
+      const [z,y,x]=m.lamps[end];
+      p.box(.33,.12,.09,side*x,y,z,end==="head" ? [.81,.84,.8] : [.65,.02,.016],0,.44);
+    }
+  }
+  return bake(p.list,0);
+}
+
+export function distantWheel() {
+  const p=new Parts();
+  p.add(new THREE.CylinderGeometry(1,1,.62,10).rotateZ(Math.PI/2),[.032,.034,.039]);
+  p.add(new THREE.CircleGeometry(.62,10).rotateY(Math.PI/2).translate(.32,0,0),[.32,.34,.36]);
+  return bake(p.list,0);
+}

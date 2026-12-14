@@ -233,7 +233,7 @@ function tex(name) {
   if (TEX[name]) return TEX[name];
   if (IMG.has(name)) {
     const t = TL.load(new URL("../assets/tex/" + name + ".png", import.meta.url).href);
-    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
     return (TEX[name] = t);
   }
   const S = TEXSZ[name] || 32, c = document.createElement("canvas"); c.width = c.height = S; const g = c.getContext("2d"); let s = 7; const r = () => (s = (s * 16807) % 2147483647) / 2147483647;
@@ -296,7 +296,7 @@ function tex(name) {
       fill("#ffffff"); for (let y = 0; y < 32; y += 2) for (let x = (y / 2) % 2; x < 32; x += 2) rect("rgba(200,210,220,.35)", x, y, 1, 1); rect("rgba(160,170,185,.55)", 0, 10, 32, 2); rect("rgba(160,170,185,.55)", 0, 21, 32, 2); rect("#9a9ea8", 0, 0, 32, 1); rect("#9a9ea8", 0, 31, 32, 1); rect("#9a9ea8", 0, 0, 1, 32); rect("#9a9ea8", 31, 0, 1, 32); break;
     default: fill("#ffffff");
   }
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return (TEX[name] = t);
 }
 
@@ -305,7 +305,7 @@ function board(lines, o = {}) {
   g.fillStyle = o.bg || "#1a1a1e"; g.fillRect(0, 0, w, h); if (o.border) { g.strokeStyle = o.border; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }
   g.fillStyle = o.fg || "#f4e9d2"; g.textAlign = "center"; g.textBaseline = "middle";
   lines.forEach((l, i) => { g.font = `bold ${i === 0 ? o.big || 11 : o.small || 7}px Arial Narrow, Arial, sans-serif`; g.fillText(l, w / 2, (i + 0.5) * h / lines.length + (i === 0 ? 0 : 1), w - 6); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; return t;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; return t;
 }
 
 export class Interiors {
@@ -1153,6 +1153,12 @@ export class Interiors {
 
   update(dt, input, camera, sim, pickup = null) {
     this.camera = camera;
+    if(this.doorAction) {
+      const remaining=this.fadeT-dt;
+      this.player.reachDoor=Math.sin(Math.PI*THREE.MathUtils.clamp(1-remaining/.43,0,1));
+      if(remaining<.28)this.fadeEl.classList.add("on");
+      if(remaining<=0){this.doorAction=false;this.player.reachDoor=0;}
+    }
     if (this.fadeT > 0) { this.fadeT -= dt; if (this.fadeT <= 0 && this.then) { const f = this.then; this.then = null; f(); } }
     if (this.inside) this.tickInside(sim ?? dt);   // the room runs on world time (slowed with the weapon wheel / hit-stop)
     if (this.shopMenu) { this.showPrompt(null, camera); return this.shopKeys(input); }
@@ -1164,7 +1170,7 @@ export class Interiors {
     // Always prioritize leaving when standing right at the exit door
     if (n && n.exit) {
       this.showPrompt(n, camera);
-      if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }); return true; }
+      if (input.hit("KeyE")) { this.cut(() => { if (this.inside) this.leave(); }, n); return true; }
       return false;
     }
     if (pickup) { this.showPrompt(null, camera); return false; }
@@ -1201,7 +1207,7 @@ export class Interiors {
       return false;
     }
     if (n && n.kind === "bank" && this.heist && !this.heist.isOpen()) {   // after hours the front is locked
-      this.showPrompt({ x: n.x, z: n.z, name: this.heist.closedText() }, camera);
+      this.showPrompt({ x: n.x, z: n.z, name: this.heist.closedText(), disabled:true }, camera);
       return false;
     }
     // Salt Line Customs is a drive-in: you can't walk in, you bring a car (customs.js takes it from the door)
@@ -1213,20 +1219,37 @@ export class Interiors {
     this.showPrompt(n, camera);
     if (!n || !input.hit("KeyE")) return false;
     if (this.police && this.police.wanted) { if (this.hud.subtitle) this.hud.subtitle("Not with the cops on you."); }
-    else this.cut(() => { if ((this.vehicles && this.vehicles.driving) || (this.police && this.police.wanted) || (this.player && this.player.down)) return; this.enter(n); });
+    else this.cut(() => { if ((this.vehicles && this.vehicles.driving) || (this.police && this.police.wanted) || (this.player && this.player.down)) return; this.enter(n); }, n);
     return true;
   }
 
   showPrompt(n, camera) {
     const el = this.prompt, off = () => { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } };
     if (!n) return off();
-    const v = new THREE.Vector3(n.x, (n.exit || n.seat ? (n.seat ? -0.9 : 0) : this.heightAt0(n.x, n.z)) + 2.1, n.z).project(camera);
+    const v = (this.promptPoint ||= new THREE.Vector3()).set(n.x, (n.exit || n.seat ? (n.seat ? -0.9 : 0) : this.heightAt0(n.x, n.z)) + 2.1, n.z).project(camera);
     if (!isFinite(v.x) || !isFinite(v.y) || v.z > 1 || v.z < -1 || Math.abs(v.x) > 1.1 || Math.abs(v.y) > 1.1) return off();
     el.style.transform = `translate(${((v.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - v.y) / 2 * innerHeight).toFixed(0)}px)`;
-    el.querySelector("span").textContent = n.exit ? "Leave" : n.name || LABEL[n.kind] || "Enter";
+    el.classList.toggle("unavailable",!!n.disabled);
+    const name=n.name || LABEL[n.kind];
+    const label=n.exit ? "Leave" : n.seed!=null && name ? "Enter "+name : name || "Enter";
+    if(this.promptText!==label){el.querySelector("span").textContent=label;this.promptText=label;}
     if (!this.pOn) { el.classList.add("on"); this.pOn = true; if (this.on) this.on("near-door"); }
   }
-  cut(fn) { this.fadeEl.classList.add("on"); this.fadeT = 0.3; this.then = () => { try { fn(); } finally { setTimeout(() => this.fadeEl.classList.remove("on"), 60); } }; if (this.sfx.door) this.sfx.door(); }
+  cut(fn,door=null) {
+    this.doorAction=!!door;
+    if(door) {
+      const p=this.player;
+      p.vel.set(0,0,0);p.speed=0;
+      p.doorFacing=door.exit ? Math.PI : door.yaw;
+      this.showPrompt(null);
+    } else this.fadeEl.classList.add("on");
+    this.fadeT=door ? .43 : .3;
+    this.then=()=>{
+      try { fn(); }
+      finally { setTimeout(()=>this.fadeEl.classList.remove("on"),60); }
+    };
+    if(this.sfx.door)this.sfx.door();
+  }
 
   enter(e) {
     const R = rng(e.seed), kind = e.home ? "home" : e.kind;
@@ -1285,6 +1308,7 @@ export class Interiors {
     if (this.onLeave) this.onLeave(e);
   }
   forceLeave() {
+    this.doorAction=false; this.player.reachDoor=0;
     this.fadeT = 0; this.then = null; if (this.fadeEl) this.fadeEl.classList.remove("on");
     this.closeShop();
     if (!this.inside) return;
@@ -1946,7 +1970,11 @@ export class Interiors {
     };
 
     const solid = (x0, x1, z0, z1, h = 2) => { this.solid.push(this.world.grid.box(ox + x0, oz + z0, ox + x1, oz + z1, h)); };
+    const contacts=[];
     const box = (x0, x1, y0, y1, z0, z1, col, o = {}) => {
+      if(y0<.05 && y1>.18 && y1<H-.25 && o.solid!==false && x1-x0>.13 && z1-z0>.13) {
+        contacts.push([x0,x1,z0,z1]);
+      }
       if (o.skip) { if (o.solid !== false && y0 < 1.6) solid(x0, x1, z0, z1, y1); return; }
       // grow the box off any same-facing face it would share a plane with (Z-fight guard above)
       const under = y0 > 0.02;   // raised boxes get an underside: an open bottom shows contacts inside the box from below
@@ -2147,7 +2175,32 @@ export class Interiors {
       geo.setAttribute("color", new THREE.Float32BufferAttribute(L2.c, 3));
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(L2.u, 2));
       const mesh = new THREE.Mesh(geo, L2.key.startsWith("board") ? new THREE.MeshBasicMaterial({ map: L2.map, vertexColors: true, side: THREE.DoubleSide, toneMapped: !L2.glow, ...flat() }) : this.mat(L2.key, L2.map, L2.glow));
-      mesh.frustumCulled = false; g.add(mesh);
+      geo.computeBoundingSphere(); g.add(mesh);
+    }
+    // Feather all floor contacts into one translucent layer. The doorway
+    // threshold, loose items and rugs are kept clear of the contact pass.
+    if(contacts.length) {
+      const positions=[],rgba=[],indices=[];
+      for(const [x0,x1,z0,z1] of contacts) {
+        const base=positions.length/3;
+        for(const pad of [-.035,.19]) {
+          for(const [x,z] of [[x0-pad,z0-pad],[x1+pad,z0-pad],[x1+pad,z1+pad],[x0-pad,z1+pad]]) {
+            positions.push(ox+x,.006,oz+z);
+            rgba.push(.015,.009,.018,pad<0 ? .38 : 0);
+          }
+        }
+        for(let i=0;i<4;i++){
+          const a=base+i,b=base+(i+1)%4;
+          indices.push(a,b,a+4,b,b+4,a+4);
+        }
+      }
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute("position",new THREE.Float32BufferAttribute(positions,3));
+      geo.setAttribute("color",new THREE.Float32BufferAttribute(rgba,4));
+      geo.setIndex(indices);
+      const mat=new THREE.MeshBasicMaterial({transparent:true,vertexColors:true,side:THREE.DoubleSide,depthWrite:false});
+      mat.forceSinglePass=true;
+      g.add(new THREE.Mesh(geo,mat));
     }
     this.addAlarmBeacons(I, g, ox, oz);
     this.scene.add(g); this.group = g;

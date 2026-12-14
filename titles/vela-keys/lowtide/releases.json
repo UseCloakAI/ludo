@@ -1,7 +1,13 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
+      "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
+      "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
+      "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
+      "A new save now receives the intended starting cash. Existing balances are preserved."
+    ]
   },
   "releases": [
     {

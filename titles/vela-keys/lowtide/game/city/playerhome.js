@@ -25,7 +25,26 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   // the house: 12 m along the street, 9.5 m deep, two floors
   const u0 = 2.5, u1 = 14.5, v0 = 4.2, v1 = 13.7, H = 6.2;
   F.skirt(B.concrete, u0, u1, v0, v1, localSkirt(u0, u1, v0, v1));
-  F.box(B.stucco, null, u0, u1, v0, v1, 0, H, wall, null, 14, 12);
+  F.box(B.stucco, null, u0, u1, v0, v1, 0, H, wall, null, 14, 12, "brl");
+  F.wall(B.plain,u0,v0,u1,v0,0,H,wall,.65,.65);
+  // Storm shutters, deep reveals and a projecting stone sill on the street side.
+  const casing=(a,b,y,h,depth,c)=>F.box(B.plain,B.plain,a,b,v0-depth,v0,y,y+h,c,c,3,3,"flr");
+  for(const base of [1.03,4.02]) for(const x of [4.45,8.52,12.36]) {
+    const a=x-.78,b=x+.78;
+    casing(a-.11,b+.11,base-.1,1.55,.055,C("#574c40"));
+    F.wall(B.glass,a,v0-.076,b,v0-.076,base,base+1.38,C("#89aaa6"));
+    for (const i of [-1,1]) {
+      const edge=x+i*.8;
+      casing(edge-.052,edge+.052,base,1.4,.108,trim);
+      const sh=edge+i*.29;
+      casing(sh-.21,sh+.21,base-.02,1.48,.11,teal);
+      for(let k=0;k<10;k++) F.wall(B.plain,sh-.168,v0-.119,sh+.168,v0-.119,base+.08+k*.13,base+.135+k*.13,C("#194a50"));
+    }
+    casing(x-.025,x+.025,base,1.38,.11,trim);
+    casing(a,b,base+.74,.045,.115,trim);
+    casing(a-.125,b+.125,base-.1,.112,.21,trim);
+    casing(a-.09,b+.09,base+1.37,.083,.16,trim);
+  }
   // a band between the floors and a plinth: the stucco reads as built, not a box
   F.box(B.plain, null, u0 - 0.06, u1 + 0.06, v0 - 0.06, v1 + 0.06, 2.95, 3.15, trim, null, 4, 4);
   F.box(B.plain, null, u0 - 0.05, u1 + 0.05, v0 - 0.05, v1 + 0.05, 0, 0.35, C("#B9AE9C"), null, 4, 4);
@@ -49,6 +68,9 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   }
   const posts = [pu0 + 0.1, pu0 + 2.3, pu1 - 2.4, pu1 - 0.3];
   for (const pu of posts) F.box(B.plain, null, pu, pu + 0.2, pv0 + 0.08, pv0 + 0.28, 0.32, 2.95, trim, null, 4, 4);
+  for(const pu of posts) for(const [y,h,d] of [[.32,.25,.08],[.57,.055,.1],[2.72,.14,.045],[2.86,.09,.095]]) {
+    F.box(B.plain,B.plain,pu-d,pu+.2+d,pv0+.08-d,pv0+.28+d,y,y+h,trim,trim,4,4);
+  }
   F.slab(B.plain, B.plain, pu0 - 0.15, pu1 + 0.15, pv0 - 0.15, v0, 2.95, 3.15, trim);
   F.awning(B.tile, pu0 - 0.25, pu1 + 0.25, v0, 3.75, 2.6, 0.6, roofC);   // the porch roof, sloping off the house wall
   // porch rail either side of the steps
@@ -81,6 +103,11 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   // the drive: apron from the kerb to the garage door; the front walk from the kerb to the steps
   { const d = localSkirt(g0 + 0.2, g1 - 0.2, -0.3, gv0); F.slab(B.concrete, B.concrete, g0 + 0.2, g1 - 0.2, -0.3, gv0, -d, 0.05, conc); }
   { const d = localSkirt(door - 0.65, door + 0.65, -0.3, pv0 - 0.9); F.slab(B.concrete, B.concrete, door - 0.65, door + 0.65, -0.3, pv0 - 0.9, -d, 0.05, conc); }
+  platforms.push([door-.65,door+.65,-.3,pv0-.9,.05],[g0+.2,g1-.2,-.3,gv0,.05]);
+  const plant=(u,v,y,i)=>{
+    const q=F.p(u,v,y);
+    kit.shrubs.push({x:q[0],y:q[1],z:q[2],a:i*2.4,s:.98+.08*Math.sin(i*14),c:i%4 ? 0xd1df99 : 0x9fcb9a});
+  };
   // hedges along the front, open for the walk and the drive; a low hedge down each side of the lot
   const solid = [[u0, u1, v0, v1, H], [g0, g0 + gt, gv0, gv1, GH], [g1 - gt, g1, gv0, gv1, GH], [g0, g1, gv1 - gt, gv1, GH], [g0, g0 + 0.5, gv0, gv0 + gt, GH], [g1 - 0.5, g1, gv0, gv0 + gt, GH]];
   const hed = (a, b, va, vb) => {
@@ -88,7 +115,13 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
     const yl = yLocal((a + b) / 2, (va + vb) / 2);
     const yBot = Math.min(yLocal(a, va), yLocal(b, va), yLocal(a, vb), yLocal(b, vb), yl) - 0.25;
     const yTop = yl + 0.85;
-    F.box(B.plain, B.plain, a, b, va, vb, yBot, yTop, hedge, C("#4A7A3E"), 4, 4);
+    const n=Math.ceil(Math.max(b-a,vb-va)/.57);
+    for(let i=0;i<n;i++) {
+      const t=(i+.5)/n,alongStreet=b-a>vb-va;
+      const u=a+(b-a)*(alongStreet ? t : .5),v=va+(vb-va)*(alongStreet ? .5 : t);
+      plant(u,v,yLocal(u,v)-.095,i);
+    }
+    F.box(B.plain,B.plain,a+.15,b-.15,va+.14,vb-.14,yBot,yl+.48,C("#385430"),hedge,4,4);
     solid.push([a, b, va, vb, yTop]);
   };
   hed(0.3, door - 1.2, 0.1, 0.8); hed(door + 1.2, g0 - 0.2, 0.1, 0.8);
@@ -97,7 +130,7 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   // shrubs under the front windows, either side of the porch
   for (const u of [pu1 + 0.6, pu1 + 2.6]) if (u + 1.4 < u1) {
     const y0 = Math.min(0, yLocal(u, v0 - 0.9), yLocal(u + 1.4, v0 - 0.9)) - 0.15;
-    F.box(B.plain, B.plain, u, u + 1.4, v0 - 0.9, v0 - 0.15, y0, 0.7, hedge, C("#4A7A3E"), 4, 4);
+    for(let i=0;i<3;i++)plant(u+.19+i*.48,v0-.56,y0+.16,i);
   }
 
   // the back yard: a pool with a deck

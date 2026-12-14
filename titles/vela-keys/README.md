@@ -2,6 +2,8 @@
 
 This directory is the source for the Ludo title `vela-keys`. It was imported from Red-Light-Riviera at `13a7806889bccb8bb8601cbca16368964c29982f` with the subsequent local physics changes. Historical prototypes and brand explorations remain in the original repository.
 
+See the [Phase One handoff](PHASE-ONE.md) for the rendering and control changes, browser measurements, remaining device tests and the proposed LGE integration order.
+
 ## Develop
 
 From the Ludo root, run `python3 -m http.server 8000 --bind 127.0.0.1` and open [the menu](http://127.0.0.1:8000/titles/vela-keys/lowtide/?scene=menu). The [game guide](lowtide/README.md) covers assets and gameplay. Run asset tools from this title directory. Audio masters and story sources are development inputs.
@@ -11,7 +13,7 @@ The local `lowtide/lge` link points to the shared [engine](../../lge/README.md).
 From the Ludo root run the integration suite and package a local build.
 
 ```sh
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
 python3 tools/build_vela.py
 python3 tools/build_vela.py --beta
 ```

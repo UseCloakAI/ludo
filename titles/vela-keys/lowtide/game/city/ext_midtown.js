@@ -69,6 +69,16 @@ export function storefront(F, B, u0, u1, du, wall, kick, yTop = 3.6) {
   // bulkhead (kick plate) stops short of the entry frame world.js adds at du +- 0.78
   const kb = du == null ? [[u0, u1]] : [[u0, du - 0.82], [du + 0.82, u1]];
   for (const [a, b] of kb) if (b - a > 0.3) F.box(B.plain, B.plain, a, b, -0.1, 0, 0, 0.5, kick, kick, 4, 4, du == null ? "flr" : "f");
+  // Aluminum caps and divided display windows stand forward of the painted
+  // facade. Leave the entire opening clear for the separate door assembly.
+  for(const [a,b] of kb) if(b-a>.95) {
+    const count=Math.ceil((b-a)/2.35);
+    F.box(B.plain,B.plain,a+.02,b-.02,-.135,-.02,.5,.548,kick,kick,3,3,"flr");
+    for(let i=0;i<=count;i++) {
+      const u=a+.055+(b-a-.11)*i/count;
+      F.box(B.plain,null,u-.028,u+.028,-.065,-.005,.55,2.69,kick,null,2,2,"flr");
+    }
+  }
   // transom bar: flush strip (stays behind the entry lamp, which ends at v = -0.04)
   band(F, B.plain, u0, -0.02, u1, -0.02, 2.7, 2.8, kick);
 }

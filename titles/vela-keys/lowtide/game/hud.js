@@ -167,13 +167,19 @@ export class Hud {
   constructor(root, world, sfx) {
     this.root = root; this.world = world; this.sfx = sfx || null; this.map = drawMap(world);
     try { paintIcons(); } catch (e) {}
+    this.dash=document.createElement("div");
+    this.dash.className="driver-dash";
+    this.dash.hidden=true;
+    this.dash.innerHTML='<span></span><strong></strong><small>MPH</small><i></i>';
+    [this.gear,this.mph,,this.revs]=this.dash.children;
+    root.appendChild(this.dash);
     this.radar = root.querySelector(".radar"); this.g = this.radar.getContext("2d");
     this.radarDist = root.querySelector(".radar-dist");
     this.dest = null; this.route = null; this._roadGraph = null; this._routeOrigin = null;
     this.areaEl = root.querySelector(".area"); this.area = null;
     this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
     this._cash = 4820; this._cashReady = false; this.wanted = 0;
-    try { const saved = +localStorage.getItem("lowtide_cash"); if (Number.isFinite(saved) && saved >= 0) this._cash = Math.round(saved); } catch (e) { /* */ }
+    try { const saved = localStorage.getItem("lowtide_cash"); if (saved!==null && Number.isFinite(+saved) && +saved >= 0) this._cash = Math.round(+saved); } catch (e) { /* */ }
     if (this.cashEl && this.cashEl.parentElement && !this.cashEl.parentElement.classList.contains("cash-wrap")) {
       const wrap = document.createElement("div"); wrap.className = "cash-wrap";
       this.cashEl.parentElement.insertBefore(wrap, this.cashEl);
@@ -656,6 +662,20 @@ export class Hud {
       this.route[0] = { x: px, z: pz };
     }
   }
+  instruments(c) {
+    if(this.dash.hidden===!!c) {
+      this.dash.hidden=!c;
+      this.root.classList.toggle("motoring",!!c);
+    }
+    if(!c)return;
+    const mph=String(Math.round(Math.hypot(c.vx||0,c.vz||0)*2.236936));
+    const gear=c.stalled?"N":c.gear<0?"R":String(c.gear||1);
+    if(this.mph.textContent!==mph)this.mph.textContent=mph;
+    if(this.gear.textContent!==gear)this.gear.textContent=gear;
+    const rpm=Math.max(0,Math.min(1,(c.rpm||0)/6500));
+    this.revs.style.transform="scaleX("+rpm.toFixed(2)+")";
+    this.revs.style.backgroundColor=rpm>=.91?"#ff645a":"#72e3cb";
+  }
   update(player, camYaw) {
     this.showArea(this.world.districtAt(player.pos.x, player.pos.z));
     const now = performance.now(), minMs = this.veryLow ? 100 : this.low ? 50 : 32;
@@ -663,6 +683,7 @@ export class Hud {
     this._radarT = now;
 
     // Auto-clear destination on arrival + update top-left distance readout
+    if (this.root.classList.contains("inside")) return;
     if (this.dest) {
       const dm = Math.hypot(this.dest.x - player.pos.x, this.dest.z - player.pos.z);
       if (dm < 18) {

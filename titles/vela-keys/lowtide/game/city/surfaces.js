@@ -1,0 +1,194 @@
+import * as THREE from "three";
+import { seeded } from "../../lge/runtime.js?v=dev";
+
+// Offline-friendly material painters. Texture randomness must never change the
+// street layout, building roster, saved door IDs or parking assignments.
+function sheet(w,h) {
+  const c=document.createElement("canvas");
+  c.width=w; c.height=h;
+  return c.getContext("2d");
+}
+
+function tooth(g, amount, seed) {
+  const {width:w,height:h}=g.canvas, pixels=g.getImageData(0,0,w,h), d=pixels.data;
+  const rand=seeded(seed);
+  for (let i=0; i<d.length; i+=4) {
+    const n=(rand()+rand()-1)*amount;
+    d[i]+=n; d[i+1]+=n; d[i+2]+=n;
+  }
+  g.putImageData(pixels,0,0);
+  return g.canvas;
+}
+
+export function streetTile(kind) {
+  const road=kind==="road", walk=kind==="walk", sand=kind==="sand";
+  const w=road ? 768 : 256, h=256, g=sheet(w,h), rand=seeded(302);
+  g.fillStyle=walk ? "#b5afa2" : sand ? "#deca9f" : "#49494a";
+  g.fillRect(0,0,w,h);
+  for (let i=0;i<w*1.6;i++) {
+    const x=rand()*w,y=rand()*h;
+    g.fillStyle=rand()<.5 ? "#211d160a" : "#f6f5df0b";
+    g.fillRect(x,y,rand()*22,rand()*7);
+  }
+  if (road) for (let i=0;i<3;i++) {
+    g.save(); g.translate(256*i,0);
+    const stain=g.createLinearGradient(0,0,256,0);
+    for (const u of [0,.12,.17,.26,.34,.4,.48,.52,.6,.66,.74,.83,.88,1]) {
+      stain.addColorStop(u,[0,1].includes(u) ? "#201a1660" :
+        [.17,.34,.66,.83].includes(u) ? "#15141738" : "#413f4200");
+    }
+    g.fillStyle=stain; g.fillRect(0,0,256,256);
+    g.fillStyle="#e3dac3";
+    if (i!==2) { g.fillRect(9,0,3,256); g.fillRect(244,0,3,256); }
+    if (i===1) g.fillRect(126,0,4,97);
+    if (i===0) {
+      g.fillStyle="#df9f35"; g.fillRect(122,0,3,256); g.fillRect(131,0,3,256);
+      g.fillStyle="#fff2b0"; g.fillRect(127,8,2,4);
+    }
+    for (let j=0;j<340;j++) {
+      g.fillStyle="#3b383645";
+      g.fillRect(rand()*256,rand()*256,rand()*3,1+rand()*4);
+    }
+    g.strokeStyle="#18191a66"; g.lineWidth=1.1; g.beginPath();
+    let x=42+rand()*120, y=rand()*150;
+    g.moveTo(x,y);
+    for(let j=0;j<16;j++) g.lineTo(x+=rand()*8-2,y+=rand()*10-2);
+    g.stroke(); g.restore();
+  }
+  if (walk) {
+    for (let i=0;i<4;i++) {
+      g.strokeStyle="#655f5555"; g.lineWidth=2;
+      g.strokeRect((i%2)*128+1,(i>>1)*128+1,126,126);
+      g.strokeStyle="#fff3dd77"; g.lineWidth=1;
+      g.strokeRect((i%2)*128+3,(i>>1)*128+3,122,122);
+    }
+  }
+  if (sand) {
+    for (let i=0;i<210;i++) {
+      const x=rand()*256, y=rand()*256;
+      g.fillStyle="#7758374d"; g.fillRect(x,y,2,1);
+      g.fillStyle="#fff5d490"; g.fillRect(x,y-1,2,1);
+    }
+  }
+  const t=new THREE.CanvasTexture(tooth(g,sand?20:walk?14:32,19));
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;
+  t.userData.paving=true;
+  t.colorSpace=THREE.SRGBColorSpace;
+  return t;
+}
+
+// Paint each reveal, glazing bar and blind at the same coordinates in the
+// albedo, emission and interior mask. This keeps the trim opaque at night.
+export function glaze(tile,kind) {
+  const base=tile.map.image, mask=tile.win.image, glow=tile.emissiveMap.image;
+  const w=base.width, h=base.height, scale=4;
+  const enlarge=src=>{
+    const g=sheet(w*scale,h*scale);
+    g.drawImage(src,0,0,g.canvas.width,g.canvas.height);
+    return g;
+  };
+  const g=enlarge(base), light=enlarge(glow), cut=enlarge(mask);
+  const maskData=mask.getContext("2d").getImageData(0,0,w,h).data;
+  const panes=tile.cells, rand=seeded(kind.length*17);
+  const office=kind.startsWith("office") || kind==="shop";
+  for(let row=0;row<panes[1];row++) for(let bay=0;bay<panes[0];bay++) {
+    let x0=w,y0=h,x1=-1,y1=-1;
+    for(let y=row*h/panes[1];y<(row+1)*h/panes[1];y++)
+      for(let x=bay*w/panes[0];x<(bay+1)*w/panes[0];x++) if(maskData[4*(y*w+x)]>128) {
+        x0=Math.min(x0,x); x1=Math.max(x1,x); y0=Math.min(y0,y); y1=Math.max(y1,y);
+      }
+    if(x1<x0) continue;
+    const x=x0*scale,y=y0*scale,a=(x1+1-x0)*scale,b=(y1+1-y0)*scale;
+    const shade=g.createLinearGradient(0,y+b,0,y+b+10);
+    shade.addColorStop(0,"#26222190"); shade.addColorStop(1,"#26222100");
+    g.fillStyle=shade; g.fillRect(x-3,y+b,a+6,10);
+    g.fillStyle="#27292e"; g.fillRect(x-2,y-3,a+4,b+4);
+    const glass=g.createLinearGradient(x,y,x+a*.22,y+b);
+    glass.addColorStop(0,"#283644"); glass.addColorStop(.42,"#668696");
+    glass.addColorStop(1,"#263543");
+    g.fillStyle=glass; g.fillRect(x,y,a,b);
+    const blind=office ? 0 : Math.floor(rand()*b*.38);
+    for(let k=0;k<blind;k+=3) {
+      g.fillStyle="#dbc9b6bb"; g.fillRect(x,y+k,a,2);
+      cut.fillStyle="#000"; cut.fillRect(x,y+k,a,2);
+      light.fillStyle="#251d17"; light.fillRect(x,y+k,a,2);
+    }
+    for(const layer of [g,light,cut]) {
+      layer.fillStyle=layer===g ? (office ? "#233342" : "#c3bdab") : "#000";
+      layer.fillRect(x+a/2-1,y,2,b);
+      layer.fillRect(x,y+Math.round(b*(office ? .25 : .48)),a,2);
+      layer.strokeStyle=layer.fillStyle; layer.lineWidth=2;
+      layer.strokeRect(x,y,a,b);
+    }
+  }
+  tile.map.image=tooth(g,11,91);
+  tile.win.image=cut.canvas;
+  tile.emissiveMap.image=light.canvas;
+}
+
+export function timber(kind) {
+  const g=sheet(256,256), rand=seeded(89);
+  const roof=kind==="tile", concrete=kind==="concrete";
+  g.fillStyle=roof ? "#b56745" : concrete ? "#bab5a9" : "#96775c";
+  g.fillRect(0,0,256,256);
+  const pitch=concrete ? 128 : 16;
+  for(let y=0;y<256;y+=pitch) {
+    g.fillStyle=rand()<.5 ? "#482c201a" : "#ffdeb418"; g.fillRect(0,y,256,pitch);
+    g.fillStyle="#30282178"; g.fillRect(0,y,256,1);
+    g.fillStyle="#fff0ce50"; g.fillRect(0,y+1,256,1);
+    if(roof) for(let x=0;x<256;x+=16) {
+      const flute=g.createLinearGradient(x,y,x+16,y);
+      flute.addColorStop(0,"#39191095"); flute.addColorStop(.35,"#ffd8b35c"); flute.addColorStop(1,"#63312032");
+      g.fillStyle=flute;g.fillRect(x,y+1,16,pitch-2);
+    } else if(concrete) {
+      g.fillStyle="#4c4a4359";g.fillRect(0,y,1,pitch);g.fillRect(128,y,1,pitch);
+    } else {
+      const seam=Math.floor(rand()*256);
+      g.fillStyle="#271f1a80";g.fillRect(seam,y,1,pitch);
+      for (let i=0;i<38;i++) {
+        g.fillStyle=i%3 ? "#43271416" : "#fae1c322";
+        g.fillRect(rand()*256,y+rand()*pitch,rand()*76,.9);
+      }
+    }
+  }
+  return tooth(g,concrete ? 15 : 11,66);
+}
+
+// View-dependent response shared by road paint, asphalt, wet sand and vehicles.
+// The live sky supplies a two-band reflection probe without a cube render.
+export const daylight = {
+  coastHorizon:{value:new THREE.Color(.55,.66,.76)},
+  coastZenith:{value:new THREE.Color(.18,.37,.58)},
+  coastSun:{value:new THREE.Vector3(0,1,0)},
+  coastLight:{value:new THREE.Color()},
+  coastRain:{value:0}, coastNight:{value:0}
+};
+export const probe = `
+uniform vec3 coastHorizon, coastZenith, coastSun, coastLight;
+uniform float coastRain, coastNight;
+vec3 skyProbe(vec3 ray) {
+  float up = smoothstep(-.07,.12,ray.y);
+  return mix(coastHorizon*.13, mix(coastHorizon,coastZenith,clamp(ray.y*1.8,0.,1.)),up);
+}
+`;
+
+export function surfaceSheen(material,sand=false) {
+  material.onBeforeCompile=sh=>{
+    Object.assign(sh.uniforms,daylight);
+    sh.fragmentShader=probe+sh.fragmentShader.replace("#include <opaque_fragment>",`
+      float wet=${sand ? "1.-smoothstep(-.57,-.34,(vec4(-vViewPosition,0.)*viewMatrix).y+cameraPosition.y)" : "coastRain"};
+      if(wet>.003) {
+        vec3 eye=normalize(vViewPosition);
+        vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+        float fres=1.-abs(dot(eye,normal));
+        float grit=clamp(diffuseColor.g*6.,.16,.96);
+        outgoingLight *= 1.-.32*wet;
+        outgoingLight += skyProbe(ray)*fres*fres*wet*.5*grit;
+        float hot=max(dot(ray,coastSun),0.);
+        outgoingLight += coastLight*wet*.38*pow(hot,60.)*grit;
+      }
+      #include <opaque_fragment>`);
+  };
+  material.customProgramCacheKey=()=>sand ? "tidal-sand" : "street-sheen";
+  return material;
+}
