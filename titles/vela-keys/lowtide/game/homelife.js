@@ -216,8 +216,7 @@ export class HomeLife {
       const hd = JSON.parse(localStorage.getItem("lowtide_heist") || "{}");
       if (hd && hd.done) heistHits = hd.done | 0;
     } catch (e) { /* */ }
-    const mScore = this.mental ? Math.round(this.mental.score) : 0;
-    const mTier = mScore >= 40 ? "Grounded" : mScore >= -15 ? "Steady" : mScore >= -50 ? "Frayed" : mScore >= -75 ? "Unstable" : "Fractured";
+    const { score: mScore, label: mTier } = this.mental?.getState() ?? { score: 0, label: "Steady" };
     const cash = this.hud ? Math.round(this.hud.cash || 0) : 0;
     const heat = this.police && this.police.level > 0 ? `${this.police.level}-star MKPD alert` : "Cold";
     const notes = `Cash on hand: $${cash.toLocaleString()} · Keys Federal jobs: ${heistHits} · Heat: ${heat} · Composure: ${mTier} (${mScore > 0 ? "+" : ""}${mScore}).`;

@@ -262,3 +262,18 @@ test("MentalState reworked director responds to gore, debug events, and rest rec
   assert.equal(m.stalkers.activeCount(), 0);
   assert.equal(m.skinned.active, false);
 });
+
+test("composure keeps legacy standing and slows gains and losses equally", () => {
+  for (const sign of [-1, 1]) {
+    const m = new MentalState();
+    m.shift(sign * 4, { silent: true });
+    assert.equal(m.score, sign);
+    assert.equal(m.getState().score, sign * 4);
+    m.score = sign * 75;
+    assert.equal(m.getState().score, sign * 300);
+    m.shift(sign * 4, { silent: true });
+    assert.ok(Math.abs(m.score) > 75 && Math.abs(m.score) < 76);
+    m.shift(sign * 1000, { silent: true });
+    assert.equal(m.getState().score, sign * 400);
+  }
+});

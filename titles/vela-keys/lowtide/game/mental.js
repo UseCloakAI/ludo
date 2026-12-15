@@ -24,6 +24,8 @@ import { UtilityScorer, Curves, clamp01 } from "../lge/ai.js?v=dev";
 import { HorrorStalkers } from "./horror_stalker.js?v=dev";
 import { SkinnedHallucination } from "./horror_skinned.js?v=dev";
 
+// Saves, social reactions and horror thresholds use the original normalized scale.
+const POINTS_PER_UNIT = 4;
 const STORAGE_KEY = "lowtide_mental";
 const MEM_KEY = "lowtide_mental_mem";
 
@@ -309,7 +311,11 @@ export class MentalState {
         '<i class="mental-ticks"></i>' +
         '<i class="mental-mid"></i>' +
         '<i class="mental-trail"></i>' +
-        '<i class="mental-pin"></i>' +
+        '<svg class="mental-pin" aria-hidden="true" viewBox="0 0 32 32">' +
+          '<circle cx="16" cy="16" r="13" fill="#101619" stroke="currentColor" stroke-width="1.5"/>' +
+          '<path fill="currentColor" d="M16 0l3 13 9 3-9 3-3 13-3-13-9-3 9-3z"/>' +
+          '<path fill="#101619" d="M16 12l3 4-3 4-3-4z"/>' +
+        '</svg>' +
       '</div>' +
       '<div class="mental-note"></div>';
     const cashWrap = tr.querySelector(".cash-wrap");
@@ -353,7 +359,7 @@ export class MentalState {
     this._saveDirty = false;
     this._saveT = 0;
     try {
-      localStorage.setItem(STORAGE_KEY, this.score.toFixed(2));
+      localStorage.setItem(STORAGE_KEY, this.score.toFixed(5));
       localStorage.setItem(MEM_KEY, JSON.stringify(this.mem));
     } catch (e) { /* */ }
   }
@@ -397,7 +403,7 @@ export class MentalState {
   getState() {
     const tier = mentalTier(this.score);
     return {
-      score: Math.round(this.score),
+      score: Math.round(this.score * POINTS_PER_UNIT),
       raw: this.score,
       aura: this.getSocialAura(),
       label: tier.label,
@@ -422,7 +428,7 @@ export class MentalState {
     const extremity = Math.abs(this.score) / 100;
     const sameSide = (delta > 0 && this.score > 0) || (delta < 0 && this.score < 0);
     const resist = sameSide ? Math.max(0.24, 1 - 0.72 * extremity * extremity) : 1;
-    const scaled = delta * resist;
+    const scaled = delta * resist / POINTS_PER_UNIT;
     this.score = Math.max(-100, Math.min(100, this.score + scaled));
     this._save();
 
@@ -477,15 +483,19 @@ export class MentalState {
     this._bumpT = 0.22;
     if (isNeg && severity >= 3) this.el.classList.add("sev3");
     if (isNeg && severity >= 4) this.el.classList.add("sev4");
-    this.el.style.setProperty("--m-col", tier.color);
+    this.el.style.setProperty("--m-col", isNeg ? "#ff9479" : "#a4f1d5");
     this.el.style.setProperty("--m-glow", tier.accent);
 
     if (this.noteEl) this.noteEl.textContent = reason;
-    if (this.tierEl) { this.tierEl.textContent = tier.label; this.tierEl.style.color = tier.color; }
-    if (this.deltaEl) {
-      const arrows = Math.min(3, Math.max(1, severity || 1));
-      this.deltaEl.textContent = isNeg ? "\u25BC".repeat(arrows) : "\u25B2";
-      this.deltaEl.style.color = isNeg ? "#FF6B6B" : "#7CE3A1";
+    this.tierEl.textContent = tier.label;
+    this.deltaEl.textContent = isNeg ? "−" : "+";
+    if (this.pinEl.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const tilt = (isNeg ? -1 : 1) * (severity >= 3 ? 46 : 24);
+      this.pinMotion?.cancel();
+      this.pinMotion = this.pinEl.animate(
+        [0, tilt, -tilt * .24, 0].map(angle => ({ transform: `rotate(${angle}deg)` })),
+        { duration: isNeg ? 820 : 610, easing: "ease-out" }
+      );
     }
 
     if (this.trailEl) {

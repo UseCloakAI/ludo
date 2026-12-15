@@ -146,7 +146,7 @@
 
     if (!given) timer = setInterval(function () { pump(ctx.currentTime + 0.25); }, 25);
     if (window.LT_SET && !given) LT_SET.on(function (k, v, S) { mix(S); });
-    if (!given) loadBaked({ feedback: "media/sfx/feedback.mp3?v=dev" })
+    if (!given) loadBaked({ mental: "media/sfx/mental.mp3?v=dev", feedback: "media/sfx/feedback.mp3?v=dev" })
       .catch(function (err) { console.warn("Using synthesized feedback", err); });
     return ctx;
   }
@@ -529,8 +529,9 @@
 
   // Offsets and lengths in seconds. Keep UI cues at normal speed during slow motion.
   var feedbackClips = {
-    professional: [0, 2], violent: [2.25, 2.6], psycho: [5, 2.7], report: [8, 3.4],
-    open: [11.6, 0.2], move: [12, 0.15], close: [12.4, 0.18]
+    violent: [0, 3], unstable: [3, 3], psycho: [6, 3],
+    professional: [9, 3], composed: [12, 3], lucid: [15, 3],
+    report: [0, 3.4], open: [3.6, 0.2], move: [4, 0.15], close: [4.4, 0.18]
   };
   var mentalVoice, reportUntil = 0;
   function tuckMental(voice, t) {
@@ -540,7 +541,8 @@
     level.setTargetAtTime(voice.volume, reportUntil, 0.2);
   }
   function feedback(name, volume, mental) {
-    if (!BAKE.feedback) return false;
+    var bank = mental ? BAKE.mental : BAKE.feedback;
+    if (!bank) return false;
     var t = now(), clip = feedbackClips[name], src = ctx.createBufferSource(), gain = G(volume);
     if (mental) {
       if (mentalVoice) {
@@ -552,7 +554,7 @@
       if (t < reportUntil) tuckMental(mentalVoice, t);
       src.onended = function () { if (mentalVoice && mentalVoice.src === src) mentalVoice = null; };
     }
-    src.buffer = BAKE.feedback;
+    src.buffer = bank;
     if (name === "report") {
       reportUntil = t + 0.9;
       if (mentalVoice) tuckMental(mentalVoice, t);
@@ -1692,7 +1694,10 @@
     mental: function (delta, severity, score) {
       if (!ctx) return;
       var t = now(), sev = Math.max(0, Math.min(4, severity || 0));
-      var cue = delta > 0 ? "professional" : (sev >= 3 || score <= -80 ? "psycho" : "violent");
+      // Follow mental.js tier boundaries. Severe losses can jump to the strongest cue.
+      var cue = delta > 0
+        ? (score >= 60 ? "lucid" : score >= 20 ? "composed" : "professional")
+        : (sev >= 3 || score <= -80 ? "psycho" : score <= -50 ? "unstable" : "violent");
       if (feedback(cue, cue === "psycho" ? 0.21 : 0.28, true)) return;
       var dread = Math.max(0, Math.min(1, -(score || 0) / 100)); // deeper insanity amplifies the horror
       if (delta > 0) {

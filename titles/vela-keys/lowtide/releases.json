@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.12.4",
+      "date": "2026-12-15",
+      "title": "Composure",
+      "notes": [
+        "Mental State now spans −400 to +400. Your current standing carries over, and it takes more sustained effort to move in either direction.",
+        "A compass needle marks each change, with six new sounds for recovery and decline."
+      ]
+    },
+    {
       "version": "0.12.3",
       "date": "2026-12-15",
       "title": "Clean Reflections",
