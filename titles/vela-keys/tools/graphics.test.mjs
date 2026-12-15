@@ -1,0 +1,231 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import * as T from "three";
+import { SurfaceView } from "../lowtide/game/city/batches.js";
+import { DrawTimer, FrameBudget, PropView, renderSize } from "../lowtide/game/graphics.js";
+import { DriverSurface, steerToward } from "../lowtide/game/handling.js";
+import { MODELS, distantBody, distantWheel } from "../lowtide/game/carmodels.js";
+import { Player } from "../lowtide/game/player.js";
+
+test("camera cuts rebuild only visible runs, including large edge triangles and aerial views",()=>{
+  const mesh=new T.Mesh(new T.BufferGeometry().setAttribute("position",new T.Float32BufferAttribute([
+    -1,0,-8, 1,0,-8, 0,1,-8,
+    0,0,110, 1,0,110, 1,1,110,
+    0,0,-500, 1,0,-500, 1,1,-500,
+    0,0,-20, 195,0,-20, 195,5,-20
+  ],3)));
+  const view=new SurfaceView([mesh]),cam=new T.PerspectiveCamera(60,1,.1,1000);
+  const geo=mesh.geometry;
+  view.update(cam,2,false);
+  assert.equal(geo.drawRange.count,6);
+  const version=geo.index.version;
+  view.update(cam,2,false);
+  assert.equal(geo.index.version,version);
+  cam.rotation.y=Math.PI;
+  view.update(cam,2,false);
+  assert.equal(geo.drawRange.count,3);
+  assert.deepEqual([...geo.index.array.slice(0,3)],[3,4,5]);
+  cam.rotation.y=0;
+  view.update(cam,2,true);
+  assert.equal(geo.drawRange.count,9);
+  cam.position.x=4200;
+  view.update(cam,0,false);
+  assert.equal(mesh.visible,false);
+});
+
+test("compacting instances preserves source slots and updates a changed colour or transform",()=>{
+  const scene=new T.Scene(), m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),3);
+  scene.add(m);
+  m.setMatrixAt(0,new T.Matrix4().makeTranslation(0,0,-90));
+  m.setMatrixAt(1,new T.Matrix4().makeTranslation(0,0,-10));
+  m.setMatrixAt(2,new T.Matrix4().makeScale(0,0,0));
+  m.setColorAt(1,new T.Color(1,0,0));
+  const v=new PropView(scene,[m]),draw=v.groups[0].draw;
+  const update=()=>v.update(new T.Frustum().setFromProjectionMatrix(new T.PerspectiveCamera().projectionMatrix),new T.Vector3(),40,false);
+  update();
+  assert.equal(draw.count,1);
+  assert.equal(draw.instanceMatrix.array[14],-10);
+  assert.equal(m.instanceMatrix.array[14],-90);
+  assert.equal(draw.instanceColor.array[0],1);
+  m.setColorAt(1,new T.Color(0,1,0));m.instanceColor.needsUpdate=true;
+  update();
+  assert.equal(draw.instanceColor.array[1],1);
+  m.setMatrixAt(1,new T.Matrix4().makeTranslation(0,0,-20));m.instanceMatrix.needsUpdate=true;
+  update();
+  assert.equal(draw.instanceMatrix.array[14],-20);
+  m.visible=false;
+  update();
+  assert.equal(draw.visible,false);
+});
+
+test("a changed prop beyond the submitted prefix returns with its new transform",()=>{
+  const scene=new T.Scene(),m=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),2);
+  m.setMatrixAt(0,new T.Matrix4().makeTranslation(0,0,-6));
+  m.setMatrixAt(1,new T.Matrix4().makeTranslation(0,0,-20));
+  const view=new PropView(scene,[m]),draw=view.groups[0].draw;
+  const frustum=new T.Frustum().setFromProjectionMatrix(new T.PerspectiveCamera().projectionMatrix);
+  const render=r=>view.update(frustum,new T.Vector3(),r,false);
+  render(30);
+  m.setMatrixAt(1,new T.Matrix4().makeTranslation(0,0,-22));
+  m.instanceMatrix.needsUpdate=true;
+  render(10);
+  assert.equal(draw.count,1);
+  render(30);
+  assert.equal(draw.instanceMatrix.array[30],-22);
+});
+
+test("frame budget ignores long pauses, requires sustained recovery, caps size and preserves aspect",()=>{
+  const b=new FrameBudget();
+  for(let i=0;i<100;i++)b.sample(5000,false);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(41,false);
+  assert.equal(b.pressure,1);
+  for(let i=0;i<239;i++)b.sample(33.33,true);
+  assert.equal(b.pressure,1);
+  b.sample(33,true);
+  assert.equal(b.pressure,0);
+  assert.deepEqual(renderSize(1366,768,2,0,true),{w:683,h:384});
+  assert.equal(renderSize(3840,2160,0,0).h,1440);
+  assert.equal(renderSize(1280,720,2,3).h,432);
+  assert.deepEqual(renderSize(320,240,2,3),{w:320,h:240});
+  assert.deepEqual(renderSize(0,0,2,3),{w:1,h:1});
+});
+
+test("GPU timing tolerates unsupported devices and discards disjoint queries",()=>{
+  const absent=new DrawTimer({getExtension:()=>null});
+  absent.begin();absent.end();
+  const gl={getExtension:()=>({}),disjoint:false,getParameter:()=>gl.disjoint,
+    isContextLost:()=>false,createQuery:()=>({}),beginQuery(){},endQuery(){},
+    deleteQuery(){},QUERY_RESULT:1,getQueryParameter:(q,k)=>k===1?6500000:gl.ready};
+  const timer=new DrawTimer(gl);
+  for(let i=0;i<10;i++){timer.begin();timer.end();}
+  assert.equal(timer.pending.length,6);
+  gl.disjoint=true;timer.begin();timer.end();
+  assert.equal(timer.ms,null);
+  gl.ready=true;gl.disjoint=false;timer.begin();timer.end();
+  assert.equal(timer.ms,6.5);
+  assert.equal(timer.serial,1);
+});
+
+test("all distant vehicle silhouettes retain dimensions and finite buffers",()=>{
+  for(const model of MODELS) {
+    const g=distantBody(model);
+    for(const attr of Object.values(g.attributes))assert.ok(attr.array.every(Number.isFinite),model.id);
+    g.computeBoundingBox();
+    const size=g.boundingBox.getSize(new T.Vector3());
+    assert.ok(size.z>model.L*.85 && size.x>model.W*.9 && size.y>1,model.id);
+    assert.ok(g.attributes.position.count/3<350);
+  }
+  assert.equal(distantWheel().attributes.position.count/3,50);
+});
+
+test("driver traction and rolling resistance ease between surfaces without airborne drag",()=>{
+  const c={vx:10,vz:0}, road=new DriverSurface();
+  for(let i=0;i<120;i++)road.apply(c,"sand",0,1/120);
+  assert.ok(Math.abs(road.surface()-.64)<.001 && c.vx<8.4);
+  const speed=c.vx;c.airT=.2;
+  road.apply(c,"water",.9,.1);
+  assert.equal(c.vx,speed);
+  for(let i=0;i<120;i++)road.apply(c,"wood",1,1/120);
+  assert.ok(Math.abs(road.surface()-.77)<.001);
+  const turn=hz=>{
+    let steer=0;
+    for(let i=0;i<hz/2;i++)steer=steerToward(steer,.18,26,1/hz);
+    return steer;
+  };
+  assert.ok(Math.abs(turn(30)-turn(120))<1e-6);
+});
+
+test("on-foot control buffers one landing jump and stops pushing into a wall",()=>{
+  const world={spawn:{x:0,z:0,yaw:0},heightAt:()=>0,surfaceAt:()=>"wood",
+    grid:{resolve:p=>{p.z=Math.max(-.5,p.z);}}};
+  const p=new Player(new T.Scene(),world);
+  p.animate=()=>{};
+  const input={down:(...keys)=>keys.includes("Space")};
+  p.pos.y=.01;p.ground=false;p.vel.y=-2;
+  p.update(1/30,input,0);
+  assert.ok(p.ground);
+  p.update(1/30,input,0);
+  assert.ok(!p.ground && p.vel.y>0);
+  for(let i=0;i<48;i++)p.update(1/30,input,0);
+  assert.ok(p.ground && p.surface==="wood");
+  input.down=(...keys)=>keys.includes("KeyW");
+  for(let i=0;i<20;i++)p.update(1/30,input,0);
+  assert.equal(p.pos.z,-.5);
+  assert.equal(p.speed,0);
+});
+
+import { WEATHER_DEF } from "../lowtide/game/sky.js";
+import { daylight, probe, puddleGLSL, surfaceSheen } from "../lowtide/game/city/surfaces.js";
+import { makeBlit } from "../lowtide/game/ps1.js";
+import { Boulevard } from "../lowtide/game/city/boulevard.js";
+
+test("dry weather states stay completely dry while rain and storm wet streets", () => {
+  for (const name of ["sunny", "overcast", "fog"]) {
+    assert.equal(WEATHER_DEF[name].rain, 0, name);
+    assert.equal(WEATHER_DEF[name].wet, 0, name);
+  }
+  assert.ok(WEATHER_DEF.rain.wet >= 0.8 && WEATHER_DEF.rain.rain > 0.5);
+  assert.equal(WEATHER_DEF.storm.wet, 1.0);
+});
+
+test("reflection probe, road puddles, and post SSR contain no striped band artifacts", () => {
+  assert.ok(!probe.includes("fract(ray.y*32"), "skyProbe must not draw striped horizontal tower bands");
+  assert.ok(!probe.includes("floor(sector)"), "skyProbe must not draw angular fake tower slices");
+  assert.ok(puddleGLSL.includes("streetPuddle"), "shared organic puddle helper is exported");
+
+  const roadMat = surfaceSheen(new T.MeshLambertMaterial());
+  const sh = { uniforms: {}, fragmentShader: "#include <opaque_fragment>" };
+  roadMat.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.coastRain, daylight.coastRain);
+  assert.ok(sh.fragmentShader.includes("streetPuddle("));
+  assert.ok(sh.fragmentShader.includes("gl_FragColor.a = 1. - ssrPuddle;"));
+
+  const blit = makeBlit();
+  const frag = blit.mat.fragmentShader;
+  assert.ok(!frag.includes("sin(vUv.y*res.y*2.4)"), "wetStreet must not apply horizontal scanline ripples");
+  assert.ok(frag.includes("dot(surfN,uUp)"), "wetStreet validates flat upward-facing surfaces");
+  assert.ok(frag.includes("c.a<.97"), "wetStreet gates on road puddle alpha mask");
+});
+
+test("boulevard light reflections stay off on dry nights and enable smoothly in rain", () => {
+  const prevDoc = globalThis.document;
+  const ctxStub = new Proxy({}, { get: () => () => {} });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctxStub }) };
+  try {
+    const world = {
+      districtAt: () => "downtown",
+      heightAt: () => 0,
+      entrances: [{ x: 4, z: 0, yaw: 0, frame: true, face: "front", seed: 1 }],
+      props: { lamps: [{ x: 0, z: 6, dx: 0, dz: 1, i: 0, broken: false }] },
+      lanes: []
+    };
+    const b = new Boulevard(new T.Scene(), world);
+    assert.ok(!b.spill.material.fragmentShader.includes("fract(52."), "spill shader must not emit wavy moire stripes");
+    assert.ok(b.spill.material.fragmentShader.includes("streetPuddle("));
+    assert.equal(b.spill.material.blendSrcAlpha, T.ZeroFactor, "spill blending must preserve RT puddle alpha");
+
+    const cars = { all: () => [{ S: { hl: 2.1 }, lightsOn: true, x: 0, y: 0, z: 12, a: Math.PI, brake: true }] };
+    const eye = new T.Vector3(0, 2, 0);
+
+    // Dry night: zero light-spill reflection decals
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+
+    // Wet rainy night: puddle-masked reflections active
+    b.wet = null;
+    b.next = 0;
+    b.update(0.1, eye, { wetness: 0.85, rainLevel: 0.72, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.ok(b.spill.count > 0);
+    assert.equal(b.spill.visible, true);
+
+    // Clearing weather back to dry immediately turns off decals once moisture drops
+    b.wet = 0.04;
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

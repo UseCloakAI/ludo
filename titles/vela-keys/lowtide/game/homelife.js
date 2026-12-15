@@ -41,6 +41,7 @@ export class HomeLife {
     try { this.toured = localStorage.getItem("lowtide_home_tour") === "1"; } catch (e) { this.toured = false; }
   }
   get active() { return !!this.cs; }
+  get outsideShot() { return this.cs?.kind==="tour" && this.cs.t<this.cs.outsideEnd; }
   I() { return this.interiors.inside; }
   W(x, y, z) { const I = this.I(); return V(I.ox + x, y, I.oz + z); }   // room metres -> world
 
@@ -215,26 +216,65 @@ export class HomeLife {
       const hd = JSON.parse(localStorage.getItem("lowtide_heist") || "{}");
       if (hd && hd.done) heistHits = hd.done | 0;
     } catch (e) { /* */ }
-    const mScore = this.mental ? Math.round(this.mental.score) : 0;
-    const mTier = mScore >= 40 ? "Grounded" : mScore >= -15 ? "Steady" : mScore >= -50 ? "Frayed" : mScore >= -75 ? "Unstable" : "Fractured";
+    const { score: mScore, label: mTier } = this.mental?.getState() ?? { score: 0, label: "Steady" };
     const cash = this.hud ? Math.round(this.hud.cash || 0) : 0;
     const heat = this.police && this.police.level > 0 ? `${this.police.level}-star MKPD alert` : "Cold";
     const notes = `Cash on hand: $${cash.toLocaleString()} · Keys Federal jobs: ${heistHits} · Heat: ${heat} · Composure: ${mTier} (${mScore > 0 ? "+" : ""}${mScore}).`;
 
     const el = document.createElement("div");
-    el.style.cssText = "position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);max-width:460px;background:rgba(16,13,10,.92);border:2px solid #b88a5a;padding:22px 24px;color:#efe5d2;font:500 14px/1.55 Archivo,Arial,sans-serif;z-index:35;box-shadow:0 16px 40px rgba(0,0,0,.75)";
-    el.innerHTML = `<div style="font:900 16px/1.1 Chivo,Arial;letter-spacing:.14em;color:#e0b040;margin-bottom:10px">OTTOLINE CASE BOARD</div>
-      <p style="margin:0 0 8px"><b>VESSEL:</b> M/V Ottoline — 11 unmarked crates offloaded at Port Salt Pier 9 before the pilot inquiry.</p>
-      <p style="margin:0 0 8px"><b>LEADS:</b> Harbor Pilot license revoked on Purcell's sign-off. Brask cleared customs and left for the mainland via the Viaduct.</p>
-      <p style="margin:0 0 8px"><b>MARKERS:</b> Longshore Hall · Ashby Tidewater · Club Velvet · Marlowe Marina · Ruelas Bait &amp; Ice.</p>
-      <p style="margin:0 0 12px;color:#d6c8a8;font-size:13px"><b>FIELD NOTES:</b> ${notes}</p>
-      <div style="font:700 12px Archivo,Arial;opacity:.78"><kbd>E</kbd> / <kbd>Space</kbd> / <kbd>Esc</kbd> Step back</div>`;
+    el.className="case-notes";
+    el.innerHTML=`<small>Port Salt · Pilot inquiry</small>
+      <h2>M/V Ottoline</h2>
+      <p>Eleven unmarked crates came off the ship at Pier 9 before the inquiry. Purcell signed the order revoking the harbor pilot’s license.</p>
+      <p>Brask left for the mainland over the Viaduct.</p>
+      <p><b>Field notes</b> · ${notes}</p>
+      <h3>Leads</h3><div></div>
+      <footer><kbd>↑</kbd> <kbd>↓</kbd> Select &nbsp; <kbd>Enter</kbd> Set GPS &nbsp; <kbd>E</kbd> Back</footer>`;
+    // Resolve live entrance coordinates. A lead with no door stays in the
+    // notes and never produces a spurious waypoint in the street.
+    const leads=["Longshore Hall","Ashby Tidewater","Club Velvet","Marlowe Marina","Ruelas Bait","Pier 9"];
+    const rows=[];
+    const list=el.querySelector("div");
+    let selected=0;
+    for(const name of leads) {
+      const row=document.createElement("p");
+      const door=this.interiors.list.find(e=>e.name?.toLowerCase().includes(name.toLowerCase()));
+      row.textContent=name;
+      if(door) {
+        const distance=Math.round(Math.hypot(door.x-I.e.x,door.z-I.e.z));
+        const span=document.createElement("span");
+        span.textContent=distance+" m";
+        row.appendChild(span); rows.push({door,row,name});
+      } else row.className="unlocated";
+      list.appendChild(row);
+    }
+    const select=i=>{
+      if(!rows.length)return;
+      selected=(i+rows.length)%rows.length;
+      rows.forEach(({row},j)=>row.classList.toggle("chosen",j===selected));
+    };
+    select(0);
+    if(!rows.length)el.querySelector("footer").textContent="E  Back";
     this.hud.root.appendChild(el);
     this.menu = el;
     const S = {
       kind: "caseboard", t: 0, dur: Infinity, fired: new Set(),
       shots: [{ d: 600, p: this.W(I.w - 2.1, 1.55, 2.0), at: this.W(I.w - 0.05, 1.65, 2.0), pan: 0, tilt: 0, fov: 48 }],
-      input: (input) => { if (input.hit("KeyE") || input.hit("Space") || input.hit("Escape") || input.hit("Backspace")) this.end(); },
+      input: input=>{
+        if(input.hit("KeyE") || input.hit("Space") || input.hit("Escape") || input.hit("Backspace")) {
+          this.end();
+          return;
+        }
+        if(input.hit("ArrowDown")||input.hit("KeyS"))select(selected+1);
+        if(input.hit("ArrowUp")||input.hit("KeyW"))select(selected-1);
+        if(rows.length && input.hit("Enter")){
+          const {door,name}=rows[selected];
+          this.hud.setDestination({x:door.x,z:door.z,ok:true,name});
+          this.end();
+          this.hud.tip(name+" marked on your map.",2600);
+          this.sfx.click?.();
+        }
+      },
       done: () => { if (this.menu) { this.menu.remove(); this.menu = null; } }
     };
     this.cs = S;
@@ -480,7 +520,7 @@ export class HomeLife {
     const ext = (u, v, y) => V(f.ox + f.tx * u + f.nx * v, y, f.oz + f.tz * u + f.nz * v);   // the building's frame (v < 0: the street)
     const S = { hide: true, skip: true, dur: 0 };
     S.shots = [
-      { d: 5.2, p: ext(e.door + 5.5, -15, 1.55), at: ext(e.door + 1, 0, 3.4), pan: -0.22, tilt: 0.06, fov: 46, note: "Home. Hollis's place, a ground-floor flat by the beach. It's on your map." },
+      { d: 5.2, p: ext(e.door + 5.5, -15, 1.55), at: ext(e.door + 1, 0, 3.4), pan: -0.22, tilt: 0.06, fov: 46, note: "Hollis’s house in Bellwether. Look for the house icon on your map." },
       { d: 3.6, p: ext(e.door - 3.4, -6.5, 1.35), at: ext(e.door, 0, 1.7), pan: 0.1, tilt: 0.04, fov: 38 },
       { d: 4.4, p: this.W(4.7, 1.75, 0.55), at: this.W(1.4, 0.95, 3.6), pan: 0.14, tilt: -0.03, fov: 50, note: "Sit on the sofa to watch TV. {A} {D} changes the channel." },
       { d: 4.0, p: this.W(6.9, 1.7, 4.4), at: this.W(2.4, 1.05, 8.8), pan: -0.12, tilt: 0.02, fov: 48, note: "The kitchen. Mostly Tide Cola, some of it food." },
@@ -489,6 +529,7 @@ export class HomeLife {
       { d: 4.0, p: this.W(5.3, 1.62, 2.9), at: this.W(8.5, 1.25, 0.4), pan: 0.09, tilt: -0.02, fov: 44, note: "Get ready by the door: jacket on, keys." },
       { d: 4.4, p: this.W(9.0, 1.72, 3.7), at: this.W(11.8, 1.45, 1.9), pan: -0.08, tilt: 0.05, fov: 44, note: "The Ottoline case, pinned up. Everything she's got on it." }
     ];
+    S.outsideEnd=S.shots[0].d+S.shots[1].d;
     S.dur = S.shots.reduce((a, s) => a + s.d, 0);
     let t = 0; S.cues = S.shots.map((s, k) => { const at = t; t += s.d; return [at + 0.01, () => { if (k > 0) this.flash(0.06); }, "cut" + k]; });
     S.cues.push([5.2, () => { this.snd("door_open", { vol: 0.5 }); }, "door"], [5.2 + 3.4, () => this.snd("keys", { vol: 0.5 }), "keys"]);

@@ -4,7 +4,8 @@
    interpolated palette so sunny Florida days, blood-dusk sunsets, foggy horror
    nights, and coastal storms all feel cohesive and grid-free. */
 import * as THREE from "three";
-import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade } from "./world.js?v=dev";
+import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade, waterline } from "./world.js?v=dev";
+import { daylight } from "./city/surfaces.js?v=dev";
 import { snapGLSL } from "./ps1.js?v=dev";
 
 const lin = (hex) => new THREE.Color(hex);
@@ -82,18 +83,46 @@ const TOD_KEYS = [
 ];
 
 export const WEATHERS = ["sunny", "overcast", "fog", "rain", "storm"];
-const WEATHER_DEF = {
+export const WEATHER_DEF = {
   sunny:    { clouds: 0.22, darken: 0.0,  fogMul: 0.82, rain: 0.0,  wet: 0.0,  swell: 0.85, storm: 0.0, vigAdd: -0.02, overcastCol: lin(0x6C7E8C) },
-  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.15, swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
-  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.3,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
+  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.0,  swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
+  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.0,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
   rain:     { clouds: 0.92, darken: 0.48, fogMul: 1.85, rain: 0.72, wet: 0.85, swell: 1.45, storm: 0.15, vigAdd: 0.10, overcastCol: lin(0x36424C) },
   storm:    { clouds: 1.0,  darken: 0.64, fogMul: 2.25, rain: 1.0,  wet: 1.0,  swell: 2.15, storm: 1.0, vigAdd: 0.16,  overcastCol: lin(0x222B34) }
 };
 
+// Periodic multi-scale wind field. R/G are wave slopes, blue is cloud density.
+// Both passes share the same mip chain, including above the island in travel.
+function windField() {
+  const n=128, data=new Uint8Array(n*n*4);
+  let state=23;
+  const h=new Float32Array(n*n);
+  for(let pitch=32;pitch>=1;pitch/=2){
+    const k=n/pitch;
+    const v=Float32Array.from({length:k*k},()=>((state=Math.imul(1664525,state)+1013904223>>>0)/4294967296-.5)*Math.pow(pitch/32,.56));
+    const at=(x,y)=>v[x%k+y%k*k], ease=t=>t*t*(3-2*t);
+    for(let i=0;i<n*n;i++){
+      const x=i%n/pitch,y=(i/n|0)/pitch,u=x|0,w=y|0,a=ease(x-u),b=ease(y-w);
+      h[i]+=((1-a)*at(u,w)+a*at(u+1,w))*(1-b)+((1-a)*at(u,w+1)+a*at(u+1,w+1))*b;
+    }
+  }
+  const byte=x=>Math.min(255,Math.max(0,128+x));
+  for(let i=0;i<n*n;i++){
+    data[i*4]=byte((h[(i&~127)+((i+1)&127)]-h[i])*770);
+    data[i*4+1]=byte((h[(i+n)%h.length]-h[i])*770);
+    data[i*4+2]=byte(h[i]*178);
+    data[i*4+3]=255;
+  }
+  const t=new THREE.DataTexture(data,n,n);
+  t.wrapS=t.wrapT=THREE.RepeatWrapping;t.generateMipmaps=true;
+  t.minFilter=THREE.LinearMipMapLinearFilter;t.magFilter=THREE.LinearFilter;
+  t.needsUpdate=true;
+  return t;
+}
+
 const SKY_FN = `
+uniform sampler2D uWindField;
 uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime,uCloudCov,uFlash,uFastSky;
-float h21(vec2 p){vec3 q=fract(p.xyx*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
-float vn(vec2 p){vec2 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),u.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),u.x),u.y);}
 vec3 skyCol(vec3 d,bool clouds){
   float e=d.y,h=max(e,0.);
   vec3 c=mix(uHor,uLow,smoothstep(0.,.06,h));
@@ -105,10 +134,10 @@ vec3 skyCol(vec3 d,bool clouds){
   c+=uSun*(pow(s,6.)*.32+pow(s,40.)*.5+pow(s,380.)*1.1)*sunVis;
   if(clouds&&e>0.){
     vec2 q=d.xz/(e+.14)*vec2(1.2,2.8)+vec2(uTime*(.004+uCloudCov*.012),uTime*.002);
-    float n=uFastSky>.5?vn(q):(vn(q)*.55+vn(q*2.1+3.)*.3+vn(q*4.3+7.)*.15);
+    float n=.72*texture2D(uWindField,q*.139).b+.28*texture2D(uWindField,q*.45+uTime*.002).b;
     float thr=mix(.62,.24,uCloudCov);
     float m=smoothstep(thr,thr+.26,n)*smoothstep(.01,.09,e)*(1.-smoothstep(.35,.78,e)*(1.-uCloudCov*.65));
-    vec3 cc=mix(uMid*.42,uSun*1.05,pow(s,3.)*.85*sunVis+.12);
+    vec3 cc=mix(uMid*.52,uSun*1.12,clamp(.6*sunVis+pow(s,3.)*.5+.5*(n-.5),.06,.98));
     cc=mix(cc,uHor*.55,uCloudCov*.5);
     c=mix(c,cc,m*mix(.55,.92,uCloudCov));
   }
@@ -150,7 +179,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const lightDir = new THREE.Vector3(-0.55, 0.4, 0.83).normalize();
 
   const uniforms = {
-    uTop: { value: cur.top }, uHigh: { value: cur.high }, uMid: { value: cur.mid }, uLow: { value: cur.low },
+    uWindField: {value:windField()}, uTop: { value: cur.top }, uHigh: { value: cur.high }, uMid: { value: cur.mid }, uLow: { value: cur.low },
     uHor: { value: cur.hor }, uSun: { value: cur.sun }, uSunDir: { value: sunDir }, uTime: { value: 0 },
     uCloudCov: { value: 0.3 }, uFlash: { value: 0.0 }, uSwellMul: { value: 1.0 }, uFastSky: { value: 0.0 }
   };
@@ -160,7 +189,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     vertexShader: "varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}",
     fragmentShader: SKY_FN + "varying vec3 vD;void main(){gl_FragColor=vec4(skyCol(normalize(vD),true),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}"
   }));
-  sky.renderOrder = -1; sky.frustumCulled = false;
+  sky.renderOrder = 10; sky.frustumCulled = false;
   scene.add(sky);
 
   // Clean PS1 sea helper — NO screen-space bayer/cut15 gridlines
@@ -207,7 +236,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       float altK=1.-smoothstep(22.,95.,cameraPosition.y);
       float amp=clamp(depth/1.4,.12,1.)*(1.-smoothstep(550.,1750.,distance(w.xz,cameraPosition.xz)))*altK;
       w.y=(${SEA.toFixed(2)})+swell(w.xz,uTime)*amp;
-      if(land(w.xz))w.y-=4.*altK;
+
       vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;${LOGW}}`,
     fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
@@ -215,26 +244,20 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
       float depth=vW.z>promenade(vW.x)?vW.y-beachY(vW.xz):9.;
       vec3 body=mix(mix(vec3(.38,.3,.22),vec3(.06,.28,.3),smoothstep(0.,.7,depth)),uDeep,smoothstep(.9,4.5,depth));
-      vec3 col;
-      if(uFastSky>.5){
-        float F=.05+.95*pow(1.-max(V.y,0.),4.);
-        col=mix(body,mix(uHor,uMid,clamp(V.y*1.6,0.,1.)),F);
-        float s=max(dot(vec3(-V.x,abs(V.y)+.02,-V.z),uSunDir),0.);
-        col+=uSun*pow(s,24.)*.35*(1.-uCloudCov*.75);
-      } else {
-        vec3 N=normalize(cross(dFdx(vW),dFdy(vW)));if(N.y<0.)N=-N;
-        // pixel footprint + altitude: from the air a sparkle/foam cell or facet normal crawls & flickers, so fade smoothly to flat
-        float fp=length(fwidth(vW.xz)),altK=1.-smoothstep(22.,95.,cameraPosition.y),fk=(1.-smoothstep(.18,.7,fp))*altK;
-        N=normalize(mix(vec3(0.,1.,0.),N,.04+.96*fk));
-        vec3 R=reflect(-V,N);R.y=abs(R.y)+.01;
-        float F=.04+.96*pow(1.-max(dot(N,V),0.),5.);
-        col=mix(body,skyCol(normalize(R),false),F);
-        float s=max(dot(R,uSunDir),0.);
-        float glint=(1.-uCloudCov*.75);
-        col+=uSun*(mix(smoothstep(.985,.996,s)*.45,step(.99,s)*step(hash(floor(vW.xz*1.5)+floor(uTime*5.)),.45),fk)*2.0+pow(s,40.)*.35)*glint;
-        vec2 q=floor(vW.xz*3.)/3.;float crest=smoothstep(.20,.30,vW.y-(${SEA.toFixed(2)}))*smoothstep(1.5,3.,depth);
-        col=mix(col,vec3(.90,.90,.88),mix(crest*.34,step(hash(q+floor(uTime*2.)),crest*.34),fk));
-      }
+      vec2 drift=vW.xz*vec2(.042,.106);
+      vec2 swell=texture2D(uWindField,drift+vec2(.013,.056)*uTime).rg-.5;
+      vec2 ripple=texture2D(uWindField,drift.yx*2.7-vec2(.068,.036)*uTime).gr-.5;
+      float wind=(.22+.21*uCloudCov)*(1.-smoothstep(78.,185.,dist));
+      vec3 N=normalize(vec3((swell.x+ripple.x*.53)*wind,1.,(swell.y+ripple.y*.53)*wind));
+      vec3 R=reflect(-V,N);
+      float F=.055+.72*pow(1.-clamp(dot(N,V),0.,1.),4.);
+      vec3 skyLight=mix(uHor*.62,uMid,smoothstep(-.06,.29,R.y));
+      if(uFastSky<.5)skyLight=mix(skyLight,skyCol(R,false),.32);
+      vec3 col=mix(body*clamp(.15+uMid.g*1.7,.2,1.24),skyLight,F);
+      float s=max(dot(R,uSunDir),0.);
+      col+=uSun*(pow(s,48.)*.45+pow(s,620.)*3.)*(1.-uCloudCov*.86);
+      float breaker=1.-smoothstep(.0,.13,abs(depth-.105-swell.x*.12-.055*sin(vW.z*1.65+uTime*1.5)));
+      col=mix(col,mix(uHor,uSun,.24),breaker*.75*smoothstep(-.38,.28,ripple.y+swell.x));
       float a=smoothstep(.03,.25,depth);
       float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.88);
       gl_FragColor=vec4(col,a);
@@ -246,17 +269,20 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.add(water);
 
   // Beach swash aligned dynamically to promenade(0)
-  const swZ = promenade(0) + 26;
-  const swW = EDGE.e - EDGE.w + 80;
-  const swG = new THREE.PlaneGeometry(swW, 68, Math.ceil(swW / 3), 80).rotateX(-Math.PI / 2);
-  swG.translate((EDGE.w + EDGE.e) / 2, 0, swZ);
+  // The visible wash occupies a thin strip along the actual tide line.
+  const swG = new THREE.PlaneGeometry(1,1,360,6).rotateX(-Math.PI/2);
+  const swPos = swG.attributes.position;
+  for (let i=0; i<=360; i++) {
+    const x = EDGE.w + (EDGE.e-EDGE.w)*i/360, tide = waterline(x);
+    for (let row=0; row<=6; row++) swPos.setXYZ(row*361+i,x,0,tide-13+row*3);
+  }
   const swash = new THREE.Mesh(swG, new THREE.ShaderMaterial({
     uniforms: Object.assign({}, wu), fog: false, transparent: true, depthWrite: false,
     vertexShader: LOGV + BEACH_GLSL + PS1_SEA + `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=beachY(w.xz)+.03;vW=w.xyz;gl_Position=snap(projectionMatrix*viewMatrix*w);${LOGW}}`,
-    fragmentShader: LOGF + BEACH_GLSL + PS1_SEA + `uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
+    fragmentShader: LOGF + BEACH_GLSL + PS1_SEA + `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(vW.z<promenade(vW.x)+4.)discard;
-      vec2 q=floor(vW.xz*4.)/4.+.125;float h=beachY(q);
+      vec2 q=vW.xz;float lace=texture2D(uWindField,q*.29+uTime*.044).b;float h=beachY(q)+.04*(lace-.5);
       float ph=uTime/7.+.35*sin(q.x*.013+.5)+.2*sin(q.x*.041+2.);float set=floor(ph),p=fract(ph);
       float run=p<.3?1.-pow(1.-p/.3,2.):1.-smoothstep(0.,1.,(p-.3)/.7);
       float amp=.11+.05*sin(q.x*.027+set*2.1)+.03*sin(set*5.3);
@@ -264,7 +290,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       vec3 col;float a;
       if(d>0.){
         float edge=1.-smoothstep(0.,p<.3?.03:.012,d);
-        float bub=step(hash(q+set*7.),.3*smoothstep(.07,0.,d));
+        float bub=smoothstep(.48,.78,lace)*(1.-smoothstep(.02,.095,d));
         float foam=max(edge,bub);
         col=mix(mix(vec3(.16,.4,.42),uLow,.35),vec3(.95,.92,.86),foam);
         a=mix(.45,.95,foam)*(p<.3?1.:1.-.6*smoothstep(.6,1.,p));
@@ -375,8 +401,8 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   function pickNextWeather(clockMin) {
     const day = clockMin >= 450 && clockMin <= 1050;
     const bag = day
-      ? [["sunny", 46], ["overcast", 24], ["fog", 12], ["rain", 12], ["storm", 6]]
-      : [["overcast", 28], ["fog", 28], ["rain", 22], ["storm", 12], ["sunny", 10]];
+      ? [["sunny", 50], ["overcast", 24], ["fog", 10], ["rain", 11], ["storm", 5]]
+      : [["sunny", 36], ["overcast", 28], ["fog", 18], ["rain", 12], ["storm", 6]];
     const tot = bag.reduce((s, b) => s + b[1], 0);
     let r = Math.random() * tot;
     for (const [name, w] of bag) { r -= w; if (r <= 0) return name; }
@@ -432,7 +458,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       api.low = lv >= 1; api.veryLow = lv >= 2;
       uniforms.uFastSky.value = lv >= 2 ? 1.0 : 0.0;
       scene.environment = envTex;   // keep IBL on every tier: dropping it turned all PBR surfaces dark on Very Low
-      const n = lv >= 2 ? 20 : lv >= 1 ? 48 : 120;
+      const n = lv >= 2 ? 44 : lv >= 1 ? 74 : 120;
       if (water.userData.n === n) return;
       water.userData.n = n;
       const old = water.geometry; water.geometry = seaGeo(n); old.dispose();
@@ -541,7 +567,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         cur.hemiTop.copy(a.hemiTop).lerp(b.hemiTop, s).lerp(wOver, wDark * 0.6);
         cur.hemiBot.copy(a.hemiBot).lerp(b.hemiBot, s).multiplyScalar(1 - wDark * 0.25);
         amb.color.copy(cur.hemiTop).lerp(cur.hemiBot, 0.35);
-        amb.intensity = lerp(0.52, 0.36, night) * (1 - wDark * 0.18) + lightning * 0.5;
+        amb.intensity = lerp(0.52, 0.63, night) * (1 - wDark * 0.18) + lightning * 0.5;
         hemi.color.copy(cur.hemiTop);
         hemi.groundColor.copy(cur.hemiBot);
         hemi.intensity = lerp(a.hemiI, b.hemiI, s) * (1 - wDark * 0.2) + lightning * 1.4;
@@ -552,10 +578,16 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
 
         // Opposite-side coastal sky/ground bounce fill prevents pitch-black shadow sides
         fill.color.copy(cur.hemiTop).lerp(cur.hemiBot, 0.3);
-        fill.intensity = lerp(0.82, 0.48, night) * (1 - wDark * 0.22) + lightning * 0.6;
+        fill.intensity = lerp(0.82, 0.89, night) * (1 - wDark * 0.22) + lightning * 0.6;
         scene.environmentIntensity = lerp(0.95, 0.55, night) * (1 - wDark * 0.3);
       }
 
+      daylight.coastHorizon.value.copy(cur.hor);
+      daylight.coastZenith.value.copy(cur.high);
+      daylight.coastSun.value.copy(sunDir);
+      daylight.coastLight.value.copy(sun.color).multiplyScalar(sun.intensity*.55);
+      daylight.coastRain.value=wWet;
+      daylight.coastNight.value=night;
       // Post mood (vignette + atmospheric tint for makeBlit)
       api.moodVig = Math.max(0.06, Math.min(0.46, lerp(a.vig, b.vig, s) + wVigAdd));
       cur.tint.copy(a.tint).lerp(b.tint, s);
@@ -565,7 +597,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       const out = !indoor;
       sky.visible = out;
       water.visible = out;
-      swash.visible = out && !api.veryLow && (camPos.y < 52) && (focus.z > promenade(focus.x) - 155);
+      swash.visible = out && camPos.y < 46 && focus.z > promenade(focus.x) - 90;
 
       // Rain volume (clears above the cloud deck during high-altitude fast travel)
       rainLines.visible = out && wRain > 0.03 && camPos.y < 125;
@@ -578,10 +610,10 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       }
 
       sky.position.copy(camPos);
-      swash.visible = camPos.y < 46 && (!api.low || camPos.z > promenade(0) - 90);
+
       if (camPos.y < 28) {
-        water.position.x = Math.round(camPos.x / 8) * 8;
-        water.position.z = Math.round(camPos.z / 8) * 8;
+        water.position.x = camPos.x;
+        water.position.z = camPos.z;
       }
       sun.target.position.copy(focus);
       fill.target.position.copy(focus);

@@ -1031,7 +1031,7 @@ export class StreetLife {
     if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
     return true;
   }
-  valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors); }
+  valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors || !!pd.vendor); }
   canDefuse(pd) {
     if (!pd || pd.npc) return false;
     // Block gunpoint -> defuse honor-farming exploit while actively holding up or right after a mugging
@@ -1044,6 +1044,11 @@ export class StreetLife {
     cam.getWorldDirection(_v); _v.y = 0;
     const fl = Math.hypot(_v.x, _v.z) || 1; const fx = _v.x / fl, fz = _v.z / fl;
     let best = null, bs = -Infinity;
+    const man = this.encounters?.fountain?.man;
+    if (man?.h.group.visible) {
+      const pos = man.h.group.position, dx = pos.x-P.x, dz = pos.z-P.z, d = Math.hypot(dx,dz);
+      if (d < 9 && (dx*fx+dz*fz)/d > .55) return man;
+    }
     for (const pd of this.peds.peds) {
       if (!this.valid(pd)) continue; const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz); if (d > 9 || d < 0.3) continue;
       const dot = (dx * fx + dz * fz) / d; if (dot < 0.55) continue; const sc = dot * 2 - d * 0.15; if (sc > bs) { bs = sc; best = pd; }
@@ -1055,11 +1060,12 @@ export class StreetLife {
     const el = this.el; if (!el) return;
     if (!pd) { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } return; }
     const encLabel = pd.encounter && this.encounters && this.encounters.promptLabel ? this.encounters.promptLabel(pd) : null;
-    const label = encLabel || (this.canDefuse(pd) ? "Defuse" : "Greet");
+    const label = pd.vendor?.label || encLabel || (this.canDefuse(pd) ? "Defuse" : "Greet");
     if (this._pLabel !== label) {
       this._pLabel = label;
-      const sp = el.querySelector("span");
-      if (sp) sp.textContent = label;
+      const [primary, secondary] = el.querySelectorAll("span");
+      primary.textContent = label;
+      secondary.textContent = pd.vendor ? "Chat" : this.encounters?.alternateLabel(pd) || "Taunt";
     }
     _p.copy(pd.h.group.position); _p.y += 2.05; _p.project(this.rig.cam);
     el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
@@ -1101,6 +1107,17 @@ export class StreetLife {
   }
   // you say it; they answer (sim-time delayed, aware of encounters, mental aura, memory, and indoor safety)
   speak(pd, kind) {
+    if (pd.vendor) {
+      this.cool = 2.5;
+      this.market.reply(pd,kind);
+      return;
+    }
+    const scene = this.encounters?.cur;
+    if (scene?.pd === pd && (scene.E.choices || scene.guess || scene.kind === "clock") && !scene.reacted) {
+      this.cool = .35;
+      this.encounters.interact(pd, kind);
+      return;
+    }
     if (kind === "greet" && pd.encounter && this.encounters && this.encounters.promptLabel && this.encounters.promptLabel(pd)) {
       this.cool = 2.2; this.gest = { kind: "greet", t: 0 };
       this.after(0.35, () => { if (this.valid(pd)) this.encounters.interact(pd, "greet"); });

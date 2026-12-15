@@ -355,14 +355,14 @@
     "Press Esc for the map. Vela Keys is smaller than it acts."
   ];
   /* ---- the loading screen: the cast, pre-rendered in two layers (tools/loading) ---- */
-  var LD = [   // placeholder locals until the cast is re-shot
-    { id: "pier", name: "Some Guy", role: "Tideline Pier", line: "I've been banned from three Applebee's. Two of them were the same one." },
-    { id: "downtown", name: "Two Randos", role: "Downtown", line: "We're not lost. We're on a side quest the city didn't approve." },
-    { id: "tideline", name: "A Local", role: "Tideline", line: "My therapist told me to stop feeding the seagulls. My therapist is a seagull." },
-    { id: "port", name: "Dock Guys", role: "Port Salt", line: "If the cops ask, the container was already on fire." },
-    { id: "bellwether", name: "Concerned Resident", role: "Bellwether Bluff", line: "I put my HOA president in a timeshare. Legally." },
-    { id: "midtown", name: "Midtown Couple", role: "Midtown", line: "We met at a tow yard. Romance is whatever doesn't get impounded." },
-    { id: "marina", name: "Boat Lady", role: "Marlowe Marina", line: "I don't own a boat. I just stand here and judge yours." }
+  var LD = [
+    { id: "pier", name: "Tideline Pier", role: "Ruelas Bait & Ice", line: "Last stop before open water." },
+    { id: "downtown", name: "Downtown", role: "Ashby Boulevard", line: "The towers catch the last light." },
+    { id: "tideline", name: "Tideline", role: "The boardwalk", line: "Follow the palms down to the surf." },
+    { id: "port", name: "Port Salt", role: "Harbor Road", line: "Longshore Hall faces the working docks." },
+    { id: "bellwether", name: "Bellwether Bluff", role: "Vane residence", line: "One car fits in the garage. Choose wisely." },
+    { id: "midtown", name: "Midtown", role: "Marlowe General", line: "Keep an eye out for the emergency entrance." },
+    { id: "marina", name: "Marlowe Marina", role: "Marina Quay Drive", line: "Look for the slips along the basin." }
   ];
   var ldImg = {}, SHOW = { t: 0, i: -1, order: [] };
   function preloadSlides() {
@@ -384,7 +384,7 @@
     // letterbox: two parallel bars, tilted per slide, between the city and the cast
     var tilt = ((Math.random() * 2 - 1) * 3.5).toFixed(2), bars = document.createElement("div"); bars.className = "ld-bars"; bars.style.transform = "rotate(" + tilt + "deg)";
     bars.innerHTML = "<i></i><i></i>"; d.appendChild(bars); d.appendChild(fg); box.appendChild(d);
-    if (!RM) {   // parallax: the cast drifts further than the city behind them
+    if (!RM && !document.body.classList.contains("low-ui")) {   // parallax: the cast drifts further than the city behind them
       bg.animate([{ transform: "translateX(" + (-1.1 * dir) + "%) scale(1.02)" }, { transform: "translateX(" + (1.1 * dir) + "%) scale(1.05)" }], { duration: 9000, easing: "linear", fill: "both" });
       bars.animate([{ transform: "rotate(" + tilt + "deg) translateX(" + (-1.8 * dir) + "%)" }, { transform: "rotate(" + tilt + "deg) translateX(" + (1.8 * dir) + "%)" }], { duration: 9000, easing: "linear", fill: "both" });
       fg.animate([{ transform: "translateX(" + (-2.8 * dir) + "%) scale(1.03)" }, { transform: "translateX(" + (2.8 * dir) + "%) scale(1.08)" }], { duration: 9000, easing: "linear", fill: "both" });
@@ -422,18 +422,20 @@
     if (!character && !fromCreator) return openCreatorScene(true);   // first time: make Hollis yours
     state = "loading-game"; LT.ui.select(); LT.bed(0, 0.5); if (LT.music && LT.music.stop) LT.music.stop(); if (LT.amb && LT.amb.stop) LT.amb.stop(); LT.song.play(1.2);
     if (!ldImg[LD[0].id + "bg"]) preloadSlides();
+    V.bg.pause();
     slideStart();
     var tip = $(".ld-tip"), bar = $(".ld-bar i"), k = 0;
     tip.textContent = TIPS[(Math.random() * TIPS.length) | 0];
     var tipT = setInterval(function () { tip.textContent = TIPS[(++k + (Math.random() * 3 | 0)) % TIPS.length]; }, 4200);
     play(el.loading, [{ opacity: 0 }, { opacity: 1 }], 600, cueNow(), E.out);
     show("loading");
+    var minimumMs = 10000, startedAt = performance.now();
+    var minimumTime = new Promise(function (resolve) { setTimeout(resolve, minimumMs); });
     var errEl = $(".ld-err"), errDetail = $(".ld-err-detail"), errBtn = $(".ld-err-btn");
     if (errEl) errEl.classList.remove("on");
-    // the screen stays up 15 to 25 s whatever the real load takes; the bar follows the slower of the two
-    var t0 = performance.now(), hold = 15000 + Math.random() * 10000, real = 0, barShown = 0, fails = 0;
+    var real = 0, barShown = 0, fails = 0;
     var barT = setInterval(function () {
-      var target = Math.min(real, (performance.now() - t0) / hold);
+      var target = Math.min(real, (performance.now() - startedAt) / minimumMs);
       if (target > barShown) barShown = target;
       bar.style.transform = "scaleX(" + barShown + ")";
     }, 200);
@@ -467,17 +469,18 @@
         throw e;
       });
     }
-    attemptLoad().then(function (g) {
-      GAME = g;
+    Promise.all([attemptLoad(), minimumTime]).then(function (results) {
+      GAME = results[0];
       real = 1;
-      return new Promise(function (r) { setTimeout(r, Math.max(0, hold - (performance.now() - t0))); });
+      bar.style.transform = "scaleX(1)";
     }).then(function () {
       clearInterval(tipT); clearInterval(barT); slideStop();
-      // the song ends on its next beat (a riff, then the last hit) and the city cuts in on that hit
+      // Nightfall cues the city on the final chord of its stinger
       var hit = LT.song.end(), wait = hit ? Math.min(2.5, Math.max(0, hit - LT.now() + lat())) : 0;
       return new Promise(function (r) { setTimeout(r, wait * 1000); });
     }).then(function () {
       base = "game"; state = "game"; V.bg.pause(); if (S && S.stop) S.stop();
+      $(".ld-slides").replaceChildren(); ldImg = {};
       show("game"); play(el.game, [{ opacity: 0 }, { opacity: 1 }], 900, cueNow(), E.out);
       LT.amb.start(LT.now(), 0.3);
       clickToPlay(true);
@@ -509,7 +512,7 @@
     if (locked) { clickToPlay(false); return; }
     if (state === "game") openPause("hub");   // Esc releases the mouse: that's the pause button
   }
-  $(".clickplay").addEventListener("click", function (e) { e.stopPropagation(); fullscreen(); if (GAME) GAME.lock(); });
+  $(".clickplay").addEventListener("click", function (e) { e.stopPropagation(); if (GAME) GAME.lock(); fullscreen(); });
   $("#gl").addEventListener("click", function () { if (GAME && state === "game") GAME.lock(); });
 
   /* ---- main menu ---- */
@@ -555,6 +558,7 @@
     else if (li.dataset.go === "creator") openCreatorScene(false);
     else if (li.dataset.go === "online") startOnline();
     else if (li.dataset.go === "pause") openPause(+(li.dataset.tab || 0));
+    else if (li.dataset.go === "credits") { LT.ui.select(); $("#credits").showModal(); }
     else if (li.dataset.go === "quit" && window.LT_LUDO) { LT.ui.select(); LT_LUDO.quit(); }
     else LT.ui.tab();
   }
@@ -928,9 +932,10 @@
     { cat: "display", k: "fov", label: "Field of view", min: 55, max: 95, step: 5, fmt: function (v) { return v + "°"; }, note: "Horizontal camera field of view on foot and in vehicles." },
     { cat: "display", k: "shake", label: "Camera shake", bool: true, note: "Subtle camera impact on gunfire, collisions, and blasts." },
     { cat: "display", k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting." },
-    { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["high", "High Performance"], ["low", "Low (Chromebook)"], ["verylow", "Very Low"]], note: "High Performance: full squad sizes, 60 FPS native res for desktop GPUs. Low / Very Low: Chromebook-tuned budgets & 30 FPS fallback." },
+    { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["verylow", "Performance"], ["low", "Balanced"], ["high", "High"], ["ultra", "Ultra"]], note: "Auto follows your frame rate. Balanced suits most Chromebooks. Performance trims distant detail and effects." },
     { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse Reflex"], ["light", "LGE: Pulse Instinct Light"], ["off", "Classic"]], note: "LGE: Pulse Instinct Light (beta): neural balance keeps people upright when hit, then Pulse Reflex takes the fall. Classic: plain ragdolls." },
-    { cat: "display", k: "ps1", label: "PS1 look", bool: true, note: "Crisp nearest-neighbour PS1 textures & retro shading (zero screen gridlines or wobble)." },
+    { cat: "display", k: "ps1", label: "Retro filter", bool: true, note: "Switch to sharp pixel edges and film grain. Leave off for smoother textures." },
+    { cat: "display", k: "fpsLimit", label: "FPS limit", fmt: function (v) { return v ? v + " FPS" : "Auto"; }, note: "Auto follows graphics settings. Type 20–360 or adjust by 1 FPS. Press 0 or click the value for Auto." },
     { cat: "display", k: "fps", label: "Show FPS", bool: true, note: "Display live frame rate counter in the corner." },
 
     { cat: "controller", act: "pad", actLabel: "Pair", label: function () { var s = window.LT_PAD ? LT_PAD.state() : null; return !s ? "Controller" : s.paired ? "DualSense paired" : "Pair a DualSense"; },
@@ -1013,6 +1018,7 @@
       sNote.textContent = note || "";
     }
   }
+  var fpsDigits = "", fpsUntil = 0;
   function sChange(idx, d) {
     var r = SROWS[idx]; if (!r) return;
     if (r.act === "tips") { try { localStorage.removeItem("lowtide_tips"); } catch (e) { /* */ } LT.ui.select(); r.label = "Tips will show again"; renderSettings(); return; }
@@ -1020,7 +1026,11 @@
     if (r.act === "padusb") { LT.ui.select(); if (window.LT_PAD) LT_PAD.usbHaptics().then(renderSettings); return; }
     if (r.act === "padtest") { if (window.LT_PAD) { LT_PAD.test(); setTimeout(renderSettings, 900); } return; }
     var v = LT_SET.get(r.k);
-    if (r.bool) v = !v;
+    if (r.k === "fpsLimit") {
+      fpsDigits = "";
+      v = !d ? 0 : !v ? 60 : v + d;
+      if (v < 20 || v > 360) v = 0;
+    } else if (r.bool) v = !v;
     else if (r.choice) { var k = 0; r.choice.forEach(function (c, j) { if (c[0] === v) k = j; }); v = r.choice[(k + (d || 1) + r.choice.length) % r.choice.length][0]; }
     else v = Math.max(r.min, Math.min(r.max, v + (d || 1) * r.step));
     LT_SET.set(r.k, v); LT.ui.move(); renderSettings();
@@ -1030,7 +1040,7 @@
     ssel = +li.dataset.pos;
     var idx = +li.dataset.i;
     var b = e.target.closest("button"); var r = SROWS[idx];
-    if (b) sChange(idx, +b.dataset.d); else if (r.bool || r.act || r.choice) sChange(idx, 1); else renderSettings();
+    if (b) sChange(idx, +b.dataset.d); else if (r.k === "fpsLimit") sChange(idx, 0); else if (r.bool || r.act || r.choice) sChange(idx, 1); else renderSettings();
   });
   function settingsKey(k) {
     if (k === "r" || k === "R") { LT_SET.reset(); LT.ui.select(); renderSettings(); return; }
@@ -1040,6 +1050,23 @@
       return;
     }
     var vis = sVisible(); if (!vis.length) return;
+    if (SROWS[vis[ssel]].k === "fpsLimit") {
+      if (/^[0-9]$/.test(k)) {
+        var now = performance.now();
+        if (now > fpsUntil) fpsDigits = "";
+        fpsDigits += k;
+        fpsUntil = now + 1500;
+        var value = Number(fpsDigits);
+        if (value === 0 || value >= 20 && value <= 360) {
+          LT_SET.set("fpsLimit", value);
+          renderSettings();
+        }
+        if (!value || value > 36) fpsDigits = "";
+        return;
+      }
+      if (k === "Enter" || k === " ") { fpsDigits = ""; return; }
+    }
+    fpsDigits = "";
     if (k === "ArrowDown" || k === "s" || k === "S") { ssel = (ssel + 1) % vis.length; LT.ui.move(); renderSettings(); }
     else if (k === "ArrowUp" || k === "w" || k === "W") { ssel = (ssel - 1 + vis.length) % vis.length; LT.ui.move(); renderSettings(); }
     else if (k === "ArrowRight" || k === "d" || k === "D") sChange(vis[ssel], 1);
@@ -1071,6 +1098,10 @@
   /* ---- input ---- */
   document.addEventListener("keydown", function (e) {
     var k = e.key;
+    if ($("#credits").open) {
+      if (k === "Escape" || k === "Enter" || k === " ") { e.preventDefault(); $("#credits").close(); LT.ui.tab(); }
+      return;
+    }
     if (state !== "gate" && !document.fullscreenElement && !fullscreen.tried) { fullscreen.tried = true; fullscreen(); }
     if (state === "gate") { if (!e.repeat) begin(); return; }
     if (state === "intro" && el.film.classList.contains("on") && !V.intro.paused &&
@@ -1118,7 +1149,7 @@
         else if (k === "ArrowLeft") padNudge(-24, 0); else if (k === "ArrowRight") padNudge(24, 0);
         else if ((k === "m" || k === "M") && !e.repeat) closePause();
       }
-      else if (tab === 3 && (nav || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
+      else if (tab === 3 && (nav || /^[0-9]$/.test(k) || k === "r" || k === "R")) { e.preventDefault(); settingsKey(k); }
       else if (tab === 4 && nav && k !== "ArrowRight" && k !== "ArrowLeft") { e.preventDefault(); gameKey(k); }
       else if (tab === 0 && k === "Enter") { e.preventDefault(); travelGo(); }
       else if (tab === 0 && (k === "x" || k === "X") && !e.repeat) clearDest();

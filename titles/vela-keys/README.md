@@ -2,6 +2,8 @@
 
 This directory is the source for the Ludo title `vela-keys`. It was imported from Red-Light-Riviera at `13a7806889bccb8bb8601cbca16368964c29982f` with the subsequent local physics changes. Historical prototypes and brand explorations remain in the original repository.
 
+See the [Phase One handoff](PHASE-ONE.md) for the rendering and control changes, browser measurements, remaining device tests and the proposed LGE integration order.
+
 ## Develop
 
 From the Ludo root, run `python3 -m http.server 8000 --bind 127.0.0.1` and open [the menu](http://127.0.0.1:8000/titles/vela-keys/lowtide/?scene=menu). The [game guide](lowtide/README.md) covers assets and gameplay. Run asset tools from this title directory. Audio masters and story sources are development inputs.
@@ -11,7 +13,7 @@ The local `lowtide/lge` link points to the shared [engine](../../lge/README.md).
 From the Ludo root run the integration suite and package a local build.
 
 ```sh
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
 python3 tools/build_vela.py
 python3 tools/build_vela.py --beta
 ```
@@ -23,3 +25,16 @@ Each command writes a separate self-contained game to `_private/<channel>/vela-k
 Keep the product ID, installed path and `lowtide_` save keys stable. Record player-facing changes in `lowtide/releases.json`. Use `python3 tools/release.py titles/vela-keys/lowtide/releases.json <version> "<title>"` from the Ludo root to cut a release. Existing installations need a new release version to receive an update.
 
 Before switching publishers, confirm the repository has the intended access controls. Configure LUDO_S3_KEY and LUDO_S3_SECRET in Ludo Actions, plus LUDO_S3_REGION if needed. Disable the old repository's private publisher during cutover so only one workflow writes the bucket. The new workflow publishes changes from beta to beta.json and main to ludo.json. With missing credentials it only builds. Verify the beta install, offline launch and an existing save before rolling out to main. The legacy public URL remains the catalog fallback for clients without an available private build.
+
+## Street rendering and crowd checks
+
+Use Story Mode with `?scene=menu&timing` and the [frame sampler](tools/frame-sample.js). Sample at least 600 submitted frames per route with the frame limiter on Auto. Record device, driver, viewport, power mode and chosen preset. Compare repeat runs after warm-up and after sustained play.
+
+| Route | Conditions | Checks |
+| --- | --- | --- |
+| Tideline Avenue near (22, 300) | Drive east at dusk in rain, then clear the weather | Shopfronts and lamp reflections, tire spray, wet patches drying, silhouettes on the promenade |
+| Palm Square near (10, 14) | Walk around the fountain at lunchtime, then after 10 PM | Five vendors during open hours, G to focus, Q for a sample, E to chat. Check that vendors leave at closing and fountain sound fades outside the square. |
+| Downtown near (48, -182) | Drive through traffic at night | Moving headlights and brake reflections, local encounters on foot, smooth changes in street detail |
+| Return to Tideline | Repeat after ten minutes | Compare frame times, texture and geometry counts against the first pass |
+
+`walkerLimit` counts available interactive pedestrian slots. `distantExtras` counts supplemental figures submitted around the camera, including those behind the player. Both are separate from the market NPCs. The frame sampler records these values alongside frame percentiles and pressure changes. Check median and 1% low on a physical Chromebook before reporting device performance.

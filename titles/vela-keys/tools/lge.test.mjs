@@ -632,3 +632,22 @@ test("ThreatBus synchronized sim clock emits unique event ids and expires old ev
   assert.equal(bus.strongestNear(28, 28, 0), null);
 });
 
+
+test("deep contact with a thin barrier keeps the impulse and skid audio finite", () => {
+  for (const a of [0, .73, -1.94]) {
+    const sn = Math.sin(a), cs = Math.cos(a);
+    for (const thickness of [.1, .001, 0]) {
+      const ct = boxBox(0, 0, a, 1, 2, .5*sn, .5*cs, a, 5, thickness);
+      assert.ok(ct && ct.p.every(Number.isFinite));
+      assert.ok(Math.abs(ct.p[0]*sn + ct.p[1]*cs - .5) < 1e-6);
+      const car = { x: 0, z: 0, a, vx: sn*10.73, vz: cs*10.73 };
+      initPhys(car, sedan);
+      assert.ok(impulse(car, null, ct.n, ct.p) > 0);
+      assert.ok([car.vx, car.vz, car.om].every(Number.isFinite));
+      const v = Object.assign(Object.create(Vehicles.prototype), {
+        car, ctl: { steer: 0, thr: 0 }, skid: { set(s) { assert.ok(Number.isFinite(s)); } }
+      });
+      v.drive(1/120, { hit: () => false, down: () => false });
+    }
+  }
+});

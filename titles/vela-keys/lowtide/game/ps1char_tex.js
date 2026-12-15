@@ -1,11 +1,5 @@
-/* Pure-Code Procedural Low-Res Photo-Realistic PS1 Character Texture Painter (Zero AI textures).
-   Modeled after authentic 1998-2001 PS1 indie horror & Silent Hill / Resident Evil
-   face & clothing textures:
-   - True low pixel count: 64x64 face/head, 48x48 hair, 64x64 outfit, 32x32 skin/shoes
-   - Photographic anatomical tonal zones (cool jaw/orbital hollows, warm cheeks/nose,
-     subtle organic skin mottling, realistic muted sclera & partially lidded irises,
-     feathered natural brows, neutral sculpted lips, subtle grime & fabric creases)
-   - Authentic 15-bit PS1 posterization & micro-dither baked into texture pixels. */
+/* Character texture painters. Keep the full face canvas for close rigs and
+   downsample once for the lighter mesh. Both use mipmaps by default. */
 import * as THREE from "three";
 
 export const SKIN_SWATCHES = [
@@ -149,9 +143,9 @@ function makeCanvas(w, h) {
 function toPS1Tex(canvas) {
   const t = new THREE.CanvasTexture(canvas);
   t.colorSpace = THREE.SRGBColorSpace;
-  t.magFilter = THREE.NearestFilter;
-  t.minFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
+  t.magFilter = THREE.LinearFilter;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true;
   t.needsUpdate = true;
   return t;
 }
@@ -172,12 +166,7 @@ function softOval(ctx, cx, cy, rx, ry, col, alpha) {
   ctx.restore();
 }
 
-/* ============================================================================
-   1. PHOTO-REALISTIC LOW-RES PS1 FACE TEXTURE (64x64 — true PS1 pixel density!)
-   Painted on a 128x128 working canvas for natural anatomical gradients, then
-   downsampled to crisp 64x64 + 15-bit PS1 quantized & dithered — exactly how
-   real PS1 / Silent Hill / indie horror photo-referenced faces were authored!
-   ============================================================================ */
+// Faces retain feature detail on close rigs.
 export function paintFaceTexture(p, lite = false) {
   const SW = 128, SH = 128; // painter working resolution
   const W = lite ? 64 : SW, H = W;
@@ -554,16 +543,14 @@ export function paintFaceTexture(p, lite = false) {
 
   // Keep the painter's eye and lip detail for close-ups. Crowd textures stay compact.
   if (!lite) {
-    quantizePS1(ctx, SW, SH, 32, .25, .012, 31);
     const tex = toPS1Tex(sc);
-    tex.minFilter = THREE.NearestMipmapNearestFilter;
+    tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
     return tex;
   }
   const out = makeCanvas(W, H), octx = out.getContext("2d");
   octx.imageSmoothingEnabled = true;
   octx.drawImage(sc, 0, 0, W, H);
-  quantizePS1(octx, W, H, 22, 0.56, 0.030, 31);
   return toPS1Tex(out);
 }
 
@@ -588,7 +575,6 @@ export function paintSkinTexture(p) {
   gx.addColorStop(1, rgba(sh, 0.36));
   ctx.fillStyle = gx;
   ctx.fillRect(0, 0, W, H);
-  quantizePS1(ctx, W, H, 20, 0.50, 0.030, 53);
   return toPS1Tex(c);
 }
 
@@ -624,7 +610,6 @@ export function paintHairTexture(hairColor) {
     ctx.fillStyle = rgba(light, 0.26);
     ctx.fillRect(x, sy, 2, 4);
   }
-  quantizePS1(ctx, W, H, 18, 0.58, 0.032, 79);
   return toPS1Tex(c);
 }
 
@@ -649,7 +634,8 @@ export const OUTFIT_DEFS = {
 export function paintOutfitTexture(p) {
   const def = OUTFIT_DEFS[p.outfit] || OUTFIT_DEFS.male_casualsuit01;
   const W = 64, H = 64;
-  const c = makeCanvas(W, H), ctx = c.getContext("2d");
+  const c = makeCanvas(W*3, H*3), ctx = c.getContext("2d");
+  ctx.scale(3,3);
 
   const topRgb = hexToRgb(p.topColor || def.top);
   const innerRgb = hexToRgb(def.inner);
@@ -786,7 +772,27 @@ export function paintOutfitTexture(p) {
     ctx.fillRect(cx + 5, 39, 6, 10);
   }
 
-  quantizePS1(ctx, W, H, 20, 0.56, 0.032, 101);
+  // Stitched hems and curved fold highlights respect the atlas seams.
+  ctx.lineWidth=.34;
+  for(const y of [20,25,29,45,52,58]){
+    for(const side of [-1,1]){
+      const x=32+side*(y<34?5:2);
+      for(let k=0;k<2;k++){
+        ctx.strokeStyle=k?"rgba(255,245,231,.14)":"rgba(29,17,9,.24)";
+        ctx.beginPath();ctx.moveTo(x,y+k*.42);
+        ctx.quadraticCurveTo(x+side*6,y-1.7+k*.42,x+side*13,y-1+k*.42);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.setLineDash([.6,.48]);ctx.strokeStyle="rgba(250,229,198,.35)";
+  for(const y of [31.4,36,62]){
+    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(64,y);ctx.stroke();
+  }
+  for(let i=0;i<192;i++){
+    ctx.fillStyle=i%2?"#00000009":"#ffffff08";
+    ctx.fillRect(0,i/3,64,.33);
+  }
   return toPS1Tex(c);
 }
 
@@ -819,7 +825,6 @@ export function paintShoesTexture(id) {
     ctx.fillStyle = "#d8d4cc";
     for (let y = 8; y < 22; y += 3) ctx.fillRect(13, y, 6, 1);
   }
-  quantizePS1(ctx, W, H, 18, 0.52, 0.028, 131);
   return toPS1Tex(c);
 }
 
@@ -831,6 +836,5 @@ export function paintHatTexture(id) {
   ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = rgba(mulRgb(base, 0.55), 1);
   ctx.fillRect(0, 20, W, 5);
-  quantizePS1(ctx, W, H, 18, 0.52, 0.030, 149);
   return toPS1Tex(c);
 }

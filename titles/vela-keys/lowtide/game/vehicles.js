@@ -29,6 +29,7 @@ import { Boom } from "./boom.js?v=dev";
 
 const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
+import { DriverSurface, steerToward } from "./handling.js?v=dev";
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
@@ -53,6 +54,7 @@ export class Vehicles {
     Object.assign(this, { world, player, rig, camera, hud, peds, sfx: sfx || {}, prompt, scene, fx, traffic });
     this.fleet = new Fleet(scene, { range: low ? 170 : 270 });
     this.seats = new Seats({ fleet: this.fleet, world });
+    this.driverEnv=new DriverSurface();
     this.nextI = 0; this.env = { surface: (x, z) => (world.heightAt(x, z) < -0.05 ? 0.6 : 1) };
     // the parked cars: a model each (the same one every time, from where it stands)
     this.cars = world.cars ? world.cars.list : [];
@@ -414,7 +416,11 @@ export class Vehicles {
         } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
         else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
         if (c.flood) ctl = FLOODED;   // water in the engine: nothing answers
-        if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else step(c, ctl, h, this.env);
+        if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
+          const floor=this.world.surfaceAt(c.x,c.z);
+          this.driverEnv.apply(c,floor,this.env.wetness,h);
+          step(c,ctl,h,this.driverEnv);
+        } else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
       const driver = this.car;
@@ -758,6 +764,7 @@ export class Vehicles {
     }
   }
   seated(c) {
+    this.driverEnv=new DriverSurface();
     this.act = null; this.leaving = false; this.car = c; c.held = false; c.door = 0; c.occ = { player: true };
     if (this.hud && this.hud.tip && !c.m.livery) this.hud.tip(carName(c.m), 1600);   // the badge on the wheel
     c.coast = false; c.ctl = null; this.dyn.delete(c);
@@ -879,14 +886,26 @@ export class Vehicles {
     const dr = c.drift || 0, cs = want === 0 ? 0.55 + 0.25 * dr : 0.25 + 0.45 * dr;
     const csTerm = beta * cs * Math.sign(u || 1);
     const target = Math.max(-maxLock, Math.min(maxLock, want * lock * (1 - 0.35 * dr) + (want === 0 || want * csTerm < 0 ? csTerm : 0)));
-    const rate = (want !== 0 && Math.sign(target) === Math.sign(ctl.steer) ? 3.8 : 5.2);
-    ctl.steer += Math.max(-rate * dt, Math.min(rate * dt, target - ctl.steer));
+    ctl.steer=steerToward(ctl.steer,target,v,dt);
     if (c.flats) ctl.steer += Math.sin(performance.now() / 160) * 0.04 * Math.min(1, Math.abs(u) / 8);
     if (c.camber) ctl.steer += (c.bent ? c.bent.reduce((x, y) => x + y, 0) : 0) * 0.15 * Math.min(1, Math.abs(u) / 6);
     // people in the way go down (and land on the bonnet)
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
     // the engine note: a stutter when it misfires, gone when it's dead
-    if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr); }
+    if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr, sp, this.driverEnv.kind, this.env.wetness); }
+    if (this.fx && this.env.wetness>.24 && sp>8 && !c.inWater && !c.airT && !c.flip) {
+      c.sprayT=(c.sprayT||0)-dt;
+      if(c.sprayT<=0) {
+        c.sprayT=Math.max(.07,1.35/sp);
+        const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[1];
+        for(const side of [-1,1]){
+          const lx=side*c.S.track*.5;
+          const pos=new THREE.Vector3(c.x+lx*cs+lz*sn,c.y+.09,c.z-lx*sn+lz*cs);
+          const vel=new THREE.Vector3(lx*cs-c.vx*.13,.53,-lx*sn-c.vz*.13);
+          this.fx.puff(pos,vel,.52,.57,0xb7c9d1,.22*this.env.wetness);
+        }
+      }
+    }
     if (this.skid) {
       // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
       const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
@@ -954,6 +973,12 @@ export class Vehicles {
     // pose them, at the wheel (or slumped over it)
     for (const d of this.drivers) {
       if (!d.car || d.busy) continue; const c = d.car;
+      // Traffic can clear or reuse a seat between the 300 ms assignment passes.
+      // Leave crowd-owned drivers for the existing release pass.
+      if (c.occ?.pd !== d.pd) {
+        if (!d.own) this.unseat(d);
+        continue;
+      }
       d.pd.h.group.visible = !c.hidden;
       if (c.hidden) continue;
       const near = Math.hypot(c.x - cam.x, c.z - cam.z);

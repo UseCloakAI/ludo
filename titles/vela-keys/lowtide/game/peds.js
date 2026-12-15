@@ -158,7 +158,36 @@ export async function spawnPeds(scene, world, o = {}) {
   }
 
   // somewhere on a pavement, at a fair distance from `near` (close is fine for the first crowd)
+  // Keep the first few crowd slots inside even the shortest draw distance.
+  // Sample the actual pavement polylines so long blocks have usable spots too.
+  const localSpots = [];
+  let spotX = Infinity, spotZ = Infinity, spotIndex = 0;
+  function localSpot(pd, near) {
+    if (Math.hypot(near.x-spotX, near.z-spotZ) > 10) {
+      spotX = near.x; spotZ = near.z;
+      localSpots.length = 0;
+      for (const l of lanes) {
+        if (Math.hypot(l.pts[0].x-spotX, l.pts[0].z-spotZ) > l.L+48) continue;
+        for (let s = 2; s < l.L-1; s += 6) {
+          const p = lanePoint(l, s);
+          if (Math.hypot(p.x-spotX, p.z-spotZ) < 48) localSpots.push({l,s,p});
+        }
+      }
+      spotIndex = Math.floor(R()*localSpots.length);
+    }
+    const min = pd.first ? 13 : 28;
+    for (let i=0; i<localSpots.length; i++) {
+      const spot = localSpots[spotIndex++ % localSpots.length];
+      const d = Math.hypot(spot.p.x-near.x, spot.p.z-near.z);
+      if (d >= min && d <= min+15) return spot;
+    }
+    return null;
+  }
   function spot(pd, near) {
+    if (pd.localWalker) {
+      const spot = localSpot(pd, near);
+      if (spot) return spot;
+    }
     for (let tries = 0; tries < 60; tries++) {
       const l = lanes[(R() * lanes.length) | 0], s = R() * l.L, p = lanePoint(l, s), d = Math.hypot(p.x - near.x, p.z - near.z);
       if (d >= (pd.first ? 6 : SPAWN_MIN) && d <= SPAWN_MAX) return { l, s, p };
@@ -403,6 +432,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const pd = { voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
       side: 0, look: 0, stagger: 0, st: null, gW: 0, gT: 0, gest: null,
       brave: R(), anger: 0, bumpT: -9, down: 0, free: null };   // brave: who squares up, who shoves back, who runs
+    pd.localWalker = peds.length < 10;
     place(pd, near); pd.first = false;
     act.run.setEffectiveWeight(0); act.idle.setEffectiveWeight(0); act.walk.setEffectiveWeight(1);
     act.walk.time = R() * act.walk.getClip().duration;
@@ -490,8 +520,8 @@ export async function spawnPeds(scene, world, o = {}) {
     if (opt.scared) { pd.fear = { x: ear.x, z: ear.z, t: 12 + R() * 6 }; }
     pd.wW = 0; pd.rW = 0;
   }
-  async function makeNpc() {
-    const p = randomPerson(R), h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
+  async function makeNpc(detailed=false) {
+    const p = randomPerson(R), h = new Human(D, p, detailed ? {} : { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) m.receiveShadow = false; });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
@@ -506,7 +536,7 @@ export async function spawnPeds(scene, world, o = {}) {
     await new Promise((r) => setTimeout(r));   // one person at a time, so the loading screen keeps moving
   }
   // some of the crowd stands about instead of walking (spread through the list, so a lower limit keeps a mix)
-  for (let i = 0; i < peds.length; i++) {
+  for (let i = 2; i < peds.length; i++) {
     const r = R(), a = peds[i], b = peds[i + 1];
     if (r < PAIRS && b) { a.st = { mate: b }; a.first = b.first = true; placeStand(a, o.near || world.spawn); a.first = b.first = false; i++; }
     else if (r < PAIRS + SOLO) { a.first = true; placeStand(a, o.near || world.spawn); a.first = false; }
@@ -1122,7 +1152,7 @@ export async function spawnPeds(scene, world, o = {}) {
           standing(pd, g, x, z, d, px, pz, dt, aura, wounded);
           continue;
         }
-        if (d > FAR) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d > (pd.localWalker ? 66 : FAR)) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
         // the player a step ahead: wait; sprinting / hostile memory / eerie mental aura: sidestep earlier

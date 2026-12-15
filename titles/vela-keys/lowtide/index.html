@@ -74,11 +74,23 @@
       <li data-go="creator"><span>Character</span></li>
       <li data-go="online"><span>Vela Keys Online</span></li>
       <li data-go="pause" data-tab="3"><span>Settings</span></li>
-      <li><span>Credits</span></li>
+      <li data-go="credits"><span>Credits</span></li>
       <li data-go="quit"><span>Quit</span></li>
     </ul>
   </nav>
 
+  <dialog id="credits" aria-labelledby="credits-title">
+    <small>Cloak Studios</small>
+    <h2 id="credits-title">The Vela Keys</h2>
+    <dl>
+      <dt>Game engine</dt><dd>Ludo Games Engine</dd>
+      <dt>Rendering</dt><dd>Three.js</dd>
+      <dt>Surface scans</dt><dd>ambientCG · CC0</dd>
+      <dt>Type</dt><dd>Chivo &amp; Barlow Condensed</dd>
+      <dt>Speech</dt><dd>meSpeak.js</dd>
+    </dl>
+    <form method="dialog"><button autofocus>Back</button></form>
+  </dialog>
   <footer class="hud-foot">
     <span class="by"><img src="assets/cloak-o.svg" alt="">Cloak Studios</span>
     <span class="keys"><kbd>↑</kbd><kbd>↓</kbd> Navigate <kbd>Enter</kbd> Select <kbd>Esc</kbd> Back</span>
