@@ -429,11 +429,13 @@
     var tipT = setInterval(function () { tip.textContent = TIPS[(++k + (Math.random() * 3 | 0)) % TIPS.length]; }, 4200);
     play(el.loading, [{ opacity: 0 }, { opacity: 1 }], 600, cueNow(), E.out);
     show("loading");
+    var minimumMs = 10000, startedAt = performance.now();
+    var minimumTime = new Promise(function (resolve) { setTimeout(resolve, minimumMs); });
     var errEl = $(".ld-err"), errDetail = $(".ld-err-detail"), errBtn = $(".ld-err-btn");
     if (errEl) errEl.classList.remove("on");
     var real = 0, barShown = 0, fails = 0;
     var barT = setInterval(function () {
-      var target = real;
+      var target = Math.min(real, (performance.now() - startedAt) / minimumMs);
       if (target > barShown) barShown = target;
       bar.style.transform = "scaleX(" + barShown + ")";
     }, 200);
@@ -467,13 +469,13 @@
         throw e;
       });
     }
-    attemptLoad().then(function (g) {
-      GAME = g;
+    Promise.all([attemptLoad(), minimumTime]).then(function (results) {
+      GAME = results[0];
       real = 1;
       bar.style.transform = "scaleX(1)";
     }).then(function () {
       clearInterval(tipT); clearInterval(barT); slideStop();
-      // the song ends on its next beat (a riff, then the last hit) and the city cuts in on that hit
+      // Nightfall cues the city on the final chord of its stinger
       var hit = LT.song.end(), wait = hit ? Math.min(2.5, Math.max(0, hit - LT.now() + lat())) : 0;
       return new Promise(function (r) { setTimeout(r, wait * 1000); });
     }).then(function () {

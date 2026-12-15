@@ -12,7 +12,7 @@ The Vela Keys is an open-world crime game by Cloak Studios. It's built in HTML, 
 | `js/intro.js` | The choreography (Web Animations API) and the menus |
 | `css/offshore.css` | The game's UI styles and motion tokens (Chivo throughout) |
 | `assets/` | `cloak-o.svg` (the Cloak orb, from `cloak/blinks`) and `offshore-mark.svg` (app icon: the O with a coastline) |
-| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Offshore theme, title loop), `loading.mp3` (the loading theme, a seamless 64 s loop made by `tools/music`), `loading-end.mp3` (its four endings: the song stops on the beat when the city is ready), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
+| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Offshore theme, title loop), `loading.mp3` (Nightfall, a 24-bar loop at 92 BPM), `loading-end.mp3` (a five-second stinger with the city reveal 1.4 seconds in), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
 
 | `game/` | The game, loaded on demand from Story Mode: `main.js` (renderer, loop, adaptive quality), `world.js` (Vela Keys), `sky.js` (dusk sky, sea, light), `player.js` (controller, camera, input), `hud.js` (radar, area names, map) |
 | `vendor/three/` | three.js r180, pinned and served from this folder (MIT, see `LICENSE`) |

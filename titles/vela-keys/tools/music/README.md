@@ -1,4 +1,11 @@
-# Lowtide loading theme
+# Nightfall
+
+The game uses a 24-bar Nightfall loop in F minor at 92 BPM and a separate five-second stinger. The single-stinger path in `songEnd()` fades the loop over 140 ms and cues the city at 1.4 seconds.
+
+## Previous loading theme
+
+The scripts and rebuild steps below are for the previous score. Copying their outputs into the game replaces Nightfall.
+
 
 `lowtide/media/loading.mp3` (lossless master: `audio-src/lowtide-loading.flac`) is made here, from code. It's a cinematic hip-hop instrumental in D minor at 90 bpm, in the vein of GTA IV's menu theme and GTA V's loading music, kept in Lowtide's own colours: the brand FM electric piano, the Dm9 / Bbmaj9 / Gm9 harmony, and the Cloak orb's water-drop blink (D, then A).
 

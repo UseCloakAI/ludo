@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.12.1",
+      "date": "2026-12-15",
+      "title": "Nightfall",
+      "notes": [
+        "Nightfall now plays on the loading screen and resolves with a final chord as the city appears.",
+        "The loading slideshow runs for at least 10 seconds before the transition into the city."
+      ]
+    },
+    {
       "version": "0.12.0",
       "date": "2026-12-15",
       "title": "Beneath the Skin",
