@@ -155,7 +155,7 @@ export function timber(kind) {
 }
 
 // View-dependent response shared by road paint, asphalt, wet sand and vehicles.
-// The live sky supplies a two-band reflection probe without a cube render.
+// The live sky supplies a smooth reflection probe without fake geometry bands.
 export const daylight = {
   coastHorizon:{value:new THREE.Color(.55,.66,.76)},
   coastZenith:{value:new THREE.Color(.18,.37,.58)},
@@ -167,37 +167,80 @@ export const probe = `
 uniform vec3 coastHorizon, coastZenith, coastSun, coastLight;
 uniform float coastRain, coastNight, coastCity;
 vec3 skyProbe(vec3 ray) {
-  float up = smoothstep(-.07,.12,ray.y);
-  vec3 sky=mix(coastHorizon*.13, mix(coastHorizon,coastZenith,clamp(ray.y*1.8,0.,1.)),up);
-  float sector=atan(ray.x,ray.z)*4.45634;
-  float block=fract(sin(floor(sector)*35.7)*173.68);
-  float height=coastCity*(.08+.42*block);
-  float tower=up*(1.-smoothstep(height,height+.04,ray.y))*coastCity;
-  float bands=smoothstep(.68,.88,fract(ray.y*32.));
-  return mix(sky, sky*.18+vec3(.86,.52,.23)*bands*coastNight*block,tower);
+  float y = clamp(ray.y, -1., 1.);
+  float up = smoothstep(-.12, .14, y);
+  vec3 ground = coastHorizon * (.12 + .06 * (1. - coastNight));
+  vec3 sky = mix(coastHorizon, coastZenith, smoothstep(0., .65, max(y, 0.)));
+  vec3 env = mix(ground, sky, up);
+  float hazeBand = exp(-pow((y - .04) * 5.5, 2.));
+  env += vec3(.22, .14, .08) * hazeBand * coastCity * coastNight * .32;
+  return env;
+}
+`;
+
+// Shared multi-scale organic puddle field (no repeating stripes or sine grids).
+// Returns 0 when dry, isolated drying pools after rain, and ~35-44% puddles in heavy rain.
+export const puddleGLSL = `
+float _pHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * .1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float _pNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3. - 2. * f);
+  return mix(
+    mix(_pHash(i), _pHash(i + vec2(1., 0.)), u.x),
+    mix(_pHash(i + vec2(0., 1.)), _pHash(i + vec2(1., 1.)), u.x),
+    u.y
+  );
+}
+float streetPuddle(vec2 p, float rain) {
+  float r = smoothstep(.05, .95, rain);
+  if (r <= .001) return 0.;
+  float n = _pNoise(p * .105) * .68 + _pNoise(p * .28 + vec2(17.3, 9.1)) * .32;
+  float thresh = mix(.76, .52, r);
+  return smoothstep(thresh, thresh + .11, n) * smoothstep(.05, .32, rain);
 }
 `;
 
 export function surfaceSheen(material,sand=false) {
   material.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,daylight);
-    sh.fragmentShader=probe+sh.fragmentShader.replace("#include <opaque_fragment>",`
-      float wet=${sand ? "1.-smoothstep(-.57,-.34,(vec4(-vViewPosition,0.)*viewMatrix).y+cameraPosition.y)" : "coastRain"};
-      if(wet>.003) {
+    sh.fragmentShader=probe+(sand?"":puddleGLSL)+sh.fragmentShader.replace("#include <opaque_fragment>",sand ? `
+      float wet=1.-smoothstep(-.57,-.34,(vec4(-vViewPosition,0.)*viewMatrix).y+cameraPosition.y);
+      if(wet>.01) {
         vec3 eye=normalize(vViewPosition);
         vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
-        float fres=1.-abs(dot(eye,normal));
-        float grit=clamp(diffuseColor.g*6.,.16,.96);
-        vec2 pavement=(vec4(-vViewPosition,0.)*viewMatrix).xz+cameraPosition.xz;
-        float patches=.5+.25*sin(pavement.x*1.8+pavement.y*.37)+.25*sin(pavement.y*2.1-pavement.x*.83);
-        wet*=.42+.58*smoothstep(.15,.75,patches+wet*.22);
-        outgoingLight *= 1.-.47*wet;
-        outgoingLight += skyProbe(ray)*fres*fres*wet*.88*grit;
+        float f=pow(1.-max(dot(eye,normal),0.),3.5);
+        float fres=.03+.62*f;
+        outgoingLight *= 1.-.34*wet;
+        outgoingLight += skyProbe(ray)*fres*wet*.55;
         float hot=max(dot(ray,coastSun),0.);
-        outgoingLight += coastLight*wet*.38*pow(hot,60.)*grit;
+        outgoingLight += coastLight*wet*.3*pow(hot,72.);
       }
-      #include <opaque_fragment>`);
+      #include <opaque_fragment>` : `
+      float ssrPuddle=0.;
+      float wet=coastRain;
+      if(wet>.02) {
+        vec2 pavement=(vec4(-vViewPosition,0.)*viewMatrix).xz+cameraPosition.xz;
+        float damp=smoothstep(.04,.75,wet);
+        float puddle=streetPuddle(pavement,wet);
+        ssrPuddle=puddle;
+        outgoingLight *= 1.-.18*damp-.18*puddle;
+        if(puddle>.005) {
+          vec3 eye=normalize(vViewPosition);
+          vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+          float f=pow(1.-max(dot(eye,normal),0.),3.5);
+          float fres=.04+.7*f;
+          outgoingLight += skyProbe(ray)*fres*puddle*.58;
+          float hot=max(dot(ray,coastSun),0.);
+          outgoingLight += coastLight*puddle*.32*pow(hot,80.);
+        }
+      }
+      #include <opaque_fragment>
+      gl_FragColor.a = 1. - ssrPuddle;`);
   };
-  material.customProgramCacheKey=()=>sand ? "tidal-sand" : "street-sheen";
+  material.customProgramCacheKey=()=>sand ? "tidal-sand2" : "street-sheen2";
   return material;
 }

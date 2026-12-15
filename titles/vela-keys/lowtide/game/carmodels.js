@@ -1196,7 +1196,7 @@ export function bodyMaterial(instanced) {
       .replace("#include <opaque_fragment>", `float rim = 1.0 - abs(dot(normal,normalize(vViewPosition)));
         vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
         float shine=pow(max(0.,dot(reflected,coastSun)),96.);
-        outgoingLight += vCoat*(skyProbe(reflected)*(.085+.47*rim*rim+.095*coastRain)+coastLight*shine*1.15);
+        outgoingLight += vCoat*(skyProbe(reflected)*(.045+.34*rim*rim*rim+.07*coastRain)+coastLight*shine*.85);
         #include <opaque_fragment>`);
 
   };
@@ -1210,7 +1210,7 @@ export function glassMaterial() {
     shader.fragmentShader = probe+shader.fragmentShader.replace("#include <opaque_fragment>", `
       float grazing = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-      outgoingLight += skyProbe(reflected)*(.27+.54*grazing*grazing);
+      outgoingLight += skyProbe(reflected)*(.18+.44*grazing*grazing);
       diffuseColor.a = .46+.48*grazing;
       #include <opaque_fragment>`);
   };

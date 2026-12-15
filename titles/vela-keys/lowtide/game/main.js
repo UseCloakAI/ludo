@@ -152,13 +152,13 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
-  let leftFoot=false;
+  let leftFoot=false, streetWet=0;
   player.onStep = (n, surface) => {
     if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
     if(surface==="water") o.sfx?.splash?.(6-n*3);
     else {
       leftFoot=!leftFoot;
-      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && sky.wetness>.28);
+      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
     }
   };
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
@@ -503,10 +503,11 @@ export async function start(o) {
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     const post=blit.mat.uniforms;
     post.uClip.value.set(camera.near,camera.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
-    if (post.uClip.value.z && boulevard.wet>.23) {
-      const m=camera.projectionMatrix.elements,P=camera.position;
+    const ssr=Math.max(0,Math.min(1,((boulevard.wet||0)-.35)/.5));
+    if (post.uClip.value.z && ssr>.01) {
+      const m=camera.projectionMatrix.elements;
       post.uUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
-      post.uStreet.value.set(m[0],m[5],P.y-world.heightAt(P.x,P.z),boulevard.wet);
+      post.uStreet.value.set(m[0],m[5],0,ssr);
     } else post.uStreet.value.w=0;
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
     timer?.end(); seen.frame++;
@@ -669,6 +670,7 @@ export async function start(o) {
     const ultra = SET.get("quality")==="ultra";
     boulevard.update(dt,camera.position,sky,clockMin/60,tier,budget.pressure,ultra,
       indoors || travel.active || customs.inBay,vehicles);
+    streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
       veryLow || budget.pressure>1 ? 0 : ultra ? 2 : 1);
     const exposure = indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
@@ -696,7 +698,7 @@ export async function start(o) {
       blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
     }
     if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurRad.value = 0; }
-    vehicles.env.wetness = sky.wetness;
+    vehicles.env.wetness = streetWet;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
     if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
@@ -839,7 +841,7 @@ export async function start(o) {
 
   const api = { interiors, sky,
     input, hud, player,
-    setWeather(w, inst = true) { sky.setWeather(w, inst); if(inst) boulevard.wet=null; },
+    setWeather(w, inst = true) { sky.setWeather(w, inst); if(inst){ boulevard.wet=null; boulevard.next=0; syncAtmosphere(0, !!interiors.inside); } },
     setTime(m) { clockMin = ((m % 1440) + 1440) % 1440; syncAtmosphere(0, !!interiors.inside); },
     advanceTime,
     flashlight(on) { flashOverride = on === undefined ? null : !!on; },

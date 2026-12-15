@@ -154,3 +154,78 @@ test("on-foot control buffers one landing jump and stops pushing into a wall",()
   assert.equal(p.pos.z,-.5);
   assert.equal(p.speed,0);
 });
+
+import { WEATHER_DEF } from "../lowtide/game/sky.js";
+import { daylight, probe, puddleGLSL, surfaceSheen } from "../lowtide/game/city/surfaces.js";
+import { makeBlit } from "../lowtide/game/ps1.js";
+import { Boulevard } from "../lowtide/game/city/boulevard.js";
+
+test("dry weather states stay completely dry while rain and storm wet streets", () => {
+  for (const name of ["sunny", "overcast", "fog"]) {
+    assert.equal(WEATHER_DEF[name].rain, 0, name);
+    assert.equal(WEATHER_DEF[name].wet, 0, name);
+  }
+  assert.ok(WEATHER_DEF.rain.wet >= 0.8 && WEATHER_DEF.rain.rain > 0.5);
+  assert.equal(WEATHER_DEF.storm.wet, 1.0);
+});
+
+test("reflection probe, road puddles, and post SSR contain no striped band artifacts", () => {
+  assert.ok(!probe.includes("fract(ray.y*32"), "skyProbe must not draw striped horizontal tower bands");
+  assert.ok(!probe.includes("floor(sector)"), "skyProbe must not draw angular fake tower slices");
+  assert.ok(puddleGLSL.includes("streetPuddle"), "shared organic puddle helper is exported");
+
+  const roadMat = surfaceSheen(new T.MeshLambertMaterial());
+  const sh = { uniforms: {}, fragmentShader: "#include <opaque_fragment>" };
+  roadMat.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.coastRain, daylight.coastRain);
+  assert.ok(sh.fragmentShader.includes("streetPuddle("));
+  assert.ok(sh.fragmentShader.includes("gl_FragColor.a = 1. - ssrPuddle;"));
+
+  const blit = makeBlit();
+  const frag = blit.mat.fragmentShader;
+  assert.ok(!frag.includes("sin(vUv.y*res.y*2.4)"), "wetStreet must not apply horizontal scanline ripples");
+  assert.ok(frag.includes("dot(surfN,uUp)"), "wetStreet validates flat upward-facing surfaces");
+  assert.ok(frag.includes("c.a<.97"), "wetStreet gates on road puddle alpha mask");
+});
+
+test("boulevard light reflections stay off on dry nights and enable smoothly in rain", () => {
+  const prevDoc = globalThis.document;
+  const ctxStub = new Proxy({}, { get: () => () => {} });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctxStub }) };
+  try {
+    const world = {
+      districtAt: () => "downtown",
+      heightAt: () => 0,
+      entrances: [{ x: 4, z: 0, yaw: 0, frame: true, face: "front", seed: 1 }],
+      props: { lamps: [{ x: 0, z: 6, dx: 0, dz: 1, i: 0, broken: false }] },
+      lanes: []
+    };
+    const b = new Boulevard(new T.Scene(), world);
+    assert.ok(!b.spill.material.fragmentShader.includes("fract(52."), "spill shader must not emit wavy moire stripes");
+    assert.ok(b.spill.material.fragmentShader.includes("streetPuddle("));
+    assert.equal(b.spill.material.blendSrcAlpha, T.ZeroFactor, "spill blending must preserve RT puddle alpha");
+
+    const cars = { all: () => [{ S: { hl: 2.1 }, lightsOn: true, x: 0, y: 0, z: 12, a: Math.PI, brake: true }] };
+    const eye = new T.Vector3(0, 2, 0);
+
+    // Dry night: zero light-spill reflection decals
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+
+    // Wet rainy night: puddle-masked reflections active
+    b.wet = null;
+    b.next = 0;
+    b.update(0.1, eye, { wetness: 0.85, rainLevel: 0.72, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.ok(b.spill.count > 0);
+    assert.equal(b.spill.visible, true);
+
+    // Clearing weather back to dry immediately turns off decals once moisture drops
+    b.wet = 0.04;
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

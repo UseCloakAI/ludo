@@ -1,7 +1,7 @@
 import * as T from "three";
 import { SceneCells, sceneBudget, activityPeriod, surfaceMoisture } from "../../lge/scene.js?v=dev";
 import { seeded } from "../../lge/runtime.js?v=dev";
-import { daylight } from "./surfaces.js?v=dev";
+import { daylight, puddleGLSL } from "./surfaces.js?v=dev";
 import { at, lanePoint } from "./roads.js?v=dev";
 
 import { marketMesh } from "./square.js?v=dev";
@@ -39,15 +39,27 @@ function finish(m) {
 }
 function spillMaterial() {
   return new T.ShaderMaterial({
-    transparent:true,depthWrite:false,blending:T.AdditiveBlending,
-    vertexShader:`varying vec2 v; varying vec3 col;
+    uniforms:{coastRain:daylight.coastRain},
+    transparent:true,depthWrite:false,
+    blending:T.CustomBlending,
+    blendSrc:T.OneFactor,blendDst:T.OneFactor,
+    blendSrcAlpha:T.ZeroFactor,blendDstAlpha:T.OneFactor,
+    vertexShader:`varying vec2 v; varying vec3 col, vW;
     void main(){v=uv*2.-1.;col=instanceColor;
-      gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}`,
-    fragmentShader:`varying vec2 v; varying vec3 col;
+      vec4 w=modelMatrix*instanceMatrix*vec4(position,1.);
+      vW=w.xyz;
+      gl_Position=projectionMatrix*viewMatrix*w;}`,
+    fragmentShader:`uniform float coastRain;
+    ${puddleGLSL}
+    varying vec2 v; varying vec3 col, vW;
     void main(){
-      float r=max(0.,1.-dot(v,v));
-      float streak=fract(52.*v.y+sin(37.*v.x+v.y*15.));
-      gl_FragColor=vec4(col*r*r*(.54+.46*streak),1.);
+      float d2=dot(v,v);
+      if(d2>=1.)discard;
+      float puddle=streetPuddle(vW.xz,coastRain);
+      float surface=puddle+smoothstep(.3,.95,coastRain)*.1;
+      if(surface<=.005)discard;
+      float falloff=exp(-dot(v*vec2(1.45,1.),v*vec2(1.45,1.))*2.8)*smoothstep(1.,.12,sqrt(d2));
+      gl_FragColor=vec4(col*falloff*surface,0.);
     }`
   });
 }
@@ -201,38 +213,55 @@ export class Boulevard {
     this.trim.material.color.setScalar(.52+night*2.2);
     const period=activityPeriod(hour);
     this.walkDistance+=dt*(sky.rainLevel>.4?1.8:period==="morning"?1.62:1.16);
+    if(this.wet<=.06 && this.spill.visible){this.spill.count=0;this.spill.visible=false;}
     if(this.clock<this.next)return;
     this.next=this.clock+b.interval;
     this.people(this.walkDistance,eye,b,period,sky.rainLevel);
     const m=this.spill;
     m.count=0;
-    const strength=.1+.9*night;
-    const pool=(x,y,z,c,d,power)=>{
+    const wetVis=Math.max(0,Math.min(1,(this.wet-.06)/.74));
+    const darkVis=Math.max(0,Math.min(1,(night-.08)/.55));
+    const strength=wetVis*darkVis;
+    if(strength<=.01){
+      m.visible=false;
+      finish(m);
+      return;
+    }
+    const pool=(x,y,z,c,w,length,power)=>{
       const a=Math.atan2(eye.x-x,eye.z-z);
-      const length=d*(1+this.wet*1.55);
-      const shift=length*this.wet*.26;
+      const shift=length*.22*wetVis;
       tint.setHex(c).multiplyScalar(strength*power);
-      stamp(m,x+Math.sin(a)*shift,y+.052,z+Math.cos(a)*shift,a,d*.86,1,length,tint);
-      if(this.wet>.15){
-        tint.multiplyScalar(2.3*this.wet);
-        stamp(m,x+Math.sin(a)*shift,y+.061,z+Math.cos(a)*shift,a,d*.16,1,length,tint);
-      }
+      stamp(m,x+Math.sin(a)*shift,y+.048,z+Math.cos(a)*shift,a,w,1,length,tint);
     };
     for(const s of this.lights) {
       if(s.source?.broken || (s.x-eye.x)**2+(s.z-eye.z)**2>b.lightRadius**2)continue;
       const lamp=s.kind==="lamp", shift=lamp?2:-1.6;
       const x=s.x+Math.sin(s.a)*shift,z=s.z+Math.cos(s.a)*shift;
-      pool(x,this.world.heightAt(x,z),z,lamp?0xffbb74:s.color,lamp?7:5,lamp?.23:.39);
+      const d=lamp?6.2:4.4;
+      pool(x,this.world.heightAt(x,z),z,lamp?0xffbb74:s.color,d*.62,d*(1+wetVis*1.15),lamp?.18:.24);
     }
     for(const c of cars.all()){
       if(!c.S || !c.lightsOn || c.hidden || c.wreck || Math.abs(c.flip||0)>1 || (c.x-eye.x)**2+(c.z-eye.z)**2>1600)continue;
       const sn=Math.sin(c.a),cs=Math.cos(c.a);
-      for(const side of [-1,1]) {
-        const x=c.x+sn*(c.S.hl+1.2)+cs*side*.64,z=c.z+cs*(c.S.hl+1.2)-sn*side*.64;
-        pool(x,this.world.heightAt(x,z),z,0xe5efff,3,.6);
+      const vx=eye.x-c.x, vz=eye.z-c.z, vd=Math.hypot(vx,vz)||1;
+      const toward=(sn*vx+cs*vz)/vd;
+      const lamps=c.detail?.lamps;
+      const frontAmt=Math.max(0,toward);
+      if(frontAmt>.05){
+        for(let i=0;i<2;i++) {
+          if(lamps && !lamps["head"+i])continue;
+          const side=i?-1:1;
+          const x=c.x+sn*(c.S.hl+1.35)+cs*side*.62,z=c.z+cs*(c.S.hl+1.35)-sn*side*.62;
+          pool(x,this.world.heightAt(x,z),z,0xe5efff,1.25,2.4+wetVis*2.6,.24*frontAmt);
+        }
       }
-      if(c.brake)pool(c.x-sn*c.S.hl,c.y,c.z-cs*c.S.hl,0xff2520,3,.67);
+      if(c.brake){
+        const rearAmt=Math.max(.18,-toward);
+        const rx=c.x-sn*(c.S.hl+.45), rz=c.z-cs*(c.S.hl+.45);
+        pool(rx,this.world.heightAt(rx,rz),rz,0xff2820,1.9,2.2+wetVis*2.0,.28*rearAmt);
+      }
     }
+    m.visible=m.count>0;
     finish(m);
   }
 }

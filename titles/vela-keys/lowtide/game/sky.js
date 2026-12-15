@@ -83,10 +83,10 @@ const TOD_KEYS = [
 ];
 
 export const WEATHERS = ["sunny", "overcast", "fog", "rain", "storm"];
-const WEATHER_DEF = {
+export const WEATHER_DEF = {
   sunny:    { clouds: 0.22, darken: 0.0,  fogMul: 0.82, rain: 0.0,  wet: 0.0,  swell: 0.85, storm: 0.0, vigAdd: -0.02, overcastCol: lin(0x6C7E8C) },
-  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.15, swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
-  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.3,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
+  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.0,  swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
+  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.0,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
   rain:     { clouds: 0.92, darken: 0.48, fogMul: 1.85, rain: 0.72, wet: 0.85, swell: 1.45, storm: 0.15, vigAdd: 0.10, overcastCol: lin(0x36424C) },
   storm:    { clouds: 1.0,  darken: 0.64, fogMul: 2.25, rain: 1.0,  wet: 1.0,  swell: 2.15, storm: 1.0, vigAdd: 0.16,  overcastCol: lin(0x222B34) }
 };
@@ -401,8 +401,8 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   function pickNextWeather(clockMin) {
     const day = clockMin >= 450 && clockMin <= 1050;
     const bag = day
-      ? [["sunny", 46], ["overcast", 24], ["fog", 12], ["rain", 12], ["storm", 6]]
-      : [["overcast", 28], ["fog", 28], ["rain", 22], ["storm", 12], ["sunny", 10]];
+      ? [["sunny", 50], ["overcast", 24], ["fog", 10], ["rain", 11], ["storm", 5]]
+      : [["sunny", 36], ["overcast", 28], ["fog", 18], ["rain", 12], ["storm", 6]];
     const tot = bag.reduce((s, b) => s + b[1], 0);
     let r = Math.random() * tot;
     for (const [name, w] of bag) { r -= w; if (r <= 0) return name; }

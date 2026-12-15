@@ -135,35 +135,64 @@ export function makeBlit() {
         float curvature=max(0.,diff.x+diff.y-.012);
         return smoothstep(0.,.21,curvature)*(1.-smoothstep(.32,1.05,max(abs(diff.x),abs(diff.y))));
       }
-      // Trace a short reflection through the existing depth buffer. Only flat
-      // surfaces near street level participate. Off-screen rays keep the probe.
-      vec3 wetStreet(vec3 color,float z) {
-        vec3 ray=vec3((vUv*2.-1.)/uStreet.xy,-1.);
-        float up=dot(ray,uUp);
-        float level=abs(uStreet.z+z*up);
-        if(level>.22 || up>-.035 || z>44.)return color;
-        vec3 bounce=reflect(ray,uUp);
-        float jitter=fract(sin(dot(floor(vUv*res),vec2(13.4,37.1)))*4487.);
-        vec2 ripple=vec2(jitter-.5,sin(vUv.y*res.y*2.4))*.0021;
-        float previous=0.;
-        for(int i=0;i<9;i++) {
-          float stepNo=float(i)+1.;
-          float span=.37*stepNo*stepNo;
-          vec3 p=ray*z+bounce*span;
-          if(p.z>-.1)break;
-          vec2 hit=.5-.5*uStreet.xy*p.xy/p.z+ripple;
-          if(any(lessThan(hit,vec2(.001))) || any(greaterThan(hit,vec2(.999))))break;
-          float surface=cameraZ(hit);
-          if(surface+ p.z<0. && surface>z+.08 && surface>z-bounce.z*previous-.6){
-            float travel=clamp((surface-z)/max(.01,-bounce.z),previous,span);
-            p=ray*z+bounce*travel;
-            hit=.5-.5*uStreet.xy*p.xy/p.z+ripple;
-            float fade=(1.-smoothstep(14.,32.,span))*(1.-smoothstep(.11,.22,level));
-            vec3 reflected=texture2D(tSrc,hit).rgb;
-            float fres=pow(clamp(1.+up,0.,1.),2.);
-            return mix(color,reflected,fade*uStreet.w*(.11+.48*fres));
+      // Trace a short reflection through the existing depth buffer inside actual
+      // road puddles (encoded in tSrc alpha by surfaceSheen). Binary refinement
+      // and thickness rejection prevent scanline bands and foreground bleed.
+      vec3 wetStreet(vec3 color,float z,float puddle) {
+        if(puddle<.03 || z>48. || vUv.x>.996 || vUv.y>.996)return color;
+        vec3 viewRay=vec3((vUv*2.-1.)/uStreet.xy,-1.);
+        vec3 viewPos=viewRay*z;
+        vec2 px=1./res;
+        vec2 uvR=vUv+vec2(px.x,0.);
+        vec2 uvU=vUv+vec2(0.,px.y);
+        vec3 pR=vec3((uvR*2.-1.)/uStreet.xy,-1.)*cameraZ(uvR);
+        vec3 pU=vec3((uvU*2.-1.)/uStreet.xy,-1.)*cameraZ(uvU);
+        vec3 rawN=cross(pR-viewPos,pU-viewPos);
+        float nLen=length(rawN);
+        if(nLen<1e-6)return color;
+        vec3 surfN=rawN/nLen;
+        if(dot(surfN,uUp)<.88)return color;
+        vec3 N=normalize(mix(uUp,surfN,.25));
+        vec3 V=normalize(viewRay);
+        float cosTheta=-dot(V,N);
+        if(cosTheta<=.02)return color;
+        vec3 R=reflect(V,N);
+        if(R.z>=-.05)return color;
+        float prevT=0.;
+        for(int i=0;i<12;i++) {
+          float fi=float(i);
+          float t=.35+.24*fi*(fi+1.);
+          vec3 p=viewPos+R*t;
+          if(p.z>-.15)break;
+          vec2 uv=.5-.5*uStreet.xy*p.xy/p.z;
+          if(any(lessThan(uv,vec2(.002))) || any(greaterThan(uv,vec2(.998))))break;
+          float sceneZ=cameraZ(uv);
+          float rayZ=-p.z;
+          float diff=rayZ-sceneZ;
+          if(diff>0. && diff<max(.85,(t-prevT)*1.15) && sceneZ<uClip.y*.95) {
+            float lo=prevT, hi=t;
+            for(int j=0;j<4;j++) {
+              float mid=.5*(lo+hi);
+              vec3 mp=viewPos+R*mid;
+              vec2 muv=.5-.5*uStreet.xy*mp.xy/mp.z;
+              if(-mp.z>cameraZ(muv))hi=mid; else lo=mid;
+            }
+            vec3 hp=viewPos+R*hi;
+            vec2 hitUv=.5-.5*uStreet.xy*hp.xy/hp.z;
+            if(any(lessThan(hitUv,vec2(.001))) || any(greaterThan(hitUv,vec2(.999))))break;
+            float hitZ=cameraZ(hitUv);
+            float hitErr=(-hp.z)-hitZ;
+            if(hitErr>-.15 && hitErr<1.1 && hitZ>z-1.2 && hitZ<uClip.y*.95) {
+              vec2 edge=smoothstep(vec2(0.),vec2(.08),hitUv)*smoothstep(vec2(0.),vec2(.08),1.-hitUv);
+              float edgeFade=edge.x*edge.y;
+              float distFade=(1.-smoothstep(14.,32.,hi))*(1.-smoothstep(26.,46.,z));
+              float fres=.06+.62*pow(clamp(1.-cosTheta,0.,1.),3.);
+              vec3 refl=.5*(texture2D(tSrc,hitUv).rgb+texture2D(tSrc,clamp(hitUv+vec2(0.,1.2*px.y),vec2(.001),vec2(.999))).rgb);
+              float amount=clamp(edgeFade*distFade*puddle*uStreet.w*fres,0.,.58);
+              return mix(color,refl,amount);
+            }
           }
-          previous=span;
+          prevT=t;
         }
         return color;
       }
@@ -316,7 +345,7 @@ export function makeBlit() {
             c.rgb=mix(c.rgb,mean,.34*edge);
             if(uClip.z>.5){
               float z=cameraZ(vUv);
-              if(uStreet.w>.23)c.rgb=wetStreet(c.rgb,z);
+              if(uStreet.w>.01 && c.a<.97)c.rgb=wetStreet(c.rgb,z,clamp(1.-c.a,0.,1.));
               if(z<50.){
                 vec2 r=px*clamp(64./z,1.5,9.);
                 float occ=crease(vec2(r.x,0.),z)+crease(vec2(0.,r.y),z);

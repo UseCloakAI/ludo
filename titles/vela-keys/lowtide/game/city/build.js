@@ -302,7 +302,7 @@ function interiorRooms(mat, t) {
             pane=mix(pane,room*(.52+.55*coastNight),nearPane);
           }
           float graze=1.-abs(dot(ray,vIWN));
-          vec3 sheen=skyProbe(ray)*(.15+.6*graze*graze);
+          vec3 sheen=skyProbe(ray)*(.12+.46*graze*graze);
           gl_FragColor.rgb=mix(gl_FragColor.rgb,pane*.76+sheen,mask);
         }
         #endif`);

@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.12.3",
+      "date": "2026-12-15",
+      "title": "Clean Reflections",
+      "notes": [
+        "Clear, overcast and foggy weather now keep streets dry instead of constantly glossy and reflective.",
+        "Removed inaccurate striped reflection lines on roads, car paint and windows, and replaced flat headlight spill ovals with puddle-masked reflections in rain.",
+        "Wet streets now form localized organic puddles with cleaner reflections that stay off sidewalks, curbs and vehicles."
+      ]
+    },
+    {
       "version": "0.12.2",
       "date": "2026-12-15",
       "title": "Gameplay Audio",
