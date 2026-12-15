@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.12.7",
+      "date": "2026-12-15",
+      "title": "Hands Up",
+      "notes": [
+        "Fist fights are reworked. A punch rocks people back instead of knocking them flat, and they keep fighting.",
+        "Hold hit to kick someone to the ground. They get back up with a proper get-up, from their back or face down, and come back at you.",
+        "Grab with X (Square): from behind it's a chokehold, hold it until they go limp or let go; head-on it's a takedown; at a sprint it's a tackle. Tough people can elbow their way out.",
+        "Mental State changes now land a moment after what caused them, shown by an eye that cracks when you slip and blinks clear when you steady. Its sounds are louder.",
+        "No more sting when you die.",
+        "Fixed two crashes: grazing a car at an angle, and a body part cloning itself."
+      ]
+    },
+    {
       "version": "0.12.6",
       "date": "2026-12-15",
       "title": "Quiet Stalkers",
