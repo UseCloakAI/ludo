@@ -1,4 +1,4 @@
-/* Short sidewalk scenes use existing walkers. G focuses a speaker, Q helps and E heckles.
+/* Short sidewalk scenes use existing walkers. Q (unarmed) focuses a speaker, E helps/positive and R heckles/negative.
    Keep destination ownership separate from the lifetime of the performer. */
 import * as THREE from "three";
 
@@ -14,26 +14,26 @@ const ENC = {
     heckle: "Go on, laugh. Tomorrow I'm chaining it to your car.", end: "Guess I'm having lunch."
   },
   clock: {
-    w: 1.4, label: "Try the five-second challenge",
+    w: 1.4, prop: "stopwatch", label: "Try the five-second challenge",
     near: ["Five bucks says you can't count five seconds without a watch.", "I'll say when to start. You tell me when to stop.", "Last guy counted out loud. In French. Still wrong."],
     heckle: "That's twelve seconds of my life I'm never getting back.", end: "Time's money, folks."
   },
   busker: {
-    w: 1.2, prop: "jar", night: 1.6, label: "Tip $3 for a verse",
+    w: 1.2, prop: "guitar", night: 1.6, label: "Tip $3 for a verse",
     near: ["Three bucks for a love song. Five if you want it to rhyme.", "I play weddings, divorces and the ferry on alternate Tuesdays.", "Any requests? Please don't say silence."],
     reply: "You left me at the marina, you took the boat and the dog…",
     encore: "I still hear your voice in the fog. Mostly yelling, untie the boat!",
     heckle: "Folks, a round of applause for my former manager!", end: "Thank you, Vela Keys!"
   },
   audition: {
-    w: 1.1, districts: ["pier","downtown"], label: "Read the other part",
+    w: 1.1, prop: "clapper", districts: ["pier","downtown"], label: "Read the other part",
     near: ["Quick, I need somebody to read the other part!", "It's a crime drama set in a laundromat.", "Your line is: Where were you during the spin cycle?"],
     reply: "Your honor, I was framed. Those aren't even my pants!",
     encore: "Perfect. Keep that confused look for the sequel.",
     heckle: "You're hired. That's exactly how my mother says it.", end: "Cut! We'll fix it in editing."
   },
   jar: {
-    w: 1.2, day: 1.4, label: "Guess the jelly beans", prop: "jar",
+    w: 1.2, day: 1.4, label: "Guess the jelly beans", prop: "jellyjar",
     near: ["Guess how many jelly beans are in here. Free guess. Ten bucks if you're right!", "Hint. There were fifty before the bus got stuck in traffic.", "I don't count the black ones. They're structural."],
     heckle: "Fine. You count them. I'll eat the evidence.", end: "New contest tomorrow. Smaller jar."
   },
@@ -48,7 +48,7 @@ const ENC = {
   },
   // pelicans are watching
   preacher: {
-    w: 1, districts: ["downtown", "pier", "port", "midtown"], label: "Agree",
+    w: 1, prop: "soapbox", districts: ["downtown", "pier", "port", "midtown"], label: "Agree",
     near: ["Wake up, Vela Keys! The pelicans report to the county!", "Why do they hover over the courthouse? Surveillance!", "The tide doesn't go out. They pull it. With a truck.",
       "That lighthouse is a cell tower wearing a hat.", "{I'm not crazy, I'm informed, dammit!|I'm not crazy, I'm informed!}", "Manatees don't blink. Think about that. Think about that!",
       "You! You've seen it too. I can tell by your face.", "Ask yourself who profits from low tide. Ask yourself!"],
@@ -70,21 +70,21 @@ const ENC = {
   },
   // a long feud with an iguana
   iguana: {
-    w: 0.9, look: true, districts: ["park", "beach", "bellwether", "midtown"], label: "Cheer",
+    w: 0.9, look: true, prop: "iguana", districts: ["park", "beach", "bellwether", "midtown"], label: "Cheer",
     near: ["Gerald! Get out from under there! I see your tail!", "That iguana took my sandwich and he knows it.", "{You think you're slick, Gerald? You're not slick!|You think you're clever, Gerald? You're not!}",
       "Don't look at me like that, Gerald. We had a deal.", "{I swear to God, Gerald, I'm calling animal control.|I swear, Gerald, I'm calling animal control.} ...I'm not. But I could.", "Third time this week. Third time."],
     end: "This isn't over, Gerald."
   },
   // the block's own mayor (self-appointed)
   mayor: {
-    w: 0.8, districts: ["downtown", "midtown", "tideline"], night: 1.5, label: "Compliment",
+    w: 0.8, prop: "podium", districts: ["downtown", "midtown", "tideline"], night: 1.5, label: "Compliment",
     near: ["Evening. Mayor of this block. Unelected. Beloved.", "Taxes on this corner are one compliment. Pay up.", "I'm declaring tonight a holiday. You're welcome.",
       "The parking here is my policy. It's a bad policy. I stand by it.", "{Get the hell out of my district. Kidding. Unless.|Get out of my district. Kidding. Unless.}", "Vote for me. There's no election. Vote anyway."],
     end: "The mayor has left the sidewalk."
   },
   // lost, and not getting less lost
   tourist: {
-    w: 0.8, districts: ["beach", "pier", "downtown", "bellwether"], day: 1.4, label: "Give directions",
+    w: 0.8, prop: "luggage", districts: ["beach", "pier", "downtown", "bellwether"], day: 1.4, label: "Give directions",
     near: ["Excuse me! Which way's the beach?", "Every way? Okay. That's a lot of beach.", "Is it normal for a man to be yelling at a pelican back there?", "We came for the boardwalk. Somebody said it washed away years ago.",
       "My husband went to find a bathroom an hour ago.", "{This place is fucking wild. I love it.|This place is wild. I love it.}"],
     end: "Okay. I'll just follow the seagulls."
@@ -112,7 +112,7 @@ function available(pd) {
 
 const GAP = [26, 58];   // seconds between encounters
 const pick = (a) => a[(Math.random() * a.length) | 0];
-const _propCache = { grate: null, cooler: null, jar: null };
+const _propCache = Object.create(null);
 
 export class Encounters {
   constructor({ scene, world, player, peds, say, getClock = null, hud = null, mental = null }) {
@@ -121,6 +121,7 @@ export class Encounters {
     this.chatIndex = Math.floor(Math.random()*CHAT.length);
     this.getClock = getClock; this.hud = hud; this.mental = mental;
     this.wait = 10 + Math.random() * 12; this.cur = null; this.used = new Set();
+    this._blips = []; this._blipPool = [{ x: 0, z: 0, interaction: true, kind: "" }, { x: 0, z: 0, interaction: true, kind: "" }];
   }
   // a fake speaker for a voice with nobody to see (the drain): borrows a voice from the crowd
   speaker(x, z) {
@@ -237,10 +238,25 @@ export class Encounters {
       if (!pd) return false;
       const g = pd.h.group.position; if (Math.hypot(g.x - P.x, g.z - P.z) < 12) return false;
       cur.pd = pd; cur.x = g.x; cur.z = g.z; pd.encounter = kind;
-      // something to look at for the iguana feud: a point a few steps off
-      const a = Math.random() * Math.PI * 2; cur.lx = g.x + Math.sin(a) * 3; cur.lz = g.z + Math.cos(a) * 3;
+      // something to look at for the iguana feud / lost dog: a point a few steps off
+      const a = Math.random() * Math.PI * 2;
+      let lx = g.x + Math.sin(a) * 2.6, lz = g.z + Math.cos(a) * 2.6;
+      if (this.world.grid && this.world.grid.resolve) {
+        const q = { x: lx, z: lz };
+        this.world.grid.resolve(q, 0.35, 0.2, 1.0);
+        lx = q.x; lz = q.z;
+      }
+      cur.lx = lx; cur.lz = lz;
       this.hold(cur, 1.2);
-      if (E.prop) { cur.mesh = getProp(E.prop); const f = pd.h.group.rotation.y; cur.mesh.position.set(g.x + Math.sin(f) * 0.6, this.world.heightAt(g.x, g.z), g.z + Math.cos(f) * 0.6); cur.mesh.rotation.y = f; this.scene.add(cur.mesh); }
+      if (E.prop) {
+        cur.mesh = getProp(E.prop);
+        const f = pd.h.group.rotation.y;
+        const px = E.look ? cur.lx : g.x + Math.sin(f) * 0.65;
+        const pz = E.look ? cur.lz : g.z + Math.cos(f) * 0.65;
+        cur.mesh.position.set(px, this.world.heightAt(px, pz), pz);
+        cur.mesh.rotation.y = E.look ? Math.atan2(g.x - px, g.z - pz) : f;
+        this.scene.add(cur.mesh);
+      }
     }
     this.used.add(kind); this.cur = cur; return true;
   }
@@ -322,7 +338,7 @@ export class Encounters {
     if (cur.kind === "clock") {
       if (cur.started == null) {
         cur.started = cur.t;
-        this.hud.tip("Go! Press {Q} again in five seconds. Stay focused with {G}.", 2600);
+        this.hud.tip("Go! Press {E} again in five seconds. Stay focused with {Q}.", 2600);
         return true;
       }
       const elapsed = cur.t-cur.started, won = Math.abs(elapsed-5) <= .65;
@@ -334,7 +350,7 @@ export class Encounters {
     }
     if (cur.kind === "jar") {
       cur.guess = Math.random() < .5 ? 37 : 42;
-      this.hud.tip("How many jelly beans?  {Q} 42    {E} 37", 6500);
+      this.hud.tip("How many jelly beans?  {E} 42    {R} 37", 6500);
       return true;
     }
     if (cur.kind === "courier") {
@@ -442,6 +458,7 @@ export class Encounters {
     const cur = this.cur;
     if (!cur) { if (calm && !this.chat && (this.wait -= dt) <= 0) { if (!this.start()) this.wait = 6; } return; }
     cur.t += dt;
+    if (cur.mesh && cur.mesh.userData && cur.mesh.userData.animate) cur.mesh.userData.animate(cur.t);
     const pd = cur.pd, P = this.player.pos;
     if (!cur.E.voice && (!pd.h.group.visible || pd.dead || pd.incap || pd.ko || pd.down > 0 || pd.fear || pd.free || pd.inCar || pd.gp || pd.hands > 0 || pd.calling || pd.stagger > 0)) { this.end(false); return; }
     const g = pd.h.group.position, d = Math.hypot(g.x - P.x, g.z - P.z);
@@ -454,7 +471,7 @@ export class Encounters {
       }
       if (calm && d < 9 && !cur.hinted && cur.E.label) {
         cur.hinted = true;
-        this.hud?.tip?.("Hold {G} · {Q} " + cur.E.label + "   {E} " + (cur.E.alternate || "Heckle"), 4300);
+        this.hud?.tip?.("Hold {Q} (unarmed) · {E} " + cur.E.label + "   {R} " + (cur.E.alternate || "Heckle"), 4300);
       }
       if (!cur.gawkers && d < 20) { cur.gawkers = true; this.attractGawkers(cur); }
     }
@@ -474,36 +491,409 @@ export class Encounters {
       if (!cur.E.voice && this.peds.react && Math.random() < 0.5) this.peds.react(pd, pick(["agree", "headShake"]), 1.2);
     } else cur.lineT = 1;
   }
+  // pooled zero-alloc minimap blips for active street interactions (distinct from witnesses & police)
+  blips() {
+    const out = this._blips; out.length = 0;
+    let n = 0;
+    const push = (x, z, kind) => {
+      const b = this._blipPool[n] || (this._blipPool[n] = { x: 0, z: 0, interaction: true, kind: "" });
+      b.x = x; b.z = z; b.kind = kind;
+      out.push(b); n++;
+    };
+    const cur = this.cur;
+    if (cur && !cur.reacted) {
+      if (cur.E.voice) push(cur.x, cur.z, cur.kind);
+      else if (cur.pd?.h?.group?.visible) {
+        const p = cur.pd.h.group.position;
+        push(p.x, p.z, cur.kind);
+      }
+    }
+    const fman = this.fountain?.man;
+    if (fman?.h?.group?.visible && !this.fountain.replied) {
+      const p = fman.h.group.position;
+      push(p.x, p.z, "fountain");
+    }
+    return out;
+  }
 }
 
 /* ---------------- cached reusable props (zero GPU churn) ---------------- */
+const _M = (c, o) => new THREE.MeshLambertMaterial(Object.assign({ color: c, flatShading: true }, o));
+const _box = (w, h, d, m, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); k.position.set(x, y, z); return k; };
+const _cyl = (rt, rb, h, s, m, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, s), m); k.position.set(x, y, z); return k; };
+const _sph = (r, w, h, m, x = 0, y = 0, z = 0) => { const k = new THREE.Mesh(new THREE.SphereGeometry(r, w, h), m); k.position.set(x, y, z); return k; };
+
+const PROP_BUILDERS = {
+  grate, cooler, jar, jellyjar, iguana, dog, guitar, stopwatch, clapper, soapbox,
+  podium, luggage, cart, tire, mat, kite, cleanup, easel, chess, pedestal,
+  musicstand, cones, briefcase, flowers, laundry, table, flamingo, lifebuoy,
+  net, coffee, crates, radio, tripod
+};
+
 function getProp(kind) {
   if (_propCache[kind]) return _propCache[kind];
-  const mesh = kind === "grate" ? grate() : kind === "cooler" ? cooler() : jar();
+  const fn = PROP_BUILDERS[kind] || jar;
+  const mesh = fn();
   _propCache[kind] = mesh;
   return mesh;
 }
 function grate() {
   const g = new THREE.Group(), dark = new THREE.MeshLambertMaterial({ color: 0x0c0c0e, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
-  const bar = new THREE.MeshLambertMaterial({ color: 0x5a5c60 });
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.02, 0.5), dark));
+  const bar = _M(0x5a5c60);
+  g.add(_box(0.9, 0.02, 0.5, dark));
   const slat = new THREE.BoxGeometry(0.06, 0.03, 0.46);
   for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(slat, bar); m.position.set(-0.39 + i * 0.13, 0.015, 0); g.add(m); }
   return g;
 }
 function cooler() {
   const g = new THREE.Group();
-  const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.36, 0.4), new THREE.MeshLambertMaterial({ color: 0xe8ecef })); body.position.y = 0.18;
-  const lid = new THREE.Mesh(new THREE.BoxGeometry(0.64, 0.07, 0.42), new THREE.MeshLambertMaterial({ color: 0x2a62a8 })); lid.position.y = 0.395;
-  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.1, 0.01), new THREE.MeshLambertMaterial({ color: 0xd8a428 })); flag.position.set(0.22, 0.62, 0);
-  const pole = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.25, 0.012), new THREE.MeshLambertMaterial({ color: 0x3a3a3a })); pole.position.set(0.14, 0.555, 0);
-  g.add(body, lid, flag, pole); return g;
+  g.add(_box(0.62, 0.36, 0.4, _M(0xe8ecef), 0, 0.18, 0));
+  g.add(_box(0.64, 0.07, 0.42, _M(0x2a62a8), 0, 0.395, 0));
+  g.add(_box(0.16, 0.1, 0.01, _M(0xd8a428), 0.22, 0.62, 0));
+  g.add(_box(0.012, 0.25, 0.012, _M(0x3a3a3a), 0.14, 0.555, 0));
+  return g;
 }
 function jar() {
   const g = new THREE.Group();
-  const crate = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.32, 0.36), new THREE.MeshLambertMaterial({ color: 0x8a6a44 })); crate.position.y = 0.16;
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.2, 10), new THREE.MeshLambertMaterial({ color: 0x9fb8c8, transparent: true, opacity: 0.55, depthWrite: false })); glass.position.y = 0.43;
-  const swirl = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.02, 0.14, 8), new THREE.MeshLambertMaterial({ color: 0x5a6a78 })); swirl.position.y = 0.43;
-  const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 10), new THREE.MeshLambertMaterial({ color: 0xc0a040 })); cap.position.y = 0.545;
-  g.add(crate, glass, swirl, cap); return g;
+  g.add(_box(0.5, 0.32, 0.36, _M(0x8a6a44), 0, 0.16, 0));
+  g.add(_cyl(0.08, 0.08, 0.2, 10, _M(0x9fb8c8, { transparent: true, opacity: 0.55, depthWrite: false }), 0, 0.43, 0));
+  g.add(_cyl(0.05, 0.02, 0.14, 8, _M(0x5a6a78), 0, 0.43, 0));
+  g.add(_cyl(0.085, 0.085, 0.03, 10, _M(0xc0a040), 0, 0.545, 0));
+  return g;
 }
+function jellyjar() {
+  const g = new THREE.Group();
+  g.add(_box(0.48, 0.32, 0.36, _M(0x8a6a44), 0, 0.16, 0));
+  g.add(_cyl(0.095, 0.095, 0.22, 10, _M(0xd8eef8, { transparent: true, opacity: 0.48, depthWrite: false }), 0, 0.43, 0));
+  g.add(_cyl(0.1, 0.1, 0.03, 10, _M(0xc83a32), 0, 0.555, 0));
+  const cols = [0xe84855, 0xf9dc5c, 0x3bb273, 0x3b8ea5, 0xf18f01, 0x9b5de5];
+  const bg = new THREE.SphereGeometry(0.024, 5, 4);
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.399, r = (i % 3) * 0.026, m = new THREE.Mesh(bg, _M(cols[i % cols.length]));
+    m.position.set(Math.cos(a) * r, 0.35 + ((i / 5) | 0) * 0.048, Math.sin(a) * r);
+    g.add(m);
+  }
+  return g;
+}
+function iguana() {
+  // Gerald the green iguana + the stolen sandwich sitting by his claws
+  const g = new THREE.Group();
+  const green = _M(0x3f8f3b), dark = _M(0x255a27), lime = _M(0x6db34a), belly = _M(0x95b968), eyeM = _M(0xe6b830), pupM = _M(0x111214);
+  const body = new THREE.Group(); body.position.y = 0.11; g.add(body);
+  // scaly torso
+  const torso = _cyl(0.068, 0.056, 0.34, 7, green); torso.rotation.x = Math.PI / 2; torso.scale.set(1.05, 1, 0.78); body.add(torso);
+  const bel = _sph(0.06, 7, 5, belly, 0, -0.025, 0); bel.scale.set(1, 0.55, 2.3); body.add(bel);
+  // dorsal crest spines along the spine
+  const spGeo = new THREE.ConeGeometry(0.012, 0.042, 4);
+  for (let i = 0; i < 8; i++) {
+    const sp = new THREE.Mesh(spGeo, lime);
+    sp.position.set(0, 0.062 - i * 0.002, 0.14 - i * 0.042);
+    sp.rotation.x = -0.25;
+    body.add(sp);
+  }
+  // head + snout + dewlap + amber eyes
+  const head = new THREE.Group(); head.position.set(0, 0.025, 0.19); body.add(head);
+  const skull = _sph(0.055, 7, 5, green, 0, 0.01, 0.04); skull.scale.set(0.88, 0.76, 1.35); head.add(skull);
+  const dewlap = _box(0.014, 0.055, 0.075, lime, 0, -0.032, 0.03); dewlap.rotation.x = 0.25; head.add(dewlap);
+  for (const s of [-1, 1]) {
+    head.add(_sph(0.012, 6, 4, eyeM, s * 0.04, 0.024, 0.052));
+    head.add(_sph(0.006, 5, 4, pupM, s * 0.045, 0.024, 0.058));
+  }
+  // four splayed reptilian legs
+  for (const [sx, sz] of [[-1, 0.11], [1, 0.11], [-1, -0.11], [1, -0.11]]) {
+    const up = _cyl(0.02, 0.016, 0.11, 5, dark, sx * 0.08, -0.02, sz); up.rotation.z = sx * 0.95; body.add(up);
+    const lo = _cyl(0.015, 0.012, 0.09, 5, green, sx * 0.13, -0.065, sz + 0.01); lo.rotation.z = sx * 0.15; body.add(lo);
+    body.add(_box(0.045, 0.012, 0.05, dark, sx * 0.14, -0.102, sz + 0.02));
+  }
+  // 2-segment striped tail (sways gently)
+  const tail0 = new THREE.Group(); tail0.position.set(0, -0.005, -0.17); body.add(tail0);
+  const t0 = _cyl(0.022, 0.042, 0.28, 6, green, 0, 0, -0.14); t0.rotation.x = Math.PI / 2; tail0.add(t0);
+  for (let i = 0; i < 3; i++) { const b = _cyl(0.036 - i * 0.006, 0.038 - i * 0.006, 0.035, 6, dark, 0, 0, -0.06 - i * 0.08); b.rotation.x = Math.PI / 2; tail0.add(b); }
+  const tail1 = new THREE.Group(); tail1.position.set(0, -0.01, -0.27); tail0.add(tail1);
+  const t1 = _cyl(0.006, 0.022, 0.28, 5, dark, 0, 0, -0.14); t1.rotation.x = Math.PI / 2; tail1.add(t1);
+  // stolen half-eaten sandwich right by Gerald's nose
+  const sand = new THREE.Group(); sand.position.set(0.05, 0.02, 0.34); sand.rotation.y = 0.4;
+  sand.add(_box(0.11, 0.016, 0.09, _M(0xdcb478), 0, 0, 0));
+  sand.add(_box(0.1, 0.012, 0.08, _M(0x52a83c), 0, 0.014, 0));
+  sand.add(_box(0.09, 0.01, 0.075, _M(0xd6453a), 0, 0.024, 0));
+  sand.add(_box(0.11, 0.016, 0.09, _M(0xdcb478), 0, 0.036, 0));
+  g.add(sand);
+  g.userData.animate = (t) => {
+    head.rotation.x = Math.sin(t * 3.8) * 0.14 + Math.max(0, Math.sin(t * 1.1)) * 0.12;
+    head.rotation.y = Math.sin(t * 1.7) * 0.22;
+    tail0.rotation.y = Math.sin(t * 2.2) * 0.18;
+    tail1.rotation.y = Math.sin(t * 2.2 - 0.8) * 0.28;
+  };
+  return g;
+}
+function dog() {
+  // scruffy terrier for the lostdog side story
+  const g = new THREE.Group(), fur = _M(0xb8864c), dark = _M(0x6b4a26), nose = _M(0x18181a), collar = _M(0xd43b3b);
+  const body = new THREE.Group(); body.position.y = 0.24; g.add(body);
+  body.add(_box(0.16, 0.15, 0.3, fur, 0, 0, 0));
+  body.add(_cyl(0.068, 0.068, 0.03, 7, collar, 0, 0.03, 0.14));
+  const head = new THREE.Group(); head.position.set(0, 0.1, 0.16); body.add(head);
+  head.add(_box(0.12, 0.11, 0.13, fur, 0, 0.02, 0.02));
+  head.add(_box(0.07, 0.06, 0.08, dark, 0, 0, 0.1));
+  head.add(_sph(0.016, 5, 4, nose, 0, 0.015, 0.14));
+  for (const s of [-1, 1]) {
+    head.add(_box(0.025, 0.06, 0.04, dark, s * 0.06, 0.08, 0.01));
+    head.add(_sph(0.01, 5, 4, nose, s * 0.032, 0.04, 0.085));
+  }
+  for (const [sx, sz] of [[-0.055, 0.1], [0.055, 0.1], [-0.055, -0.1], [0.055, -0.1]]) {
+    body.add(_cyl(0.022, 0.018, 0.2, 5, fur, sx, -0.14, sz));
+  }
+  const tail = new THREE.Group(); tail.position.set(0, 0.06, -0.15); body.add(tail);
+  const tm = _cyl(0.014, 0.02, 0.13, 5, dark, 0, 0.06, -0.02); tm.rotation.x = -0.35; tail.add(tm);
+  g.userData.animate = (t) => {
+    tail.rotation.z = Math.sin(t * 14) * 0.5;
+    head.rotation.z = Math.sin(t * 2.1) * 0.14;
+  };
+  return g;
+}
+function guitar() {
+  const g = new THREE.Group();
+  // open black guitar case on ground with red velvet lining & coins
+  g.add(_box(0.36, 0.08, 0.78, _M(0x1f1e22), 0, 0.04, 0));
+  g.add(_box(0.3, 0.02, 0.72, _M(0x7c1c24), 0, 0.085, 0));
+  const lid = _box(0.36, 0.05, 0.78, _M(0x1f1e22), -0.22, 0.24, 0); lid.rotation.z = 1.25; g.add(lid);
+  g.add(_cyl(0.045, 0.045, 0.09, 8, _M(0xc4b080, { transparent: true, opacity: 0.65 }), 0.04, 0.13, 0.18));
+  // acoustic guitar leaning beside the case
+  const ax = new THREE.Group(); ax.position.set(0.28, 0.26, -0.05); ax.rotation.set(-0.22, -0.3, 0.12);
+  ax.add(_cyl(0.14, 0.14, 0.07, 9, _M(0xc6823a), 0, 0, 0).rotateX(Math.PI / 2));
+  ax.add(_cyl(0.045, 0.045, 0.075, 8, _M(0x2a1a10), 0, 0.02, 0).rotateX(Math.PI / 2));
+  ax.add(_box(0.04, 0.42, 0.025, _M(0x5a341c), 0, 0.32, 0));
+  g.add(ax);
+  return g;
+}
+function stopwatch() {
+  const g = new THREE.Group();
+  g.add(_box(0.42, 0.42, 0.36, _M(0x7e5f3d), 0, 0.21, 0));
+  const dial = _cyl(0.13, 0.13, 0.04, 12, _M(0xe6e4dc), 0, 0.54, 0); dial.rotation.x = Math.PI / 2; g.add(dial);
+  const rim = _cyl(0.145, 0.145, 0.03, 12, _M(0xd4a438), 0, 0.54, -0.005); rim.rotation.x = Math.PI / 2; g.add(rim);
+  g.add(_cyl(0.02, 0.02, 0.05, 6, _M(0xd4a438), 0, 0.69, 0));
+  const hand = _box(0.015, 0.09, 0.01, _M(0xc8322a), 0, 0.57, 0.025); g.add(hand);
+  g.userData.animate = (t) => { hand.rotation.z = -t * 1.25; };
+  return g;
+}
+function clapper() {
+  const g = new THREE.Group();
+  g.add(_box(0.46, 0.36, 0.34, _M(0x6e5438), 0, 0.18, 0));
+  g.add(_box(0.28, 0.22, 0.025, _M(0x1a1c20), -0.04, 0.47, 0));
+  const bar = _box(0.28, 0.045, 0.028, _M(0xf0eee8), -0.04, 0.6, 0); bar.rotation.z = 0.22; g.add(bar);
+  g.add(_box(0.18, 0.02, 0.24, _M(0xf2efe4), 0.12, 0.37, 0.02));
+  return g;
+}
+function soapbox() {
+  const g = new THREE.Group();
+  g.add(_box(0.56, 0.28, 0.42, _M(0x9a7446), 0, 0.14, 0));
+  g.add(_box(0.035, 1.18, 0.035, _M(0x6a4e2e), 0.22, 0.59, 0));
+  g.add(_box(0.52, 0.34, 0.025, _M(0xe8dfc8), 0.22, 1.12, 0));
+  g.add(_box(0.44, 0.06, 0.03, _M(0xb82e26), 0.22, 1.2, 0));
+  g.add(_box(0.36, 0.04, 0.03, _M(0x1a1a1e), 0.22, 1.08, 0));
+  return g;
+}
+function podium() {
+  const g = new THREE.Group();
+  g.add(_box(0.46, 0.92, 0.38, _M(0x5c3e26), 0, 0.46, 0));
+  const top = _box(0.54, 0.05, 0.44, _M(0x785234), 0, 0.94, 0); top.rotation.x = 0.18; g.add(top);
+  g.add(_box(0.34, 0.12, 0.02, _M(0xd4a438), 0, 0.7, 0.195));
+  return g;
+}
+function luggage() {
+  const g = new THREE.Group();
+  g.add(_box(0.38, 0.54, 0.22, _M(0xc44838), 0, 0.29, 0));
+  g.add(_box(0.18, 0.24, 0.025, _M(0x282a30), 0, 0.66, -0.06));
+  const map = _box(0.24, 0.015, 0.18, _M(0xe6ddb8), 0.32, 0.01, 0.12); map.rotation.y = 0.5; g.add(map);
+  return g;
+}
+function cart() {
+  const g = new THREE.Group();
+  g.add(_box(0.95, 0.72, 0.52, _M(0xd84c38), 0, 0.46, 0));
+  g.add(_box(0.98, 0.05, 0.56, _M(0xd8dce0), 0, 0.84, 0));
+  for (const sx of [-0.44, 0.44]) g.add(_cyl(0.02, 0.02, 0.85, 5, _M(0x90969c), sx, 1.26, -0.22));
+  g.add(_box(1.06, 0.07, 0.66, _M(0xf2c94c), 0, 1.68, 0));
+  for (const sx of [-0.32, 0.32]) g.add(_cyl(0.14, 0.14, 0.05, 8, _M(0x202226), sx, 0.14, 0).rotateZ(Math.PI / 2));
+  return g;
+}
+function tire() {
+  const g = new THREE.Group();
+  const rw = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.09, 7, 12), _M(0x1e2024));
+  rw.rotation.x = Math.PI / 2; rw.position.set(0, 0.09, 0); g.add(rw);
+  g.add(_cyl(0.14, 0.14, 0.06, 8, _M(0xa8aeb4), 0, 0.09, 0));
+  // red scissor jack beside it
+  g.add(_box(0.28, 0.08, 0.09, _M(0xc8322a), 0.42, 0.04, 0.12));
+  g.add(_box(0.12, 0.14, 0.06, _M(0xd84034), 0.42, 0.11, 0.12));
+  return g;
+}
+function mat() {
+  const g = new THREE.Group();
+  g.add(_box(0.62, 0.02, 1.35, _M(0x3ba89c), 0, 0.01, 0));
+  const roll = _cyl(0.07, 0.07, 0.62, 8, _M(0xd6689c), 0.48, 0.07, -0.1); roll.rotation.z = Math.PI / 2; g.add(roll);
+  g.add(_cyl(0.035, 0.035, 0.18, 7, _M(0x54a0e8), -0.38, 0.09, 0.35));
+  return g;
+}
+function kite() {
+  const g = new THREE.Group();
+  const body = new THREE.Group(); body.position.set(0, 0.55, 0); body.rotation.z = 0.2;
+  const dm = _box(0.42, 0.42, 0.02, _M(0xf25c54), 0, 0, 0); dm.rotation.z = Math.PI / 4; body.add(dm);
+  const dm2 = _box(0.24, 0.24, 0.024, _M(0xf9c74f), 0, 0, 0); dm2.rotation.z = Math.PI / 4; body.add(dm2);
+  g.add(body);
+  g.add(_cyl(0.012, 0.012, 0.55, 5, _M(0xd8d4c8), 0, 0.27, 0));
+  g.add(_cyl(0.06, 0.06, 0.08, 8, _M(0x7c5838), 0.18, 0.04, 0.12));
+  g.userData.animate = (t) => { body.rotation.y = Math.sin(t * 2.8) * 0.25; body.position.y = 0.55 + Math.sin(t * 3.4) * 0.04; };
+  return g;
+}
+function cleanup() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.18, 0.15, 0.42, 7, _M(0x2a7ab8), -0.22, 0.21, 0));
+  g.add(_cyl(0.18, 0.15, 0.42, 7, _M(0x3a8c4a), 0.22, 0.21, 0));
+  g.add(_cyl(0.035, 0.035, 0.14, 6, _M(0x48a858), -0.22, 0.44, 0.02));
+  g.add(_cyl(0.03, 0.03, 0.11, 6, _M(0xd84238), 0.22, 0.44, -0.02));
+  return g;
+}
+function easel() {
+  const g = new THREE.Group();
+  for (const [sx, rz] of [[-0.2, 0.14], [0.2, -0.14]]) { const l = _box(0.03, 1.05, 0.03, _M(0x7c5836), sx, 0.5, 0); l.rotation.z = rz; g.add(l); }
+  const b = _box(0.03, 1.05, 0.03, _M(0x7c5836), 0, 0.5, -0.24); b.rotation.x = 0.35; g.add(b);
+  g.add(_box(0.46, 0.34, 0.03, _M(0xf4a261), 0, 0.72, 0.06));
+  g.add(_box(0.42, 0.12, 0.035, _M(0x2a6f97), 0, 0.62, 0.06));
+  return g;
+}
+function chess() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.04, 0.06, 0.68, 6, _M(0x4a4c50), 0, 0.34, 0));
+  g.add(_box(0.62, 0.04, 0.62, _M(0x785636), 0, 0.7, 0));
+  g.add(_box(0.46, 0.015, 0.46, _M(0xebe4d0), 0, 0.725, 0));
+  for (let i = 0; i < 6; i++) {
+    const x = -0.16 + (i % 3) * 0.15, z = i < 3 ? -0.12 : 0.12;
+    g.add(_cyl(0.018, 0.025, 0.075, 6, _M(i < 3 ? 0xf2eee4 : 0x222428), x, 0.765, z));
+  }
+  return g;
+}
+function pedestal() {
+  const g = new THREE.Group();
+  g.add(_box(0.66, 0.24, 0.66, _M(0x9a9ea4), 0, 0.12, 0));
+  g.add(_box(0.72, 0.05, 0.72, _M(0xb8bcc2), 0, 0.26, 0));
+  g.add(_cyl(0.07, 0.06, 0.1, 8, _M(0xc4a448), 0.46, 0.05, 0.22));
+  return g;
+}
+function musicstand() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.016, 0.02, 0.96, 6, _M(0x202226), 0, 0.48, 0));
+  g.add(_cyl(0.18, 0.2, 0.03, 6, _M(0x202226), 0, 0.015, 0));
+  const desk = _box(0.44, 0.3, 0.025, _M(0x24262c), 0, 0.98, 0.04); desk.rotation.x = -0.45; g.add(desk);
+  const sheet = _box(0.36, 0.24, 0.015, _M(0xf4f0e4), 0, 0.99, 0.06); sheet.rotation.x = -0.45; g.add(sheet);
+  return g;
+}
+function cones() {
+  const g = new THREE.Group(), orange = _M(0xf26419), white = _M(0xf4f4f0);
+  for (const [x, z] of [[-0.28, 0], [0.28, 0.15]]) {
+    g.add(_box(0.24, 0.03, 0.24, orange, x, 0.015, z));
+    g.add(new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.42, 7), orange).translateY(0.22).translateX(x).translateZ(z));
+    g.add(_cyl(0.055, 0.068, 0.07, 7, white, x, 0.25, z));
+  }
+  return g;
+}
+function briefcase() {
+  const g = new THREE.Group();
+  g.add(_box(0.44, 0.32, 0.12, _M(0x5a3820), 0, 0.16, 0));
+  g.add(_box(0.14, 0.05, 0.03, _M(0x3a2414), 0, 0.34, 0));
+  for (const sx of [-0.12, 0.12]) g.add(_box(0.04, 0.03, 0.13, _M(0xd4a438), sx, 0.28, 0));
+  return g;
+}
+function flowers() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.16, 0.12, 0.32, 8, _M(0x4a7a52), 0, 0.16, 0));
+  const cols = [0xf25c78, 0xf9dc5c, 0xff8fab, 0xfff1a8, 0xe63946];
+  for (let i = 0; i < 7; i++) {
+    const a = i * 0.9, r = i === 0 ? 0 : 0.09;
+    g.add(_sph(0.055, 6, 5, _M(cols[i % cols.length]), Math.cos(a) * r, 0.38 + (i % 2) * 0.05, Math.sin(a) * r));
+  }
+  g.add(_box(0.22, 0.07, 0.18, _M(0xb82434), 0.32, 0.035, 0.1));
+  return g;
+}
+function laundry() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.26, 0.2, 0.32, 8, _M(0xdce2e8), 0, 0.16, 0));
+  for (const [x, y, z, c] of [[-0.08, 0.34, 0.04, 0xf48fb1], [0.09, 0.36, -0.04, 0xf06292], [0, 0.38, 0.06, 0xf8bbd0]]) {
+    g.add(_sph(0.11, 6, 5, _M(c), x, y, z));
+  }
+  return g;
+}
+function table() {
+  const g = new THREE.Group();
+  g.add(_box(0.92, 0.05, 0.52, _M(0xeae6dc), 0, 0.72, 0));
+  for (const [sx, sz] of [[-0.4, -0.2], [0.4, -0.2], [-0.4, 0.2], [0.4, 0.2]]) g.add(_cyl(0.02, 0.02, 0.72, 5, _M(0x5a5e64), sx, 0.36, sz));
+  // pie & cookie tray
+  g.add(_cyl(0.13, 0.11, 0.05, 9, _M(0xc88a42), -0.2, 0.77, 0));
+  g.add(_box(0.28, 0.02, 0.2, _M(0xb4bcc4), 0.2, 0.755, 0));
+  for (const [x, z] of [[0.14, -0.04], [0.24, 0.04], [0.22, -0.05]]) g.add(_cyl(0.03, 0.03, 0.015, 6, _M(0x9a6432), x, 0.775, z));
+  return g;
+}
+function flamingo() {
+  const g = new THREE.Group(), pink = _M(0xff6b9d), leg = _M(0xb8bec4), beak = _M(0x1a1c20);
+  g.add(_cyl(0.008, 0.008, 0.46, 5, leg, -0.03, 0.23, 0));
+  g.add(_cyl(0.008, 0.008, 0.46, 5, leg, 0.03, 0.23, 0));
+  const bd = _sph(0.13, 8, 6, pink, 0, 0.52, 0); bd.scale.set(0.85, 0.75, 1.35); g.add(bd);
+  g.add(_cyl(0.025, 0.032, 0.32, 6, pink, 0, 0.72, 0.1));
+  g.add(_sph(0.045, 6, 5, pink, 0, 0.88, 0.12));
+  const bk = _cyl(0.008, 0.024, 0.09, 5, beak, 0, 0.85, 0.18); bk.rotation.x = 1.2; g.add(bk);
+  return g;
+}
+function lifebuoy() {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.07, 7, 12), _M(0xf2f0ea));
+  ring.position.set(0, 0.48, 0); g.add(ring);
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI / 2;
+    g.add(_box(0.09, 0.14, 0.15, _M(0xd6362c), Math.cos(a) * 0.24, 0.48 + Math.sin(a) * 0.24, 0));
+  }
+  g.add(_box(0.05, 0.78, 0.05, _M(0x6e5438), 0, 0.39, -0.09));
+  return g;
+}
+function net() {
+  const g = new THREE.Group();
+  g.add(_cyl(0.15, 0.12, 0.28, 8, _M(0x2e86ab), 0.18, 0.14, 0));
+  const pole = _cyl(0.015, 0.015, 1.2, 5, _M(0x8a643c), -0.15, 0.58, 0); pole.rotation.z = -0.15; g.add(pole);
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.014, 5, 10), _M(0xb8c0c8));
+  hoop.position.set(-0.24, 1.24, 0); g.add(hoop);
+  return g;
+}
+function coffee() {
+  const g = new THREE.Group();
+  g.add(_box(0.46, 0.32, 0.36, _M(0x8a6a44), 0, 0.16, 0));
+  g.add(_box(0.28, 0.06, 0.28, _M(0xb89668), 0, 0.35, 0));
+  for (const [x, z] of [[-0.07, -0.07], [0.07, -0.07], [-0.07, 0.07], [0.07, 0.07]]) {
+    g.add(_cyl(0.04, 0.032, 0.11, 7, _M(0xf2efe6), x, 0.41, z));
+    g.add(_cyl(0.043, 0.043, 0.018, 7, _M(0x202226), x, 0.47, z));
+  }
+  return g;
+}
+function crates() {
+  const g = new THREE.Group(), wood = _M(0x9c7648), wood2 = _M(0x826038);
+  g.add(_box(0.46, 0.38, 0.42, wood, -0.12, 0.19, 0));
+  g.add(_box(0.42, 0.34, 0.38, wood2, 0.24, 0.17, 0.1));
+  g.add(_box(0.36, 0.3, 0.34, wood, 0.04, 0.52, 0.03));
+  return g;
+}
+function radio() {
+  const g = new THREE.Group();
+  g.add(_box(0.46, 0.34, 0.34, _M(0x6e5438), 0, 0.17, 0));
+  g.add(_box(0.28, 0.16, 0.18, _M(0x2a2e34), 0, 0.42, 0));
+  g.add(_box(0.1, 0.06, 0.02, _M(0x48d888), -0.05, 0.43, 0.095));
+  g.add(_cyl(0.008, 0.01, 0.56, 5, _M(0xb8c0c8), 0.1, 0.76, -0.04));
+  return g;
+}
+function tripod() {
+  const g = new THREE.Group(), metal = _M(0x2c3038);
+  for (let i = 0; i < 3; i++) {
+    const a = i * Math.PI * 2 / 3;
+    const leg = _cyl(0.014, 0.012, 1.05, 5, metal, Math.sin(a) * 0.18, 0.48, Math.cos(a) * 0.18);
+    leg.rotation.set(-Math.cos(a) * 0.32, 0, Math.sin(a) * 0.32);
+    g.add(leg);
+  }
+  const scope = _cyl(0.055, 0.04, 0.36, 8, _M(0x3a5a44), 0, 1.02, 0.04); scope.rotation.x = Math.PI / 2 - 0.18; g.add(scope);
+  return g;
+}
+

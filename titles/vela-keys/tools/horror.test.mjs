@@ -148,7 +148,7 @@ test("findStalkerCover finds occluded building corner cover and parked car cover
   assert.ok(cGrid.hitInto(new THREE.Vector3(cCover.peekX, 1.56, cCover.peekZ), new THREE.Vector3(0, 1.48, 0), true).t >= 0.95);
 });
 
-test("HorrorStalkers peek from behind cover, fire violin stalk sting on sight, chase, and trigger climax catch", () => {
+test("HorrorStalkers peek from behind cover, vanish when non-aggressive, and only rarely chase & catch when aggressive", () => {
   const grid = new TestGrid(16);
   const car = { x: 0, y: 0, z: 14, a: Math.PI / 2, vx: 0, vz: 0, S: { hw: 0.95, hl: 2.2 } };
   car.obb = grid.obb(car.x, car.z, 0.95, 2.2, -car.a, 1.55, -1);
@@ -164,24 +164,36 @@ test("HorrorStalkers peek from behind cover, fire violin stalk sting on sight, c
     ghostStep: () => {}
   };
   const life = { health: 100, down: false, damage: (amt) => { life.health -= amt; events.push("dmg:" + amt); } };
+  let chaseStarts = 0;
 
   const stalkers = new HorrorStalkers({
     scene: null, world, player, camera, sfx, rig, vehicles: { all: () => [car] }, life,
-    onScare: (kind) => events.push("scare:" + kind)
+    onScare: (kind) => events.push("scare:" + kind),
+    canChase: () => chaseStarts === 0,
+    onChaseStart: () => { chaseStarts++; }
   });
 
+  // 1) Normal (non-aggressive) stalker peeks, fires violin stalk sting, and slips away without chasing
   assert.equal(stalkers.spawn({ depth: 0.85, immediateChase: false }), true);
-  assert.equal(stalkers.activeCount(), 1);
-  const ag = stalkers.agents[0];
-  ag.maxSpots = 1; // escalate straight to chase after first eye-contact beat
-
-  // Step while player stares at the car where stalker is peeking
-  for (let i = 0; i < 45; i++) stalkers.update(0.05, { inCar: false });
+  let ag = stalkers.agents[0];
+  ag.aggressive = false;
+  ag.maxSpots = 1;
+  for (let i = 0; i < 60 && ag.active; i++) stalkers.update(0.05, { inCar: false });
   assert.ok(events.includes("violin:stalk"), `expected stalk violin sting, got ${events}`);
+  assert.equal(chaseStarts, 0, "non-aggressive stalker should vanish instead of chasing");
+  assert.equal(ag.active, false, "non-aggressive stalker should deactivate after vanishing");
+
+  // 2) Rare aggressive stalker escalates to chase and triggers climax catch
+  events.length = 0;
+  assert.equal(stalkers.spawn({ depth: 0.85, immediateChase: false }), true);
+  ag = stalkers.agents[0];
+  ag.aggressive = true;
+  ag.maxSpots = 1;
+  for (let i = 0; i < 45; i++) stalkers.update(0.05, { inCar: false });
   assert.equal(ag.fsm.currentName, "chase", `expected escalation to chase, got ${ag.fsm.currentName}`);
+  assert.equal(chaseStarts, 1, "onChaseStart should fire once when chase begins");
   assert.ok(events.some((e) => e === "violin:psycho" || e === "violin:shriek"), "expected chase violin screech");
 
-  // Keep running simulation until chaser closes in and catches stationary player
   for (let i = 0; i < 120 && ag.active; i++) stalkers.update(0.05, { inCar: false });
   assert.ok(events.includes("chasePulse"), "expected escalating violin chase pulses");
   assert.ok(events.includes("violin:climax"), "expected climax violin scream on catch");
@@ -231,29 +243,35 @@ test("SkinnedHallucination behind_you breathes behind neck, screeches on turn-ar
   assert.ok(d1 < d0 - 4, `skinned pursuer should close distance aggressively (${d0.toFixed(1)} -> ${d1.toFixed(1)})`);
 });
 
-test("MentalState reworked director responds to gore, debug events, and rest recovery", () => {
+test("MentalState removes old pre-update horror events, keeps chases rare, and responds to gore & rest", () => {
   const sfxLog = [];
   const sfx = {
     mental: () => sfxLog.push("mental"),
     violinScreech: (st) => sfxLog.push("violin:" + st),
-    horrorBreath: () => sfxLog.push("breath"),
-    psst: () => sfxLog.push("psst"),
-    ghostStep: () => sfxLog.push("step")
+    horrorBreath: () => sfxLog.push("breath")
   };
   const m = new MentalState({ sfx });
   m.score = -65;
   m._gap = 40;
   m._cd.skinned = 40;
+  const chaseBefore = m._cd.chase;
   m.recordGore({}, "torso_bisect", 1);
   m._t += 2; m._flushPending();   // a felt shift lands a beat after the act
-  assert.ok(m._gap < 25 && m._cd.skinned < 25, "brutal gore accelerates horror director timers");
+  assert.ok(m._gap < 25 && m._cd.skinned < 25, "brutal gore accelerates stalker/skinned timers");
+  assert.equal(m._cd.chase, chaseBefore, "brutal gore does not spam chases");
 
+  // New horror events work; old pre-update events are completely removed
   assert.equal(m.debugEvent("violin"), true);
   assert.ok(sfxLog.some((e) => e.startsWith("violin:")), "debug violin event fires violin screech");
+  assert.equal(m.debugEvent("watcher"), false);
+  assert.equal(m.debugEvent("psst"), false);
+  assert.equal(m.debugEvent("footsteps"), false);
+  assert.equal(m.debugEvent("voice"), false);
 
-  assert.equal(m.debugEvent("psst"), true);
-  assert.ok(sfxLog.includes("psst"));
-  assert.equal(m.debugEvent("footsteps"), true);
+  // Global chase cooldown resets long after any chase starts
+  m._chaseCd = 0;
+  m._markChase();
+  assert.ok(m._chaseCd >= 240, `expected long global chase cooldown, got ${m._chaseCd}`);
 
   const info = m.getDebugInfo();
   assert.equal(typeof info.dread, "number");

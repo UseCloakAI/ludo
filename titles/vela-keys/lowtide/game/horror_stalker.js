@@ -350,6 +350,7 @@ class StalkerAgent {
           a.crouchAmt = 0;
           a.peekAmt = 0;
           a.spasmT = 0.45;
+          if (a.sys.onChaseStart) a.sys.onChaseStart(a);
           const pan = a.sys._panTo(a.x, a.z);
           if (a.sys.sfx.violinScreech) {
             a.sys.sfx.violinScreech(Math.random() < 0.58 ? "psycho" : "shriek", 0.90 + a.depth * 0.25, pan);
@@ -465,7 +466,8 @@ class StalkerAgent {
 
     this.active = true;
     this.depth = clamp(depth, 0.2, 1);
-    this.aggressive = immediateChase || depth > 0.72 || Math.random() < (0.25 + depth * 0.45);
+    const chaseAllowed = !sys.canChase || sys.canChase();
+    this.aggressive = immediateChase || (chaseAllowed && depth > 0.55 && Math.random() < (0.05 + depth * 0.10));
     this.cover = cover;
     this.lastCoverKind = cover.kind;
     this.x = cover.hideX;
@@ -475,7 +477,7 @@ class StalkerAgent {
     this.yaw = Math.atan2(sys.player.pos.x - this.x, sys.player.pos.z - this.z);
     this.speed = 0;
     this.spotCount = 0;
-    this.maxSpots = immediateChase ? 0 : (depth > 0.75 ? 1 : 1 + ((Math.random() < 0.65) ? 1 : 0));
+    this.maxSpots = immediateChase ? 0 : (2 + (Math.random() < 0.45 ? 1 : 0));
     this.lifeT = 0;
     this.maxLife = 48 + depth * 18;
     this.maxChaseT = 15 + depth * 7;
@@ -592,13 +594,13 @@ class StalkerAgent {
 
     if (!this.cover) {
       const targetDist = Math.max(10, 18 - this.spotCount * 3.5);
-      if (!this._pickNextCover(targetDist)) {
-        return pDist < 20 ? "chase" : "vanish";
-      }
+      if (!this._pickNextCover(targetDist)) return "vanish";
     }
 
-    // If player walked right up on the stalker while it was moving between cover -> SNAP INTO CHASE!
-    if (pDist < 7.2 && this.los) return "chase";
+    // If player walked right up on the stalker while moving between cover -> vanish unless rare aggressive stalker
+    if (pDist < 7.2 && this.los) {
+      return (this.aggressive && (!sys.canChase || sys.canChase())) ? "chase" : "vanish";
+    }
 
     // Re-evaluate cover if player moved far from it
     this.repathT += dt;
@@ -614,13 +616,13 @@ class StalkerAgent {
     const spd = this.inViewNow ? (4.1 + this.depth * 0.8) : (5.2 + this.depth * 1.1);
     const rem = this._steerToward(this.cover.hideX, this.cover.hideZ, spd, dt);
 
-    // Stuck guard: if stuck against geometry, switch to chase if close or pick fresh cover
+    // Stuck guard: if stuck against geometry, pick fresh cover or vanish cleanly
     const moved = Math.hypot(this.x - this.lastX, this.z - this.lastZ);
     this.lastX = this.x; this.lastZ = this.z;
     if (moved < spd * dt * 0.18) this.stuckT += dt; else this.stuckT = 0;
     if (this.stuckT > 1.35) {
       this.stuckT = 0;
-      if (!this._pickNextCover(13)) return pDist < 22 ? "chase" : "vanish";
+      if (!this._pickNextCover(13)) return "vanish";
     }
 
     // Crouch slightly as it ducks behind a car
@@ -638,9 +640,9 @@ class StalkerAgent {
     const pDist = Math.hypot(P.x - this.x, P.z - this.z);
     if (pDist > 48 || this.lifeT > this.maxLife) return "vanish";
 
-    // If the car we're hiding behind starts driving off, bolt into chase or next cover!
+    // If the car we're hiding behind starts driving off, slip to next cover or vanish
     if (c.kind === "car" && c.carRef && Math.hypot(c.carRef.vx || 0, c.carRef.vz || 0) > 2.5) {
-      return pDist < 20 ? "chase" : "shadow";
+      return this._pickNextCover(15) ? "shadow" : "vanish";
     }
 
     // Player walked too far past our cover -> shadow them to a closer building or car!
@@ -667,10 +669,12 @@ class StalkerAgent {
 
     this._animate(dt, 0, false);
 
-    // If player walks right up on their hiding spot (< 8.5m) -> AMBUSH CHASE!
-    if (pDist < 8.5) {
+    const canEscalate = this.aggressive && (!sys.canChase || sys.canChase());
+
+    // If player walks right up on their hiding spot (< 7.5m): slip away, or rare ambush chase if aggressive
+    if (pDist < 7.5) {
       this.spotCount++;
-      return "chase";
+      return canEscalate ? "chase" : "vanish";
     }
 
     // Eye-contact detection!
@@ -685,17 +689,18 @@ class StalkerAgent {
         this.spasmT = 0.28;
       }
       this.holdT += dt;
-      // Hold eerie eye contact for a terrifying beat, then either duck & flank closer OR erupt into CHASE!
-      const freezeDur = this.spotCount >= this.maxSpots ? 0.36 : 0.48;
+      // Hold eerie eye contact for a beat, then duck behind cover to relocate (or rarely chase if aggressive)
+      const freezeDur = this.spotCount >= this.maxSpots ? 0.38 : 0.50;
       if (this.holdT >= freezeDur) {
-        if (this.spotCount >= this.maxSpots || pDist < 12.5 || (this.aggressive && pDist < 18)) {
-          return "chase";
+        if (this.spotCount >= this.maxSpots) {
+          return canEscalate ? "chase" : "vanish";
         }
         return "duck_hide";
       }
     } else if (this.holdT > 0) {
-      // Player spotted them and looked away -> immediately duck and advance to closer cover (or sprint up behind them!)
-      return this.spotCount >= this.maxSpots ? "chase" : "duck_hide";
+      // Player spotted them and looked away -> duck and relocate closer (or vanish/rare chase at maxSpots)
+      if (this.spotCount >= this.maxSpots) return canEscalate ? "chase" : "vanish";
+      return "duck_hide";
     } else if (this.fsm.stateTime > 9.5) {
       // Player never noticed them peeking -> relocate closer!
       if (this._pickNextCover(Math.max(10, pDist - 5))) return "shadow";
@@ -715,11 +720,11 @@ class StalkerAgent {
     this._animate(dt, 0, false);
 
     if (this.holdT >= 0.38) {
-      // Dart from this building/car to a CLOSER car/building!
+      // Dart from this building/car to a CLOSER car/building, or slip away if no cover exists
       const pDist = Math.hypot(this.sys.player.pos.x - this.x, this.sys.player.pos.z - this.z);
       const nextDist = clamp(pDist * 0.68, 9.5, 19);
       if (this._pickNextCover(nextDist)) return "shadow";
-      return "chase";
+      return "vanish";
     }
   }
 
@@ -861,10 +866,10 @@ class StalkerAgent {
     const pan = this.sys._panTo(this.x, this.z);
     if (this.sys.sfx.violinScreech) this.sys.sfx.violinScreech("shriek", 0.9, pan);
     if (this.sys.onScare) this.sys.onScare("glitch", 0.72);
-    // Shooting a stalker either sends them screaming into a furious chase or dissolves them into thin air!
-    if (this.fsm.currentName === "peek" || this.fsm.currentName === "shadow") {
-      if (Math.random() < 0.55) this.fsm.transition("chase", this);
-      else this.fsm.transition("vanish", this);
+    // Shooting a stalker dissolves them into thin air; only rare aggressive stalkers snap into a chase
+    if ((this.fsm.currentName === "peek" || this.fsm.currentName === "shadow") &&
+        this.aggressive && (!this.sys.canChase || this.sys.canChase()) && Math.random() < 0.25) {
+      this.fsm.transition("chase", this);
     } else {
       this.fsm.transition("vanish", this);
     }
@@ -896,7 +901,7 @@ class StalkerAgent {
    HORROR STALKER SYSTEM (Manages up to 2 pooled Cover-Stalking & Chasing NPCs)
    ============================================================================ */
 export class HorrorStalkers {
-  constructor({ scene, world, player, camera, sfx, rig, vehicles, life, onScare, onCatch } = {}) {
+  constructor({ scene, world, player, camera, sfx, rig, vehicles, life, onScare, onCatch, canChase, onChaseStart } = {}) {
     this.scene = scene || null;
     this.world = world || null;
     this.player = player || null;
@@ -907,6 +912,8 @@ export class HorrorStalkers {
     this.life = life || null;
     this.onScare = onScare || null;
     this.onCatch = onCatch || null;
+    this.canChase = canChase || null;
+    this.onChaseStart = onChaseStart || null;
 
     this.inCar = false;
     this._humanData = null;

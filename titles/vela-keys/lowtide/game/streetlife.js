@@ -11,8 +11,8 @@
      cart. They ask for change as you pass. Hurt, taunted or frightened, they get up and run, or square up and fight.
    - Cats: (the "Simple Cat" model by Drummyfish, CC0) on the pavements, wandering, sitting, washing; they bolt from
      you if you come too close or run at them, from gunfire and from cars, and a car that hits one sends it flying.
-   - Talking to people: hold G and the camera locks on whoever's in front of you; Q greets them, E taunts them.
-     They answer back: a nod and a word, a look, or (taunted) a mouthful, a fight, or a sprint the other way. */
+   - Talking to people: hold Q while unarmed and the camera locks on whoever's in front of you; E selects the positive
+     option (greet/defuse/help), R selects the negative option (taunt/heckle). They answer back: a nod and a word, a look, or (taunted) a mouthful, a fight, or a sprint the other way. */
 import * as THREE from "three";
 import { at, SIDEWALK } from "./city/roads.js?v=dev";
 import { Body } from "./body.js?v=dev";
@@ -289,7 +289,7 @@ export class StreetLife {
     this.petting = null; this.petTipped = false;
     // the prompt over whoever you've locked onto
     this.el = document.createElement("div"); this.el.className = "prompt talkp";
-    this.el.innerHTML = '<div class="tk"><kbd>Q</kbd><span>Greet</span><kbd>E</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
+    this.el.innerHTML = '<div class="tk"><kbd>E</kbd><span>Greet</span><kbd>R</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
     // the prompt over a nearby friendly cat
     this.catEl = document.createElement("div"); this.catEl.className = "prompt talkp";
     this.catEl.innerHTML = '<div class="tk"><kbd>E</kbd><span>Pet cat</span></div>'; if (o.root) o.root.appendChild(this.catEl);
@@ -1012,11 +1012,12 @@ export class StreetLife {
     }
   }
 
-  /* ---- talking to people: hold G to lock on, Q greets/defuses/interacts, E taunts ---- */
-  // returns true while locked (Q and E are taken)
+  /* ---- talking to people: hold Q while unarmed to lock on, E is positive (greet/defuse/interact), R is negative (taunt/heckle) ---- */
+  // returns true while locked (E and R are taken)
   talk(dt, input, free) {
     this.cool = Math.max(0, this.cool - dt);
-    const held = free && input.down("KeyG");
+    const unarmed = this.unarmed ? this.unarmed() : !(this.armed && this.armed());
+    const held = free && unarmed && input.down("KeyQ");
     if (!held) { if (this.lock) this.unlock(); return false; }
     const P = this.player.pos;
     if (this.lock && (!this.valid(this.lock) || Math.hypot(this.lock.h.group.position.x - P.x, this.lock.h.group.position.z - P.z) > 13)) this.unlock();
@@ -1028,7 +1029,7 @@ export class StreetLife {
     this.player.talking = true;
     this.player.aimYaw = yaw;
     this.prompt(pd);
-    if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
+    if (this.cool <= 0) { if (input.hit("KeyE")) this.speak(pd, "greet"); else if (input.hit("KeyR")) this.speak(pd, "taunt"); }
     return true;
   }
   valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors || !!pd.vendor); }

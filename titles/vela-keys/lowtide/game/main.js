@@ -154,7 +154,6 @@ export async function start(o) {
   const hud = new Hud(o.hud, world, o.sfx);
   let leftFoot=false, streetWet=0;
   player.onStep = (n, surface) => {
-    if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
     if(surface==="water") o.sfx?.splash?.(6-n*3);
     else {
       leftFoot=!leftFoot;
@@ -389,12 +388,12 @@ export async function start(o) {
     "equip:machete": "Click or {F} to slash, right-click for an overhead cleave. Aim at limbs, neck, or waist to dismember.",
     wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
     "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {E} gets out.",
-    "near-person": "Hold {G} to talk to someone: {Q} greets or defuses tense situations, {E} taunts."
+    "near-person": "Hold {Q} while unarmed to talk to someone: {E} greets or defuses tense situations, {R} taunts."
   };
   vehicles.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
-  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
+  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, unarmed: () => !arsenal.weapon, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
     say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   street.on = (e, arg) => {
     if (e === "defuse") { stats.defuses++; mental.recordDefuse(arg); return; }
@@ -409,6 +408,7 @@ export async function start(o) {
   if (peds) await market.load(peds);
   const fountain = new Fountain(scene, o.sfx || {}, encounters.say, hud);
   encounters.fountain = fountain;
+  hud.blips = () => police.blips().concat(drones.blips(), encounters.blips());
   wrap(vehicles, "blast", (x, y, z) => { street.blast(x, z); threats.emit(x, z, "explosion", 1.5, 65, threats.time); });
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
@@ -778,10 +778,10 @@ export async function start(o) {
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
     homeGarage.update(dw);
-    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), interiors);
+    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0) && !street.lock, interiors);
     holdup.update(dw, input);
     const hands = carry.holding || holdup.busy;
-    // hold G to talk to someone (now works on indoor patrons & clerks too)
+    // hold Q while unarmed to talk to someone (now works on indoor patrons & clerks too)
     market.update(dw,player.pos,clockMin/60,indoors);
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
     const calmStreet = input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !hands && !(police && police.wanted);
@@ -792,7 +792,7 @@ export async function start(o) {
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu || (input.locked && !down && !indoors && customs.update(dt, input));
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
+      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, (hands || talking) ? NO_INPUT : input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking && !hands && !life.down && !vehicles.reach) arsenal.update(dt, input);
       else arsenal.suspend(inCar || vehicles.busy || homeLife.active || interiors.watching || menuNow || fading || hands);

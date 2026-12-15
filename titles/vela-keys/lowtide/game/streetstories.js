@@ -33,7 +33,19 @@ const stories = [
   ["bird","sound","morning","What do we tell the birdwatchers about that noise?","Rare heron","Squeaky gate","They'll be here all week.","Fine. I'll oil the hinges."]
 ];
 
+const STORY_PROPS = {
+  breakfast: "cart", band: "guitar", film: "clapper", tow: "tire",
+  sunrise: "mat", kite: "kite", cleanup: "cleanup", postcard: "easel",
+  bait: "cooler", lostdog: "dog", chess: "chess", fountainfund: "jar",
+  statue: "pedestal", choir: "musicstand", marathon: "cones", valet: "podium",
+  pitch: "jar", briefcase: "briefcase", taxi: "luggage", bouquet: "flowers",
+  laundry: "laundry", bake: "table", parade: "flamingo", vows: "podium",
+  boat: "lifebuoy", rescue: "net", shift: "coffee", manifest: "crates",
+  radio: "radio", bird: "tripod"
+};
+
 export const SIDE_STORIES = Object.fromEntries(stories.map(([id,area,period,line,a,b,yes,no,gain=0,alt=0]) => [id,{
   w:1, districts:[area], period, label:a, alternate:b, near:[line],
+  prop:STORY_PROPS[id], look:id==="lostdog",
   choices:[[yes,gain],[no,alt]], end:"Thanks for stopping."
 }]));

@@ -191,23 +191,61 @@ test("speech moves the jaw and restores the mesh on interruption and completion"
 import { PerspectiveCamera } from "three";
 import { StreetLife } from "../lowtide/game/streetlife.js";
 
-test("G targets an open vendor, Q samples and E chats without taking a bystander's turn",async()=>{
+test("Q (unarmed) targets an open vendor, E samples and R chats, while armed blocks talk",async()=>{
   const lines=[];
   const market=new Market({heightAt:()=>0},line=>lines.push(line));
   await market.load({makeNpc:async()=>({npc:true,h:{group:new Group()},mixer:{update(){}}})});
   const pos=new Vector3(10,0,25),cam=new PerspectiveCamera();
   cam.position.copy(pos);
   cam.lookAt(10,0,27);
+  let isUnarmed=true;
   const street=Object.assign(Object.create(StreetLife.prototype),{
-    rig:{cam,yaw:Math.PI,pitch:0},player:{pos},market,cool:0,peds:{peds:market.people}
+    rig:{cam,yaw:Math.PI,pitch:0},player:{pos},market,cool:0,peds:{peds:market.people},unarmed:()=>isUnarmed
   });
-  const input=key=>({down:k=>k==="KeyG",hit:k=>k===key});
+  const input=(hold,hit)=>({down:k=>k===hold,hit:k=>k===hit});
   market.update(.12,pos,14,false);
-  assert.equal(street.talk(.05,input("KeyQ"),true),true);
+  // holding G no longer activates talk
+  assert.equal(street.talk(.05,input("KeyG","KeyE"),true),false);
+  // holding Q while armed does not activate talk
+  isUnarmed=false;
+  assert.equal(street.talk(.05,input("KeyQ","KeyE"),true),false);
+  // holding Q while unarmed locks on; E selects positive (sample), R selects negative/alternate (chat)
+  isUnarmed=true;
+  assert.equal(street.talk(.05,input("KeyQ","KeyE"),true),true);
   assert.equal(street.lock,market.people[0]);
-  street.talk(3,input("KeyE"),true);
+  street.talk(3,input("KeyQ","KeyR"),true);
   assert.deepEqual(lines,[stalls[0].sample,stalls[0].chat]);
   market.update(.05,pos,23,false);
-  assert.equal(street.talk(.05,input("KeyQ"),true),false);
+  assert.equal(street.talk(.05,input("KeyQ","KeyE"),true),false);
   assert.equal(street.lock,null);
+});
+
+test("iguana and street interactions spawn animated props and emit minimap blips",()=>{
+  const {e,pd}=street("iguana");
+  assert.ok(e.cur.mesh);
+  assert.equal(e.scene.children.length,1);
+  // iguana prop sits at the performer's gaze point (lx, lz)
+  assert.equal(e.cur.mesh.position.x,e.cur.lx);
+  assert.equal(e.cur.mesh.position.z,e.cur.lz);
+  assert.equal(typeof e.cur.mesh.userData.animate,"function");
+  e.update(.2,true);
+  // minimap emits an interaction blip distinct from witnesses/police
+  const blips=e.blips();
+  assert.equal(blips.length,1);
+  assert.equal(blips[0].interaction,true);
+  assert.equal(blips[0].kind,"iguana");
+  // reacting clears the minimap highlight
+  e.interact(pd,"greet");
+  assert.equal(e.blips().length,0);
+  e.end(false);
+  assert.equal(e.scene.children.length,0);
+  // every side story and base encounter builds and cleans up its prop cleanly
+  for (const kind of ["clock","busker","audition","jar","preacher","cooler","hurricane","mayor","tourist",...Object.keys(SIDE_STORIES)]) {
+    const run=street(kind);
+    assert.ok(run.e.cur.mesh,`expected prop mesh for ${kind}`);
+    run.e.update(.1,true);
+    assert.equal(run.e.blips().length,1);
+    run.e.end(false);
+    assert.equal(run.e.scene.children.length,0);
+  }
 });
