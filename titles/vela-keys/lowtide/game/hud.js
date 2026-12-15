@@ -767,7 +767,7 @@ export class Hud {
     }
     // pass 2: unit blips
     for (const b of blips) {
-      if (b.drone) continue;
+      if (b.drone || b.interaction) continue;
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.swat ? 8 : b.foot ? 5 : 7) / k;
       if (b.witness) {
         const q = 6.5 / k; g.fillStyle = flash ? "#FFB830" : "#FFF0A0"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
@@ -786,7 +786,26 @@ export class Hud {
     }
     g.restore();
 
-    // Screen-space clamped blips (drones, home, active destination pin)
+    // Screen-space clamped blips (street interactions, drones, home, active destination pin)
+    for (const b of blips) {
+      if (!b.interaction) continue;
+      const [sx, sy] = worldToScreen(b.x, b.z);
+      const [ix, iy, clamped] = clampRect(sx, sy);
+      const pulse = 0.5 + 0.5 * Math.sin(now * 0.006);
+      if (!clamped) {
+        g.beginPath(); g.arc(ix, iy, 11 + pulse * 6, 0, Math.PI * 2);
+        g.fillStyle = `rgba(25, 224, 194, ${(0.22 - pulse * 0.12).toFixed(2)})`; g.fill();
+        g.strokeStyle = `rgba(25, 224, 194, ${(0.65 - pulse * 0.35).toFixed(2)})`; g.lineWidth = 1.6; g.stroke();
+      }
+      const q = clamped ? 7 : 8.5;
+      g.beginPath();
+      g.moveTo(ix, iy - q); g.lineTo(ix + q, iy); g.lineTo(ix, iy + q); g.lineTo(ix - q, iy);
+      g.closePath();
+      g.fillStyle = "#19E0C2"; g.fill();
+      g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.4; g.stroke();
+      g.beginPath(); g.arc(ix, iy, 2.3, 0, Math.PI * 2);
+      g.fillStyle = "#F7F2EA"; g.fill();
+    }
     for (const b of blips) {
       if (!b.drone) continue;
       const [sx, sy] = worldToScreen(b.x, b.z);

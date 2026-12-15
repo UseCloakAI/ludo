@@ -152,7 +152,7 @@ export class Fountain {
     }
     if (!calm || near > 15) return;
     if (near < 8 && !this.hinted) {
-      this.hud.tip("Hold {G} to talk to the man in the fountain. {Q} Ask for shampoo   {E} Heckle", 4500);
+      this.hud.tip("Hold {Q} (unarmed) to talk to the man in the fountain. {E} Ask for shampoo   {R} Heckle", 4500);
       this.hinted = true;
     }
     if ((this.lineT -= dt) <= 0) {

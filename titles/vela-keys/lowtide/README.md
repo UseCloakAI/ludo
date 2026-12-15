@@ -129,8 +129,8 @@ Pavement bins go over when you run into them, a car hits them or something blows
 
 | Key | On foot |
 |---|---|
-| G (hold) | Lock on to the person in front of you |
-| Q / E (while holding G) | Greet / taunt them |
+| Q (hold, unarmed) | Lock on to the person in front of you |
+| E / R (while holding Q) | Positive (greet/defuse/help) / negative (taunt/heckle) response |
 
 ## The intro
 
