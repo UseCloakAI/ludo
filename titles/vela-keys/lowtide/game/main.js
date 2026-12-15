@@ -352,6 +352,7 @@ export async function start(o) {
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime, mental, heist }); interiors.life = homeLife;
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; customs.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
+  arsenal.xBlocked = () => !!police.xNear;   // X is surrender while the police are on you, not a grab
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
@@ -808,7 +809,7 @@ export async function start(o) {
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if ((menuNow || interiors.doorAction) && !inCar) { player.animate(dw); }
-    else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
+    else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy || arsenal.grabbing ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !life.down && !vehicles.busy) player.animate(dw);
     if (vehicles.reach) vehicles.panelPose(dw);
     if (peds && !indoors) peds.update(dw, player);

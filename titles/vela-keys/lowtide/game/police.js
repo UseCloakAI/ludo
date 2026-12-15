@@ -1350,6 +1350,7 @@ export class Police {
 
     // 1-star arrest / surrender logic & clear Rockstar-style HUD status hints
     let statusHint = "";
+    this.xNear = false;
     if (this.level === 1) {
       const car = this.vehicles.driving ? this.vehicles.car : null;
       let close = null, closeD = 9;
@@ -1360,7 +1361,8 @@ export class Police {
         if (dd < closeD) { closeD = dd; close = pd; }
       }
       const veryClose = close && closeD < (car ? 4.0 : 2.5);
-      const holdingX = !car && !!(this.input && this.input.down("KeyX"));
+      const holdingX = !car && !!(this.input && this.input.down("KeyX")) && !(this.arsenal && this.arsenal.grab);   // X in a chokehold isn't a surrender
+      this.xNear = !!close && !car;
       if (close && !car) {
         statusHint = life.knock > 0 ? "Tased — being arrested!" : holdingX ? "Surrendering..." : veryClose && this.busted > 0.25 ? "Being arrested — move to break free!" : "Hold [X] to surrender";
       } else if (veryClose && car && Math.abs(car.speed) < 1.8) {
