@@ -154,7 +154,6 @@ export async function start(o) {
   const hud = new Hud(o.hud, world, o.sfx);
   let leftFoot=false, streetWet=0;
   player.onStep = (n, surface) => {
-    if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
     if(surface==="water") o.sfx?.splash?.(6-n*3);
     else {
       leftFoot=!leftFoot;

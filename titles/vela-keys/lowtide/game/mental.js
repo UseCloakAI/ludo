@@ -8,16 +8,15 @@
      and recent atrocities:
        stalker:       real PS1 NPCs that shadow you from behind city buildings and parked cars,
                       physically lean around corners or rise behind car hoods, snap back when
-                      spotted, reposition closer, and erupt into relentless chases
-       chase:         aggressive ambush stalker bursting from cover with Psycho/Penderecki
-                      violin screeches, racing heartbeat pulses, and predatory lunges
+                      spotted, reposition closer, and slip away (only rarely erupting into a chase)
        skinned:       vivid 3D anatomical flayed body hallucinations (striated muscle fibers,
                       exposed curved ribcage, lidless bloodshot eyeballs, lipless grinning teeth,
                       hanging fascia strips, wet blood drips) appearing under lamps, beside cars,
                       or right behind your neck after ragged breathing
-       skinned_chase: erratic, twitching skinned body hallucination sprinting after you
        violin_ambush: close ragged breathing followed by a piercing horror violin shriek
-       follow/psst/voice: subtle supporting terror beats that can chain into physical reveals
+       chase:         rare ambush stalker bursting from cover with Psycho/Penderecki violin
+                      screeches, racing heartbeat pulses, and predatory lunges
+       skinned_chase: very rare twitching skinned body hallucination sprinting after you
    - Chromebook-safe: max 2 pooled stalker rigs + 1 pooled skinned body rig, staggered LOS rays,
      zero per-frame allocations, zero dynamic lights, no per-frame DOM writes */
 import { UtilityScorer, Curves, clamp01 } from "../lge/ai.js?v=dev";
@@ -38,68 +37,11 @@ const TIERS = [
   { min: -100, label: "Fractured", color: "#b51824", accent: "rgba(181,24,36,.75)" }
 ];
 
-const LINES_PARANOIA = [
-  "Behind you.",
-  "Behind the car.",
-  "Look at the corner.",
-  "Run.",
-  "Do not turn around.",
-  "It followed you here."
-];
-
-const LINES_INNOCENT = [
-  "Why did you do it?",
-  "I did not even know you.",
-  "You did not have to shoot.",
-  "Look at what you did.",
-  "I had nowhere to run.",
-  "We were just walking home."
-];
-
-const LINES_GORE = [
-  "Put my skin back.",
-  "Where is my face?",
-  "You kept cutting.",
-  "It still hurts.",
-  "Look at what is left of me."
-];
-
-const LINES_STOWED = [
-  "Let me out of the trunk.",
-  "It is so dark in here.",
-  "Do not close the lid.",
-  "I can still breathe."
-];
-
-const LINES_HELPLESS = [
-  "I was already down.",
-  "My hands were up.",
-  "You looked right at me.",
-  "I begged you to stop."
-];
-
-const LINES_ROADKILL = [
-  "You did not even brake.",
-  "Under the wheels.",
-  "You never looked back."
-];
-
-const LINES_FRACTURED = [
-  "They are right behind that car.",
-  "Your hands will not come clean.",
-  "Start running.",
-  "We are still right behind you.",
-  "Turn around. Look at me.",
-  "Do you hear the strings?"
-];
-
-const pick = (arr) => arr[(Math.random() * arr.length) | 0];
-
 // Context-aware Utility AI for the Reworked Horror Director
-// Prioritizes active physical stalkers, chases, vivid skinned body hallucinations, and violin terror
+// Dominated by cover-stalking, vivid skinned body hallucinations, and violin terror; chases are rare peaks
 const DIRECTOR_SCORER = new UtilityScorer([
   {
-    name: "stalker", weight: 1.48,
+    name: "stalker", weight: 1.58,
     considerations: [
       { input: (c) => (c.stalkerReady ? 1 : 0) },
       { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.82, 0.18) },
@@ -108,7 +50,7 @@ const DIRECTOR_SCORER = new UtilityScorer([
     ]
   },
   {
-    name: "skinned", weight: 1.52,
+    name: "skinned", weight: 1.62,
     considerations: [
       { input: (c) => (c.skinnedReady ? 1 : 0) },
       { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.86, 0.14) },
@@ -117,24 +59,7 @@ const DIRECTOR_SCORER = new UtilityScorer([
     ]
   },
   {
-    name: "chase", weight: 1.38,
-    considerations: [
-      { input: (c) => (c.chaseReady ? 1 : 0) },
-      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 1.25) },
-      { input: (c) => 0.45 + 0.55 * c.isolation },
-      { input: (c) => 0.55 + 0.45 * c.night }
-    ]
-  },
-  {
-    name: "skinned_chase", weight: 1.32,
-    considerations: [
-      { input: (c) => (c.skinnedChaseReady ? 1 : 0) },
-      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 1.45) },
-      { input: (c) => 0.5 + 0.5 * c.night }
-    ]
-  },
-  {
-    name: "violin_ambush", weight: 1.05,
+    name: "violin_ambush", weight: 1.15,
     considerations: [
       { input: (c) => (c.violinReady ? 1 : 0) },
       { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.85, 0.15) },
@@ -142,27 +67,20 @@ const DIRECTOR_SCORER = new UtilityScorer([
     ]
   },
   {
-    name: "follow", weight: 0.78,
+    name: "chase", weight: 0.62,
     considerations: [
-      { input: (c) => (c.followReady ? 1 : 0) },
-      { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.8, 0.2) },
-      { input: (c) => 0.4 + 0.6 * c.isolation }
+      { input: (c) => (c.chaseReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 2.2) },
+      { input: (c) => 0.45 + 0.55 * c.isolation },
+      { input: (c) => 0.55 + 0.45 * c.night }
     ]
   },
   {
-    name: "psst", weight: 0.72,
+    name: "skinned_chase", weight: 0.54,
     considerations: [
-      { input: (c) => (c.psstReady ? 1 : 0) },
-      { input: (c) => c.depth, curve: (x) => Curves.linear(x, 0.85, 0.15) },
-      { input: (c) => 0.45 + 0.55 * c.stillness }
-    ]
-  },
-  {
-    name: "voice", weight: 0.68,
-    considerations: [
-      { input: (c) => (c.voiceReady ? 1 : 0) },
-      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 1.55) },
-      { input: (c) => 0.5 + 0.5 * c.isolation }
+      { input: (c) => (c.skinnedChaseReady ? 1 : 0) },
+      { input: (c) => c.depth, curve: (x) => Curves.poly(x, 2.5) },
+      { input: (c) => 0.5 + 0.5 * c.night }
     ]
   }
 ]);
@@ -173,10 +91,10 @@ export function mentalTier(score) {
 }
 
 export class MentalState {
-  constructor({ root, hud, sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas } = {}) {
+  constructor({ root, hud, sfx, rig, scene, world, player, camera, peds, vehicles, life, canvas } = {}) {
     this.root = root; this.hud = hud; this.sfx = sfx || {}; this.rig = rig;
     this.scene = scene || null; this.world = world || null; this.player = player || null;
-    this.camera = camera || null; this.voice = voice || null; this.peds = peds || null;
+    this.camera = camera || null; this.peds = peds || null;
     this.vehicles = vehicles || null; this.life = life || null;
     this.canvas = canvas || null;
 
@@ -220,39 +138,41 @@ export class MentalState {
     this.dread = 0;            // 0..1 slow tension gauge
     this._grace = this.score <= -50 ? 8 : 18;
     this._gap = 0;
+    this._chaseCd = 240 + Math.random() * 140; // shared global cooldown so chases stay rare
     this._cd = {
       stalker: 14 + Math.random() * 14,
       skinned: 22 + Math.random() * 18,
-      chase: 42 + Math.random() * 24,
-      skinned_chase: 75 + Math.random() * 35,
       violin_ambush: 36 + Math.random() * 24,
-      follow: 65 + Math.random() * 35,
-      psst: 80 + Math.random() * 40,
-      voice: 95 + Math.random() * 50
+      chase: 280 + Math.random() * 140,
+      skinned_chase: 360 + Math.random() * 180
     };
     this._later = null;        // delayed chained beat (e.g., breath -> violin shriek or skinned reveal)
-    this._lastLine = "";
     this._lastEvent = "none";
     this._vig = -1;
     this._deadT = 0; this._nearDead = false; this._isolated = 0.5;
-    this._follow = null;
     this._dirCtx = {
       stalkerReady: false, skinnedReady: false, chaseReady: false, skinnedChaseReady: false,
-      violinReady: false, followReady: false, psstReady: false, voiceReady: false,
-      depth: 0, isolation: 0.5, night: 0, stillness: 0.5, nearDead: 0
+      violinReady: false, depth: 0, isolation: 0.5, night: 0, stillness: 0.5, nearDead: 0
     };
     if (this.canvas && this.canvas.style.filter) this.canvas.style.filter = "";
+
+    const canChase = () => this._chaseCd <= 0;
+    const onChaseStart = () => this._markChase();
 
     // Pooled 3D horror subsystems (lazy-build meshes only when horror fires!)
     this.skinned = new SkinnedHallucination({
       scene: this.scene, world: this.world, player: this.player, camera: this.camera,
       sfx: this.sfx, rig: this.rig, vehicles: this.vehicles, life: this.life,
-      onScare: (kind, k) => this._triggerScare(kind, k)
+      onScare: (kind, k) => this._triggerScare(kind, k),
+      canChase,
+      onChaseStart
     });
     this.stalkers = new HorrorStalkers({
       scene: this.scene, world: this.world, player: this.player, camera: this.camera,
       sfx: this.sfx, rig: this.rig, vehicles: this.vehicles, life: this.life,
       onScare: (kind, k) => this._triggerScare(kind, k),
+      canChase,
+      onChaseStart,
       onCatch: () => {
         // At deep instability, getting caught by a stalker can leave a split-second skinned body flash!
         const depth = clamp01((-this.score - 18) / 82);
@@ -427,13 +347,12 @@ export class MentalState {
       this.lastViolenceAt = nowSec;
       this.calmAccum = 0;
       this.agitation = Math.min(1, this.agitation + 0.14 + (severity || 1) * 0.11);
-      // Brutal acts actively draw horror stalkers and skinned hallucinations sooner!
+      // Brutal acts actively draw horror stalkers and skinned hallucinations sooner
       if (severity >= 3) {
         this._grace = Math.min(this._grace, 4);
         this._gap *= 0.45;
         this._cd.skinned *= 0.5;
         this._cd.stalker *= 0.55;
-        this._cd.chase *= 0.6;
       }
     } else {
       this.agitation = Math.max(0, this.agitation - 0.22);
@@ -590,6 +509,13 @@ export class MentalState {
     return false;
   }
 
+  _markChase() {
+    const depth = clamp01((-this.score - 18) / 82);
+    this._chaseCd = (420 - depth * 120) * (0.85 + Math.random() * 0.3);
+    this._cd.chase = Math.max(this._cd.chase, this._chaseCd);
+    this._cd.skinned_chase = Math.max(this._cd.skinned_chase, this._chaseCd * 1.15);
+  }
+
   /* ---- frame update: spring meter, debounced save, dread, active horror entities, and Utility AI director ---- */
   update(dt, { indoors = false, paused = false, inCar = false, night = 0, swimming = false } = {}) {
     if (!dt || dt <= 0) return;
@@ -602,7 +528,6 @@ export class MentalState {
       if (this.psycheEl && this._vig !== 0) { this._vig = 0; this.psycheEl.style.opacity = "0"; }
       this.stalkers.hideAll();
       this.skinned.hide();
-      this._follow = null;
       return;
     }
 
@@ -646,7 +571,6 @@ export class MentalState {
     // Update active 3D stalkers & skinned body hallucinations
     this.stalkers.update(dt, { forceHide: indoors || swimming, inCar });
     this.skinned.update(dt, { forceHide: indoors || swimming, night });
-    this._tickFollow(dt);
     if (this._later) {
       this._later.t -= dt;
       if (this._later.t <= 0) { const fn = this._later.fn; this._later = null; fn(); }
@@ -656,10 +580,14 @@ export class MentalState {
     if (depth <= 0) return;
     if (this._grace > 0) { this._grace -= dt; return; }
 
+    this._chaseCd = Math.max(0, this._chaseCd - dt);
     const rate = (0.72 + depth * 1.05) * (0.78 + 0.58 * night) * (1 + this.agitation * 0.45);
-    for (const k in this._cd) this._cd[k] = Math.max(0, this._cd[k] - dt * rate);
+    for (const k in this._cd) {
+      const kRate = (k === "chase" || k === "skinned_chase") ? 1 : rate;
+      this._cd[k] = Math.max(0, this._cd[k] - dt * kRate);
+    }
     if (this._gap > 0) { this._gap -= dt; return; }
-    if (this._follow || this._later) return;
+    if (this._later) return;
 
     const activeStalkers = this.stalkers.activeCount();
     const maxStalkers = this.score <= -70 ? 2 : 1;
@@ -670,15 +598,12 @@ export class MentalState {
     const dctx = this._dirCtx;
     dctx.stalkerReady = this._cd.stalker <= 0 && outside && activeStalkers < maxStalkers && this.score <= -20;
     dctx.skinnedReady = this._cd.skinned <= 0 && (outside || slowCar) && !this.skinned.active && (this.score <= -28 || (this._nearDead && this.score <= -20));
-    dctx.chaseReady = this._cd.chase <= 0 && outside && activeStalkers < maxStalkers && this.score <= -42;
-    dctx.skinnedChaseReady = this._cd.skinned_chase <= 0 && outside && !this.skinned.active && this.score <= -58;
     dctx.violinReady = this._cd.violin_ambush <= 0 && !inCar && this.score <= -32;
-    dctx.followReady = this._cd.follow <= 0 && outside && spd > 0.8 && this.score <= -30;
-    dctx.psstReady = this._cd.psst <= 0 && !inCar && this.score <= -32;
-    dctx.voiceReady = this._cd.voice <= 0 && this.score <= -62;
+    dctx.chaseReady = this._chaseCd <= 0 && this._cd.chase <= 0 && outside && activeStalkers < maxStalkers && this.score <= -60;
+    dctx.skinnedChaseReady = this._chaseCd <= 0 && this._cd.skinned_chase <= 0 && outside && !this.skinned.active && this.score <= -78;
 
-    if (!dctx.stalkerReady && !dctx.skinnedReady && !dctx.chaseReady && !dctx.skinnedChaseReady &&
-        !dctx.violinReady && !dctx.followReady && !dctx.psstReady && !dctx.voiceReady) return;
+    if (!dctx.stalkerReady && !dctx.skinnedReady && !dctx.violinReady &&
+        !dctx.chaseReady && !dctx.skinnedChaseReady) return;
 
     dctx.depth = depth;
     dctx.isolation = this._isolated;
@@ -692,20 +617,14 @@ export class MentalState {
     if (fired === "stalker") {
       if (!this.stalkers.spawn({ depth, immediateChase: false })) { this._cd.stalker = 6; fired = null; }
     } else if (fired === "chase") {
-      if (!this.stalkers.spawn({ depth, immediateChase: true })) { this._cd.chase = 8; fired = null; }
+      if (!this.stalkers.spawn({ depth, immediateChase: true })) { this._cd.chase = 12; fired = null; }
     } else if (fired === "skinned") {
       const mode = slowCar ? "car_flash" : (Math.random() < 0.45 ? "behind_you" : "lurker");
       if (!this.skinned.spawn(mode, depth)) { this._cd.skinned = 6; fired = null; }
     } else if (fired === "skinned_chase") {
-      if (!this.skinned.spawn("chase", depth)) { this._cd.skinned_chase = 8; fired = null; }
+      if (!this.skinned.spawn("chase", depth)) { this._cd.skinned_chase = 15; fired = null; }
     } else if (fired === "violin_ambush") {
       this._violinAmbush(depth);
-    } else if (fired === "follow") {
-      this._startFollow(depth);
-    } else if (fired === "psst") {
-      this._psst(depth);
-    } else if (fired === "voice") {
-      this._whisper(depth, null);
     }
 
     if (fired) {
@@ -718,47 +637,45 @@ export class MentalState {
     const b = {
       stalker:       [85, 38],
       skinned:       [95, 42],
-      chase:         [140, 62],
-      skinned_chase: [175, 78],
       violin_ambush: [115, 52],
-      follow:        [150, 75],
-      psst:          [165, 85],
-      voice:         [195, 95]
+      chase:         [520, 300],
+      skinned_chase: [640, 380]
     }[kind] || [120, 60];
     this._cd[kind] = (b[0] + (b[1] - b[0]) * depth) * (0.8 + Math.random() * 0.4);
-    this._gap = Math.max(16, 48 - depth * 28 + Math.random() * 14);
+    this._gap = Math.max(18, 52 - depth * 28 + Math.random() * 14);
   }
 
   // Debug menu: immediately fire any horror event on demand
   debugEvent(kind) {
     const depth = Math.max(0.7, clamp01((-this.score - 18) / 82));
     this._grace = 0;
-    this._lastEvent = kind;
-    if (kind === "stalker" || kind === "watcher") {
+    if (kind === "stalker") {
+      this._lastEvent = kind;
       this.stalkers.hideAll();
       return this.stalkers.spawn({ depth, immediateChase: false });
     }
     if (kind === "chase") {
+      this._lastEvent = kind;
       this.stalkers.hideAll();
       return this.stalkers.spawn({ depth, immediateChase: true });
     }
     if (kind === "skinned") {
+      this._lastEvent = kind;
       this.skinned.hide();
       return this.skinned.spawn("lurker", depth) || this.skinned.spawn("behind_you", depth);
     }
     if (kind === "skinned_chase") {
+      this._lastEvent = kind;
       this.skinned.hide();
       return this.skinned.spawn("chase", depth);
     }
     if (kind === "violin") {
+      this._lastEvent = kind;
       if (this.sfx.violinScreech) this.sfx.violinScreech(Math.random() < 0.5 ? "psycho" : "shriek", 0.95, 0);
       if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.42);
       this._triggerScare("reveal", 0.85);
       return true;
     }
-    if (kind === "psst") return this._psst(depth);
-    if (kind === "footsteps") return this._startFollow(depth);
-    if (kind === "voice") return this._whisper(depth, null);
     return false;
   }
 
@@ -785,26 +702,6 @@ export class MentalState {
     this._isolated = liveNear === 0 ? 1 : liveNear === 1 ? 0.55 : 0.18;
   }
 
-  _pickHallucinationLine() {
-    const pool = [...LINES_PARANOIA];
-    const now = Date.now(), last = this.mem.last || {};
-    const addWeighted = (count, ts, lines) => {
-      if (count <= 0) return;
-      pool.push(...lines);
-      if (ts && now - ts < 900000) pool.push(...lines);
-    };
-    addWeighted(this.mem.innocents, last.innocents, LINES_INNOCENT);
-    addWeighted(this.mem.dismembers + this.mem.decaps, last.gore, LINES_GORE);
-    addWeighted(this.mem.stowed, last.stowed, LINES_STOWED);
-    addWeighted(this.mem.helpless, last.helpless, LINES_HELPLESS);
-    addWeighted(this.mem.roadkills, last.roadkills, LINES_ROADKILL);
-    if (this.score <= -72) pool.push(...LINES_FRACTURED);
-    let line = pick(pool);
-    if (line === this._lastLine && pool.length > 1) line = pick(pool);
-    this._lastLine = line;
-    return line;
-  }
-
   /* ---- violin ambush: close wet breathing -> sudden piercing violin shriek ---- */
   _violinAmbush(depth) {
     const side = Math.random() < 0.5 ? -1 : 1;
@@ -821,56 +718,5 @@ export class MentalState {
       }
     };
     return true;
-  }
-
-  /* ---- pssst (at deeper dread, baits you into turning into a skinned hallucination or stalker!) ---- */
-  _psst(depth) {
-    if (!this.sfx.psst) return false;
-    const side = Math.random() < 0.5 ? -1 : 1;
-    this.sfx.psst(side * (0.7 + Math.random() * 0.25), 0.55 + depth * 0.35, depth > 0.6 && Math.random() < 0.35);
-    if (depth > 0.45 && !this.skinned.active && Math.random() < 0.55) {
-      this._later = { t: 0.35, fn: () => this.skinned.spawn("behind_you", depth) };
-    }
-    return true;
-  }
-
-  /* ---- quiet haunted memory voice ---- */
-  _whisper(depth, pan) {
-    if (!this.voice || !this.voice.speakHallucination) return false;
-    const p = typeof pan === "number" ? pan : (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.3);
-    this.voice.speakHallucination(this._pickHallucinationLine(), { depth, pan: p, vol: 0.55 + depth * 0.2 });
-    return true;
-  }
-
-  /* ---- phantom footsteps following yours (can chain into a behind-you skinned reveal when you stop!) ---- */
-  _startFollow(depth) {
-    this._follow = {
-      left: 5 + ((Math.random() * 5) | 0), q: [], quietT: 0, tail: false,
-      pan: (Math.random() - 0.5) * 0.5, vol: 0.55 + depth * 0.4, depth
-    };
-    return true;
-  }
-  onStep() {
-    const f = this._follow;
-    if (!f) return;
-    f.quietT = 0;
-    if (f.left > 0) { f.left--; f.q.push(0.16 + Math.random() * 0.1); }
-  }
-  _tickFollow(dt) {
-    const f = this._follow;
-    if (!f) return;
-    for (let i = f.q.length - 1; i >= 0; i--) {
-      f.q[i] -= dt;
-      if (f.q[i] <= 0) { f.q.splice(i, 1); if (this.sfx.ghostStep) this.sfx.ghostStep(f.vol, f.pan); }
-    }
-    f.quietT += dt;
-    if (f.quietT > 0.7 && !f.tail) {
-      f.tail = true; f.left = 0; f.q.push(0.45);
-      // When you stop walking and hear that one extra footstep behind you, a skinned body may be standing there!
-      if (f.depth > 0.45 && !this.skinned.active && Math.random() < 0.65) {
-        this._later = { t: 0.5, fn: () => this.skinned.spawn("behind_you", f.depth) };
-      }
-    }
-    if ((f.left <= 0 && !f.q.length && f.quietT > 0.5) || f.quietT > 5) this._follow = null;
   }
 }

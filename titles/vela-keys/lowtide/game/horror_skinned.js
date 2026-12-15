@@ -1203,7 +1203,7 @@ export function buildFlayedRig(humanData) {
    6. SKINNED BODY HALLUCINATION DIRECTOR / CONTROLLER
    ============================================================================ */
 export class SkinnedHallucination {
-  constructor({ scene, world, player, camera, sfx, rig, vehicles, life, onScare } = {}) {
+  constructor({ scene, world, player, camera, sfx, rig, vehicles, life, onScare, canChase, onChaseStart } = {}) {
     this.scene = scene || null;
     this.world = world || null;
     this.player = player || null;
@@ -1213,6 +1213,8 @@ export class SkinnedHallucination {
     this.vehicles = vehicles || null;
     this.life = life || null;
     this.onScare = onScare || null;
+    this.canChase = canChase || null;
+    this.onChaseStart = onChaseStart || null;
 
     this._humanData = null;
     this._loading = false;
@@ -1436,6 +1438,7 @@ export class SkinnedHallucination {
       // Creepy ragged wet breathing right behind your neck to bait you into turning around!
       this.sfx.horrorBreath(this._panTo(this.x, this.z), 0.75 + this.depth * 0.3);
     } else if (mode === "chase") {
+      if (this.onChaseStart) this.onChaseStart();
       if (this.sfx.violinScreech) this.sfx.violinScreech("psycho", 0.92 + this.depth * 0.2, this._panTo(this.x, this.z));
       if (this.onScare) this.onScare("chase", 0.75);
     }
@@ -1611,13 +1614,14 @@ export class SkinnedHallucination {
     const pan = this._panTo(this.x, this.z);
     if (this.sfx.violinScreech) this.sfx.violinScreech("climax", 0.95, pan);
     if (this.onScare) this.onScare("glitch", 0.8);
-    if (this.mode === "lurker" && Math.random() < 0.55) {
-      // Turns aggressive and charges straight at you!
+    if (this.mode === "lurker" && (!this.canChase || this.canChase()) && Math.random() < 0.14) {
+      // Rare aggressive reaction: charges straight at you
       this.mode = "chase";
       this.noticed = true;
       this.lifeT = 0;
       this.maxLife = 12;
       this.spasmT = 0.6;
+      if (this.onChaseStart) this.onChaseStart();
     } else {
       this.fade = 0;
     }

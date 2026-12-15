@@ -3,7 +3,7 @@
    Also includes an optional zero-overhead-when-off AI Debug Visualizer (Off / Overlay / 3D Gizmos). */
 import * as THREE from "three";
 
-const HORROR = ["stalker", "chase", "skinned", "skinned_chase", "violin", "psst", "footsteps", "voice"];   // mental state events, fired on Enter to test them
+const HORROR = ["stalker", "chase", "skinned", "skinned_chase", "violin"];   // mental state events, fired on Enter to test them
 const AI_MODES = ["Off", "Overlay", "3D Gizmos"];
 const COMBO = ["Digit1", "Digit2", "Digit3", "Digit8", "Digit9", "Digit0"], HOLD = 3;
 
