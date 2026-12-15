@@ -107,8 +107,7 @@ export class Life {
     if (this._rattleTimer) { clearTimeout(this._rattleTimer); this._rattleTimer = 0; }
     if (this.sfx.rattle) this._rattleTimer = setTimeout(() => { this._rattleTimer = 0; if (this.dead) this.sfx.rattle({ female: true, pitch: 1 }, 0); }, 500);
     this.line = LINES[0];
-    if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }
-    if (this.sfx.wasted) this.sfx.wasted();
+    if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }   // no death sting (Weston, Dec 15); ARRESTED keeps it
   }
   // arrested: the world slows and drains like a death, ARRESTED, then fast-travels from the arrest spot to the station
   bust() {

@@ -245,6 +245,7 @@ test("MentalState reworked director responds to gore, debug events, and rest rec
   m._gap = 40;
   m._cd.skinned = 40;
   m.recordGore({}, "torso_bisect", 1);
+  m._t += 2; m._flushPending();   // a felt shift lands a beat after the act
   assert.ok(m._gap < 25 && m._cd.skinned < 25, "brutal gore accelerates horror director timers");
 
   assert.equal(m.debugEvent("violin"), true);

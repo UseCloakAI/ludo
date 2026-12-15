@@ -1698,7 +1698,7 @@
       var cue = delta > 0
         ? (score >= 60 ? "lucid" : score >= 20 ? "composed" : "professional")
         : (sev >= 3 || score <= -80 ? "psycho" : score <= -50 ? "unstable" : "violent");
-      if (feedback(cue, cue === "psycho" ? 0.21 : 0.28, true)) return;
+      if (feedback(cue, cue === "psycho" ? 0.36 : 0.46, true)) return;   // the same cues, about 4.5 dB louder so they cut through
       var dread = Math.max(0, Math.min(1, -(score || 0) / 100)); // deeper insanity amplifies the horror
       if (delta > 0) {
         // subtle, warm, grounding harmonic fifth

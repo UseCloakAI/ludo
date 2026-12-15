@@ -296,16 +296,22 @@ export class MentalState {
     const wrap = document.createElement("div");
     wrap.className = "mental-hud";
     wrap.setAttribute("aria-live", "polite");
+    // an eye: on a loss it snaps wide, the pupil pins and a crack runs through it; steadied, it blinks and the crack is gone
     wrap.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">
-      <path class="mental-seal" d="M24 12L17 21L20 33L24 40L29 30L30 18Z"/>
-      <g><path d="M24 41C19 37 5 27 5 16C5 6 17 3 24 12L20 22L26 21L21 30L25 29Z"/>
-        <path class="mental-glint" d="M9 16Q10 10 16 10"/></g>
-      <g><path d="M24 41C29 37 43 27 43 16C43 6 31 3 24 12L20 22L26 21L21 30L25 29Z"/></g>
+      <g class="mh-eye">
+        <path class="mh-lid" d="M4 24Q24 5 44 24Q24 43 4 24Z"/>
+        <circle class="mh-iris" cx="24" cy="24" r="8.2"/>
+        <circle class="mh-pupil" cx="24" cy="24" r="3.8"/>
+        <path class="mh-crack" pathLength="1" d="M27 10L23 16L27 20.5L21 27L25 31L22.5 38"/>
+        <path class="mental-glint" d="M20.5 20.5Q21.5 18.6 23.4 18.4"/>
+      </g>
     </svg><span></span>`;
     tr.appendChild(wrap);
     this.el = wrap;
-    this.seal = wrap.querySelector(".mental-seal");
-    this.halves = wrap.querySelectorAll("g");
+    this.eye = wrap.querySelector(".mh-eye");
+    this.pupil = wrap.querySelector(".mh-pupil");
+    this.crack = wrap.querySelector(".mh-crack");
+    this.glint = wrap.querySelector(".mental-glint");
     this.description = wrap.querySelector("span");
   }
 
@@ -315,24 +321,38 @@ export class MentalState {
     this.description.textContent = [tier.label, reason].filter(Boolean).join(". ");
     this.el.classList.toggle("loss", loss);
     this.el.getAnimations({ subtree: true }).forEach(a => a.cancel());
-    const duration = loss ? 2100 : 1700;
+    const duration = loss ? 2300 : 1900;
     this.el.animate([
       { opacity: 0, transform: reduced ? "none" : "translateY(4px) scale(.8)" },
       { opacity: 1, transform: "none", offset: .1 },
-      { opacity: 1, transform: "none", offset: .68 },
+      { opacity: 1, transform: "none", offset: .7 },
       { opacity: 0, transform: reduced ? "none" : `translateY(${loss ? 4 : -5}px)` }
     ], { duration, easing: "linear" });
-    if (reduced) return;
-    if (!loss) this.seal.animate([{ opacity: 0 }, { opacity: 0, offset: .75 }, { opacity: 1 }], { duration: 285 });
-    this.halves.forEach((part, i) => {
-      const side = i ? 1 : -1;
-      const split = `translate(${side * 2.2}px, ${i ? 2 : 0}px) rotate(${side * 6}deg)`;
-      const frames = loss
-        ? ["none", "scale(.94)", split, `translateX(${side * 1.8}px) rotate(${side * 5}deg)`]
-        : [split, "scale(1.09)", "scale(.97)", "none"];
-      part.animate(frames.map(transform => ({ transform, easing: "cubic-bezier(.2,.72,.26,1)" })),
-        { duration: 690, fill: "forwards" });
-    });
+    const ease = "cubic-bezier(.2,.72,.26,1)", hold = { fill: "forwards" };
+    if (reduced) {   // no motion: the end state only
+      this.crack.animate([{ strokeDashoffset: loss ? 0 : 1 }], { duration: 1, ...hold });
+      this.pupil.animate([{ transform: loss ? "scale(.5)" : "none" }], { duration: 1, ...hold });
+      return;
+    }
+    if (loss) {
+      // a jolt: the eye flies open, the pupil pins, the crack runs top to bottom, a shudder, then it sags
+      this.eye.animate([
+        { transform: "none" }, { transform: "scale(1.06,1.22)", offset: .14 }, { transform: "translateX(-1.6px) scale(1.04,1.16)", offset: .3 },
+        { transform: "translateX(1.4px) scale(1.04,1.14)", offset: .42 }, { transform: "translateX(-.6px) scale(1.02,1.08)", offset: .55 }, { transform: "scale(1,.86)" }
+      ], { duration: 900, easing: ease, ...hold });
+      this.pupil.animate([{ transform: "none" }, { transform: "scale(.42)", offset: .22 }, { transform: "scale(.5)" }], { duration: 700, easing: ease, ...hold });
+      this.crack.animate([{ strokeDashoffset: 1 }, { strokeDashoffset: 1, offset: .18 }, { strokeDashoffset: 0 }], { duration: 620, easing: "cubic-bezier(.6,0,.4,1)", ...hold });
+      this.glint.animate([{ opacity: .78 }, { opacity: 0, offset: .25 }, { opacity: 0 }], { duration: 600, ...hold });
+    } else {
+      // it starts cracked and pinned, blinks, and opens clear: the crack is gone and the pupil eases back
+      this.eye.animate([
+        { transform: "scale(1,.86)" }, { transform: "scale(1,.86)", offset: .22 }, { transform: "scale(1.02,.08)", offset: .42 },
+        { transform: "scale(1,1.06)", offset: .66 }, { transform: "none" }
+      ], { duration: 950, easing: ease, ...hold });
+      this.crack.animate([{ strokeDashoffset: 0, opacity: 1 }, { strokeDashoffset: 0, opacity: 1, offset: .4 }, { strokeDashoffset: 0, opacity: 0, offset: .42 }, { strokeDashoffset: 1, opacity: 0 }], { duration: 950, ...hold });
+      this.pupil.animate([{ transform: "scale(.5)" }, { transform: "scale(.5)", offset: .42 }, { transform: "scale(1.12)", offset: .7 }, { transform: "none" }], { duration: 950, easing: ease, ...hold });
+      this.glint.animate([{ opacity: 0 }, { opacity: 0, offset: .6 }, { opacity: .9, offset: .75 }, { opacity: .78 }], { duration: 950, ...hold });
+    }
   }
 
   _triggerScare(kind, intensity = 0.7) {
@@ -410,8 +430,19 @@ export class MentalState {
     };
   }
 
+  // a felt shift lands a beat after the act that caused it (it sinks in): queued here, applied by update().
+  // Silent drift has nothing to feel and applies at once.
+  shift(delta, opts = {}) {
+    if (!delta) return;
+    if (opts.silent) return this._apply(delta, opts);
+    (this._pending || (this._pending = [])).push({ at: this._t + 0.85 + Math.random() * 0.45, delta, opts });
+  }
+  _flushPending() {
+    const q = this._pending; if (!q || !q.length) return;
+    for (let i = 0; i < q.length; i++) if (q[i].at <= this._t) { const e = q.splice(i--, 1)[0]; this._apply(e.delta, e.opts); }
+  }
   // apply a mental state shift with progressive extremity resistance, animation, and escalating horror SFX
-  shift(delta, { reason = "", severity = 0, silent = false } = {}) {
+  _apply(delta, { reason = "", severity = 0, silent = false } = {}) {
     if (!delta) return;
     const prev = this.score;
     const extremity = Math.abs(this.score) / 100;
@@ -607,6 +638,7 @@ export class MentalState {
     }
 
     this._t += dt;
+    this._flushPending();
     this._night = night;
 
     // 1. Decay temporary agitation and allow very slow passive steadying after long calm periods

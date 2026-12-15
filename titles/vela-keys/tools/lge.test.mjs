@@ -616,6 +616,7 @@ test("MentalState social aura and rest recovery remain bounded and responsive", 
   m.agitation = 0.8;
   assert.ok(m.getSocialAura() < -0.7 && m.getSocialAura() >= -1);
   m.rest(2.0);
+  m._t += 2; m._flushPending();   // a felt shift lands a beat after the act
   assert.ok(m.score > -80 && m.agitation < 0.8);
 });
 
