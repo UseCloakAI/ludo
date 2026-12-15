@@ -644,6 +644,12 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
 .mental-psyche.glitch{animation:mpsyglitch .38s steps(4,end)}
 @keyframes mpsyglitch{0%{transform:translate(0,0) scale(1)}25%{transform:translate(-3px,1px) scale(1.012);box-shadow:inset 4px 0 18px rgba(185,20,36,.36),inset -4px 0 18px rgba(90,210,220,.24)}50%{transform:translate(3px,-1px) scale(1.008);box-shadow:inset -5px 0 22px rgba(185,20,36,.42),inset 5px 0 16px rgba(255,245,234,.18)}75%{transform:translate(-2px,0) scale(1.004)}100%{transform:translate(0,0) scale(1)}}
 
+.mental-scare{position:fixed;inset:0;pointer-events:none;z-index:6;opacity:0;background:radial-gradient(ellipse at center,rgba(155,10,18,.18) 18%,rgba(120,6,14,.58) 68%,rgba(14,0,2,.94) 100%);will-change:opacity,transform}
+.mental-scare.flash{animation:mscare .55s steps(6,end) forwards}
+.mental-scare.climax{animation:mscarex .85s steps(8,end) forwards}
+@keyframes mscare{0%{opacity:.78;transform:scale(1.02)}28%{opacity:.22;transform:translate(-4px,2px) scale(1.01)}56%{opacity:.54;transform:translate(4px,-2px) scale(1.015)}100%{opacity:0;transform:none}}
+@keyframes mscarex{0%{opacity:.95;transform:scale(1.04);box-shadow:inset 0 0 90px rgba(205,16,28,.85)}18%{opacity:.45;transform:translate(-7px,3px) scale(1.02)}36%{opacity:.88;transform:translate(6px,-3px) scale(1.035)}62%{opacity:.34;transform:translate(-3px,1px) scale(1.01)}100%{opacity:0;transform:none}}
+
 .mental-whisper-echo{position:fixed;top:50%;left:50%;pointer-events:none;z-index:5;opacity:0;font:italic 700 13px/1.2 var(--fd);letter-spacing:.22em;text-transform:uppercase;color:rgba(232,224,218,.62);text-shadow:-2px 0 6px rgba(185,20,36,.55),2px 0 6px rgba(110,205,215,.35),0 0 14px rgba(0,0,0,.95);white-space:nowrap;will-change:opacity,transform}
 .mental-whisper-echo.show{animation:mwhisper 3.2s cubic-bezier(.16,.84,.3,1) forwards}
 @keyframes mwhisper{0%{opacity:0;transform:translate(var(--wx,-50%),var(--wy,-50%)) scale(.96);filter:blur(2px)}18%{opacity:.68;filter:blur(.35px)}68%{opacity:.48;filter:blur(.6px)}100%{opacity:0;transform:translate(calc(var(--wx,-50%) + var(--wdx,0px)),calc(var(--wy,-50%) - 12px)) scale(1.03);filter:blur(3px)}}

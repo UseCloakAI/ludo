@@ -206,7 +206,7 @@ export async function start(o) {
   customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
-  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
+  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;
   const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene });   // the garage at home: one kept car, a chair
@@ -268,6 +268,7 @@ export async function start(o) {
   arsenal.onShot = (pos, hit) => {
     stats.shots++;
     shot0(pos, hit);
+    if (mental && mental.onPlayerShot) mental.onPlayerShot(pos, hit);
     if (interiors && interiors.inside) {
       interiors.startle(pos);
       interiors.reportCrime("shots");

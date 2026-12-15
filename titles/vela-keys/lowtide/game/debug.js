@@ -3,7 +3,7 @@
    Also includes an optional zero-overhead-when-off AI Debug Visualizer (Off / Overlay / 3D Gizmos). */
 import * as THREE from "three";
 
-const HORROR = ["watcher", "psst", "footsteps", "voice"];   // mental state events, fired on Enter to test them
+const HORROR = ["stalker", "chase", "skinned", "skinned_chase", "violin", "psst", "footsteps", "voice"];   // mental state events, fired on Enter to test them
 const AI_MODES = ["Off", "Overlay", "3D Gizmos"];
 const COMBO = ["Digit1", "Digit2", "Digit3", "Digit8", "Digit9", "Digit0"], HOLD = 3;
 
@@ -105,6 +105,7 @@ export class DebugMenu {
     const navStats = this.traffic && this.traffic.nav && this.traffic.nav.budget ? this.traffic.nav.budget.stats : null;
     const recentThreats = this.threats ? this.threats.recent(this._threatScratch, this.threats.time, 6) : [];
     const ms = this.mental && this.mental.getState ? this.mental.getState() : null;
+    const mh = this.mental && this.mental.getDebugInfo ? this.mental.getDebugInfo() : null;
     const aura = this.mental && this.mental.getSocialAura ? this.mental.getSocialAura() : 0;
     const I = this.interiors && this.interiors.inside ? this.interiors.inside : null;
     let heistGuards = null;
@@ -119,7 +120,7 @@ export class DebugMenu {
       drones: dr,
       nav: navStats ? { ...navStats } : null,
       threats: recentThreats.map((e) => ({ kind: e.kind, sev: +e.severity.toFixed(2), r: e.radius, age: +(this.threats.time - e.time).toFixed(1) })),
-      mental: ms ? { label: ms.label, score: ms.score, aura: +aura.toFixed(2) } : null,
+      mental: ms ? { label: ms.label, score: ms.score, aura: +aura.toFixed(2), horror: mh } : null,
       interior: I ? { kind: I.kind, alarmed: !!I.alarmed, breachCops: (this.interiors.breachCops || []).length, breachTokens: this.interiors.breachTokens ? this.interiors.breachTokens.activeCount(I.t) : 0, heistGuards } : null
     };
   }
@@ -179,7 +180,11 @@ export class DebugMenu {
         out.push(`NAV    q:${s.nav.queued} proc:${s.nav.processed} tot:${s.nav.totalProcessed} ${s.nav.lastMs.toFixed(2)}ms (pk ${s.nav.peakMs.toFixed(2)})`);
       }
       if (s.mental) {
-        out.push(`MENTAL ${s.mental.label} (${s.mental.score}) aura:${s.mental.aura}`);
+        const h = s.mental.horror;
+        out.push(`MENTAL ${s.mental.label} (${s.mental.score}) aura:${s.mental.aura}${h ? ` dread:${h.dread}` : ""}`);
+        if (h && (h.stalkers.length || h.skinned !== "off")) {
+          out.push(`  horror: stalkers[${h.stalkers.join(",") || "none"}] skinned:${h.skinned}`);
+        }
       }
       if (s.interior) {
         const I = s.interior;

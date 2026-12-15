@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.12.0",
+      "date": "2026-12-15",
+      "title": "Beneath the Skin",
+      "notes": [
+        "The psychological horror system has been rebuilt from the ground up as your composure fractures.",
+        "Stalkers now follow you through the streets from behind building corners and parked cars, leaning out to watch, ducking back behind cover when spotted and breaking into relentless chases.",
+        "Vivid flayed body hallucinations now manifest under streetlamps, beside cars, right behind your neck after ragged breathing and in frantic pursuits.",
+        "New bowed violin horror screeches, escalating chase pulses, ragged breathing and crimson scare flashes intensify encounters, with all events testable from the debug menu."
+      ]
+    },
+    {
       "version": "0.11.0",
       "date": "2026-12-14",
       "title": "Palm Square Market and Island Street Life",
