@@ -1,3 +1,4 @@
+import { stalls } from "../market.js?v=dev";
 import * as THREE from "three";
 
 // Local ground projection. Paint the union of roof and wall shadows once per
@@ -69,6 +70,16 @@ export class StreetShade {
     g.fillStyle="#ba0000";g.strokeStyle="#d00000";g.lineWidth=.32;
     for(const t of this.trees) tree(t.x,t.z,t.s,false);
     for(const [u,v,s] of this.palms)tree(u,v,Math.min(1,s??1),true);
+    if (Math.hypot(x-10,z-14)<95) {
+      g.fillStyle="#00ed00";
+      g.beginPath();g.arc(10,14,5.08,0,Math.PI*2);g.fill();
+      for(const {x:u,z:v,a} of stalls) {
+        g.save();g.translate(u,v);g.rotate(-a);
+        g.fillStyle="#00bf00";g.fillRect(-1.2,-.69,2.4,1.46);g.restore();
+        g.save();g.translate(u+dx*2.35,v+dz*2.35);g.rotate(-a);
+        g.fillStyle="#f00000";g.fillRect(-1.22,-.8,2.44,1.94);g.restore();
+      }
+    }
     this.map.needsUpdate=true;
   }
 }

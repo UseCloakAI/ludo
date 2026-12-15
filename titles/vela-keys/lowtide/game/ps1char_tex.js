@@ -634,7 +634,8 @@ export const OUTFIT_DEFS = {
 export function paintOutfitTexture(p) {
   const def = OUTFIT_DEFS[p.outfit] || OUTFIT_DEFS.male_casualsuit01;
   const W = 64, H = 64;
-  const c = makeCanvas(W, H), ctx = c.getContext("2d");
+  const c = makeCanvas(W*3, H*3), ctx = c.getContext("2d");
+  ctx.scale(3,3);
 
   const topRgb = hexToRgb(p.topColor || def.top);
   const innerRgb = hexToRgb(def.inner);
@@ -771,6 +772,27 @@ export function paintOutfitTexture(p) {
     ctx.fillRect(cx + 5, 39, 6, 10);
   }
 
+  // Stitched hems and curved fold highlights respect the atlas seams.
+  ctx.lineWidth=.34;
+  for(const y of [20,25,29,45,52,58]){
+    for(const side of [-1,1]){
+      const x=32+side*(y<34?5:2);
+      for(let k=0;k<2;k++){
+        ctx.strokeStyle=k?"rgba(255,245,231,.14)":"rgba(29,17,9,.24)";
+        ctx.beginPath();ctx.moveTo(x,y+k*.42);
+        ctx.quadraticCurveTo(x+side*6,y-1.7+k*.42,x+side*13,y-1+k*.42);
+        ctx.stroke();
+      }
+    }
+  }
+  ctx.setLineDash([.6,.48]);ctx.strokeStyle="rgba(250,229,198,.35)";
+  for(const y of [31.4,36,62]){
+    ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(64,y);ctx.stroke();
+  }
+  for(let i=0;i<192;i++){
+    ctx.fillStyle=i%2?"#00000009":"#ffffff08";
+    ctx.fillRect(0,i/3,64,.33);
+  }
   return toPS1Tex(c);
 }
 

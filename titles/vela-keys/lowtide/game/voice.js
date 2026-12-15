@@ -1,3 +1,4 @@
+import { speakMouth, stopMouth } from "./speechpose.js?v=dev";
 /* Voices: eSpeak (vendor/mespeak, see its NOTICE), the classic formant synthesizer:
    clearer than the old S.A.M. but still plainly a machine. It renders in a worker
    (voice-worker.js) and plays through the game's voice bus, so lines fade and dull
@@ -137,10 +138,12 @@ export function makeVoice(sfx) {
           if (speaker && (speaker.dead || speaker.incap || speaker.down > 0)) return;
           const played = sfx.pcm(pcm, rate, mood === "calm" ? 0.88 : 1.0, dist, pan, opt);
           if (played && onPlay) onPlay();
+          if (played && speaker && dist < 14) speakMouth(speaker,pcm,rate,performance.now());
         }, speaker);
     },
     cancelSpeaker(speaker) {
       if (!speaker) return;
+      stopMouth(speaker);
       if (pendingSpeech && pendingSpeech.speaker === speaker) pendingSpeech = null;
       if (pendingScream && pendingScream.speaker === speaker) pendingScream = null;
       if (inFlight && inFlight.speaker === speaker) inFlight.cancelled = true;

@@ -82,6 +82,10 @@ export function makeBlit() {
   const mat = new THREE.ShaderMaterial({
     uniforms: {
       tSrc: { value: null },
+      tDepth: { value: null },
+      uClip: { value: new THREE.Vector3() },
+      uUp: { value: new THREE.Vector3() },
+      uStreet: { value: new THREE.Vector4() },
       res: { value: new THREE.Vector2(1280, 720) },
       uTime: { value: 0 },
       uGrey: { value: 0 },
@@ -104,17 +108,65 @@ export function makeBlit() {
       uTilt: { value: 0 }, uGrade: { value: 0 }, uExpo: { value: 0 }, uTear: { value: 0 }, uLift: { value: 0 },
       uStatic: { value: 0 },
       uSwitchTint: { value: new THREE.Color(0.22, 0.88, 0.84) },
+      uCinema: { value: new THREE.Vector3() },
       uFastBlit: { value: 0 },
       uMoodTint: { value: new THREE.Color(0.96, 0.98, 1.02) }
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
-      uniform sampler2D tSrc; uniform vec2 res;
+      uniform sampler2D tDepth;
+      uniform vec3 uClip, uUp;
+      uniform vec4 uStreet;
+      uniform sampler2D tSrc; uniform vec2 res; uniform vec3 uCinema;
       uniform float uTime, uGrey, uRetro, uFlash, uAb, uDesat, uVig, uMoodVig, uLowHp, uBeat, uBlurRad, uPlayerRad, uFastBlit;
       uniform vec2 uBlurVec, uPlayerBot, uPlayerTop;
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift, uStatic;
       uniform vec3 uMoodTint, uSwitchTint;
       varying vec2 vUv;
+      float cameraZ(vec2 uv) {
+        float d=texture2D(tDepth,uv).r;
+        return uClip.x*uClip.y/(uClip.y-d*(uClip.y-uClip.x));
+      }
+      // Opposed taps cancel depth gradients on flat surfaces. Reject distant
+      // silhouettes to keep the sky and edges of moving people clean.
+      float crease(vec2 offset,float center) {
+        vec2 z=vec2(cameraZ(vUv+offset),cameraZ(vUv-offset));
+        vec2 diff=center-z;
+        float curvature=max(0.,diff.x+diff.y-.012);
+        return smoothstep(0.,.21,curvature)*(1.-smoothstep(.32,1.05,max(abs(diff.x),abs(diff.y))));
+      }
+      // Trace a short reflection through the existing depth buffer. Only flat
+      // surfaces near street level participate. Off-screen rays keep the probe.
+      vec3 wetStreet(vec3 color,float z) {
+        vec3 ray=vec3((vUv*2.-1.)/uStreet.xy,-1.);
+        float up=dot(ray,uUp);
+        float level=abs(uStreet.z+z*up);
+        if(level>.22 || up>-.035 || z>44.)return color;
+        vec3 bounce=reflect(ray,uUp);
+        float jitter=fract(sin(dot(floor(vUv*res),vec2(13.4,37.1)))*4487.);
+        vec2 ripple=vec2(jitter-.5,sin(vUv.y*res.y*2.4))*.0021;
+        float previous=0.;
+        for(int i=0;i<9;i++) {
+          float stepNo=float(i)+1.;
+          float span=.37*stepNo*stepNo;
+          vec3 p=ray*z+bounce*span;
+          if(p.z>-.1)break;
+          vec2 hit=.5-.5*uStreet.xy*p.xy/p.z+ripple;
+          if(any(lessThan(hit,vec2(.001))) || any(greaterThan(hit,vec2(.999))))break;
+          float surface=cameraZ(hit);
+          if(surface+ p.z<0. && surface>z+.08 && surface>z-bounce.z*previous-.6){
+            float travel=clamp((surface-z)/max(.01,-bounce.z),previous,span);
+            p=ray*z+bounce*travel;
+            hit=.5-.5*uStreet.xy*p.xy/p.z+ripple;
+            float fade=(1.-smoothstep(14.,32.,span))*(1.-smoothstep(.11,.22,level));
+            vec3 reflected=texture2D(tSrc,hit).rgb;
+            float fres=pow(clamp(1.+up,0.,1.),2.);
+            return mix(color,reflected,fade*uStreet.w*(.11+.48*fres));
+          }
+          previous=span;
+        }
+        return color;
+      }
       float grain(vec2 p, float t){
         vec3 q = fract(vec3(p.xyx) * 0.1031 + fract(t * 7.13));
         q += dot(q, q.yzx + 33.33);
@@ -253,6 +305,33 @@ export function makeBlit() {
             c.r = texture2D(tSrc, clamp(uv + o, 0.001, 0.999)).r;
             c.b = texture2D(tSrc, clamp(uv - o, 0.001, 0.999)).b;
           }
+        }
+        if (uCinema.x>.5 && uTravel<.5) {
+          if (uCinema.z>.5) {
+            vec2 px=1./res;
+            vec3 ns=texture2D(tSrc,vUv+vec2(0.,px.y)).rgb+texture2D(tSrc,vUv-vec2(0.,px.y)).rgb;
+            vec3 ew=texture2D(tSrc,vUv+vec2(px.x,0.)).rgb+texture2D(tSrc,vUv-vec2(px.x,0.)).rgb;
+            vec3 mean=.25*(ns+ew);
+            float edge=smoothstep(.12,.65,length(c.rgb-mean));
+            c.rgb=mix(c.rgb,mean,.34*edge);
+            if(uClip.z>.5){
+              float z=cameraZ(vUv);
+              if(uStreet.w>.23)c.rgb=wetStreet(c.rgb,z);
+              if(z<50.){
+                vec2 r=px*clamp(64./z,1.5,9.);
+                float occ=crease(vec2(r.x,0.),z)+crease(vec2(0.,r.y),z);
+                if(uCinema.z>1.5)occ=.5*(occ+crease(r*.65,z)+crease(vec2(r.x,-r.y)*.65,z));
+                c.rgb*=1.-.19*occ*(1.-smoothstep(26.,50.,z));
+              }
+            }
+            vec2 spread=px*(uCinema.z>1.5?6.:3.);
+            vec3 halo=texture2D(tSrc,vUv+spread).rgb+texture2D(tSrc,vUv-spread).rgb
+                     +texture2D(tSrc,vUv+vec2(spread.x,-spread.y)).rgb+texture2D(tSrc,vUv+vec2(-spread.x,spread.y)).rgb;
+            c.rgb+=max(vec3(0.),halo*.25-.54)*(.085+.14*uCinema.y);
+          }
+          float lum=dot(c.rgb,vec3(.2126,.7152,.0722));
+          c.rgb*=mix(vec3(.87,.97,1.09),vec3(1.09,1.015,.94),smoothstep(.025,.48,lum));
+          c.rgb=max(vec3(0.),mix(vec3(lum),c.rgb,1.065));
         }
         float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         // subtle atmospheric tint & desaturation (no screen gridlines)

@@ -893,6 +893,19 @@ export class Vehicles {
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
     // the engine note: a stutter when it misfires, gone when it's dead
     if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr, sp, this.driverEnv.kind, this.env.wetness); }
+    if (this.fx && this.env.wetness>.24 && sp>8 && !c.inWater && !c.airT && !c.flip) {
+      c.sprayT=(c.sprayT||0)-dt;
+      if(c.sprayT<=0) {
+        c.sprayT=Math.max(.07,1.35/sp);
+        const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[1];
+        for(const side of [-1,1]){
+          const lx=side*c.S.track*.5;
+          const pos=new THREE.Vector3(c.x+lx*cs+lz*sn,c.y+.09,c.z-lx*sn+lz*cs);
+          const vel=new THREE.Vector3(lx*cs-c.vx*.13,.53,-lx*sn-c.vz*.13);
+          this.fx.puff(pos,vel,.52,.57,0xb7c9d1,.22*this.env.wetness);
+        }
+      }
+    }
     if (this.skid) {
       // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
       const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;

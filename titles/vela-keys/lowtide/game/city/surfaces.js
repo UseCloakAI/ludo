@@ -161,14 +161,20 @@ export const daylight = {
   coastZenith:{value:new THREE.Color(.18,.37,.58)},
   coastSun:{value:new THREE.Vector3(0,1,0)},
   coastLight:{value:new THREE.Color()},
-  coastRain:{value:0}, coastNight:{value:0}
+  coastCity:{value:0}, coastRain:{value:0}, coastNight:{value:0}
 };
 export const probe = `
 uniform vec3 coastHorizon, coastZenith, coastSun, coastLight;
-uniform float coastRain, coastNight;
+uniform float coastRain, coastNight, coastCity;
 vec3 skyProbe(vec3 ray) {
   float up = smoothstep(-.07,.12,ray.y);
-  return mix(coastHorizon*.13, mix(coastHorizon,coastZenith,clamp(ray.y*1.8,0.,1.)),up);
+  vec3 sky=mix(coastHorizon*.13, mix(coastHorizon,coastZenith,clamp(ray.y*1.8,0.,1.)),up);
+  float sector=atan(ray.x,ray.z)*4.45634;
+  float block=fract(sin(floor(sector)*35.7)*173.68);
+  float height=coastCity*(.08+.42*block);
+  float tower=up*(1.-smoothstep(height,height+.04,ray.y))*coastCity;
+  float bands=smoothstep(.68,.88,fract(ray.y*32.));
+  return mix(sky, sky*.18+vec3(.86,.52,.23)*bands*coastNight*block,tower);
 }
 `;
 
@@ -182,8 +188,11 @@ export function surfaceSheen(material,sand=false) {
         vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
         float fres=1.-abs(dot(eye,normal));
         float grit=clamp(diffuseColor.g*6.,.16,.96);
-        outgoingLight *= 1.-.32*wet;
-        outgoingLight += skyProbe(ray)*fres*fres*wet*.5*grit;
+        vec2 pavement=(vec4(-vViewPosition,0.)*viewMatrix).xz+cameraPosition.xz;
+        float patches=.5+.25*sin(pavement.x*1.8+pavement.y*.37)+.25*sin(pavement.y*2.1-pavement.x*.83);
+        wet*=.42+.58*smoothstep(.15,.75,patches+wet*.22);
+        outgoingLight *= 1.-.47*wet;
+        outgoingLight += skyProbe(ray)*fres*fres*wet*.88*grit;
         float hot=max(dot(ray,coastSun),0.);
         outgoingLight += coastLight*wet*.38*pow(hot,60.)*grit;
       }

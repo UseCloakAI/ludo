@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { seeded } from "../../lge/runtime.js?v=dev";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 
+export const breeze={value:new THREE.Vector2()};
+
 // Cut-out leaves use depth writes, so trees don't have to be sorted by distance.
 export function leaves(palm=false) {
   const c=document.createElement("canvas"), g=c.getContext("2d"), rand=seeded(825);
@@ -31,9 +33,19 @@ export function leaves(palm=false) {
   const mat = new THREE.MeshLambertMaterial({map,alphaTest:.36,side:THREE.DoubleSide,emissive:0x101405});
   // The two sides of each card describe one canopy, so use the same normal.
   mat.onBeforeCompile=s=>{
+    s.uniforms.uBreeze=breeze;
+    s.vertexShader="uniform vec2 uBreeze;\n"+s.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      #ifdef USE_INSTANCING
+        float phase=dot(instanceMatrix[3].xz,vec2(.19,.34))+uBreeze.x*1.73;
+        float sway=sin(phase+position.z*.8)+.45*sin(phase*1.59+position.x);
+        transformed.x+=uBreeze.y*sway*${palm?"uv.y":"(.2+.55*uv.y)"};
+      #endif`);
+
     s.fragmentShader=s.fragmentShader.replace("#include <normal_fragment_begin>",
       THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;",""));
   };
+  mat.customProgramCacheKey=()=>palm?"frond-wind":"leaf-wind";
   return mat;
 }
 
@@ -52,4 +64,26 @@ export function crown(width,height,y) {
     planes.push(plane);
   }
   return mergeGeometries(planes);
+}
+
+export function palmBark(){
+  const c=document.createElement("canvas"),g=c.getContext("2d"),r=seeded(73);
+  c.width=256;c.height=512;
+  g.fillStyle="#74624e";g.fillRect(0,0,256,512);
+  for(let j=0;j<16;j++){
+    const y=j*32;
+    const band=g.createLinearGradient(0,y,0,y+32);
+    band.addColorStop(0,"#413224");band.addColorStop(.15,"#b39f7c");
+    band.addColorStop(.42,"#877360");band.addColorStop(1,"#716255");
+    g.fillStyle=band;g.beginPath();g.moveTo(0,y);
+    g.quadraticCurveTo(120,y+12*r(),256,y);g.lineTo(256,y+32);g.lineTo(0,y+32);g.fill();
+  }
+  for(let i=0;i<9000;i++){
+    g.fillStyle=i%2?"#ffebd026":"#24190f35";
+    g.fillRect(r()*256,r()*512,1+r()*2,r()*11);
+  }
+  const tex=new THREE.CanvasTexture(c);
+  tex.wrapT=THREE.RepeatWrapping;tex.repeat.y=3;
+  tex.colorSpace=THREE.SRGBColorSpace;
+  return tex;
 }

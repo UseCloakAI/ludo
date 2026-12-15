@@ -192,12 +192,14 @@ function sample(points, step) {
   return curve.getSpacedPoints(n).map((p) => v2(p.x, p.z));
 }
 function cumul(pts) { const c = [0]; for (let i = 1; i < pts.length; i++) c.push(c[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z)); return c; }
-export function at(pl, s) {
+export function at(pl, s, out = {}) {
   const { pts, cum } = pl, L = cum[cum.length - 1]; s = Math.max(0, Math.min(L, s));
   let i = 1; while (i < cum.length - 1 && cum[i] < s) i++;
   const a = pts[i - 1], b = pts[i], seg = cum[i] - cum[i - 1] || 1, k = (s - cum[i - 1]) / seg;
   const tx = (b.x - a.x) / seg, tz = (b.z - a.z) / seg;
-  return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, tx, tz, nx: -tz, nz: tx };
+  out.x = a.x + (b.x - a.x) * k; out.z = a.z + (b.z - a.z) * k;
+  out.tx = tx; out.tz = tz; out.nx = -tz; out.nz = tx;
+  return out;
 }
 export function slice(pl, s0, s1, off = 0, step = 3) {
   const out = [], n = Math.max(1, Math.ceil(Math.abs(s1 - s0) / step));

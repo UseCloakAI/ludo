@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.11.0",
+      "date": "2026-12-14",
+      "title": "Palm Square Market and Island Street Life",
+      "notes": [
+        "Street lighting, rain reflections, clothing, storefronts and landscaping have a new look. Ultra is available in Display settings.",
+        "Explore 30 new neighborhood conversations with two possible responses. Who you meet depends on the district and time of day.",
+        "Palm Square market opens from 6 AM to 10 PM. Hold G near a vendor to try a sample or chat.",
+        "Meet locals on the sidewalk for lunch deliveries, a timing challenge, a jelly bean contest, street music and an impromptu audition. Hold G to talk.",
+        "Palm Square has flowing fountain jets, ripples and an occasional visitor who brought his own shampoo."
+      ]
+    },
+    {
       "version": "0.10.0",
       "date": "2026-12-14",
       "title": "Island Graphics and Driving Overhaul",
