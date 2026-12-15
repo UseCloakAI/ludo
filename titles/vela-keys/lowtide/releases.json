@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.12.2",
+      "date": "2026-12-15",
+      "title": "Gameplay Audio",
+      "notes": [
+        "Mental State changes have distinct sounds for recovery, decline and severe drops.",
+        "A deep bass drop marks the first wanted alert. The selection wheel has quieter opening, navigation and closing sounds.",
+        "These cues follow the sound effects volume and fade with the world when you pause."
+      ]
+    },
+    {
       "version": "0.12.1",
       "date": "2026-12-15",
       "title": "Nightfall",

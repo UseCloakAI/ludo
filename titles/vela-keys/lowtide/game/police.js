@@ -408,7 +408,7 @@ export class Police {
         this.hotCar = this.vehicles.car || null; this.hotOutfit = this.outfit ? this.outfit() : ""; this.carKnown = true;
         if (this.hud.searching) this.hud.searching(false);
       }
-      if (this.sfx.wantedUp) this.sfx.wantedUp(n);
+      if (this.sfx.wantedUp) this.sfx.wantedUp(n, was === 0);
       this.mobilizePatrols();
       for (const pd of this.cops) if (pd.active === "foot" && pd.state === "return") pd.state = "chase";
       this.dispatchT = 0.25;

@@ -146,6 +146,8 @@
 
     if (!given) timer = setInterval(function () { pump(ctx.currentTime + 0.25); }, 25);
     if (window.LT_SET && !given) LT_SET.on(function (k, v, S) { mix(S); });
+    if (!given) loadBaked({ feedback: "media/sfx/feedback.mp3?v=dev" })
+      .catch(function (err) { console.warn("Using synthesized feedback", err); });
     return ctx;
   }
 
@@ -525,6 +527,48 @@
     chain(noise("brown", t, 1.5), rumble, tail, bus);
   }
 
+  // Offsets and lengths in seconds. Keep UI cues at normal speed during slow motion.
+  var feedbackClips = {
+    professional: [0, 2], violent: [2.25, 2.6], psycho: [5, 2.7], report: [8, 3.4],
+    open: [11.6, 0.2], move: [12, 0.15], close: [12.4, 0.18]
+  };
+  var mentalVoice, reportUntil = 0;
+  function tuckMental(voice, t) {
+    var level = voice.gain.gain;
+    level.cancelScheduledValues(t);
+    level.setTargetAtTime(voice.volume * 0.45, t, 0.012);
+    level.setTargetAtTime(voice.volume, reportUntil, 0.2);
+  }
+  function feedback(name, volume, mental) {
+    if (!BAKE.feedback) return false;
+    var t = now(), clip = feedbackClips[name], src = ctx.createBufferSource(), gain = G(volume);
+    if (mental) {
+      if (mentalVoice) {
+        mentalVoice.gain.gain.cancelScheduledValues(t);
+        mentalVoice.gain.gain.setTargetAtTime(0, t, 0.012);
+        mentalVoice.src.stop(t + 0.06);
+      }
+      mentalVoice = { src: src, gain: gain, volume: volume };
+      if (t < reportUntil) tuckMental(mentalVoice, t);
+      src.onended = function () { if (mentalVoice && mentalVoice.src === src) mentalVoice = null; };
+    }
+    src.buffer = BAKE.feedback;
+    if (name === "report") {
+      reportUntil = t + 0.9;
+      if (mentalVoice) tuckMental(mentalVoice, t);
+    }
+    // Share the world fade and effects slider. Keep sub-bass out of the street reflections.
+    var tone = F("lowpass", mental || name === "report" ? 8600 : 6200, 0.65);
+    chain(src, gain, tone, B.sfx);
+    if (mental || name === "report") {
+      var reflections = F("highpass", 240, 0.65);
+      tone.connect(reflections);
+      send(reflections, street(), 0.09);
+    }
+    src.start(t, clip[0], clip[1]);
+    return true;
+  }
+
   var sfx = {
     /* ---- Cloak Studios: the cold open ----
        Built like a trailer logo: room tone in the black, a reversed swell that
@@ -761,10 +805,11 @@
     },
     // the weapon wheel: air in on open, a soft close; a dry tick per segment
     wheel: function (open) {
+      if (feedback(open ? "open" : "close", 0.18)) return;
       if (!ctx) return; var t = now(), n = noise("pink", t, 0.3), bp = F("bandpass", open ? 900 : 1400, 0.9), g = G(0);
       bp.frequency.exponentialRampToValueAtTime(open ? 1800 : 600, t + 0.25); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.06); g.gain.linearRampToValueAtTime(0, t + 0.28); chain(n, bp, g, B.ui);
     },
-    tick: function () { ui.move(); },
+    tick: function () { if (!feedback("move", 0.15)) ui.move(); },
     // an explosion: a sub drop you feel, a wide burst, a crack on top, the street throwing it back, then debris
     explosion: function (dist) {
       if (!ctx) return; var t = now(), d = dist || 0, v = 1.25 / (1 + d / 30), bus = G(v), lp = F("lowpass", 9000 / (1 + d / 40), 0.4); chain(bus, lp, B.sfx); send(lp, street(), 0.8); send(lp, hall, 0.25);
@@ -1016,7 +1061,8 @@
       };
     },
     // a star gained: a short, tense two-note sting
-    wantedUp: function (n) {
+    wantedUp: function (n, firstReport) {
+      if (firstReport && feedback("report", 0.22)) return;
       if (!ctx) return; var t = now();
       [[52, 0], [55 + Math.min(4, n), 0.11]].forEach(function (k) { var o = O("sawtooth", mtof(k[0]), t + k[1]), lp = F("lowpass", 1400, 2), g = G(0); perc(g, t + k[1], 0.005, 0.1, 0.35); chain(o, lp, g, B.ui); o.start(t + k[1]); o.stop(t + k[1] + 0.5); });
     },
@@ -1646,6 +1692,8 @@
     mental: function (delta, severity, score) {
       if (!ctx) return;
       var t = now(), sev = Math.max(0, Math.min(4, severity || 0));
+      var cue = delta > 0 ? "professional" : (sev >= 3 || score <= -80 ? "psycho" : "violent");
+      if (feedback(cue, cue === "psycho" ? 0.21 : 0.28, true)) return;
       var dread = Math.max(0, Math.min(1, -(score || 0) / 100)); // deeper insanity amplifies the horror
       if (delta > 0) {
         // subtle, warm, grounding harmonic fifth

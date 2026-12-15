@@ -19,3 +19,7 @@ All from Freesound, released under CC0 1.0 (public domain). Trimmed, faded and l
 | keys | [key_drop 04.wav](https://freesound.org/people/Ayavaron/sounds/126492/) | Ayavaron |
 | sofa | [Sitting on a sofa](https://freesound.org/people/Froey_/sounds/679755/) | Froey_ |
 | hanger | [Contact Mic on Metalic Foldout Clothes Hanger 1](https://freesound.org/people/Morphic__/sounds/646269/) | Morphic__ |
+
+## Gameplay feedback
+
+`feedback.mp3` contains resynthesized cues based on the supplied “Grand Theft Auto VI SFX 1” video with synthesized layers and processed keys, door and zipper recordings from the home sound library. The CC0 attribution above covers the home recordings only.
