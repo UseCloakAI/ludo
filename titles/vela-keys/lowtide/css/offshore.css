@@ -654,32 +654,21 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
 .mental-whisper-echo.show{animation:mwhisper 3.2s cubic-bezier(.16,.84,.3,1) forwards}
 @keyframes mwhisper{0%{opacity:0;transform:translate(var(--wx,-50%),var(--wy,-50%)) scale(.96);filter:blur(2px)}18%{opacity:.68;filter:blur(.35px)}68%{opacity:.48;filter:blur(.6px)}100%{opacity:0;transform:translate(calc(var(--wx,-50%) + var(--wdx,0px)),calc(var(--wy,-50%) - 12px)) scale(1.03);filter:blur(3px)}}
 
-/* Composure compass. The needle points toward the change, then settles north. */
-.mental-hud{
-  margin-left:auto;width:min(246px,70vw);pointer-events:none;opacity:0;max-height:0;
-  transform:translateY(-6px);transition:opacity .32s,transform .42s var(--e-out),max-height .32s,margin-top .32s;
-  color:var(--off);text-shadow:0 1px 2px #000,0 1px 6px #000;
+/* A single heart below the cash readout. The full scale lives in Stats. */
+.mental-hud{position:absolute;right:0;top:100%;width:42px;margin-top:8px;opacity:0;pointer-events:none;color:#a5f4d6}
+.mental-hud.loss .mental-seal{display:none}
+.mental-hud.loss{color:#ff785e}
+.mental-hud svg{display:block;width:100%;overflow:visible;fill:currentColor;stroke:currentColor;stroke-width:.55;filter:drop-shadow(0 1px 1.5px #000) drop-shadow(0 0 1px #000)}
+.mental-hud g{transform-origin:24px 26px}
+.mental-hud .mental-glint{fill:none;stroke:#fff;stroke-linecap:round;stroke-width:2;opacity:.78}
+.mental-hud span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media(prefers-reduced-motion:reduce){
+  .mental-hud.loss g:first-child{transform:translateX(-2px)}
+  .mental-hud.loss g:last-child{transform:translateX(2px)}
 }
-.mental-hud.on{opacity:1;transform:none;max-height:110px;margin-top:14px}
-.mental-head{display:flex;justify-content:flex-end;align-items:center;gap:6px}
-.mental-tier{font:italic 900 19px/1 var(--fd);text-transform:uppercase;letter-spacing:.025em}
-.mental-delta{color:var(--m-col);font:900 22px/1 var(--fu)}
-.mental-bar,.p-m-bar{
-  position:relative;height:5px;margin:14px 0;
-  background:linear-gradient(90deg,#ca503c,#d89066 28%,#ede4cc 50%,#89cabc 72%,#2daea2);
-  box-shadow:0 0 0 1.5px #0a1014,0 2px 5px #0009;
-}
-.mental-fill-low,.mental-fill-high,.mental-trail{position:absolute;inset-block:0}
-.mental-fill-low{right:50%;background:#ff795e}
-.mental-fill-high{left:50%;background:#8af2cd}
-.mental-ticks,.p-m-bar:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to right,transparent 0 calc(6.25% - 1px),#111b20 calc(6.25% - 1px) 6.25%)}
-.mental-mid,.p-m-mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--off);box-shadow:0 0 0 1px #111}
-.mental-trail{background:white}
-.mental-pin{position:absolute;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;color:var(--m-col);filter:drop-shadow(0 1px 2px #000)}
-.mental-note{font:700 12px/1.28 var(--fu);text-align:right;text-wrap:balance}
-.mental-hud.on .mental-note{animation:mental-caption .45s var(--e-out)}
-@keyframes mental-caption{from{opacity:0;transform:translateY(4px)}}
-@media(prefers-reduced-motion:reduce){.mental-hud{transition:none}.mental-hud.on .mental-note{animation:none}}
+.p-m-bar{position:relative;height:5px;margin:14px 0;background:linear-gradient(90deg,#ca503c,#d89066 28%,#ede4cc 50%,#89cabc 72%,#2daea2)}
+.p-m-bar:before{content:"";position:absolute;inset:0;background:repeating-linear-gradient(to right,transparent 0 calc(6.25% - 1px),#111b20 calc(6.25% - 1px) 6.25%)}
+.p-m-mid{position:absolute;left:50%;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:var(--off);box-shadow:0 0 0 1px #111}
 
 /* Pause Menu: 3D Player View + Level + Stats 2-column layout */
 .stats-layout{display:grid;grid-template-columns:310px 1fr;gap:22px;height:100%;align-items:start;overflow:auto;padding-bottom:18px}

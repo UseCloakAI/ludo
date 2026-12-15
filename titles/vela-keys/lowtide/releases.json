@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.12.5",
+      "date": "2026-12-15",
+      "title": "Heart Signal",
+      "notes": [
+        "A small heart briefly splits or mends when Mental State changes. See Stats for the full meter and score."
+      ]
+    },
+    {
       "version": "0.12.4",
       "date": "2026-12-15",
       "title": "Composure",

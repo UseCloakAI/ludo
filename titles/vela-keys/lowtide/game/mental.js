@@ -193,11 +193,7 @@ export class MentalState {
       if (!this.mem.last || typeof this.mem.last !== "object") this.mem.last = {};
     } catch (e) { /* */ }
 
-    this.shown = this.score;
-    this.vel = 0;
-    this.hideT = 0;
-    this._meterActive = false;
-    this._bumpT = 0;
+
     this._dreadPulseT = 0;
     this._glitchT = 0;
     this._scareT = 0;
@@ -300,36 +296,43 @@ export class MentalState {
     const wrap = document.createElement("div");
     wrap.className = "mental-hud";
     wrap.setAttribute("aria-live", "polite");
-    wrap.innerHTML =
-      '<div class="mental-head">' +
-        '<span class="mental-delta"></span>' +
-        '<b class="mental-tier">Steady</b>' +
-      '</div>' +
-      '<div class="mental-bar">' +
-        '<i class="mental-fill-low"></i>' +
-        '<i class="mental-fill-high"></i>' +
-        '<i class="mental-ticks"></i>' +
-        '<i class="mental-mid"></i>' +
-        '<i class="mental-trail"></i>' +
-        '<svg class="mental-pin" aria-hidden="true" viewBox="0 0 32 32">' +
-          '<circle cx="16" cy="16" r="13" fill="#101619" stroke="currentColor" stroke-width="1.5"/>' +
-          '<path fill="currentColor" d="M16 0l3 13 9 3-9 3-3 13-3-13-9-3 9-3z"/>' +
-          '<path fill="#101619" d="M16 12l3 4-3 4-3-4z"/>' +
-        '</svg>' +
-      '</div>' +
-      '<div class="mental-note"></div>';
-    const cashWrap = tr.querySelector(".cash-wrap");
-    if (cashWrap && cashWrap.nextSibling) tr.insertBefore(wrap, cashWrap.nextSibling);
-    else tr.appendChild(wrap);
+    wrap.innerHTML = `<svg viewBox="0 0 48 48" aria-hidden="true">
+      <path class="mental-seal" d="M24 12L17 21L20 33L24 40L29 30L30 18Z"/>
+      <g><path d="M24 41C19 37 5 27 5 16C5 6 17 3 24 12L20 22L26 21L21 30L25 29Z"/>
+        <path class="mental-glint" d="M9 16Q10 10 16 10"/></g>
+      <g><path d="M24 41C29 37 43 27 43 16C43 6 31 3 24 12L20 22L26 21L21 30L25 29Z"/></g>
+    </svg><span></span>`;
+    tr.appendChild(wrap);
     this.el = wrap;
-    this.noteEl = wrap.querySelector(".mental-note");
-    this.trailEl = wrap.querySelector(".mental-trail");
-    this.pinEl = wrap.querySelector(".mental-pin");
-    this.fillLowEl = wrap.querySelector(".mental-fill-low");
-    this.fillHighEl = wrap.querySelector(".mental-fill-high");
-    this.tierEl = wrap.querySelector(".mental-tier");
-    this.deltaEl = wrap.querySelector(".mental-delta");
-    this._placePin(this.score);
+    this.seal = wrap.querySelector(".mental-seal");
+    this.halves = wrap.querySelectorAll("g");
+    this.description = wrap.querySelector("span");
+  }
+
+  _showChange(loss, reason, tier) {
+    if (!this.el) return;
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    this.description.textContent = [tier.label, reason].filter(Boolean).join(". ");
+    this.el.classList.toggle("loss", loss);
+    this.el.getAnimations({ subtree: true }).forEach(a => a.cancel());
+    const duration = loss ? 2100 : 1700;
+    this.el.animate([
+      { opacity: 0, transform: reduced ? "none" : "translateY(4px) scale(.8)" },
+      { opacity: 1, transform: "none", offset: .1 },
+      { opacity: 1, transform: "none", offset: .68 },
+      { opacity: 0, transform: reduced ? "none" : `translateY(${loss ? 4 : -5}px)` }
+    ], { duration, easing: "linear" });
+    if (reduced) return;
+    if (!loss) this.seal.animate([{ opacity: 0 }, { opacity: 0, offset: .75 }, { opacity: 1 }], { duration: 285 });
+    this.halves.forEach((part, i) => {
+      const side = i ? 1 : -1;
+      const split = `translate(${side * 2.2}px, ${i ? 2 : 0}px) rotate(${side * 6}deg)`;
+      const frames = loss
+        ? ["none", "scale(.94)", split, `translateX(${side * 1.8}px) rotate(${side * 5}deg)`]
+        : [split, "scale(1.09)", "scale(.97)", "none"];
+      part.animate(frames.map(transform => ({ transform, easing: "cubic-bezier(.2,.72,.26,1)" })),
+        { duration: 690, fill: "forwards" });
+    });
   }
 
   _triggerScare(kind, intensity = 0.7) {
@@ -362,20 +365,6 @@ export class MentalState {
       localStorage.setItem(STORAGE_KEY, this.score.toFixed(5));
       localStorage.setItem(MEM_KEY, JSON.stringify(this.mem));
     } catch (e) { /* */ }
-  }
-
-  _placePin(val) {
-    if (!this.pinEl) return;
-    const pct = ((val + 100) / 200) * 100;
-    this.pinEl.style.left = pct.toFixed(3) + "%";
-    if (this.fillLowEl) {
-      const w = val < 0 ? Math.min(50, (-val / 100) * 50) : 0;
-      this.fillLowEl.style.width = w.toFixed(3) + "%";
-    }
-    if (this.fillHighEl) {
-      const w = val > 0 ? Math.min(50, (val / 100) * 50) : 0;
-      this.fillHighEl.style.width = w.toFixed(3) + "%";
-    }
   }
 
   // Shared social aura (-1 fractured/unhinged .. +1 lucid/composed) read by peds, police, streetlife, gunpoint, homelife
@@ -450,12 +439,7 @@ export class MentalState {
       this.agitation = Math.max(0, this.agitation - 0.22);
     }
 
-    if (silent) {
-      this.shown = this.score;
-      this._placePin(this.score);
-      return;
-    }
-
+    if (silent) return;
     const tier = mentalTier(this.score);
 
     if (!this.tipped && this.hud && this.hud.tipOnce) {
@@ -477,44 +461,10 @@ export class MentalState {
       this._dreadPulseT = 0.85;
     }
 
-    if (!this.el) return;
-    this.el.classList.remove("pos", "neg", "sev3", "sev4");
-    this.el.classList.add("on", "bump", isNeg ? "neg" : "pos");
-    this._bumpT = 0.22;
-    if (isNeg && severity >= 3) this.el.classList.add("sev3");
-    if (isNeg && severity >= 4) this.el.classList.add("sev4");
-    this.el.style.setProperty("--m-col", isNeg ? "#ff9479" : "#a4f1d5");
-    this.el.style.setProperty("--m-glow", tier.accent);
-
-    if (this.noteEl) this.noteEl.textContent = reason;
-    this.tierEl.textContent = tier.label;
-    this.deltaEl.textContent = isNeg ? "−" : "+";
-    if (this.pinEl.animate && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const tilt = (isNeg ? -1 : 1) * (severity >= 3 ? 46 : 24);
-      this.pinMotion?.cancel();
-      this.pinMotion = this.pinEl.animate(
-        [0, tilt, -tilt * .24, 0].map(angle => ({ transform: `rotate(${angle}deg)` })),
-        { duration: isNeg ? 820 : 610, easing: "ease-out" }
-      );
-    }
-
-    if (this.trailEl) {
-      const p0 = ((prev + 100) / 200) * 100;
-      const p1 = ((this.score + 100) / 200) * 100;
-      this.trailEl.style.left = Math.min(p0, p1).toFixed(3) + "%";
-      this.trailEl.style.width = Math.max(1.4, Math.abs(p1 - p0)).toFixed(3) + "%";
-      this.trailEl.style.opacity = "1";
-    }
-
-    this.hideT = severity >= 3 ? 4.8 : 3.8;
-    this._meterActive = true;
+    this._showChange(isNeg, reason, tier);
   }
 
   _stepMeter(dt) {
-    if (this._bumpT > 0) {
-      this._bumpT -= dt;
-      if (this._bumpT <= 0 && this.el) this.el.classList.remove("bump");
-    }
     if (this._dreadPulseT > 0) {
       this._dreadPulseT -= dt;
       if (this._dreadPulseT <= 0 && this.dreadEl) this.dreadEl.classList.remove("pulse", "extreme");
@@ -526,25 +476,6 @@ export class MentalState {
     if (this._scareT > 0) {
       this._scareT -= dt;
       if (this._scareT <= 0 && this.scareEl) this.scareEl.classList.remove("flash", "climax");
-    }
-    if (!this._meterActive) return;
-    const step = Math.min(0.05, Math.max(0.001, dt));
-    const diff = this.score - this.shown;
-    this.vel += diff * 120 * step;
-    this.vel *= Math.exp(-15 * step);
-    this.shown += this.vel * step;
-    if (Math.abs(diff) < 0.04 && Math.abs(this.vel) < 0.04) { this.shown = this.score; this.vel = 0; }
-    this._placePin(this.shown);
-
-    if (this.trailEl && Math.abs(diff) < 0.8) {
-      const op = Math.max(0, (parseFloat(this.trailEl.style.opacity) || 0) - step * 1.6);
-      this.trailEl.style.opacity = op.toFixed(3);
-    }
-
-    this.hideT -= step;
-    if (this.hideT <= 0 && Math.abs(diff) < 0.1) {
-      this._meterActive = false;
-      if (this.el) this.el.classList.remove("on", "sev3", "sev4");
     }
   }
 

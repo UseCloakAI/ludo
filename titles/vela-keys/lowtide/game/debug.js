@@ -84,8 +84,6 @@ export class DebugMenu {
     if (!this.mental) return;
     const next = reset ? 0 : Math.max(-100, Math.min(100, Math.round(this.mental.score / 10) * 10 + d));
     this.mental.score = next;
-    this.mental.shown = next;
-    this.mental._placePin(next);
     this.mental._save();
   }
   show() {
