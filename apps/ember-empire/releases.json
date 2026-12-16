@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.23.0-beta",
+      "date": "2026-12-16",
+      "title": "A quiet watch over each people",
+      "notes": [
+        "Once a year the Warden checks the whole people: thoughts that all sound the same, someone stuck on one thought, 20 years with nothing new, or a people shrinking toward the end.",
+        "It makes at most 3 quiet fixes a year: more variety, a spell of plain habit, a push to try new things, or a few easier years. It never hands out knowledge.",
+        "Press I to see the stats line; hover it to read the Warden's last notes."
+      ]
+    },
+    {
       "version": "0.22.1-beta",
       "date": "2026-12-16",
       "title": "Hearing, and a look at your species",

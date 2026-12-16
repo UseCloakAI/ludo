@@ -954,7 +954,7 @@ function draw(alpha) {
       tips(now);
     }
     hud();
-    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls, ${minds.stats.rejected} held back` : ''}`; }
+    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls, ${minds.stats.rejected} held back` : ''}${life ? ` · warden ${life.wardenLog().length}` : ''}`; if (life) $('#hudStats').title = life.wardenLog().slice(-6).map((x) => `y${Math.floor(x.d / 360)}: ${x.t}`).join('\n'); }
     if (now > saveAt) { saveAt = now + 10000; persist(); }
   }
   view.frame(dt);

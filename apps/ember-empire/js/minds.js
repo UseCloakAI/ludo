@@ -135,7 +135,7 @@ export function createMinds({ life, planet, mode = 'off', endpoint = '/api/ember
         return await res.json();
       } finally { clearTimeout(to); }
     },
-    async think(items) { const j = await this.post({ kind: 'thought', world: worldLine(), items }); return Array.isArray(j.results) ? j.results : []; },
+    async think(items) { const j = await this.post({ kind: 'thought', world: worldLine(), items, ...(life.wardenVary?.() ? { temperature: 0.9 } : {}) }); return Array.isArray(j.results) ? j.results : []; },
     async council(c) { const j = await this.post({ kind: 'council', world: worldLine(), council: c }); return j.result || {}; },
   };
   const worldLine = () => ({ species: planet.species?.name, age: life.ageName(), season: ['spring', 'summer', 'autumn', 'winter'][Math.floor((planet.months % 12) / 3)] });
@@ -151,6 +151,7 @@ export function createMinds({ life, planet, mode = 'off', endpoint = '/api/ember
     const known = life.state.known;
     items.forEach((p, i) => {
       let out = outs[i], v = warden(out, { known, history: history.get(p.id) });
+      life.wardenSeen?.(v.ok, v.why);
       if (!v.ok && v.why === 'repeating' && viaLocal) return;   // the stub just has nothing new to say
       if (!v.ok) {
         stats.rejected++; stats.why[v.why] = (stats.why[v.why] || 0) + 1;
@@ -159,7 +160,7 @@ export function createMinds({ life, planet, mode = 'off', endpoint = '/api/ember
         if (!v.ok) return;
       } else if (p.fresh) { strikes.set(p.id, 0); stats.refreshes++; }
       const h = history.get(p.id) || []; h.push(v.thought); if (h.length > 5) h.shift(); history.set(p.id, h);
-      life.setMind(p.id, { thought: v.thought, intent: v.intent, weight: v.weight, remember: v.weight > 0.7 });
+      life.setMind(p.id, { thought: v.thought, intent: v.intent, weight: v.weight, remember: v.weight > 0.7, local: viaLocal });
       stats.thoughts++;
     });
   }
