@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.20.1-beta",
+      "date": "2026-12-16",
+      "title": "Fire you can see",
+      "notes": [
+        "Wildfires now show on the map: flames along the burning edge, smoke rising over it, and dark scorched ground that stays for about two years after the fire is out."
+      ]
+    },
+    {
       "version": "0.20.0-beta",
       "date": "2026-12-16",
       "title": "A living world",

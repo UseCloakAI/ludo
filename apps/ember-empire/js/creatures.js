@@ -536,6 +536,48 @@ export function createWorldLayer(view, terrain, life, species) {
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0xe9c548, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
   ring.geometry.rotateX(-Math.PI / 2); ring.visible = false; group.add(ring);
   const graveIM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 0), new THREE.MeshLambertMaterial({ color: '#6d5f4e', flatShading: true }), 60); graveIM.count = 0; group.add(graveIM);
+  // wildfire: flames along the burning front, smoke rising, and dark scorched ground that stays a while
+  const FLAMES = 180, PUFFS = 60, SCORCH = 360;
+  const wfFlame = new THREE.InstancedMesh(new THREE.ConeGeometry(1, 2.2, 5).translate(0, 1.1, 0), new THREE.MeshBasicMaterial({ color: 0xff7a24, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false }), FLAMES);
+  const wfSmoke = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), new THREE.MeshLambertMaterial({ color: 0x4a4440, transparent: true, opacity: 0.32, depthWrite: false }), PUFFS);
+  const wfScorch = new THREE.InstancedMesh(new THREE.CircleGeometry(1, 10).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x2a221c, transparent: true, opacity: 0.72, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), SCORCH);
+  for (const m of [wfFlame, wfSmoke, wfScorch]) { m.count = 0; m.frustumCulled = false; group.add(m); }
+  let wfT = 0;
+  const rnd = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+  const _ws = V();
+  function wildfire(S, time, dt) {
+    const fires = S.fires || [], burns = S.burns || [];
+    // flames flicker every frame; the layout of patches only needs a refresh now and then
+    let nf = 0, ns = 0, nc = 0;
+    const per = fires.length ? Math.floor(FLAMES / fires.length) : 0, perS = fires.length ? Math.floor(PUFFS / fires.length) : 0;
+    fires.forEach((f, fi) => {
+      for (let i = 0; i < per; i++) {
+        const a = rnd(i, fi + 1) * 6.283, rr = f.r * (0.55 + 0.45 * rnd(i, fi + 7)), d = offset(f.dir, Math.cos(a) * rr, Math.sin(a) * rr), g = terrain.groundAt(d[0], d[1], d[2]);
+        if (terrain.isWater(d[0], d[1], d[2])) continue;
+        const h = (4 + rnd(i, fi + 3) * 7) * (0.75 + 0.25 * Math.sin(time * (7 + rnd(i, 5) * 6) + i));
+        _p.set(d[0] * g, d[1] * g, d[2] * g); orient(_q, d); wfFlame.setMatrixAt(nf++, _mm.compose(_p, _q, _ws.set(1.6 + rnd(i, 9) * 1.4, h, 1.6 + rnd(i, 9) * 1.4)));
+      }
+      for (let i = 0; i < perS; i++) {
+        const a = rnd(i, fi + 21) * 6.283, rr = f.r * rnd(i, fi + 23), d = offset(f.dir, Math.cos(a) * rr, Math.sin(a) * rr), g = terrain.groundAt(d[0], d[1], d[2]);
+        const rise = ((time * 6 + rnd(i, 31) * 120) % 120), sz = 6 + rise * 0.22;
+        _p.set(d[0] * (g + 8 + rise), d[1] * (g + 8 + rise), d[2] * (g + 8 + rise)); wfSmoke.setMatrixAt(ns++, _mm.compose(_p, _q.identity(), _ws.set(sz, sz, sz)));
+      }
+    });
+    wfFlame.count = nf; wfSmoke.count = ns; wfFlame.instanceMatrix.needsUpdate = true; wfSmoke.instanceMatrix.needsUpdate = true;
+    wfT -= dt; if (wfT > 0) return; wfT = 1;
+    const scars = fires.map((f) => ({ dir: f.dir, r: f.r * 0.8, k: f.d })).concat(burns.map((b) => ({ dir: b.dir, r: b.r, k: b.d })));
+    const perC = scars.length ? Math.floor(SCORCH / scars.length) : 0;
+    scars.forEach((b, bi) => {
+      const n = Math.min(perC, Math.ceil((b.r * b.r) / 180));
+      for (let i = 0; i < n; i++) {
+        const a = rnd(i, b.k % 97 + bi) * 6.283, rr = b.r * Math.sqrt(rnd(i, b.k % 89 + 3)), d = offset(b.dir, Math.cos(a) * rr, Math.sin(a) * rr), g = terrain.groundAt(d[0], d[1], d[2]);
+        if (terrain.isWater(d[0], d[1], d[2])) continue;
+        const sz = 9 + rnd(i, 41) * 7;
+        _p.set(d[0] * (g + 0.25), d[1] * (g + 0.25), d[2] * (g + 0.25)); orient(_q, d); wfScorch.setMatrixAt(nc++, _mm.compose(_p, _q, _ws.set(sz, 1, sz)));
+      }
+    });
+    wfScorch.count = nc; wfScorch.instanceMatrix.needsUpdate = true;
+  }
   let selected = null;
 
   /* ---------- per-frame ---------- */
@@ -858,6 +900,7 @@ export function createWorldLayer(view, terrain, life, species) {
     graveIM.count = Math.min(60, S.bodies.length);
     S.bodies.slice(-60).forEach((bd, i) => { const g = terrain.groundAt(...bd.dir); _p.set(bd.dir[0] * g, bd.dir[1] * g, bd.dir[2] * g); orient(_q, bd.dir, bd.face); graveIM.setMatrixAt(i, _mm.compose(_p, _q, V().set(0.45, 0.22, 0.85))); });
     graveIM.instanceMatrix.needsUpdate = true;
+    wildfire(S, time, dt);
     // selection
     if (selected) {
       const o = selected.kind === 'c' ? life.byId(selected.id) : S.animals.find((a) => a.id === selected.id);
