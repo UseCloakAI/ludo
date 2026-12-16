@@ -473,7 +473,7 @@ function monthly() {
 
 /* ---------- inspector (right side) ---------- */
 const STAGE_WORD = { child: 'Child', adult: 'Adult', elder: 'Elder' };
-const SHELTER_NAME = { leanto: 'Lean-to', pithouse: 'Pit house', longhouse: 'Longhouse', kiln: 'Kiln', granary: 'Granary', forge: 'Forge', field: 'Field' };
+const SHELTER_NAME = { leanto: 'Lean-to', pithouse: 'Pit house', longhouse: 'Longhouse', kiln: 'Kiln', granary: 'Granary', forge: 'Forge', field: 'Field', stonehouse: 'Stone house', temple: 'Temple', timberhouse: 'Timber house', keep: 'Castle keep', mill: 'Windmill', rowhouse: 'Brick terrace', factory: 'Factory', apartment: 'Apartment block', office: 'Office tower', skyscraper: 'Skyscraper' };
 const SHELTER_ABOUT = {
   leanto: 'Branches leaned against a frame. Keeps off rain and wind.',
   pithouse: 'Dug into the ground with a roof of poles and turf. Warm through the cold months.',
@@ -483,8 +483,8 @@ const SHELTER_ABOUT = {
   forge: 'An open shed with a clay furnace and an anvil. Charcoal makes it hot enough for bronze and iron.',
   field: 'Rows of planted food. It grows best in summer and when someone weeds and waters it.',
 };
-const ENTERABLE = new Set(['leanto', 'pithouse', 'longhouse', 'forge']);
-const SHELTER_USE = { kiln: 'For firing pots and metal', granary: 'Keeps food from spoiling', forge: 'For working bronze and iron', field: '' };
+const ENTERABLE = new Set(['leanto', 'pithouse', 'longhouse', 'forge', 'stonehouse', 'temple', 'timberhouse', 'keep', 'rowhouse', 'factory', 'apartment', 'office', 'skyscraper']);
+const SHELTER_USE = { kiln: 'For firing pots and metal', granary: 'Keeps food from spoiling', forge: 'For working bronze and iron', field: '', temple: 'Where they gather to worship', keep: 'Seat of whoever leads them', mill: 'Grinds grain into flour', factory: 'Steam-driven workshops', office: 'Clerks, ledgers and trade', skyscraper: 'Offices stacked to the clouds' };
 const WEATHER_WORD = { clear: 'Clear', cloud: 'Overcast', rain: 'Raining', storm: 'Storm', snow: 'Snowing' };
 const TRUST_WORD = (t) => (t.trust >= 30 ? 'Friendly' : t.trust >= -10 ? 'Wary' : 'Hostile');
 const ANIMAL = { grazer: ['Grazer', 'A shy plant-eater that moves in herds. The people hunt them for meat, hide and bone.'], wolf: ['Prowler', 'A night hunter that runs in a small pack. It stays away from fire and from groups with spears.'] };
@@ -574,7 +574,7 @@ function renderTribe() {
   const items = Object.entries(t.items).filter(([, v]) => v > 0);
   const G = t.gate, gate = [['Make fire', G.fire], ['Fire clay into pots', G.pot], ['Build a kiln', G.kiln], ['Melt the first metal', G.metal], ['Grow to 80 people', G.pop]];
   const people = life.living().slice().sort((a, b) => a.id - b.id);
-  const ITEM = { flake: 'Stone flakes', point: 'Stone points', cord: 'Cord', spear: 'Spears', clothing: 'Hide clothing', pot: 'Pots', copper: 'Copper', bronze: 'Bronze', charcoal: 'Charcoal', iron: 'Iron' };
+  const ITEM = { flake: 'Stone flakes', point: 'Stone points', cord: 'Cord', spear: 'Spears', clothing: 'Hide clothing', pot: 'Pots', copper: 'Copper', bronze: 'Bronze', charcoal: 'Charcoal', iron: 'Iron', steel: 'Steel', coins: 'Coins', brick: 'Bricks', concrete: 'Concrete' };
   let h = `<button class="x" data-act="close" title="Close (T)" aria-label="Close">×</button><h3>${esc(sp.name)}</h3><p class="who">${esc(t.traits || '')}</p>`;
   h += `<div class="nums"><div><b>${t.pop}</b><span>alive</span></div><div><b>${t.born}</b><span>born</span></div><div><b>${t.died}</b><span>died</span></div></div>`;
   h += `<ul><li><span>Food</span><span>${t.foodDays >= 60 ? 'Plenty' : `${t.foodDays} days`}</span></li><li><span>Fire</span><span>${t.fire ? 'Burning' : 'Out'}</span></li>`;
@@ -678,7 +678,7 @@ function hud(force) {
   if (key === hudKey && !force) return;
   hudKey = key;
   const era = ERAS.find((e) => e.id === planet.era), T = typeOf(planet.type);
-  $('#hudEra').textContent = `${life ? life.ageName() : era.name} · ${T.name}`;
+  $('#hudEra').textContent = life ? `${life.ageName()} · ${life.settlement()} · ${T.name}` : `${era.name} · ${T.name}`;
   $('#hudName').textContent = planet.name;
   $('#hudSpecies').textContent = `${planet.species.name} · Level ${game.level}, ${game.xp} of ${xpToNext(game.level)} XP · ${game.influence} Influence`;
   $('#hudDate').textContent = `Year ${year}, ${SEASONS[Math.floor(month / 3)]}`;

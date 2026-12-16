@@ -33,7 +33,8 @@ export const MATERIALS = {
 };
 
 // Age ceilings: results are clamped so the Stone Age can reach its gate but not the next age's tools.
-export const CEILINGS = { stone: { sharpness: 60, ignition: 55, hardness: 75 }, bronze: { sharpness: 75, ignition: 70, hardness: 85 }, iron: { sharpness: 90, ignition: 85, hardness: 95 } };
+export const CEILINGS = { stone: { sharpness: 60, ignition: 55, hardness: 75 }, bronze: { sharpness: 75, ignition: 70, hardness: 85 }, iron: { sharpness: 90, ignition: 85, hardness: 95 },
+  classical: { sharpness: 92, ignition: 88, hardness: 96 }, medieval: { sharpness: 95, ignition: 92, hardness: 98 } };
 
 // The eight verbs. Each takes the input property sets and returns new properties (or null if it can't work).
 const clamp = (v) => Math.max(0, Math.min(100, v));
@@ -157,7 +158,34 @@ export const RECIPES = [
   { id: 'forge', name: 'Forge', arch: 'container', steps: [{ inputs: ['clay', 'granite'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 40, arch: 'container' }], needs: { clay: 6, granite: 8 }, requires: ['bronze', 'charcoal'], tier: 5, building: true, heatReach: 80 },
   { id: 'iron', name: 'Smelted iron', arch: null, steps: [{ inputs: ['ironOre'], process: 'heat', heat: 78, arch: 'metal' }], needs: { ironOre: 2 }, uses: { charcoal: 1 }, requires: ['forge'], at: 'forge', tier: 6 },
   { id: 'writing', name: 'Writing', arch: null, steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }], needs: { clay: 1 }, requires: ['glyphs', 'granary', 'bronze'], tier: 6, idea: true },
+  // Classical: dressed stone, stone houses, temples, coins. `age` = the age a recipe belongs to (era starts and
+  // the age gates read it); `gate` marks the discovery that opens that age.
+  { id: 'masonry', name: 'Dressed stone', arch: 'shelter', steps: [{ inputs: ['granite'], process: 'strike', arch: 'shelter' }], needs: { granite: 6 }, requires: ['iron', 'writing'], tier: 7, idea: true, age: 'classical', gate: true },
+  { id: 'stonehouse', name: 'Stone house', arch: 'shelter', steps: [{ inputs: ['granite', 'clay'], process: 'mix', arch: 'shelter' }], needs: { granite: 14, clay: 6, wood: 6 }, requires: ['masonry'], tier: 7, building: true, age: 'classical' },
+  { id: 'temple', name: 'Temple', arch: 'shelter', steps: [{ inputs: ['granite', 'clay'], process: 'mix', arch: 'shelter' }], needs: { granite: 24, wood: 8, clay: 4 }, requires: ['masonry', 'writing'], tier: 7, building: true, age: 'classical' },
+  { id: 'coins', name: 'Coins', arch: null, steps: [{ inputs: ['copperOre', 'tinOre'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 60, arch: 'metal' }], needs: { copperOre: 2, tinOre: 1 }, requires: ['bronze', 'writing'], at: 'forge', tier: 7, age: 'classical', item: true },
+  // Medieval: steel, mills, timber towns, castles, printing
+  { id: 'steel', name: 'Steel', arch: null, steps: [{ inputs: ['ironOre'], process: 'heat', heat: 82, arch: 'metal' }], needs: { ironOre: 3 }, uses: { charcoal: 1 }, requires: ['iron', 'masonry'], at: 'forge', tier: 8, age: 'medieval', gate: true, item: true },
+  { id: 'mill', name: 'Windmill', arch: 'shelter', steps: [{ inputs: ['granite', 'wood'], process: 'mix', arch: 'shelter' }], needs: { wood: 20, granite: 10 }, requires: ['masonry', 'farming'], tier: 8, building: true, age: 'medieval' },
+  { id: 'timberhouse', name: 'Timber house', arch: 'shelter', steps: [{ inputs: ['wood', 'clay'], process: 'mix', arch: 'shelter' }], needs: { wood: 18, clay: 6, granite: 4 }, requires: ['steel', 'masonry'], tier: 8, building: true, age: 'medieval' },
+  { id: 'keep', name: 'Castle keep', arch: 'shelter', steps: [{ inputs: ['granite', 'clay'], process: 'mix', arch: 'shelter' }], needs: { granite: 40, wood: 10, clay: 6 }, requires: ['steel', 'masonry'], tier: 8, building: true, age: 'medieval' },
+  { id: 'printing', name: 'Printing', arch: null, steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }], needs: { clay: 1, fiber: 2 }, requires: ['writing', 'steel'], tier: 8, idea: true, age: 'medieval' },
+  // Industrial: brick, steam, terraces, factories
+  { id: 'brick', name: 'Fired brick', arch: 'shelter', steps: [{ inputs: ['clay', 'sand'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 55, arch: 'shelter' }], needs: { clay: 4, sand: 2 }, requires: ['steel', 'kiln'], at: 'kiln', tier: 9, age: 'industrial' },
+  { id: 'steam', name: 'Steam engine', arch: null, steps: [{ inputs: ['ironOre'], process: 'heat', heat: 82, arch: 'metal' }], needs: { ironOre: 4, wood: 10 }, requires: ['steel', 'brick', 'printing'], at: 'forge', tier: 9, idea: true, age: 'industrial', gate: true },
+  { id: 'rowhouse', name: 'Brick terrace', arch: 'shelter', steps: [{ inputs: ['clay', 'sand'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 55, arch: 'shelter' }], needs: { clay: 20, sand: 6, wood: 8 }, requires: ['brick'], tier: 9, building: true, age: 'industrial' },
+  { id: 'factory', name: 'Factory', arch: 'shelter', steps: [{ inputs: ['clay', 'sand'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 55, arch: 'shelter' }], needs: { clay: 30, granite: 10, ironOre: 8 }, requires: ['steam', 'brick'], tier: 9, building: true, age: 'industrial' },
+  // Modern: electricity, concrete, flats, offices and towers
+  { id: 'electricity', name: 'Electricity', arch: 'metal', steps: [{ inputs: ['copperOre'], process: 'heat', heat: 60, arch: 'metal' }], needs: { copperOre: 4 }, requires: ['steam', 'copper'], at: 'factory', tier: 10, idea: true, age: 'modern', gate: true },
+  { id: 'concrete', name: 'Concrete', arch: 'shelter', steps: [{ inputs: ['granite', 'sand', 'water'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { granite: 4, sand: 4 }, requires: ['steam'], at: 'factory', tier: 10, age: 'modern' },
+  { id: 'apartment', name: 'Apartment block', arch: 'shelter', steps: [{ inputs: ['granite', 'sand', 'water'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { granite: 30, sand: 20, ironOre: 6 }, requires: ['concrete', 'steel'], tier: 10, building: true, age: 'modern' },
+  { id: 'office', name: 'Office tower', arch: 'shelter', steps: [{ inputs: ['granite', 'sand', 'water'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { granite: 40, sand: 30, ironOre: 10 }, requires: ['concrete', 'electricity'], tier: 10, building: true, age: 'modern' },
+  { id: 'skyscraper', name: 'Skyscraper', arch: 'shelter', steps: [{ inputs: ['granite', 'sand', 'water'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { granite: 80, sand: 60, ironOre: 30 }, requires: ['office', 'steel'], tier: 11, building: true, age: 'modern' },
 ];
+// the ages in order, the discovery that opens each, and which age a recipe belongs to
+export const AGES = ['stone', 'bronze', 'iron', 'classical', 'medieval', 'industrial', 'modern'];
+export const AGE_GATE = { bronze: 'bronze', iron: 'iron', classical: 'masonry', medieval: 'steel', industrial: 'steam', modern: 'electricity' };
+export const ageOfRecipe = (rc) => rc.age || (rc.tier >= 6 ? 'iron' : rc.tier >= 5 ? 'bronze' : 'stone');
 
 /* Run a recipe through the engine. Returns { ok, quality (0..100), result, reason }. `skill` 0..100 shifts quality. */
 export function attempt(reg, recipe, { skill = 50, age = 'stone', known = {} } = {}) {

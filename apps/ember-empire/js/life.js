@@ -8,7 +8,7 @@
    healing in days. Walks, work and fights play out in real seconds (times the speed setting). */
 import { PLANET, LIFE, TIME, SYLLABLES, REPRODUCTION, SLIDERS } from './data.js';
 import { surfaceFrameAt } from './planet.js';
-import { createRegistry, RECIPES, attempt } from './matter.js';
+import { createRegistry, RECIPES, attempt, AGES, AGE_GATE, ageOfRecipe } from './matter.js';
 import { shapeSpecies, describeTraits } from './species.js';
 
 const R = PLANET.radius;
@@ -33,12 +33,12 @@ const pick = (arr, r = Math.random) => arr[Math.floor(r() * arr.length)];
 const wpick = (pairs) => { const tot = pairs.reduce((s, p) => s + Math.max(0, p[1]), 0); if (tot <= 0) return null; let x = Math.random() * tot; for (const p of pairs) { x -= Math.max(0, p[1]); if (x <= 0) return p[0]; } return pairs[pairs.length - 1][0]; };
 const DAY_S = TIME.monthSeconds / 30;   // real seconds per in-game day at 1x
 
-export const RES_NAMES = { plant: 'Plant food', meat: 'Raw meat', cooked: 'Cooked food', wood: 'Wood', branch: 'Branches', fiber: 'Fiber', tinder: 'Dry grass', flint: 'Flint', granite: 'Stone', clay: 'Clay', copperOre: 'Green stone', tinOre: 'Grey stone', ironOre: 'Red stone', hide: 'Hides', sinew: 'Sinew', bone: 'Bone' };
+export const RES_NAMES = { plant: 'Plant food', meat: 'Raw meat', cooked: 'Cooked food', wood: 'Wood', branch: 'Branches', fiber: 'Fiber', tinder: 'Dry grass', flint: 'Flint', granite: 'Stone', clay: 'Clay', copperOre: 'Green stone', tinOre: 'Grey stone', ironOre: 'Red stone', sand: 'Sand', hide: 'Hides', sinew: 'Sinew', bone: 'Bone' };
 const SITE_RES = {
   forest: { wood: 400, branch: 300, plant: 500, fiber: 80 },
   grass: { plant: 900, fiber: 220, tinder: 260 },
-  rock: { flint: 160, granite: 260, ironOre: 90 },
-  shore: { clay: 260, plant: 300, fiber: 60 },
+  rock: { flint: 160, granite: 260, ironOre: 90, sand: 120 },
+  shore: { clay: 260, plant: 300, fiber: 60, sand: 300 },
   ore: { copperOre: 120, tinOre: 70, granite: 100 },
 };
 const SITE_NAMES = { forest: 'trees', grass: 'grassland', rock: 'rocky ground', shore: 'shore', ore: 'green rock' };
@@ -51,7 +51,19 @@ const BUILD = {
   granary: { kind: 'granary', secs: 200, cap: 0, rad: 11, gap: 6, what: 'a granary' },
   forge: { kind: 'forge', secs: 220, cap: 0, rad: 11, gap: 6, what: 'a forge' },
   farming: { kind: 'field', secs: 80, cap: 0, rad: 44, gap: 12, what: 'a field' },
+  // later ages: bigger, slower to raise, set further out so the old village stays at the heart of the town
+  stonehouse: { kind: 'stonehouse', secs: 380, cap: 8, rad: 26, gap: 10, what: 'a stone house' },
+  temple: { kind: 'temple', secs: 650, cap: 0, rad: 18, gap: 16, what: 'a temple', civic: (p) => 1 + Math.floor(p / 120) },
+  timberhouse: { kind: 'timberhouse', secs: 360, cap: 10, rad: 30, gap: 10, what: 'a timber house' },
+  keep: { kind: 'keep', secs: 900, cap: 0, rad: 40, gap: 20, what: 'a castle keep', civic: () => 1, upTo: 4 },
+  mill: { kind: 'mill', secs: 480, cap: 0, rad: 56, gap: 12, what: 'a windmill', civic: (p) => 1 + Math.floor(p / 90), upTo: 5 },
+  rowhouse: { kind: 'rowhouse', secs: 420, cap: 16, rad: 34, gap: 15, what: 'a brick terrace' },
+  factory: { kind: 'factory', secs: 760, cap: 0, rad: 70, gap: 24, what: 'a factory', civic: (p) => 1 + Math.floor(p / 70) },
+  apartment: { kind: 'apartment', secs: 700, cap: 30, rad: 40, gap: 20, what: 'an apartment block' },
+  office: { kind: 'office', secs: 1000, cap: 0, rad: 30, gap: 22, what: 'an office tower', civic: (p) => 1 + Math.floor(p / 80) },
+  skyscraper: { kind: 'skyscraper', secs: 1500, cap: 0, rad: 26, gap: 26, what: 'a skyscraper', civic: (p) => Math.floor(p / 100) },
 };
+const CIVIC = ['temple', 'keep', 'mill', 'factory', 'office', 'skyscraper'];
 const BUILD_BY_KIND = Object.fromEntries(Object.values(BUILD).map((b) => [b.kind, b]));
 const STAGE = { child: 'Child', adult: 'Adult', elder: 'Elder' };
 
@@ -162,7 +174,7 @@ export function createLife({ planet, terrain, light, era }) {
     const sites = makeSites(camp);
     const wild = makeWild(camp, sites);
     S = planet.life = {
-      v: 1, traits, nextId: 1, camp: { dir: camp, fire: { lit: false }, shelters: [], stores: { plant: 60, meat: 0, cooked: 0, wood: 0, branch: 0, fiber: 0, tinder: 0, flint: 0, granite: 0, clay: 0, copperOre: 0, tinOre: 0, ironOre: 0, hide: 0, sinew: 0, bone: 0 }, items: {} },
+      v: 1, traits, nextId: 1, camp: { dir: camp, fire: { lit: false }, shelters: [], stores: { plant: 60, meat: 0, cooked: 0, wood: 0, branch: 0, fiber: 0, tinder: 0, flint: 0, granite: 0, clay: 0, copperOre: 0, tinOre: 0, ironOre: 0, sand: 0, hide: 0, sinew: 0, bone: 0 }, items: {} },
       sites, herds: wild.herds, animals: wild.animals, nextAnimal: wild.nextAnimal,
       creatures: [], dead: [], bodies: [], log: [], known: {}, reg: reg.state, words: {}, outbreaks: [], lastDiscovery: 0, stats: { born: 0, died: 0 },
     };
@@ -193,45 +205,61 @@ export function createLife({ planet, terrain, light, era }) {
   if (!S.age) S.age = 'stone';
   if (!S.parties) S.parties = [];
 
-  /* A later-era start without the Lorekeeper: a local fallback writes a settled people from the plan's era table.
-     Everything the Stone Age can make is known, there are houses and full stores. Ages past Bronze have no buildings
-     of their own yet, so they start from the same village. */
+  /* A later-era start: a settled people from the plan's era table. They know everything up to their own age,
+     live in the houses of that age around the old hearth, and keep full stores. The Lorekeeper (or its local
+     fallback) writes their history on top of this. */
   function seedEra(e, day) {
-    const n = Math.min(60, e.pop || 40), adultAge = S.traits.adultAt * S.traits.lifespan;
-    const camp = S.camp.dir;
+    const ei = Math.max(1, AGES.indexOf(e.id)), n = Math.min(110, e.pop || 40), adultAge = S.traits.adultAt * S.traits.lifespan;
     const r = Math.random;
     for (let i = S.creatures.length; i < n; i++) {
-      const a = r() * 6.283, rad = 4 + r() * 18;
+      const a = r() * 6.283, rad = 4 + r() * (18 + ei * 6);
       const age = i < n * 0.25 ? r() * adultAge : adultAge + r() * (S.traits.lifespan * 0.95 - adultAge);
       const sl = Object.fromEntries(SLIDERS.map((s) => [s.id, clamp(Math.round(planet.sliders[s.id] + (r() - 0.5) * 30), 0, 100)]));
-      const c = newCreature({ name: nameOf(r), born: day - age * 360, sliders: sl, dir: offset(camp, Math.cos(a) * rad, Math.sin(a) * rad), gen: 4 + Math.floor(r() * 3) });
+      const c = newCreature({ name: nameOf(r), born: day - age * 360, sliders: sl, dir: offset(S.camp.dir, Math.cos(a) * rad, Math.sin(a) * rad), gen: 4 + ei * 3 + Math.floor(r() * 3) });
       S.creatures.push(c);
     }
-    // what a settled people of this age already knows: everything up to its own metal
-    const skip = e.id === 'bronze' ? ['iron', 'forge', 'charcoal', 'writing'] : e.id === 'iron' ? (r() < 0.5 ? ['writing'] : []) : ['bronze', 'iron', 'forge', 'charcoal', 'writing'];
-    const knownIds = RECIPES.map((rc) => rc.id).filter((id) => !skip.includes(id));
+    // what a settled people of this age already knows: every recipe of its own age and the ones before
+    let knownIds = RECIPES.filter((rc) => AGES.indexOf(ageOfRecipe(rc)) <= ei).map((rc) => rc.id);
+    if (e.id === 'bronze') knownIds = knownIds.filter((id) => !['charcoal', 'writing'].includes(id));
+    if (e.id === 'iron' && r() < 0.5) knownIds = knownIds.filter((id) => id !== 'writing');
     for (const c of S.creatures) for (const id of knownIds) c.skills[id] = 45 + Math.round(r() * 45);
     const adults = S.creatures.filter((c) => ageOf(c, day) >= adultAge);
     for (let i = 0; i + mode.parents <= adults.length; i += mode.parents) { const g = adults.slice(i, i + mode.parents); for (const c of g) c.mates = g.filter((x) => x !== c).map((x) => x.id); }
     for (const a of S.creatures) for (const b of S.creatures) if (a !== b && r() < 0.15) a.bonds[b.id] = 20 + Math.round(r() * 40);
-    for (const rc of RECIPES) if (knownIds.includes(rc.id)) { const res = attempt(reg, rc, { known: S.known, age: e.id }); if (res.ok) S.known[rc.id] = res.result.id; }
+    for (const rc of RECIPES) if (knownIds.includes(rc.id)) { const res = attempt(reg, rc, { known: S.known, age: AGES[Math.min(ei, 4)] }); if (res.ok) S.known[rc.id] = res.result.id; }
     S.camp.fire = { lit: true };
-    // a village: longhouses in a ring, fields outside it, the kiln, granary and forge by the fire
+    S.age = e.id;
+    // the town of its age: the old works by the hearth, then homes, public buildings and fields further out
     const add = (kind) => { const { ang, rad } = siteFor(kind); S.camp.shelters.push({ kind, ang, rad, prog: 1, done: true, cap: (BUILD_BY_KIND[kind] || {}).cap || 0, tend: 0.8 }); };
     add('kiln'); add('granary'); if (knownIds.includes('forge')) add('forge');
-    for (let i = 0; i < Math.ceil(n / 10); i++) add('longhouse');
-    for (let i = 0; i < Math.ceil(n / 6); i++) add('field');
-    Object.assign(S.camp.stores, { plant: 300, cooked: 100, wood: 80, branch: 40, fiber: 40, tinder: 20, flint: 20, granite: 20, clay: 20, copperOre: 6, tinOre: 4, ironOre: e.id === 'iron' ? 6 : 0, hide: 10, sinew: 10, bone: 10 });
+    const home = ['apartment', 'rowhouse', 'timberhouse', 'stonehouse', 'longhouse'].find((k) => knownIds.includes(k));
+    const civic = { classical: ['temple'], medieval: ['temple', 'keep', 'mill'], industrial: ['temple', 'mill', 'factory', 'factory'], modern: ['temple', 'factory', 'office', 'office', 'skyscraper'] }[e.id] || [];
+    for (const k of civic) add(k);
+    if (ei >= 4) for (let i = 0; i < 2; i++) add(ei >= 5 ? 'stonehouse' : 'longhouse');   // the old quarter
+    if (ei >= 6) add('rowhouse');
+    let cap = S.camp.shelters.reduce((t, x) => t + x.cap, 0);
+    while (cap < n + 6) { add(home); cap += BUILD_BY_KIND[home].cap; }
+    for (let i = 0; i < Math.ceil(n / (ei >= 5 ? 9 : 6)); i++) add('field');
+    const m = [1, 1, 1, 1.5, 2, 3, 4][ei];
+    Object.assign(S.camp.stores, { plant: 300 * m, cooked: 100 * m, wood: 80 * m, branch: 40, fiber: 40, tinder: 20, flint: 20, granite: 20 * m * m, clay: 20 * m * m, copperOre: 6 * m, tinOre: 4 * m, ironOre: (ei >= 2 ? 6 : 0) * m * m, sand: ei >= 4 ? 20 * m * m : 0, hide: 10, sinew: 10, bone: 10 });
     S.camp.items = { spear: Math.ceil(n / 3), pot: Math.ceil(n / 2), clothing: n, flake: n, cord: 10, copper: 2, bronze: Math.ceil(n / 3) };
-    if (e.id === 'iron') Object.assign(S.camp.items, { iron: Math.ceil(n / 3), charcoal: 4 });
+    if (ei >= 2) Object.assign(S.camp.items, { iron: Math.ceil(n / 3), charcoal: 4 });
+    if (ei >= 3) S.camp.items.coins = 12;
+    if (ei >= 4) S.camp.items.steel = Math.ceil(n / 3);
     for (const s of S.sites) s.known = true;
+    deepen();
     S.lastDiscovery = day;
-    S.age = e.id; Object.assign(S.stats, { firstCopper: 1, firstBronze: 1, firstIron: e.id === 'iron' ? 1 : 0, firstHarvest: 1, firstFire: 1, firstKill: 1, firstTaught: 1 });
+    Object.assign(S.stats, { firstCopper: 1, firstBronze: 1, firstIron: ei >= 2 ? 1 : 0, firstHarvest: 1, firstFire: 1, firstKill: 1, firstTaught: 1 });
     for (const k of ['fire', 'water', 'stone', 'tree', 'meat', 'pot', 'spear', 'house', 'wolf', 'deer', 'sun', 'night', 'child', 'friend']) S.words[k] = word();
     for (const c of S.creatures) c.words = Object.keys(S.words).length;
   }
 
   /* ---------- helpers ---------- */
+  // later ages dig deeper: quarries, clay pits and mines hold more and refill faster
+  function deepen() {
+    const f = [1, 1, 1, 2, 2.5, 4, 5][ageIdx()] || 1;
+    for (const st of S.sites) for (const k of Object.keys(st.max)) if (k !== 'plant' && (SITE_RES[st.k] || {})[k]) { const m = Math.round(SITE_RES[st.k][k] * f); if (m > st.max[k]) { st.res[k] += m - st.max[k]; st.max[k] = m; } }
+  }
   function today() { return planet.months * 30; }
   function ageOf(c, d = today()) { return (d - c.born) / 360; }
   const stageOf = (c) => { const a = ageOf(c); return a < c.tr.adult ? 'child' : a > c.tr.dies * 0.8 ? 'elder' : 'adult'; };
@@ -248,16 +276,28 @@ export function createLife({ planet, terrain, light, era }) {
   const haveNeeds = (rc) => Object.entries(rc.needs).every(([k, n]) => (S.camp.stores[k] || 0) >= n)
     && Object.entries(rc.uses || {}).every(([k, n]) => (S.camp.items[k] || 0) >= n) && (!rc.at || built(rc.at));
   // metal tools make every job with stone and wood go faster
-  const toolMult = () => ((S.camp.items.iron || 0) > 0 ? 1.6 : (S.camp.items.bronze || 0) > 0 ? 1.3 : (S.camp.items.copper || 0) > 0 ? 1.12 : 1);
-  const ageNow = () => (knows('iron') ? 'iron' : knows('bronze') ? 'bronze' : knows('copper') ? 'copper' : 'stone');
-  const AGE_NAMES = { stone: 'Stone Age', copper: 'Copper Age', bronze: 'Bronze Age', iron: 'Iron Age' };
+  // later ages bring machines, so building and quarrying speed up as well
+  const toolMult = () => (knows('electricity') ? 3 : knows('steam') ? 2.4 : knows('steel') ? 1.9 : (S.camp.items.iron || 0) > 0 ? 1.6 : (S.camp.items.bronze || 0) > 0 ? 1.3 : (S.camp.items.copper || 0) > 0 ? 1.12 : 1);
+  const ageNow = () => { for (let i = AGES.length - 1; i > 0; i--) if (knows(AGE_GATE[AGES[i]])) return AGES[i]; return knows('copper') ? 'copper' : 'stone'; };
+  function ageIdx(a = S.age) { return Math.max(0, AGES.indexOf(a === 'copper' ? 'stone' : a)); }
+  const AGE_NAMES = { stone: 'Stone Age', copper: 'Copper Age', bronze: 'Bronze Age', iron: 'Iron Age', classical: 'Classical Age', medieval: 'Medieval Age', industrial: 'Industrial Age', modern: 'Modern Age' };
+  // what the place has grown into, from its people and what it's built of
+  function settlement() {
+    const pop = living().length, houses = S.camp.shelters.filter((x) => x.cap && x.prog >= 1).length, a = ageIdx();
+    if (pop >= 100 && a >= 3 && (houses >= 8 || shelterCap() >= 100)) return a === 5 ? 'Industrial city' : 'City';
+    if (pop >= 45 && (a >= 2 || houses >= 6)) return 'Town';
+    if (houses >= 2 || S.camp.shelters.some((x) => x.kind === 'field')) return 'Village';
+    return 'Camp';
+  }
   const fieldsOf = () => S.camp.shelters.filter((x) => x.kind === 'field');
-  const bestHouse = () => (knows('longhouse') ? 'longhouse' : knows('pithouse') ? 'pithouse' : 'leanto');
+  const bestHouse = () => ['apartment', 'rowhouse', 'timberhouse', 'stonehouse', 'longhouse', 'pithouse'].find(knows) || 'leanto';
+  // public buildings this place wants more of: temples, mills, keeps, factories, offices, towers
+  const civicWanted = (pop) => CIVIC.filter((k) => knows(k) && ageIdx() <= (BUILD[k].upTo ?? 9) && S.camp.shelters.filter((x) => x.kind === k).length < BUILD[k].civic(pop));
   // a free spot for a new building: walk round the ring, then step out a ring if it's full
   function siteFor(kind) {
     const b = BUILD_BY_KIND[kind];
     const pos = (x) => [Math.cos(x.ang) * x.rad, Math.sin(x.ang) * x.rad];
-    for (let ring = 0; ring < 6; ring++) {
+    for (let ring = 0; ring < 14; ring++) {
       const rad = b.rad + ring * b.gap * 0.8 + (S.camp.shelters.length % 2) * 2;
       for (let i = 0; i < 40; i++) {
         const ang = (i * 2.399 + ring * 0.7) % 6.283, p = [Math.cos(ang) * rad, Math.sin(ang) * rad];
@@ -348,7 +388,7 @@ export function createLife({ planet, terrain, light, era }) {
     const eat = pop * LIFE.eatPerDay;
     const foodDays = foodTotal() / Math.max(1, eat);
     const adults = living().filter((c) => stageOf(c) !== 'child').length;
-    const wantShelter = (knows('leanto') || knows('pithouse') || knows('longhouse')) && shelterCap() < pop;
+    const wantShelter = ['leanto', 'pithouse', 'longhouse', 'stonehouse', 'timberhouse', 'rowhouse', 'apartment'].some(knows) && shelterCap() < pop;
     const building = S.camp.shelters.find((s) => s.prog < 1);
     return { pop, adults, foodDays, wantShelter, building, st, items };
   }
@@ -367,13 +407,16 @@ export function createLife({ planet, terrain, light, era }) {
     if (knows('farming') && fieldsOf().length < Math.ceil(N.pop / 8)) { add('plant', 20); add('fiber', 2); }
     if (knows('granary') && !S.camp.shelters.some((x) => x.kind === 'granary')) { add('wood', 8); add('clay', 6); }
     if (knows('forge') && !S.camp.shelters.some((x) => x.kind === 'forge')) { add('clay', 6); add('granite', 8); }
+    for (const k of civicWanted(N.pop)) for (const [m, n] of Object.entries(RECIPES.find((r) => r.id === k).needs)) add(m, n);
+    if (knows('coins') && (N.items.coins || 0) < 6) { add('copperOre', 2); add('tinOre', 1); }
+    if (knows('steel') && (N.items.steel || 0) < Math.ceil(N.adults / 3)) add('ironOre', 3);
     // what the next idea within reach would need, so curious hands have something to try with
     for (const rc of RECIPES) if (!knows(rc.id) && (rc.requires || []).every(knows)) for (const [k, n] of Object.entries(rc.needs)) add(k, n);
     // a little of everything for curious hands
     for (const k of ['flint', 'fiber', 'branch', 'tinder', 'clay', 'wood']) add(k, 3);
     return want;
   }
-  const resForSite = { plant: ['grass', 'forest', 'shore'], wood: ['forest'], branch: ['forest'], fiber: ['grass', 'forest', 'shore'], tinder: ['grass'], flint: ['rock'], granite: ['rock', 'ore'], clay: ['shore'], copperOre: ['ore'], tinOre: ['ore'], ironOre: ['rock'] };
+  const resForSite = { sand: ['shore', 'rock'], plant: ['grass', 'forest', 'shore'], wood: ['forest'], branch: ['forest'], fiber: ['grass', 'forest', 'shore'], tinder: ['grass'], flint: ['rock'], granite: ['rock', 'ore'], clay: ['shore'], copperOre: ['ore'], tinOre: ['ore'], ironOre: ['rock'] };
 
   function choose(c, r, N) {
     const st = stageOf(c), here = metresBetween(c.dir, campDir());
@@ -412,6 +455,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (N.wantShelter) startIf(bestHouse(), 3.2);
       for (const id of ['kiln', 'granary', 'forge']) if (knows(id) && !S.camp.shelters.some((s) => s.kind === id)) startIf(id, 2);
       if (knows('farming') && fieldsOf().length < Math.ceil(N.pop / 8)) startIf('farming', 1.4 + (N.foodDays < 10 ? 1.5 : 0));
+      for (const k of civicWanted(N.pop)) startIf(k, 1.6);
     }
     // tending the fields: weeding, watering, keeping animals off
     const field = fieldsOf().filter((f) => f.prog >= 1).sort((a, b) => a.tend - b.tend)[0];
@@ -428,6 +472,8 @@ export function createLife({ planet, terrain, light, era }) {
     if (knows('charcoal') && (knows('forge') || knows('iron')) && (N.items.charcoal || 0) < 4) craftWant.push('charcoal');
     if (knows('bronze') && (N.items.bronze || 0) < Math.ceil(N.adults / 2)) craftWant.push('bronze');
     if (knows('iron') && (N.items.iron || 0) < Math.ceil(N.adults / 2)) craftWant.push('iron');
+    if (knows('steel') && (N.items.steel || 0) < Math.ceil(N.adults / 3)) craftWant.push('steel');
+    if (knows('coins') && (N.items.coins || 0) < 6) craftWant.push('coins');
     for (const id of craftWant) { const rc = RECIPES.find((x) => x.id === id); if (haveNeeds(rc)) opts.push([{ k: 'craft', rid: id, t: 10 }, 1.6 + skillOf(c, id) / 100]); }
     // trying something new
     const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc));
@@ -616,7 +662,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (s.prog >= 1 && !s.done) {
           s.done = true; c.made++;
           const what = (BUILD_BY_KIND[s.kind] || {}).what || 'a building';
-          const forWhat = s.cap ? `Room for ${s.cap}.` : { kiln: 'Hot enough for pots and green stone.', granary: 'Grain keeps far longer now.', forge: 'Hot enough for red stone.', field: 'Something to tend and harvest.' }[s.kind] || '';
+          const forWhat = s.cap ? `Room for ${s.cap}.` : { kiln: 'Hot enough for pots and green stone.', granary: 'Grain keeps far longer now.', forge: 'Hot enough for red stone.', field: 'Something to tend and harvest.', temple: 'A place to gather and give thanks.', keep: 'Walls high enough to see the whole valley.', mill: 'Grain gets ground by the wind now.', factory: 'Steam does the work of twenty hands.', office: 'The ledgers finally have a home.', skyscraper: 'You can see it from the far hills.' }[s.kind] || '';
           logEvent(today(), `${c.name} finished ${what}. ${forWhat}`, 'build', c.id);
           remember(c, `Built ${what}`, 60); if (coin(s.kind === 'house' || s.cap ? 'house' : s.kind)) c.words++;
           c.mood.joy += 20; finish(); return;
@@ -730,10 +776,10 @@ export function createLife({ planet, terrain, light, era }) {
     if (!res.ok) { remember(c, `Tried to make a ${rc.name.toLowerCase()}, but ${res.reason}`, 35); return; }
     S.known[rid] = res.result.id; S.lastDiscovery = today();
     c.skills[rid] = Math.round(45 + Math.random() * 15); c.made++;
-    if ((rc.arch || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
+    if ((rc.arch || rc.item || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
     coin(rid); c.words++;
     c.mood.joy += 40;
-    const IDEA = { firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone' };
+    const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone' };
     const idea = IDEA[rc.id] || 'how to make a ' + rc.name.toLowerCase();
     remember(c, `Found out ${idea}`, 90);
     logEvent(today(), `${c.name} worked out ${idea}.`, 'discovery', c.id);
@@ -804,7 +850,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (!S.stats.firstHarvest && (S.stats.harvest || 0) > 60) { S.stats.firstHarvest = 1; logEvent(today(), 'The first field came up green. Food that stays in one place.', 'discovery'); }
     // a new age, when the metal that names it is first made
     const ageNew = ageNow();
-    if (ageNew !== S.age) { S.age = ageNew; logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
+    if (ageNew !== S.age) { S.age = ageNew; deepen(); logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
     // weather and cold at camp
     const temp = tempAt(campDir()) + (S.traits.comfort || 0) * -1 - (S.weather.k === 'snow' || S.weather.k === 'storm' ? 4 : 0);
     S.temp = temp;
@@ -1271,7 +1317,11 @@ export function createLife({ planet, terrain, light, era }) {
       road: (() => {
         const has = (k) => S.camp.shelters.some((s) => s.kind === k && s.prog >= 1);
         if (S.age === 'bronze') return ['The way to the Iron Age', [['Plant fields', fieldsOf().some((f) => f.prog >= 1)], ['Build a granary', has('granary')], ['Burn charcoal', knows('charcoal')], ['Build a forge', has('forge')], ['Smelt iron', knows('iron')]]];
-        if (S.age === 'iron') return ['Toward the first towns', [['Write things down', knows('writing')], ['Build a longhouse', has('longhouse')], ['Grow to 150 people', live.length >= 150]]];
+        if (S.age === 'iron') return ['The way to the Classical Age', [['Write things down', knows('writing')], ['Build a longhouse', has('longhouse')], ['Cut stone square', knows('masonry')]]];
+        if (S.age === 'classical') return ['The way to the Medieval Age', [['Build a temple', has('temple')], ['Mint coins', knows('coins')], ['Raise stone houses', S.camp.shelters.filter((x) => x.kind === 'stonehouse' && x.prog >= 1).length >= 3], ['Make steel', knows('steel')]]];
+        if (S.age === 'medieval') return ['The way to the Industrial Age', [['Build a windmill', has('mill')], ['Raise a castle keep', has('keep')], ['Print books', knows('printing')], ['Fire bricks', knows('brick')], ['Build a steam engine', knows('steam')]]];
+        if (S.age === 'industrial') return ['The way to the Modern Age', [['Open a factory', has('factory')], ['Build brick terraces', has('rowhouse')], ['Grow to 120 people', live.length >= 120], ['Harness electricity', knows('electricity')]]];
+        if (S.age === 'modern') return ['A modern city', [['Pour concrete', knows('concrete')], ['Build apartment blocks', has('apartment')], ['Open an office tower', has('office')], ['Raise a skyscraper', has('skyscraper')]]];
         return null;
       })(),
     };
@@ -1285,6 +1335,6 @@ export function createLife({ planet, terrain, light, era }) {
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
     tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
-    age: () => S.age, ageName: () => AGE_NAMES[S.age], weather: () => S.weather?.k || "clear", temp: () => S.temp,
+    age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, weather: () => S.weather?.k || "clear", temp: () => S.temp,
   };
 }
