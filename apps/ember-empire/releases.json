@@ -1,0 +1,20 @@
+{
+  "name": "Ember & Empire",
+  "unreleased": {
+    "notes": []
+  },
+  "releases": [
+    {
+      "version": "0.1.0-beta",
+      "date": "2026-12-16",
+      "title": "First bootable build: make a planet and land on it",
+      "notes": [
+        "Admin beta, only on Ludo's Beta channel.",
+        "New games start with an empty sky. Make a planet: pick its type, name your species, set the founders and their instincts, and choose the era it starts in.",
+        "Six planet types: temperate, desert, ice, ocean, volcanic and moon. Each is a small round world you can circle and zoom in on, with day and night and seasons. One real minute is one month.",
+        "The founders land as embers and settle on the ground. They don't think or move yet; that comes in a later build.",
+        "Keyboard, mouse, trackpad and controller. Your games save on their own."
+      ]
+    }
+  ]
+}

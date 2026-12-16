@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ember &amp; Empire</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view"></canvas>
+<div class="vignette"></div>
+
+<!-- Title -->
+<section class="screen" id="s-title" data-screen="title" hidden>
+  <div class="title-card">
+    <h1 class="wordmark">Ember <span>&amp;</span> Empire</h1>
+    <p class="tag">Make a world. Give it a people. Watch them become something.</p>
+    <div class="menu" id="titleMenu">
+      <button class="btn primary" data-go="continue" id="btnContinue" hidden>Continue</button>
+      <button class="btn" data-go="new">New game</button>
+      <button class="btn" data-go="load" id="btnLoad">Load game</button>
+      <button class="btn ghost" data-go="quit" id="btnQuit">Quit</button>
+    </div>
+    <p class="build" id="buildLine"></p>
+  </div>
+</section>
+
+<!-- New game -->
+<section class="screen panel-screen" id="s-new" data-screen="new" hidden>
+  <div class="panel narrow">
+    <h2>New game</h2>
+    <p class="sub">A new game starts with an empty sky. You make your first planet next.</p>
+    <label class="field"><span>Name this game</span><input id="newName" maxlength="32" autocomplete="off" spellcheck="false"></label>
+    <div class="row end">
+      <button class="btn ghost" data-back>Back</button>
+      <button class="btn primary" id="newGo">Start</button>
+    </div>
+  </div>
+</section>
+
+<!-- Load game -->
+<section class="screen panel-screen" id="s-load" data-screen="load" hidden>
+  <div class="panel narrow">
+    <h2>Load game</h2>
+    <div class="list" id="loadList"></div>
+    <div class="row end"><button class="btn ghost" data-back>Back</button></div>
+  </div>
+</section>
+
+<!-- Sky: the game's home -->
+<section class="screen" id="s-sky" data-screen="sky" hidden>
+  <header class="sky-head">
+    <div>
+      <p class="eyebrow">Your sky</p>
+      <h2 id="skyName"></h2>
+    </div>
+    <div class="stats">
+      <div><b id="skyLevel">1</b><span>Level</span></div>
+      <div><b id="skyXp">0</b><span>XP</span><i class="bar"><i id="skyXpBar"></i></i></div>
+      <div><b id="skyInf">0</b><span>Influence</span></div>
+    </div>
+  </header>
+  <div class="slots" id="skySlots"></div>
+  <footer class="sky-foot">
+    <button class="btn ghost" data-back>Main menu</button>
+  </footer>
+</section>
+
+<!-- Planet maker -->
+<section class="screen maker" id="s-maker" data-screen="maker" hidden>
+  <div class="maker-panel">
+    <p class="eyebrow">Planet maker</p>
+    <ol class="steps" id="makerSteps"></ol>
+    <div class="step-body" id="makerBody"></div>
+    <div class="row between maker-nav">
+      <button class="btn ghost" id="makerBack">Back</button>
+      <button class="btn primary" id="makerNext">Next</button>
+    </div>
+  </div>
+  <div class="preview-label" id="previewLabel"></div>
+</section>
+
+<!-- Loading -->
+<section class="screen loading" id="s-loading" data-screen="loading" hidden>
+  <div class="load-card">
+    <p class="eyebrow" id="loadEyebrow">Forming the planet</p>
+    <h2 id="loadName"></h2>
+    <div class="progress"><i id="loadBar"></i></div>
+    <p class="sub" id="loadStep"></p>
+  </div>
+</section>
+
+<!-- Planet view -->
+<section class="screen play" id="s-play" data-screen="play" hidden>
+  <div class="hud-tl">
+    <p class="eyebrow" id="hudEra"></p>
+    <h2 id="hudName"></h2>
+    <p class="hud-sub" id="hudSpecies"></p>
+  </div>
+  <div class="hud-tr">
+    <div class="clock"><b id="hudDate"></b><span id="hudTime"></span></div>
+    <div class="speeds" id="hudSpeeds">
+      <button data-speed="0" title="Pause (Space)">Pause</button>
+      <button data-speed="1" title="1x (1)">1×</button>
+      <button data-speed="2" title="2x (2)">2×</button>
+      <button data-speed="4" title="4x (3)">4×</button>
+    </div>
+  </div>
+  <div class="notice" id="hudNotice"></div>
+  <div class="hint" id="hudHint"></div>
+  <div class="stats-ov" id="hudStats" hidden></div>
+  <button class="menu-btn" id="hudMenu" title="Menu (Esc)">Menu</button>
+
+  <div class="pause" id="pause" hidden>
+    <div class="panel narrow">
+      <h2>Paused</h2>
+      <div class="menu">
+        <button class="btn primary" id="pResume">Resume</button>
+        <button class="btn" id="pHome">Go to the founders' landing</button>
+        <button class="btn" id="pSky">Back to your sky</button>
+        <button class="btn ghost" id="pTitle">Main menu</button>
+      </div>
+      <p class="sub small">Your planet saves on its own.</p>
+    </div>
+  </div>
+</section>
+
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
