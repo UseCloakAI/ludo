@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.25.2",
+      "date": "2026-12-16",
+      "title": "People react to what they see",
+      "notes": [
+        "A fallen star, a lightning strike, a quake, a fire or a body now reaches everyone who could see or hear it, and they think about it first.",
+        "The curious go and look and crowds gather, while the frightened run for camp. Later ages go to study it and call the others over; early ages take it as a sign.",
+        "The person panel says where they are heading and why."
+      ]
+    },
+    {
       "version": "0.25.1",
       "date": "2026-12-16",
       "title": "Minds think more, and decide what they do",

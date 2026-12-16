@@ -138,6 +138,7 @@ const SYS_PEOPLE = [
   'Plain first person, one or two short sentences, in the plain way a person of their age would think it. Vary the wording from person to person.',
   'Let each thought run in order: what they notice, how it makes them feel, and what they will do about it.',
   'Each person decides their own next act: pick exactly one from their list "can", the only things they are able to do right now.',
+  'If they just saw something strange ("justSaw"), it is the first thing on their mind and they react as a person of their age and nature would: go and look, call the others, keep well away, or take it as a sign. If they choose to go, pick the "look:" entry in "can".',
   'If something else is on their mind (a worry, a memory, someone they love or fear), give it as "side", one short line; leave it empty if nothing is.',
   'Each also says in one short line who they are now, from their own life ("life": partner, children, what they are good at, their place in camp). It should change as their life changes; never repeat "selfBefore" if their life has moved on.',
 ].join(' ');
@@ -155,6 +156,7 @@ function personLine(p) {
       role: L.role ? clip(L.role, 20) : undefined, founder: !!L.founder || undefined, elder: !!L.elder || undefined };
   }
   if (p.self && !p.selfStale) x.selfBefore = clip(p.self, 120);
+  if (p.saw) x.justSaw = clip(p.saw, 90);
   if (p.fresh) x.memories = [];
   return x;
 }

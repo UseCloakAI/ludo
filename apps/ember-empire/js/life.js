@@ -465,14 +465,14 @@ export function createLife({ planet, terrain, light, era }) {
 
   // a short name for a task, the same words the minds choose from ("gather:wood", "talk:Ora", "build:pithouse")
   const actKey = (o) => o.k === 'gather' ? 'gather:' + o.res : o.k === 'startbuild' ? 'build:' + o.rid : o.k === 'craft' ? 'craft:' + o.rid
-    : o.k === 'experiment' ? 'try:' + o.rid : (o.k === 'teach' || o.k === 'talk' || o.k === 'heal') ? o.k + ':' + (byId(o.who)?.name || '?') : o.k === 'idle' ? 'rest' : o.k;
+    : o.k === 'experiment' ? 'try:' + o.rid : (o.k === 'teach' || o.k === 'talk' || o.k === 'heal') ? o.k + ':' + (byId(o.who)?.name || '?') : o.k === 'idle' ? 'rest' : o.k === 'look' ? 'look:' + (SIGHT_KEY[(S.sights || []).find((x) => x.id === o.sight)?.k] || 'it') : o.k;
   function choose(c, r, N, list) {
     const st = stageOf(c), here = metresBetween(c.dir, campDir());
     const night = isNightAt(campDir());
     if (list && st === 'child') return [];
     if (!list) {
     // a night is about 90 real seconds; sleep through most of it, then keep to camp unless food runs short
-    if (night && r.phase - (r.slept ?? -999) > 50) {
+    if (night && r.phase - (r.slept ?? -999) > 50 && !freshSight(c)) {
       if (here > 10) return { k: 'home', run: c.mood.fear > 40 };
       r.slept = r.phase; return { k: 'sleep', t: 25 + Math.random() * 15 };
     }
@@ -544,6 +544,12 @@ export function createLife({ planet, terrain, light, era }) {
     // exploring
     const unknownSites = S.sites.filter((s) => !s.known).length;
     if (unknownSites && !night) opts.push([{ k: 'explore', t: 0 }, ((1 - caution) * 0.9 + curious * 0.3) * (pathIs('nomadic') ? 1.3 : 1)]);
+    // going to see something strange: the curious and the young most, the cautious least; late ages go to study it
+    const sight = (S.sights || []).filter((x) => x.k !== 'quake' && today() - x.d < 12 && metresBetween(x.dir, campDir()) < 3500).sort((a, b) => b.d - a.d)[0];
+    if (sight && st !== 'child') {
+      const w = (0.8 + curious * 3 + (lateAge() ? 1.5 : spirit * 1.5) - caution * 1.4 + (st === 'elder' ? -0.4 : 0)) * (sight.visits > 8 ? 0.3 : 1) * (c.saw?.id === sight.id ? 1.6 : 0.6);
+      opts.push([{ k: 'look', sight: sight.id, t: 8 + Math.random() * 8 }, Math.max(0.15, w) * 2.5]);
+    }
     // a quiet moment at the fire (spirituality: watching the sky, the first rituals)
     opts.push([{ k: 'idle', t: 5 + Math.random() * 5, ritual: spirit > 0.6 && Math.random() < spirit - 0.4 }, 0.15 + spirit * 0.2]);
     // what they set their mind on (Thought tier) and what the band agreed (Council tier) tip the habit weights
@@ -594,6 +600,14 @@ export function createLife({ planet, terrain, light, era }) {
         break;
       }
       case 'follow': case 'teach': case 'talk': case 'heal': task.to = null; break;
+      case 'look': {
+        const ev = (S.sights || []).find((x) => x.id === task.sight);
+        if (!ev) { task.k = 'idle'; task.t = 3; return begin(c, r, task); }
+        task.to = offset(ev.dir, (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 14);
+        const far = metresBetween(c.dir, task.to);
+        task.fast = far > 60; task.ride = far > 300 ? (S.age === 'modern' ? 6 : lateAge() ? 3 : 1) : 1;   // later ages ride or drive over
+        break;
+      }
       case 'build': { const s = S.camp.shelters[task.id]; if (!s) { task.k = 'idle'; task.t = 3; return begin(c, r, task); } task.to = offset(camp, Math.cos(s.ang) * s.rad + (Math.random() - 0.5) * 2, Math.sin(s.ang) * s.rad + (Math.random() - 0.5) * 2); break; }
       case 'tend': {
         const f = S.camp.shelters[task.id]; if (!f) { task.k = 'idle'; task.t = 3; return begin(c, r, task); }
@@ -705,6 +719,23 @@ export function createLife({ planet, terrain, light, era }) {
         }
         if (go(t.to, 1.5)) finish();
         return;
+      }
+      case 'look': {
+        const ev = (S.sights || []).find((x) => x.id === t.sight);
+        if (!ev) return finish();
+        if (t.phase === 'go') { r.anim = t.fast ? 'run' : 'walk'; if (stepTo(c, r, t.to, sp_ * (t.fast ? LIFE.run / LIFE.walk : 1) * t.ride, 3)) { t.phase = 'do'; t.t0 = 0; } return; }
+        r.anim = lateAge() ? 'craft' : ev.k === 'meteor' || ev.k === 'bolt' ? 'kneel' : 'idle'; t.t0 += dt;
+        if (t.t0 < t.t) return;
+        if (!t.noted) {
+          t.noted = true; ev.visits++;
+          const late = lateAge(), stone = AGES.indexOf(S.age) <= AGES.indexOf('copper');
+          const m = ev.k === 'meteor' ? (late ? 'Went to study where the star came down, and called the others over' : stone ? 'Went to where the fire fell from the sky and touched the black stone' : 'Went to see the fallen star and brought back a piece of it')
+            : ev.k === 'bolt' ? (late ? 'Went to look at where the lightning hit' : 'Went to see where the lightning struck the ground')
+            : ev.k === 'fire' ? 'Went to watch the trees burn' : ev.k === 'body' ? `Went to see ${ev.noun.replace(/'s body$/, '')} lying still` : `Went to see ${ev.noun}`;
+          remember(c, m, 70); c.mood.joy = Math.min(100, c.mood.joy + 10); c.awe = (c.awe || 0) + (late ? 2 : 6);
+          if (ev.visits === 1) logEvent(today(), ev.k === 'meteor' ? (late ? `${c.name} went to study where the star came down. Others are following.` : `${c.name} went to see where the star fell.`) : `${c.name} went to see ${ev.noun}.`, 'note', c.id);
+        }
+        finish(); return;
       }
       case 'lightfire': case 'craft': case 'experiment': {
         if (t.phase === 'go') { if (go(t.to, 1)) { t.phase = 'do'; t.t0 = 0; } return; }
@@ -903,6 +934,7 @@ export function createLife({ planet, terrain, light, era }) {
     c.alive = false; c.died = today(); c.cause = cause;
     if (c.sick) { const ob = S.outbreaks.find((o) => o.id === c.sick.o); if (ob) ob.dead++; }
     S.bodies.push({ id: c.id, name: c.name, dir: c.dir.slice(), d: today(), face: R_(c).face.slice() });
+    if (metresBetween(c.dir, campDir()) > 40) spectacle('body', c.dir, 250, `${c.name}'s body`);
     S.dead.push({ id: c.id, name: c.name, born: c.born, died: c.died, cause, gen: c.gen, parents: c.parents });
     if (S.dead.length > 200) S.dead.shift();
     S.stats.died++;
@@ -975,6 +1007,7 @@ export function createLife({ planet, terrain, light, era }) {
         const site = pick(forests), lightning = Math.random() < 0.7;
         S.lastFire = today(); S.fires.push({ dir: site.dir.slice(), r: 20, d: today(), site: site.id, where: metresBetween(site.dir, campDir()) < 250 ? 'trees near the camp' : 'far trees' });
         if (lightning) emit('thunder', site.dir);
+        spectacle('fire', site.dir, 1200, 'the burning trees');
         logEvent(today(), `${lightning ? 'Lightning in a dry spell set' : 'A spark in the dry grass set'} the ${metresBetween(site.dir, campDir()) < 250 ? 'trees near the camp' : 'far trees'} on fire.`, 'world');
       }
     }
@@ -1294,6 +1327,7 @@ export function createLife({ planet, terrain, light, era }) {
         for (const a of near(S.animals.filter((x) => x.hp > 0), dir, 7)) { a.hp = 0; a.deadAt = today(); }
         for (const c of near(live, dir, 5)) hurt(c, 70, 'struck by lightning');
         awe(dir, 15, 'Saw lightning strike out of a clear sky', 450, 'the lightning');
+        spectacle('bolt', dir, 600, 'where the lightning struck');
         return { ok: true, text: 'Lightning strikes the ground.' };
       }
       case 'herd': {
@@ -1311,6 +1345,7 @@ export function createLife({ planet, terrain, light, era }) {
         for (const c of near(live, dir, 30)) die(c, 'under fire from the sky');
         for (const c of near(live, dir, 80)) if (c.alive) hurt(c, 25, 'thrown down by fire from the sky');
         awe(dir, 40, 'Saw fire fall from the sky and shake the ground', 4000, 'the fire from the sky');
+        spectacle('meteor', dir, 6000, 'where the star came down');
         const d = metresBetween(dir, camp);
         if (d < 900) { S.camp.stores.ironOre = (S.camp.stores.ironOre || 0) + 20; logEvent(today(), `The ${sp.name} dragged black stone home from where the fire fell. It is heavy, like red stone.`, 'note'); }
         return { ok: true, text: d < 900 ? 'A star falls near the camp.' : 'A star falls far from the camp.' };
@@ -1325,6 +1360,7 @@ export function createLife({ planet, terrain, light, era }) {
         }
         for (const c of near(live, dir, 400)) if (Math.random() < 0.1) hurt(c, 15, 'hurt when the ground shook');
         awe(dir, 30, 'Felt the ground shake under their feet', 1500, 'the shaking ground');
+        spectacle('quake', dir, 1500, 'the shaking ground');
         if (cracked) logEvent(today(), `The ground shook and ${cracked === 1 ? 'one building cracked' : cracked + ' buildings cracked'}. They will need mending.`, 'note');
         return { ok: true, text: cracked ? `The ground shakes. ${cracked} building${cracked > 1 ? 's' : ''} cracked.` : 'The ground shakes.' };
       }
@@ -1355,6 +1391,27 @@ export function createLife({ planet, terrain, light, era }) {
   const pathIs = (id) => (S.path ? S.path.id === id : false);
   function spreadMult(k) { return (knows('quarantine') ? 0.5 : 1) * (knows('boiling') && k !== 'cough' ? 0.4 : 1); }
   const godName = () => { const w = tongue ? tongue.word(Math.random, 1, 2) : pick(Object.values(S.words)) || word(); return w[0].toUpperCase() + w.slice(1, 8); };
+  // ---- things worth seeing: a fallen star, a lightning strike, a quake, a fire, a body. Everyone who could see or hear it
+  // notices, it goes to the front of their thinking, and people go and look, gather, or keep away, as their age and nature have it.
+  const SIGHT_KEY = { meteor: 'star', bolt: 'lightning', fire: 'fire', body: 'body', quake: 'quake' };
+  const lateAge = () => AGES.indexOf(S.age) >= AGES.indexOf('industrial');
+  function spectacle(k, dir, radius, noun) {
+    S.sights = (S.sights || []).filter((x) => today() - x.d < 20);
+    const ev = { id: 's' + (S.nextSight = (S.nextSight || 0) + 1), k, dir: dir.slice(), d: today(), noun, visits: 0 };
+    S.sights.push(ev);
+    for (const c of living()) {
+      const dist = metresBetween(c.dir, dir);
+      if (dist > radius) continue;
+      c.saw = { id: ev.id, k, noun, far: dist > 600 ? 'far off' : dist > 150 ? 'not far away' : 'close by', way: dirWord(dir), d: today(), fresh: true };
+      // the fearful close to it run for camp; anyone else drops what habit had them doing, to take it in
+      const rt = R_(c), tk = rt.task;
+      if (stageOf(c) === 'child' || !tk || ['fight', 'flee', 'greet'].includes(tk.k) || tk.led) continue;
+      if (dist < 150 && c.mood.fear > 50 && c.sl.caution > 55) rt.task = { k: 'home', run: true, phase: 'go', t0: 0, to: spot(c, 4) };
+      else if (tk.k !== 'sleep' || k === 'meteor' || k === 'quake' || dist < 200) { rt.task = null; rt.next = 0; }
+    }
+    return ev;
+  }
+  const freshSight = (c) => c.saw && today() - c.saw.d < 4 && stageOf(c) !== 'child';
   // something they cannot explain: lightning, a falling star, later the player's hand
   function awe(dir, amount, what, radius = 400, noun = 'what they saw') {
     const live = living().filter((c) => !dir || metresBetween(c.dir, dir) < radius || metresBetween(c.dir, campDir()) < 60);
@@ -1396,6 +1453,7 @@ export function createLife({ planet, terrain, light, era }) {
       const a = Math.random() * 6.283, rr = 40 + Math.random() * 260, at = offset(campDir(), Math.cos(a) * rr, Math.sin(a) * rr);
       emit('thunder', at); S.lastBolt = { dir: at, d: today() };
       awe(at, 10, 'Saw lightning strike the ground', 350, 'the lightning');
+      spectacle('bolt', at, 500, 'where the lightning struck');
       if (!S.stats.firstBolt) { S.stats.firstBolt = 1; logEvent(today(), S.faith ? `Lightning struck the ground near camp. People said it was ${S.faith.name}.` : 'Lightning struck the ground near camp. Nobody could say why.', 'note'); }
     }
     if (isNightAt(campDir()) && S.weather.k === 'clear' && Math.random() < 0.25 * ld) {
@@ -1908,7 +1966,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (c.inj > 30) return 'Hurting';
     return 'Calm';
   }
-  const TASK_WORDS = { home: 'Heading back to camp', sleep: 'Sleeping', rest: 'Resting', idle: 'By the fire', follow: 'Following a parent', play: 'Playing', gather: 'Gathering', hunt: 'Hunting', explore: 'Exploring', lightfire: 'Lighting the fire', craft: 'Making', experiment: 'Trying something new', build: 'Building', teach: 'Teaching', talk: 'Talking', heal: 'Tending the sick', fight: 'Fighting off a prowler', flee: 'Running from a prowler', tend: 'Tending a field' };
+  const TASK_WORDS = { home: 'Heading back to camp', sleep: 'Sleeping', rest: 'Resting', idle: 'By the fire', follow: 'Following a parent', play: 'Playing', gather: 'Gathering', hunt: 'Hunting', explore: 'Exploring', lightfire: 'Lighting the fire', look: 'Going to see what happened', craft: 'Making', experiment: 'Trying something new', build: 'Building', teach: 'Teaching', talk: 'Talking', heal: 'Tending the sick', fight: 'Fighting off a prowler', flee: 'Running from a prowler', tend: 'Tending a field' };
   function doing(c) {
     const r = R_(c), t = r.task;
     if (!c.alive) return '';
@@ -1952,6 +2010,9 @@ export function createLife({ planet, terrain, light, era }) {
       case 'fight': return "I'm fighting it off!";
       case 'flee': return "I'm running for camp!";
       case 'greet': return "I'm going out to meet the strangers.";
+      case 'look': { const ev = (S.sights || []).find((x) => x.id === t.sight); const what = ev ? ev.noun : 'what happened';
+        if (t.phase !== 'go') return lateAge() ? `I'm looking closely at ${what}.` : `I'm standing at ${what}.`;
+        return lateAge() ? `I'm heading to ${what} to see it for myself, and telling the others.` : AGES.indexOf(S.age) <= AGES.indexOf('copper') ? `I'm going to ${what}. It must mean something.` : `I'm going to see ${what}.`; }
       default: return doing(c);
     }
   }
@@ -2013,7 +2074,7 @@ export function createLife({ planet, terrain, light, era }) {
     log: () => S.log,
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
-    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, choicesFor: (id) => { const c = byId(id); return c && c.alive ? choose(c, R_(c), needsList(), true) : []; }, mindLed: () => S.mindLed || 0, lifeFacts: (id) => { const c = byId(id); return c ? lifeFacts(c) : null; }, selfOf: (id) => { const c = byId(id); return c ? { said: c.selfSaid?.t || null, stale: !!c.selfStale } : null; }, asleep: (id) => { const c = byId(id), k = c && R_(c).task?.k; return k === 'sleep' || (k === 'home' && isNightAt(campDir())); }, setCouncil, wardenSeen, wardenVary: () => wardenOn('vary'), wardenLog: () => S.wd?.log || [], today, council: () => S.council || null, parties: () => S.parties || [],
+    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, choicesFor: (id) => { const c = byId(id); return c && c.alive ? choose(c, R_(c), needsList(), true) : []; }, mindLed: () => S.mindLed || 0, lifeFacts: (id) => { const c = byId(id); return c ? lifeFacts(c) : null; }, selfOf: (id) => { const c = byId(id); return c ? { said: c.selfSaid?.t || null, stale: !!c.selfStale } : null; }, sawOf: (id) => { const c = byId(id); return c && c.saw && today() - c.saw.d < 10 ? c.saw : null; }, spectacle, asleep: (id) => { const c = byId(id), k = c && R_(c).task?.k; return k === 'sleep' || (k === 'home' && isNightAt(campDir())); }, setCouncil, wardenSeen, wardenVary: () => wardenOn('vary'), wardenLog: () => S.wd?.log || [], today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
     faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null, godAct, whispers: () => S.whispers || 0,
   };
