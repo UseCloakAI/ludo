@@ -201,7 +201,7 @@ export function createLife({ planet, terrain, light, era }) {
       const a = (i / planet.founders.length) * 6.283;
       const c = newCreature({ name: n, born: startDay - (adultAge + 0.5 + Math.random() * 2.5) * 360, sliders: planet.sliders, dir: offset(camp, Math.cos(a) * 3, Math.sin(a) * 3) });
       c.skills.flake = 45 + Math.round(Math.random() * 15);   // founders know how to knock a flake off flint
-      c.mem.push({ d: startDay, t: 'Woke under a strange sky', s: 90 });
+      c.mem.push({ d: startDay, t: 'Woke under a strange sky', s: 90 }); c.founder = true;
       S.creatures.push(c);
     });
     // founders start bonded to each other, and mated if the mode needs it
@@ -463,9 +463,14 @@ export function createLife({ planet, terrain, light, era }) {
   }
   const resForSite = { sand: ['shore', 'rock', 'claybank'], plant: ['grass', 'forest', 'shore', 'claybank'], wood: ['forest'], branch: ['forest'], fiber: ['grass', 'forest', 'shore', 'claybank'], tinder: ['grass'], flint: ['rock'], granite: ['rock', 'ore'], clay: ['shore', 'claybank'], copperOre: ['ore'], tinOre: ['ore'], ironOre: ['rock'] };
 
-  function choose(c, r, N) {
+  // a short name for a task, the same words the minds choose from ("gather:wood", "talk:Ora", "build:pithouse")
+  const actKey = (o) => o.k === 'gather' ? 'gather:' + o.res : o.k === 'startbuild' ? 'build:' + o.rid : o.k === 'craft' ? 'craft:' + o.rid
+    : o.k === 'experiment' ? 'try:' + o.rid : (o.k === 'teach' || o.k === 'talk' || o.k === 'heal') ? o.k + ':' + (byId(o.who)?.name || '?') : o.k === 'idle' ? 'rest' : o.k;
+  function choose(c, r, N, list) {
     const st = stageOf(c), here = metresBetween(c.dir, campDir());
     const night = isNightAt(campDir());
+    if (list && st === 'child') return [];
+    if (!list) {
     // a night is about 90 real seconds; sleep through most of it, then keep to camp unless food runs short
     if (night && r.phase - (r.slept ?? -999) > 50) {
       if (here > 10) return { k: 'home', run: c.mood.fear > 40 };
@@ -477,6 +482,7 @@ export function createLife({ planet, terrain, light, era }) {
       const parent = c.parents.map(byId).find((p) => p && p.alive);
       if (parent && Math.random() < 0.6) return { k: 'follow', who: parent.id, t: 8 + Math.random() * 8 };
       return { k: 'play', t: 6 + Math.random() * 6 };
+    }
     }
     const sc = (v) => Math.max(0, v);
     const caution = c.sl.caution / 100, curious = c.sl.curiosity / 100, social = c.sl.sociability / 100, spirit = c.sl.spirituality / 100;
@@ -523,7 +529,8 @@ export function createLife({ planet, terrain, light, era }) {
     // trying something new
     const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc) && !tooSoon(rc));
     const cures = untried.filter((rc) => rc.cure), sickNow = cures.length ? living().filter((o) => o.sick).length : 0;
-    if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (wardenOn('explore') ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
+    if (list) for (const rc of untried) opts.push([{ k: 'experiment', rid: rc.id }, 1]);
+    else if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (wardenOn('explore') ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
     // teaching and talk
     const learner = living().find((o) => o !== c && metresBetween(o.dir, campDir()) < 30 && Object.keys(c.skills).some((k) => c.skills[k] >= 50 && (o.skills[k] || 0) < c.skills[k] - 25));
     if (learner) opts.push([{ k: 'teach', who: learner.id, t: 10 }, 0.4 + social * 1.4 + (st === 'elder' ? 0.6 : 0)]);
@@ -544,6 +551,15 @@ export function createLife({ planet, terrain, light, era }) {
     const fm = c.mood, F = (x) => 1 + 0.5 * Math.min(100, x || 0) / 100;
     const feel = (k) => (['home', 'rest', 'sleep'].includes(k) ? F(fm.fear) * F(fm.grief * 0.6) * F(fm.shame * 0.5) : ['teach', 'talk', 'play'].includes(k) ? F(fm.joy) : k === 'experiment' ? F(fm.joy * 0.6) * F(fm.pride) : ['build', 'startbuild'].includes(k) ? F(fm.pride * 0.7) * (0.7 + c.sl.ambition / 170) : ['gather', 'tend', 'craft'].includes(k) ? F(fm.shame) : k === 'explore' || k === 'hunt' ? F(fm.pride * 0.6) / F(fm.fear) : 1);
     const tip = (o, w) => w * feel(o.k) * (mind && mind.includes(o.k) ? 1 + c.mind.w : 1) * (focus && focus.includes(o.k) ? 1.25 : 1);
+    const open = opts.filter(([, w]) => w > 0);
+    if (list) return [...new Set(open.map(([o]) => actKey(o)))];
+    // the Thought tier is in charge: a fresh choice from their own mind becomes the next task, if the world still allows it.
+    // Habit decides only when no choice has come, or the camp is close to starving (the sick, the dark and storms are handled above).
+    const plan = c.mind && c.mind.act && !c.mind.used && today() - c.mind.d < 45 && N.foodDays >= 2 ? c.mind.act : null;
+    if (plan) {
+      const hit = open.find(([o]) => actKey(o) === plan) || open.find(([o]) => actKey(o).split(':')[0] === plan.split(':')[0]);
+      if (hit) { c.mind.used = true; S.mindLed = (S.mindLed || 0) + 1; hit[0].led = true; return hit[0]; }
+    }
     return wpick(opts.map(([o, w]) => [o, sc(tip(o, w))])) || { k: 'idle', t: 5 };
   }
 
@@ -1020,6 +1036,20 @@ export function createLife({ planet, terrain, light, era }) {
       w.soft = today() + 5 * 360; w.softYr = yr; wardenNote(`collapse risk (${live.length} left${falling ? ', falling 3 generations' : ''}): more children and fewer prowler attacks for 5 years`);
     }
   }
+  // A view of oneself has to keep up with a life. If the mind keeps saying the same thing about itself while the life it
+  // describes has changed (a mate, children, new skills, a role), the Warden drops the stale line and asks for a fresh one.
+  function setSelf(c, t) {
+    const sig = factsSig(lifeFacts(c)), was = c.selfSaid;
+    const same = was && String(was.t).toLowerCase().replace(/[^a-z ]/g, '') === String(t).toLowerCase().replace(/[^a-z ]/g, '');
+    if (same && was.sig !== sig) {
+      c.selfSaid = null; c.selfStale = true;
+      wardenNote(`${c.name}'s view of themself had stopped changing while their life moved on; asked for a fresh one`);
+      return;
+    }
+    if (same && today() - was.d > 3 * 360) { c.selfSaid = null; c.selfStale = true; wardenNote(`${c.name} had said the same thing about themself for three years; asked for a fresh one`); return; }
+    if (same) return;
+    c.selfSaid = { t, sig, d: today() }; c.selfStale = false;
+  }
   function wardenThought(c, m) {
     const w = WD(), key = `${m.intent || '-'}|${String(m.thought).toLowerCase().split(/\s+/).slice(0, 6).join(' ')}`;
     if (!m.local) { w.th.push(key); if (w.th.length > 200) w.th.shift(); }   // the plain local thoughts are set lines; sameness is about minds feeding on each other
@@ -1088,8 +1118,30 @@ export function createLife({ planet, terrain, light, era }) {
     const purpose = clamp(Math.round(sk * 0.5 + (c.found || 0) * 12 + (c.taught || 0) * 2 + Math.min(30, c.made || 0) + Math.min(20, (c.kills || 0) * 5)), 0, 100);
     return { belonging, purpose };
   }
+  // the plain facts of a life that a view of oneself should keep up with: who they love, whom they raise, what they are good at
+  function lifeFacts(c) {
+    const mate = c.mates.map(byId).find((x) => x && x.alive), kids = living().filter((x) => x.parents.includes(c.id));
+    const best = Object.entries(c.skills || {}).filter(([, v]) => v >= 40).sort((a, b) => b[1] - a[1]).slice(0, 3)
+      .map(([k]) => ((RECIPES.find((r) => r.id === k) || {}).name || k).toLowerCase());
+    return { mate: mate?.name || null, kids: kids.length, young: kids.filter((x) => stageOf(x) === 'child').length, best, role: c.role || null,
+      founder: !!c.founder, elder: stageOf(c) === 'elder' };
+  }
+  const factsSig = (f) => [f.mate, f.kids, Math.min(3, f.best.length), f.role, f.elder].join('|');
   function selfImage(c) {
     const out = [];
+    // what their own mind last said of itself comes first, as long as the Warden let it through
+    if (c.selfSaid?.t) out.push(c.selfSaid.t);
+    const f = lifeFacts(c);
+    if (!c.selfSaid?.t) {   // the plain facts of their life, when their own mind has not yet said who they are
+    if (f.role === 'healer') out.push('People come to me when they are sick.');
+    if (f.founder && f.kids) out.push('I was one of the first here, and my family grew from that.');
+    else if (f.founder) out.push('I was one of the first to walk this land.');
+    if (f.mate) out.push(`I share my life with ${f.mate}.`);
+    if (f.young) out.push(f.young === 1 ? 'I have a little one to raise.' : `I have ${f.young} little ones to raise.`);
+    else if (f.kids) out.push(f.kids === 1 ? 'My child is grown now.' : 'My children are grown now.');
+    if (f.best.length) out.push(`I am good at ${f.best.length > 1 ? f.best.slice(0, -1).join(', ') + ' and ' + f.best[f.best.length - 1] : f.best[0]}.`);
+    if (f.elder) out.push('I have seen a great many seasons.');
+    }
     if ((c.found || 0) >= 2) out.push('I find new ways of doing things.');
     if ((c.taught || 0) >= 6) out.push('Others learn from me.');
     if ((c.kills || 0) >= 2) out.push('I keep the camp safe.');
@@ -1100,7 +1152,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (c.reads && S.age !== 'modern') out.push('I can read what others wrote.');
     if (c.faith) out.push(`${S.faith?.name || 'The gods'} watch${S.faith ? 'es' : ''} over me.`);
     if (!out.length) out.push(stageOf(c) === 'child' ? 'I am small, and there is a lot to learn.' : 'I am still finding my place.');
-    return out.slice(0, 3);
+    return out.slice(0, 4);
   }
   const FEEL_WORD = { fear: 'afraid', anger: 'angry', joy: 'glad', grief: 'grieving', pride: 'proud', shame: 'ashamed' };
   function feelWords(c) { return Object.entries(c.mood).filter(([k, v]) => FEEL_WORD[k] && v > 30).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k]) => FEEL_WORD[k]); }
@@ -1636,7 +1688,15 @@ export function createLife({ planet, terrain, light, era }) {
   function setMind(id, m) {
     const c = byId(id); if (!c || !c.alive || today() < (c.habit || 0)) return;
     wardenThought(c, m);
-    c.mind = { t: m.thought, k: m.intent, w: 0.4 + (m.weight || 0.5) * 1.2, d: today(), until: today() + 15 };
+    c.mind = { t: m.thought, k: m.intent, act: m.act || null, side: m.side || null, w: 0.4 + (m.weight || 0.5) * 1.2, d: today(), until: today() + 15 };
+    // a new choice takes over at once from whatever habit had them doing meanwhile; a task they chose themselves runs to its end,
+    // and so do sleep, fights, flight, sheltering and the walk home with a load
+    const rt = R_(c), tk = rt?.task;
+    if (m.act && tk && !tk.led && !tk.inside && tk.phase !== 'back' && !['sleep', 'fight', 'flee', 'home', 'greet'].includes(tk.k) && !tk.hold && !isNightAt(campDir())) {
+      if (tk.spear) S.camp.items.spear = (S.camp.items.spear || 0) + 1;   // a hunt called off hands its spear back
+      rt.task = null; rt.next = 0; rt.carry = null;
+    }
+    if (m.self) setSelf(c, m.self);
     if (m.remember && !c.mem.some((x) => x.t === m.thought)) { remember(c, m.thought, 38); const e = c.mem.find((x) => x.t === m.thought); if (e) e.th = 1; }
   }
   function setCouncil(cn) {
@@ -1862,10 +1922,43 @@ export function createLife({ planet, terrain, light, era }) {
     if (t.k === 'idle' && t.ritual) s = S.faith && c.faith ? `Praying to ${S.faith.name}` : 'Singing to the sky';
     return s;
   }
+  // what they are doing right now, as they would say it: the action thought, always there, kept to what is really happening
+  const PLACE = { forest: 'the trees', grass: 'the grassland', rock: 'the rocks', shore: 'the water', ore: 'the coloured stones', claybank: 'the clay bank' };
+  function plan(c) {
+    const r = R_(c), t = r.task;
+    if (!c.alive) return '';
+    if (!t) return "I'm working out what to do next.";
+    const who = (id) => byId(id)?.name || 'someone', rc = (id) => (RECIPES.find((x) => x.id === id)?.name || id).toLowerCase();
+    const res = t.res ? RES_NAMES[t.res]?.toLowerCase() || t.res : '', place = t.site != null && S.sites[t.site] ? PLACE[S.sites[t.site].k] || 'the land' : 'the land';
+    const going = t.phase === 'go';
+    switch (t.k) {
+      case 'gather': return t.phase === 'back' ? `I'm carrying ${res} back to camp.` : going ? `I'm heading to ${place} for ${res}.` : `I'm gathering ${res} at ${place}.`;
+      case 'hunt': return t.phase === 'back' ? (t.kill ? "I'm bringing meat home." : "I'm heading home empty-handed.") : `I'm tracking a grazer${t.spear ? ' with my spear' : ''}.`;
+      case 'explore': return `I'm going out past the edge of what we know, to the ${dirWord(t.to) || 'far side'}.`;
+      case 'home': return isNightAt(campDir()) ? "I'm heading back to camp before dark." : "I'm heading back to camp.";
+      case 'sleep': return "I'm asleep.";
+      case 'rest': return t.inside ? "I'm staying under cover until the weather passes." : c.cold > 1 ? "I'm going to the fire to warm up." : (c.sick || c.health < 60) ? "I'm resting until I feel better." : "I'm resting a while.";
+      case 'idle': return t.ritual ? (S.faith && c.faith ? `I'm praying to ${S.faith.name}.` : "I'm singing to the sky.") : "I'm sitting by the fire.";
+      case 'follow': return `I'm staying close to ${who(t.who)}.`;
+      case 'play': return "I'm playing.";
+      case 'lightfire': return "I'm getting the fire going.";
+      case 'craft': return going ? `I'm going to make a ${rc(t.rid)}.` : `I'm making a ${rc(t.rid)}.`;
+      case 'experiment': return `I'm trying something new with what we have.`;
+      case 'build': { const sh = S.camp.shelters[t.id]; const kind = sh ? (RECIPES.find((x) => BUILD[x.id]?.kind === sh.kind)?.name || sh.kind).toLowerCase() : 'shelter'; return going ? `I'm going to work on the ${kind}.` : `I'm building the ${kind}.`; }
+      case 'tend': return "I'm tending the fields.";
+      case 'teach': return `I'm going to teach ${who(t.who)} what I know.`;
+      case 'talk': return `I'm going to talk with ${who(t.who)}.`;
+      case 'heal': return `I'm looking after ${who(t.who)}.`;
+      case 'fight': return "I'm fighting it off!";
+      case 'flee': return "I'm running for camp!";
+      case 'greet': return "I'm going out to meet the strangers.";
+      default: return doing(c);
+    }
+  }
   function card(c) {
     const age = Math.floor(ageOf(c));
     return {
-      id: c.id, name: c.name, age, stage: STAGE[stageOf(c)], gen: c.gen, alive: c.alive, mood: moodWord(c), doing: doing(c),
+      id: c.id, name: c.name, age, stage: STAGE[stageOf(c)], gen: c.gen, alive: c.alive, mood: moodWord(c), doing: doing(c), plan: plan(c), side: c.alive && c.mind?.side && today() - c.mind.d < 20 ? c.mind.side : null,
       mind: c.alive && c.mind && today() - c.mind.d < 40 ? c.mind.t : null,
       health: Math.round(c.health), hunger: c.hunger, inj: Math.round(c.inj), fear: Math.round(c.mood.fear), joy: Math.round(c.mood.joy), grief: Math.round(c.mood.grief),
       parents: c.parents.map((id) => byId(id)?.name || S.dead.find((d) => d.id === id)?.name).filter(Boolean),
@@ -1920,7 +2013,7 @@ export function createLife({ planet, terrain, light, era }) {
     log: () => S.log,
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
-    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, wardenSeen, wardenVary: () => wardenOn('vary'), wardenLog: () => S.wd?.log || [], today, council: () => S.council || null, parties: () => S.parties || [],
+    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, choicesFor: (id) => { const c = byId(id); return c && c.alive ? choose(c, R_(c), needsList(), true) : []; }, mindLed: () => S.mindLed || 0, lifeFacts: (id) => { const c = byId(id); return c ? lifeFacts(c) : null; }, selfOf: (id) => { const c = byId(id); return c ? { said: c.selfSaid?.t || null, stale: !!c.selfStale } : null; }, asleep: (id) => { const c = byId(id), k = c && R_(c).task?.k; return k === 'sleep' || (k === 'home' && isNightAt(campDir())); }, setCouncil, wardenSeen, wardenVary: () => wardenOn('vary'), wardenLog: () => S.wd?.log || [], today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
     faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null, godAct, whispers: () => S.whispers || 0,
   };

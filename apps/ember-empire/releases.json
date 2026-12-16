@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.25.1",
+      "date": "2026-12-16",
+      "title": "Minds think more, and decide what they do",
+      "notes": [
+        "People think far more often now, using the full thinking budget, with up to six people sharing one request.",
+        "Their own minds choose what they do next from what they can actually do. Habit only takes over in emergencies, at night, or while they wait for a thought.",
+        "Each thought runs from what they notice, to how they feel, to what they will do.",
+        "The person panel shows what they are doing right now in their own words, plus a side thought when something else is on their mind.",
+        "How a person sees themself now comes from their own mind and keeps up with their life: a partner, children, skills, a role. The Warden steps in if it stops changing."
+      ]
+    },
+    {
       "version": "0.25.0",
       "date": "2026-12-16",
       "title": "Thinking minds go live, and you can donate a key",

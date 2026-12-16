@@ -575,7 +575,8 @@ function renderInsp() {
     h = `<h3>${esc(k.name)}</h3><p class="who">${k.alive ? `${STAGE_WORD[k.stage] || k.stage}, ${k.age} ${k.age === 1 ? 'year' : 'years'} old` : `Died at ${k.age}`}${k.gen ? ` · generation ${k.gen + 1}` : ' · founder'}</p>`;
     if (k.alive) {
       h += `<div class="now">${esc(k.doing)}<br><span class="sub">${esc(k.mood)}</span></div>`;
-      if (k.mind) h += `<p class="thought">${esc(k.mind)}</p>`;
+      if (k.plan) h += `<p class="thought">${esc(k.plan)}</p>`;
+      if (k.side) h += `<p class="thought side">${esc(k.side)}</p>`;
       h += meter('Health', k.health / 100, k.health < 40) + meter('Fed', 1 - Math.min(1, k.hunger / 10), k.hunger > 5) + meter('Unhurt', 1 - k.inj / 100, k.inj > 30) + meter('Fear', k.fear / 100, k.fear > 45);
       if (k.needs) h += meter('Belongs', k.needs.belonging / 100, k.needs.belonging < 20) + meter('Purpose', k.needs.purpose / 100, k.needs.purpose < 15);
       if (k.self?.length) h += `<h4>Thinks of themself</h4><ul class="mem">${k.self.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
@@ -995,7 +996,7 @@ function draw(alpha) {
       tips(now);
     }
     hud();
-    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls (${minds.stats.cloud} cloud), ${minds.stats.rejected} held back` : ''}${life ? ` · warden ${life.wardenLog().length}` : ''}`; if (life) $('#hudStats').title = life.wardenLog().slice(-6).map((x) => `y${Math.floor(x.d / 360)}: ${x.t}`).join('\n'); }
+    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls (${minds.stats.cloud} cloud), ${minds.stats.chose} chose, ${life ? life.mindLed() : 0} led, ${minds.stats.rejected} held back` : ''}${life ? ` · warden ${life.wardenLog().length}` : ''}`; if (life) $('#hudStats').title = life.wardenLog().slice(-6).map((x) => `y${Math.floor(x.d / 360)}: ${x.t}`).join('\n'); }
     if (now > saveAt) { saveAt = now + 10000; persist(); }
   }
   view.frame(dt);

@@ -41,18 +41,25 @@ const NEVER = /\b(wheel\w*|guns?|robots?|internet|seconds?)\b/i;
 const words = (s) => new Set(s.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((w) => w.length > 2));
 function similar(a, b) { const A = words(a), B = words(b); if (!A.size || !B.size) return 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.min(A.size, B.size); }
 
-export function warden(out, { known, history }) {
+export function warden(out, { known, history, can }) {
   if (!out || typeof out.thought !== 'string') return { ok: false, why: 'empty' };
   let t = out.thought.replace(/\s+/g, ' ').replace(/^["“']|["”']$/g, '').trim();
   if (!t) return { ok: false, why: 'empty' };
-  if (t.length > 160) { const cut = t.slice(0, 160); t = cut.slice(0, Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('!'), cut.lastIndexOf('?')) + 1) || cut; }
+  if (t.length > 220) { const cut = t.slice(0, 220); t = cut.slice(0, Math.max(cut.lastIndexOf('.'), cut.lastIndexOf('!'), cut.lastIndexOf('?')) + 1) || cut; }
   if (OUT_OF_WORLD.test(t)) return { ok: false, why: 'out of world' };
   if (DESPAIR.test(t)) return { ok: false, why: 'despair' };
   if (NEVER.test(t)) return { ok: false, why: 'unknown thing' };
   for (const [re, need] of LATER) if (re.test(t) && !known[need]) return { ok: false, why: 'not yet known' };
   if ((history || []).some((h) => similar(h, t) > 0.7)) return { ok: false, why: 'repeating' };
   const intent = INTENTS[out.intent] ? out.intent : null;
-  return { ok: true, thought: t, intent, weight: Math.max(0, Math.min(1, +out.weight || 0.5)) };
+  // the act they chose must be one of the things they can actually do right now; anything else is dropped, not obeyed
+  // what they say of themselves passes the same checks as a thought; a bad one is simply left out
+  let self = typeof out.self === 'string' ? out.self.replace(/\s+/g, ' ').replace(/^["“']|["”']$/g, '').trim().slice(0, 120) : '';
+  if (self && (OUT_OF_WORLD.test(self) || DESPAIR.test(self) || NEVER.test(self) || LATER.some(([re, need]) => re.test(self) && !known[need]))) self = '';
+  let side = typeof out.side === 'string' ? out.side.replace(/\s+/g, ' ').replace(/^["“']|["”']$/g, '').trim().slice(0, 140) : '';
+  if (side && (OUT_OF_WORLD.test(side) || DESPAIR.test(side) || NEVER.test(side) || LATER.some(([re, need]) => re.test(side) && !known[need]))) side = '';
+  const act = typeof out.act === 'string' && (can || []).includes(out.act.trim()) ? out.act.trim() : null;
+  return { ok: true, thought: t, intent, act, self: self || null, side: side || null, weight: Math.max(0, Math.min(1, +out.weight || 0.5)) };
 }
 
 /* ---------- the local provider: thoughts written from a person's own state ---------- */
@@ -94,9 +101,9 @@ function localCouncil(c, r) {
 
 /* ---------- the minds themselves ---------- */
 export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 }) {
-  let tokens = rpm / 6, backoff = 0, inflight = 0, thinkT = 2, lastSeason = -1;
+  let tokens = rpm / 6, backoff = 0, inflight = 0, thinkT = 1, lastSeason = -1;
   const history = new Map(), strikes = new Map();
-  const stats = { calls: 0, cloud: 0, thoughts: 0, rejected: 0, fallbacks: 0, refreshes: 0, why: {} };
+  const stats = { calls: 0, cloud: 0, thoughts: 0, chose: 0, rejected: 0, fallbacks: 0, refreshes: 0, why: {} };
   let seed = (Date.now() >>> 0) || 1;
   const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -121,7 +128,8 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
       raidedBy: tribeIn(raid), metWith: tribeIn(met), season, weather: life.weather(), fire: tr.fire,
       wants: wants ? { flint: 'flint', clay: 'clay', fiber: 'fiber', wood: 'wood', hide: 'hides' }[wants] : null, untried: untriedOre,
       memories: c.mem.slice(-6).map((x) => x.t), knows: Object.keys(known), stores: stores.filter(([, v]) => v >= 1).map(([k]) => k),
-      fresh: (strikes.get(c.id) || 0) >= 3,
+      life: life.lifeFacts?.(c.id) || undefined, self: life.selfOf?.(c.id)?.said || undefined, selfStale: !!life.selfOf?.(c.id)?.stale,
+      fresh: (strikes.get(c.id) || 0) >= 3, can: life.choicesFor ? life.choicesFor(c.id) : [],
     };
   }
 
@@ -150,7 +158,7 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
     inflight--;
     const known = life.state.known;
     items.forEach((p, i) => {
-      let out = outs[i], v = warden(out, { known, history: history.get(p.id) });
+      let out = outs[i], v = warden(out, { known, history: history.get(p.id), can: p.can });
       life.wardenSeen?.(v.ok, v.why);
       if (!v.ok && v.why === 'repeating' && viaLocal) return;   // the stub just has nothing new to say
       if (!v.ok) {
@@ -160,7 +168,8 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
         if (!v.ok) return;
       } else if (p.fresh) { strikes.set(p.id, 0); stats.refreshes++; }
       const h = history.get(p.id) || []; h.push(v.thought); if (h.length > 5) h.shift(); history.set(p.id, h);
-      life.setMind(p.id, { thought: v.thought, intent: v.intent, weight: v.weight, remember: v.weight > 0.7, local: viaLocal });
+      life.setMind(p.id, { thought: v.thought, intent: v.intent, act: v.act, self: v.self, side: v.side, weight: v.weight, remember: v.weight > 0.7, local: viaLocal });
+      if (v.act) stats.chose++;
       stats.thoughts++;
     });
   }
@@ -184,13 +193,14 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
     if (backoff > 0) backoff -= dtReal;
     const season = Math.floor(planet.months / 3);
     if (season !== lastSeason && tokens >= 1 && inflight < 3) { lastSeason = season; tokens -= 1; holdCouncil(); }
-    thinkT -= dtReal * speed;
-    if (thinkT > 0 || tokens < 1 || inflight >= 3) return;
-    thinkT = 3;
+    // a batch about every second of real time, so the whole budget gets used at any game speed
+    thinkT -= dtReal;
+    if (thinkT > 0 || tokens < 1 || inflight >= 6) return;
+    thinkT = 60 / rpm;
     // who thinks next: those with the most on their mind, and those who haven't thought in a while
     const now = life.today();
-    const due = life.living().filter((c) => life.stageOf(c) !== 'child' && (!c.mind || now - c.mind.d > 20))
-      .map((c) => [c, (c.mind ? now - c.mind.d : 99) / 20 + c.mood.grief / 40 + c.mood.fear / 50 + c.mood.anger / 50 + (c.hunger > 1 ? 1 : 0)])
+    const due = life.living().filter((c) => life.stageOf(c) !== 'child' && !life.asleep?.(c.id) && (!c.mind || c.mind.used || now - c.mind.d > 30))
+      .map((c) => [c, (!c.mind ? 99 : c.mind.used ? 30 : now - c.mind.d) / 10 + c.mood.grief / 40 + c.mood.fear / 50 + c.mood.anger / 50 + (c.hunger > 1 ? 1 : 0)])
       .sort((a, b) => b[1] - a[1]).slice(0, batch).map(([c]) => c);
     if (!due.length) return;
     tokens -= 1; thinkBatch(due);
