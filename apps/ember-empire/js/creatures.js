@@ -190,6 +190,32 @@ function buildBody(look) {
   return P;
 }
 
+// One static mesh of a body standing at rest, for the middle distance, drawn as instances.
+function bakeBody(look) {
+  const P = buildBody({ ...look, scale: 1 });
+  if (P.wrap) P.wrap.visible = look.wrap;
+  P.arms.forEach((a) => { if (a.userData.lower) a.userData.lower.rotation.x = -0.2; });
+  if (P.biped) P.hip.rotation.x = 0.1;
+  P.root.updateMatrixWorld(true);
+  const pos = [], nor = [], col = [], p = V(), n = V(), nm = new THREE.Matrix3();
+  P.root.traverse((o) => {
+    if (!o.isMesh || !o.visible || o.geometry.attributes.color === undefined) return;
+    let vis = true; for (let q = o; q; q = q.parent) if (!q.visible) vis = false; if (!vis) return;
+    const g = o.geometry, Pa = g.attributes.position, Na = g.attributes.normal, Ca = g.attributes.color;
+    nm.getNormalMatrix(o.matrixWorld);
+    for (let i = 0; i < Pa.count; i++) {
+      p.fromBufferAttribute(Pa, i).applyMatrix4(o.matrixWorld); n.fromBufferAttribute(Na, i).applyMatrix3(nm).normalize();
+      pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(Ca.getX(i), Ca.getY(i), Ca.getZ(i));
+    }
+  });
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  out.computeBoundingSphere();
+  return out;
+}
+
 /* ---------- static world dressing ---------- */
 function treeKit(type) {
   const trunkG = new THREE.CylinderGeometry(0.12, 0.2, 1, 5); trunkG.translate(0, 0.5, 0);
@@ -363,6 +389,15 @@ export function createWorldLayer(view, terrain, life, species) {
   dotGeo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAXDOTS * 3), 3));
   const dots = new THREE.Points(dotGeo, new THREE.PointsMaterial({ size: 5, sizeAttenuation: false, vertexColors: true, depthWrite: false }));
   dots.frustumCulled = false; group.add(dots);
+  // middle distance: everyone between the full bodies and the dots, as instanced statues (one draw per kind)
+  const MAXMID = 300;
+  const midKinds = { c: look, cw: { ...look, wrap: true }, grazer: animalLooks.grazer, wolf: animalLooks.wolf };
+  const midIM = {};
+  for (const [k, lk] of Object.entries(midKinds)) {
+    const im = new THREE.InstancedMesh(bakeBody(lk), mat, MAXMID); im.count = 0; im.frustumCulled = false;
+    im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(im); midIM[k] = im;
+  }
+  const _ms = V(), _mq = new THREE.Quaternion(), _mq2 = new THREE.Quaternion(), _mp = V(), _mm4 = new THREE.Matrix4(), _zAxis = V().set(0, 0, 1);
   const skinCol = new THREE.Color(look.skin).lerp(new THREE.Color('#ffffff'), 0.2), wildCol = { grazer: new THREE.Color('#b08a5a'), wolf: new THREE.Color('#8c8780') };
 
   // selection ring and the dead
@@ -474,6 +509,7 @@ export function createWorldLayer(view, terrain, life, species) {
     if (lie && !quad) P.body.position.y = 0.15;
   }
 
+  const FULL_MAX = 40, FULL_DIST = 70;
   function update(alpha, dt, eye, camAlt) {
     time += dt;
     const close = camAlt < 420;
@@ -489,8 +525,18 @@ export function createWorldLayer(view, terrain, life, species) {
     const all = [];
     for (const c of S.creatures) all.push(consider(c, 'c'));
     for (const a of S.animals) all.push(consider(a, a.k));
-    if (close) { for (const e of all) if (e.dist < 320) near.push(e); near.sort((a, b) => a.dist - b.dist); near.length = Math.min(near.length, 60); }
+    // eye distance decides the tier: full jointed bodies up close, instanced statues in the middle, dots beyond
+    const mid = [];
+    if (close) {
+      for (const e of all) { e.eye = Math.hypot(e.dist, camAlt); if (e.dist < 420) near.push(e); }
+      near.sort((a, b) => a.eye - b.eye);
+      const fullN = Math.min(near.length, FULL_MAX);
+      for (let i = fullN; i < near.length && mid.length < MAXMID; i++) if (near[i].eye < 480) mid.push(near[i]);
+      near.length = fullN;
+      while (near.length && near[near.length - 1].eye > FULL_DIST) mid.unshift(near.pop());
+    }
     const keep = new Set(near.map((e) => e.o.id));
+    const drawnMid = new Set(mid.map((e) => e.o.id));
     for (const id of [...bodies.keys()]) if (!keep.has(id)) dropBody(id);
     const clothed = (S.camp.items.clothing || 0) / Math.max(1, S.creatures.filter((c) => c.alive).length);
     for (const e of near) {
@@ -514,11 +560,30 @@ export function createWorldLayer(view, terrain, life, species) {
         if (b.P.carry.visible) b.P.carry.material.color.set(CARRY[r.carry.k] || '#888');
       }
     }
+    for (const k in midIM) midIM[k].count = 0;
+    for (const e of mid) {
+      const { o, kind } = e, r = e.r;
+      const isC = kind === 'c', dead = isC ? !o.alive : o.hp <= 0;
+      const k = isC ? (clothed > hash(o.id + 'w') ? 'cw' : 'c') : kind;
+      const im = midIM[k]; if (!im) continue;
+      const g = terrain.groundAt(e.d[0], e.d[1], e.d[2]);
+      orient(_mq, e.d, r ? r.face : null);
+      const anim = r ? r.anim : 'idle';
+      const lying = dead || anim === 'sleep';
+      if (lying) _mq.multiply(_mq2.setFromAxisAngle(_zAxis, Math.PI / 2));
+      const sc = (isC ? look.scale * (life.stageOf(o) === 'child' ? 0.62 : 1) : midKinds[k].scale || 1);
+      const bob = !lying && (anim === 'walk' || anim === 'run') ? Math.abs(Math.sin(time * 6 + hash(o.id) * 9)) * 0.05 : 0;
+      const low = !lying && (anim === 'sit' || anim === 'rest' || anim === 'listen') ? -0.5 * sc : 0;
+      _mp.set(e.d[0], e.d[1], e.d[2]).multiplyScalar(g + bob + low + (lying ? 0.16 : 0));
+      _ms.setScalar(sc);
+      im.setMatrixAt(im.count++, _mm4.compose(_mp, _mq, _ms));
+    }
+    for (const k in midIM) midIM[k].instanceMatrix.needsUpdate = true;
     // dots for everyone not drawn as a body (and for everyone when high up)
     const pa = dotGeo.attributes.position.array, ca = dotGeo.attributes.color.array; let n = 0;
     for (const e of all) {
       if (n >= MAXDOTS) break;
-      if (keep.has(e.o.id) && camAlt < 140) continue;
+      if ((keep.has(e.o.id) || drawnMid.has(e.o.id)) && camAlt < 140) continue;
       if (e.kind === 'c' ? !e.o.alive : e.o.hp <= 0) continue;
       const g = terrain.groundAt(e.d[0], e.d[1], e.d[2]) + Math.max(1.5, camAlt * 0.004);
       pa[n * 3] = e.d[0] * g; pa[n * 3 + 1] = e.d[1] * g; pa[n * 3 + 2] = e.d[2] * g;
