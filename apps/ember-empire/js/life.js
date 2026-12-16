@@ -1512,7 +1512,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (!near) return;
     // a 140° cone ahead; behind it only what is close, or what the wind carries
     const smell = near.k === 'wolf' && downwind(c.dir, near.dir) && nd < 30;
-    const seen = nd < range * inCone(c, near.dir) || smell, heard = A_(near).howled && nd < LIFE.hearLoud;
+    const seen = nd < range * inCone(c, near.dir) || smell, heard = A_(near).howled && nd < LIFE.hearLoud * (1 - (S.traits.hearing || 0) / 50);
     if (!seen && !heard) return;
     const person = near.k === 'stranger';
     c.mood.fear = Math.min(100, c.mood.fear + (seen ? (person ? 12 : 25) : 8));

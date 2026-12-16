@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.22.1-beta",
+      "date": "2026-12-16",
+      "title": "Hearing, and a look at your species",
+      "notes": [
+        "Species can now be born keen-eared or hard of hearing; it changes how far off they notice howls and calls.",
+        "The planet maker's review step now shows what the Shaper made of your species before you land."
+      ]
+    },
+    {
       "version": "0.22.0-beta",
       "date": "2026-12-16",
       "title": "Cities that show their way of life",

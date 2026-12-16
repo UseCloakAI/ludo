@@ -17,6 +17,7 @@ import { createMinds } from './minds.js';
 import { cloudLore } from './lore.js';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
+import { shapeSpecies, describeTraits } from './species.js';
 import { createGodFx, groundUnder } from './godfx.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -291,6 +292,7 @@ function renderStep() {
       <dl class="summary">
         <dt>Planet</dt><dd>${T.name}, seed ${esc(mk.seed)}</dd>
         <dt>Species</dt><dd>${esc(sp.name)}: ${esc(BODY_PLANS.find((b) => b.id === sp.body).name.toLowerCase())}, ${sp.size}, ${esc(sp.pattern.toLowerCase())}, ${sp.memory} memory</dd>
+        <dt>Body</dt><dd>${esc(describeTraits(shapeSpecies(sp, mk.sliders, mk.type, Number(String(mk.seed).replace(/\D/g, '').slice(0, 9)) || 1)).replace(/^./, (x) => x.toUpperCase()))}</dd>
         <dt>Founders</dt><dd>${mk.founders.slice(0, rp.parents).map(esc).join(', ')} (${rp.name.toLowerCase()})</dd>
         <dt>Instincts</dt><dd>${SLIDERS.map((s) => `${s.name} ${mk.sliders[s.id]}`).join(' · ')}</dd>
         <dt>Era</dt><dd>${era.name}</dd>

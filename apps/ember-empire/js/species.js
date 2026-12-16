@@ -7,10 +7,11 @@ const RANGES = {
   lifespan: [20, 60, 35], adultAt: [0.15, 0.30, 0.28], birth: [0.5, 1.5, 1], speed: [0.7, 1.3, 1], strength: [0.7, 1.3, 1],
   stamina: [0.7, 1.3, 1], food: [0.7, 1.4, 1], sight: [0.8, 1.2, 1], night: [0.2, 0.6, 0.3], comfort: [-10, 10, 0],
   disease: [0.7, 1.3, 1], healing: [0.7, 1.3, 1], learning: [0.85, 1.15, 1],
+  hearing: [-15, 15, 0],   // how much quieter (minus) or louder (plus) a sound must be before they hear it
 };
 // points for a step above average (food need and adult age count the other way: needing more food is a cost)
 const COST = { lifespan: (v) => (v - 35) / 5, birth: (v) => (v - 1) * 10, speed: (v) => (v - 1) * 10, strength: (v) => (v - 1) * 10, stamina: (v) => (v - 1) * 8,
-  food: (v) => -(v - 1) * 10, sight: (v) => (v - 1) * 10, night: (v) => (v - 0.3) * 10, disease: (v) => (v - 1) * 8, healing: (v) => (v - 1) * 8, learning: (v) => (v - 1) * 20 };
+  food: (v) => -(v - 1) * 10, sight: (v) => (v - 1) * 10, night: (v) => (v - 0.3) * 10, disease: (v) => (v - 1) * 8, healing: (v) => (v - 1) * 8, learning: (v) => (v - 1) * 20, hearing: (v) => -v / 3 };
 
 export function shapeSpecies(species, sliders, planetType, seed) {
   const r = rng(seed ^ 0x5eed5eed);
@@ -57,6 +58,7 @@ export function describeTraits(t) {
   if (t.food >= 1.15) w.push('hungry'); else if (t.food <= 0.85) w.push('eats little');
   if (t.disease >= 1.12) w.push('hardy against sickness'); else if (t.disease <= 0.88) w.push('catches sickness easily');
   if (t.learning >= 1.08) w.push('quick to learn');
+  if ((t.hearing || 0) <= -6) w.push('keen-eared'); else if ((t.hearing || 0) >= 6) w.push('hard of hearing');
   if (t.comfort >= 5) w.push('likes heat'); else if (t.comfort <= -5) w.push('likes the cold');
   return w.join(', ');
 }
