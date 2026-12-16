@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.24.0-beta",
+      "date": "2026-12-16",
+      "title": "Ambushes and nerve",
+      "notes": [
+        "Raiders who were beaten off may learn to come quietly, and are noticed much later on their way in.",
+        "A people that already keeps watch and still loses food can learn to lie in wait by the stores and strike first and harder.",
+        "Defenders lose heart when raiders cut down their own, and when they see others running."
+      ]
+    },
+    {
       "version": "0.23.1-beta",
       "date": "2026-12-16",
       "title": "Walls for warlike towns",
