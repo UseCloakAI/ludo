@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.6.0-beta",
+      "date": "2026-12-16",
+      "title": "Thinking minds",
+      "notes": [
+        "New Thinking minds setting (Beta, off by default). With it on, people now and then stop to think about their day, and what they settle on nudges what they do next.",
+        "Click a person to see what's on their mind.",
+        "Once a season the elders settle what the band puts its effort into and how it feels about each neighbour. The People panel shows the current focus.",
+        "Every thought is checked before it counts: no modern words, nothing the band doesn't know yet, no giving up, no saying the same thing over and over.",
+        "Runs fully on this device for now. Cloud thinking is wired but stays off until the server side is ready."
+      ]
+    },
+    {
       "version": "0.5.0-beta",
       "date": "2026-12-16",
       "title": "Neighbours",
