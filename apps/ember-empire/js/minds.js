@@ -128,6 +128,7 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
       raidedBy: tribeIn(raid), metWith: tribeIn(met), season, weather: life.weather(), fire: tr.fire,
       wants: wants ? { flint: 'flint', clay: 'clay', fiber: 'fiber', wood: 'wood', hide: 'hides' }[wants] : null, untried: untriedOre,
       memories: c.mem.slice(-6).map((x) => x.t), knows: Object.keys(known), stores: stores.filter(([, v]) => v >= 1).map(([k]) => k),
+      saw: (() => { const w = life.sawOf?.(c.id); return w ? `${w.noun}, ${w.far}, to the ${w.way}` : undefined; })(),
       life: life.lifeFacts?.(c.id) || undefined, self: life.selfOf?.(c.id)?.said || undefined, selfStale: !!life.selfOf?.(c.id)?.stale,
       fresh: (strikes.get(c.id) || 0) >= 3, can: life.choicesFor ? life.choicesFor(c.id) : [],
     };
@@ -152,6 +153,7 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
   async function thinkBatch(people) {
     inflight++; stats.calls++;
     const items = people.map(context);
+    for (const c of people) if (c.saw) c.saw.fresh = false;   // they have now had their first thought about it
     let outs, viaLocal = provider() === local;
     try { outs = await provider().think(items); }
     catch { stats.fallbacks++; viaLocal = true; if (backoff <= 0) backoff = 10; outs = await local.think(items); }
@@ -199,8 +201,8 @@ export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 })
     thinkT = 60 / rpm;
     // who thinks next: those with the most on their mind, and those who haven't thought in a while
     const now = life.today();
-    const due = life.living().filter((c) => life.stageOf(c) !== 'child' && !life.asleep?.(c.id) && (!c.mind || c.mind.used || now - c.mind.d > 30))
-      .map((c) => [c, (!c.mind ? 99 : c.mind.used ? 30 : now - c.mind.d) / 10 + c.mood.grief / 40 + c.mood.fear / 50 + c.mood.anger / 50 + (c.hunger > 1 ? 1 : 0)])
+    const due = life.living().filter((c) => life.stageOf(c) !== 'child' && !life.asleep?.(c.id) && (c.saw?.fresh || !c.mind || c.mind.used || now - c.mind.d > 30))
+      .map((c) => [c, (c.saw?.fresh ? 50 : 0) + (!c.mind ? 99 : c.mind.used ? 30 : now - c.mind.d) / 10 + c.mood.grief / 40 + c.mood.fear / 50 + c.mood.anger / 50 + (c.hunger > 1 ? 1 : 0)])
       .sort((a, b) => b[1] - a[1]).slice(0, batch).map(([c]) => c);
     if (!due.length) return;
     tokens -= 1; thinkBatch(due);
