@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.23.1-beta",
+      "date": "2026-12-16",
+      "title": "Walls for warlike towns",
+      "notes": [
+        "A people that takes the warlike way of life rings its town with a wall and towers once it grows past a village, timber in the early ages and stone later, with a gap left for the gate."
+      ]
+    },
+    {
       "version": "0.23.0-beta",
       "date": "2026-12-16",
       "title": "A quiet watch over each people",
