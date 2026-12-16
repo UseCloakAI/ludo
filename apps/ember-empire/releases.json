@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.24.1-beta",
+      "date": "2026-12-16",
+      "title": "The shield wall",
+      "notes": [
+        "From the Bronze Age on, a people that already charges together and still loses someone to raiders can learn to stand shoulder to shoulder. Defenders with two others beside them take lighter wounds."
+      ]
+    },
+    {
       "version": "0.24.0-beta",
       "date": "2026-12-16",
       "title": "Ambushes and nerve",
