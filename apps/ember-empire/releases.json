@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.8.0-beta",
+      "date": "2026-12-16",
+      "title": "Faces in the crowd",
+      "notes": [
+        "No two people look alike now: skin tone, hair colour and style, beards, build and height all vary from person to person, and elders go grey.",
+        "Faces have eye whites, cheekbones and a mouth, so you can read them up close on any skin tone. Hands are smaller.",
+        "People in the middle distance vary in skin tone too.",
+        "Children skip and run about when they play instead of standing with both arms up.",
+        "Smoother with big crowds: bodies share their parts instead of rebuilding them, a crowd walking into view loads in over a few frames, and if frames start running long the game shows fewer full bodies up close until it's smooth again."
+      ]
+    },
+    {
       "version": "0.7.0-beta",
       "date": "2026-12-16",
       "title": "Your sky",
