@@ -8,6 +8,7 @@
 import * as THREE from '../vendor/three/three.module.min.js';
 import { surfaceFrameAt } from './planet.js';
 import { PLANET } from './data.js';
+import { LATER_KINDS, buildLater, animateLater, lightWindows } from './buildings.js';
 
 const R = PLANET.radius;
 const V = () => new THREE.Vector3();
@@ -336,7 +337,8 @@ export function createWorldLayer(view, terrain, life, species) {
   const shelterObjs = [];
   function buildShelter(s) {
     const g = new THREE.Group(), parts = {};
-    if (s.kind === 'leanto') {
+    if (LATER_KINDS.has(s.kind)) buildLater(s.kind, g, parts, { M, merge, mat, cached });
+    else if (s.kind === 'leanto') {
       g.add(new THREE.Mesh(merge([
         { geo: cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), color: '#5a4330', m: M(-1.1, 0.8, 0.6, 0, 0, 0, 1, 1.6, 1) },
         { geo: cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), color: '#5a4330', m: M(1.1, 0.8, 0.6, 0, 0, 0, 1, 1.6, 1) },
@@ -776,6 +778,7 @@ export function createWorldLayer(view, terrain, life, species) {
     const night = view.lightAt(life.campDir()) < 0.05;
     fire.userData.light.intensity = lit ? (night ? 26 : 6) * (0.9 + Math.sin(time * 17) * 0.1) : 0;
     underRoof = false;
+    lightWindows(night, S.age === 'modern' || S.age === 'industrial');
     while (shelterObjs.length < S.camp.shelters.length) shelterObjs.push(buildShelter(S.camp.shelters[shelterObjs.length]));
     for (const [i, s] of S.camp.shelters.entries()) {
       const g = shelterObjs[i]; if (!g) continue;
@@ -796,6 +799,7 @@ export function createWorldLayer(view, terrain, life, species) {
         parts.crop.scale.set(1, Math.max(0.05, hgt), 1);
         parts.crop.material.color.set(['#8aa04a', '#5f7f34', '#b8963c', '#7a6a48'][se]);
       }
+      if (parts.sails || parts.smoke) animateLater(parts, dt * (parts.smoke && pr < 1 ? 0 : 1), time);
       if (parts.glow) parts.glow.intensity = S.camp.items.iron || S.camp.items.bronze ? (night ? 6 : 2) * (0.8 + Math.sin(time * 9 + i) * 0.2) : 0;
     }
     storeT -= dt; if (storeT <= 0) { storeT = 1; refreshStores(S.camp.stores, S.camp.items); }

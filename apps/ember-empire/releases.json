@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.9.0-beta",
+      "date": "2026-12-16",
+      "title": "From temples to towers",
+      "notes": [
+        "Four new ages after Iron: Classical, Medieval, Industrial and Modern. Each one opens with its own discovery: masonry, steel, steam and electricity.",
+        "New things to work out along the way: stone houses, temples, coins, steel, windmills, timber houses, castle keeps, printing, fired brick, brick terraces, factories, concrete, apartment blocks, office towers and skyscrapers.",
+        "Every new building has a proper model, and you can walk inside the houses, temples, keeps, terraces, factories and tower lobbies.",
+        "Windmill sails turn, factory chimneys smoke, and town and city windows light up after dark.",
+        "Places grow from camp to village, town and city, and the top bar shows which one you're looking at.",
+        "Starting a planet in any of the seven ages now drops you into a settlement that fits it, from a stone-age camp to a modern city with a skyline.",
+        "Sand is a new material, found on shores and in rocky ground. Quarries yield more as the ages go on."
+      ]
+    },
+    {
       "version": "0.8.0-beta",
       "date": "2026-12-16",
       "title": "Faces in the crowd",
