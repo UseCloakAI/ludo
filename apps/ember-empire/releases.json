@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.21.0-beta",
+      "date": "2026-12-16",
+      "title": "Six ways of life",
+      "notes": [
+        "Each hidden way of life now has its own strengths and weaknesses. Standard civic peoples get more from every trade but quarrel more. Theocratic peoples rarely quarrel. Collective peoples share more and lie less, but losing an elder shakes everyone. Militarist peoples fight harder but eat more. Nomads' homes don't burn in wildfires. Ecological peoples see half as many wildfires."
+      ]
+    },
+    {
       "version": "0.20.2-beta",
       "date": "2026-12-16",
       "title": "Easier to use",
