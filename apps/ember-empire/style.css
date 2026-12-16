@@ -263,3 +263,18 @@ input[type=range] { width: 100%; accent-color: var(--ember); height: 22px; }
 
 .insp .thought { margin: 10px 0 0; padding-left: 10px; border-left: 2px solid var(--rule2); color: var(--paper); font-size: 13.5px; line-height: 1.4; }
 .tag-beta { font-style: normal; font-size: 10.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--mute); border: 1px solid var(--rule); border-radius: 3px; padding: 0 4px; margin-left: 6px; vertical-align: 1px; }
+
+/* powers: the player's hand */
+.powers-btn { left: 186px; }
+.side.powers { left: 28px; bottom: 64px; width: min(340px, 86vw); max-height: calc(100vh - 160px); }
+.play.powers-open .feed { display: none; }
+.plist { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 4px; }
+.plist button { appearance: none; width: 100%; display: grid; grid-template-columns: 1fr auto; gap: 1px 10px; text-align: left; background: rgba(233,225,211,.03); border: 1px solid var(--rule); color: var(--paper); padding: 8px 10px; cursor: pointer; font: inherit; }
+.plist button:hover, .plist button:focus-visible { border-color: var(--paper); }
+.plist button b { font-weight: 600; font-size: 14px; }
+.plist button span { font: 12.5px var(--mono); color: var(--ember); align-self: center; }
+.plist button em { grid-column: 1 / -1; font-style: normal; font-size: 12.5px; color: var(--dim); }
+.plist button.off { opacity: .45; }
+.plist button.off span { color: var(--mute); }
+#view.aiming { cursor: crosshair; }
+.skyflash { position: fixed; inset: 0; pointer-events: none; }

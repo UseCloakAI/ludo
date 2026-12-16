@@ -790,6 +790,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (rid === 'iron' && !S.stats.firstIron) { S.stats.firstIron = 1; logEvent(today(), `${c.name} hammered a bloom of iron out of the forge.`, 'discovery', c.id); }
     if (rid === 'copper' && !S.stats.firstCopper) { S.stats.firstCopper = 1; logEvent(today(), `${c.name} pulled shining metal out of the kiln's heat. The first copper.`, 'discovery', c.id); }
   }
+  const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone', coins: 'how to stamp metal into coins that stand for goods', remedy: 'which leaves, soaked in hot water, ease a fever or a wound', boiling: 'that water boiled before drinking makes fewer people sick', quarantine: 'that keeping the sick apart stops a sickness spreading' };
   function doExperiment(c, rid) {
     const rc = RECIPES.find((x) => x.id === rid);
     if (knows(rid) || !haveNeeds(rc)) return;
@@ -810,7 +811,6 @@ export function createLife({ planet, terrain, light, era }) {
     if ((rc.arch || rc.item || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
     coin(rid); c.words++;
     c.mood.joy += 40;
-    const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone', coins: 'how to stamp metal into coins that stand for goods', remedy: 'which leaves, soaked in hot water, ease a fever or a wound', boiling: 'that water boiled before drinking makes fewer people sick', quarantine: 'that keeping the sick apart stops a sickness spreading' };
     const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
     remember(c, `Found out ${idea}`, 90);
     logEvent(today(), `${c.name} worked out ${idea}.`, 'discovery', c.id);
@@ -876,7 +876,7 @@ export function createLife({ planet, terrain, light, era }) {
     for (const f of fieldsOf()) {
       if (f.prog < 1) continue;
       const wet = S.weather.k === 'rain' ? 1.25 : S.weather.k === 'storm' ? 1.1 : S.weather.k === 'clear' && typeId === 'desert' ? 0.7 : 1;
-      const grow = 6 * seasonYield() * (0.3 + 0.7 * f.tend) * wet * ld * (pathIs('standard') ? 1.1 : 1);
+      const grow = 6 * seasonYield() * (0.3 + 0.7 * f.tend) * wet * ld * (pathIs('standard') ? 1.1 : 1) * (today() < (S.drought || 0) ? 0.35 : 1);
       st.plant += grow; S.stats.harvest = (S.stats.harvest || 0) + grow;
       f.tend = Math.max(0, f.tend - 0.07 * ld);
     }
@@ -969,6 +969,85 @@ export function createLife({ planet, terrain, light, era }) {
   }
   const once = new Set();
   function logOnce(key, text) { if (once.has(key)) return; once.add(key); logEvent(today(), text, 'note'); setTimeout(() => once.delete(key), 60000); }
+
+
+  /* ---------- the player's hand: what a god can do to the world ---------- */
+  function godAct(k, dir, whoId) {
+    const camp = campDir(), live = living();
+    const near = (list, d, m) => list.filter((x) => metresBetween(x.dir, d) < m);
+    switch (k) {
+      case 'rain': {
+        S.weather = { k: 'rain', d: 2 }; S.drought = 0;
+        for (const f of fieldsOf()) f.tend = Math.min(1, f.tend + 0.3);
+        awe(camp, 5, 'Felt rain come down when the fields were dry', 800, 'the rain');
+        return { ok: true, text: 'Rain is falling over the fields.' };
+      }
+      case 'drought': {
+        S.weather = { k: 'clear', d: 4 }; S.drought = today() + 120;
+        awe(camp, 6, 'Watched the sky stay hard and dry for weeks', 800, 'the dry spell');
+        return { ok: true, text: 'The rain stays away. Fields will grow slowly for a few months.' };
+      }
+      case 'bolt': {
+        emit('thunder', dir); S.lastBolt = { dir: dir.slice(), d: today() };
+        for (const a of near(S.animals.filter((x) => x.hp > 0), dir, 7)) { a.hp = 0; a.deadAt = today(); }
+        for (const c of near(live, dir, 5)) hurt(c, 70, 'struck by lightning');
+        awe(dir, 15, 'Saw lightning strike out of a clear sky', 450, 'the lightning');
+        return { ok: true, text: 'Lightning strikes the ground.' };
+      }
+      case 'herd': {
+        let best = -1, bd = 1e9;
+        S.herds.forEach((h, i) => { if (h.k !== 'grazer') return; const d = metresBetween(h.center, dir); if (d < bd) { bd = d; best = i; } });
+        if (best < 0) return { ok: false, text: 'There are no grazing herds on this planet.' };
+        const h = S.herds[best]; h.cap += 3;
+        for (let i = 0; i < 4; i++) S.animals.push({ id: 'a' + S.nextAnimal++, k: 'grazer', herd: best, dir: offset(dir, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), hp: 100 });
+        awe(dir, 6, 'Saw a herd appear where there was none', 350, 'the gift of the herd');
+        return { ok: true, text: 'New animals join the herd.' };
+      }
+      case 'meteor': {
+        emit('meteor', dir);
+        for (const a of near(S.animals.filter((x) => x.hp > 0), dir, 45)) { a.hp = 0; a.deadAt = today(); }
+        for (const c of near(live, dir, 30)) die(c, 'under fire from the sky');
+        for (const c of near(live, dir, 80)) if (c.alive) hurt(c, 25, 'thrown down by fire from the sky');
+        awe(dir, 40, 'Saw fire fall from the sky and shake the ground', 4000, 'the fire from the sky');
+        const d = metresBetween(dir, camp);
+        if (d < 900) { S.camp.stores.ironOre = (S.camp.stores.ironOre || 0) + 20; logEvent(today(), `The ${sp.name} dragged black stone home from where the fire fell. It is heavy, like red stone.`, 'note'); }
+        return { ok: true, text: d < 900 ? 'A star falls near the camp.' : 'A star falls far from the camp.' };
+      }
+      case 'quake': {
+        emit('quake', dir);
+        let cracked = 0;
+        for (const s of S.camp.shelters) {
+          if (s.kind === 'field' || s.prog < 1) continue;
+          const sd = offset(camp, Math.cos(s.ang) * s.rad, Math.sin(s.ang) * s.rad);
+          if (metresBetween(sd, dir) < 400 && Math.random() < 0.35) { s.prog = 0.7; cracked++; }
+        }
+        for (const c of near(live, dir, 400)) if (Math.random() < 0.1) hurt(c, 15, 'hurt when the ground shook');
+        awe(dir, 30, 'Felt the ground shake under their feet', 1500, 'the shaking ground');
+        if (cracked) logEvent(today(), `The ground shook and ${cracked === 1 ? 'one building cracked' : cracked + ' buildings cracked'}. They will need mending.`, 'note');
+        return { ok: true, text: cracked ? `The ground shakes. ${cracked} building${cracked > 1 ? 's' : ''} cracked.` : 'The ground shakes.' };
+      }
+      case 'whisper': {
+        const c = (whoId && byId(whoId)?.alive ? byId(whoId) : null) || live.filter((x) => stageOf(x) !== 'child').sort((a, b) => metresBetween(a.dir, dir) - metresBetween(b.dir, dir))[0];
+        if (!c) return { ok: false, text: 'There is nobody to whisper to.' };
+        const ready = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows)).sort((a, b) => (a.tier || 0) - (b.tier || 0));
+        for (const rc of ready) {
+          const res = attempt(reg, rc, { skill: 50, known: S.known });
+          if (!res.ok) continue;
+          S.known[rc.id] = res.result.id; S.lastDiscovery = today();
+          c.skills[rc.id] = 55; coin(rc.id); c.words++;
+          c.awe = (c.awe || 0) + 30; if (S.faith) c.faith = 1;
+          const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
+          remember(c, `Woke knowing ${idea}. It came in a dream`, 95);
+          logEvent(today(), `${c.name} woke up knowing ${idea}. They say it came to them in a dream.`, 'discovery', c.id);
+          emit('discover', c.dir);
+          S.whispers = (S.whispers || 0) + 1;
+          return { ok: true, text: `${c.name} dreams of ${rc.name.toLowerCase()}.`, who: c.id };
+        }
+        return { ok: false, text: 'They are not ready to understand anything new yet.' };
+      }
+    }
+    return { ok: false, text: '' };
+  }
 
   /* ---------- awe, belief and healing ---------- */
   const pathIs = (id) => (S.path ? S.path.id === id : false);
@@ -1528,6 +1607,6 @@ export function createLife({ planet, terrain, light, era }) {
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
     tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
-    faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null,
+    faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null, godAct, whispers: () => S.whispers || 0,
   };
 }

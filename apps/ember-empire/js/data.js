@@ -1,7 +1,7 @@
 /* Ember & Empire: every tunable number and list in one place (design doc "Ember & Empire balance plan",
    Tuning knobs). Change values here, not in the screens or the renderer. */
 
-export const VERSION = '0.11.0-beta';
+export const VERSION = '0.12.0-beta';
 
 // Time. 1 real minute = 1 in-game month at 1x. The sun runs on its own clock so day and night don't strobe:
 // one visible day takes DAY_SECONDS real seconds at 1x.
