@@ -2,7 +2,7 @@
    noise, colors from the planet type. Pure data: the renderer (view.js) turns the arrays into meshes. */
 import { simplex3, rng } from './noise.js';
 import { PLANET, PLANET_TYPES } from './data.js';
-import { LAYOUTS } from './layouts.js';
+import { layoutOf } from './layouts.js';
 
 export const typeOf = (id) => PLANET_TYPES.find((t) => t.id === id) || PLANET_TYPES[0];
 
@@ -52,8 +52,8 @@ export function surfaceFrameAt(c, f) {
   return f;
 }
 
-export function createTerrain({ type, seed }) {
-  const T = typeOf(type), M = prepare(LAYOUTS[T.id] || LAYOUTS.temperate);
+export function createTerrain({ type, seed, map = 0 }) {
+  const T = typeOf(type), M = prepare(layoutOf(T.id, map));
   const n1 = simplex3(seed), n2 = simplex3(seed ^ 0x9e3779b9), n3 = simplex3(seed ^ 0x85ebca6b), n4 = simplex3(seed ^ 0xc2b2ae35);
   const fbm = (n, x, y, z, oct, f) => { let s = 0, a = 0.5, w = 0; for (let o = 0; o < oct; o++) { s += a * n(x * f, y * f, z * f); w += a; a *= 0.5; f *= 2.03; } return s / w; };
   const ridged = (n, x, y, z, oct, f) => { let s = 0, a = 0.5, w = 0; for (let o = 0; o < oct; o++) { const r = 1 - Math.abs(n(x * f, y * f, z * f)); s += a * r * r; w += a; a *= 0.5; f *= 2.1; } return s / w; };
