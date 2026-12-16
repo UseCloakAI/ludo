@@ -29,3 +29,15 @@ export function saveGame(g) {
 }
 
 export function deleteGame(id) { const d = read(); d.games = d.games.filter((g) => g.id !== id); write(d); }
+
+// A whole game as a file, and back. Imports get a fresh id so they never overwrite a game on this computer.
+export function exportGame(g) { return JSON.stringify({ ember: 1, build: VERSION, game: g }); }
+export function importGame(text) {
+  let d; try { d = JSON.parse(text); } catch { return { error: "That file isn't an Ember & Empire save." }; }
+  const g = d && d.ember === 1 && d.game;
+  if (!g || !Array.isArray(g.planets) || typeof g.level !== 'number') return { error: "That file isn't an Ember & Empire save." };
+  g.id = 'g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+  if (getGame(g.id)) return { error: 'Try again.' };
+  if (listGames().some((x) => x.name === g.name)) g.name = `${g.name} (imported)`;
+  return saveGame(g) ? { game: g } : { error: "Couldn't import: this browser's storage is full." };
+}

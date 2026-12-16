@@ -5,7 +5,7 @@ import { VERSION, TIME, PLANET_TYPES, ERAS, PATHS, PATH_LEAN_MAX, BODY_PLANS, SI
   SLIDERS, SLIDER_POINTS, SEASONS, SYLLABLES, PLAYER, PLANET, xpToNext, slotsFor } from './data.js';
 import { createTerrain, typeOf } from './planet.js';
 import { createView } from './view.js';
-import { listGames, getGame, newGame, saveGame, deleteGame } from './save.js';
+import { listGames, getGame, newGame, saveGame, deleteGame, exportGame, importGame } from './save.js';
 import { navigate, focusables, readPad } from './input.js';
 import { isLite } from './quality.js';
 import { rng, hashSeed } from './noise.js';
@@ -145,17 +145,32 @@ function openSky(id) {
   const slots = slotsFor(game.level), out = [];
   for (const p of game.planets) {
     const T = typeOf(p.type), era = ERAS.find((e) => e.id === p.era);
-    out.push(`<button class="slot" data-planet="${p.id}"><span class="orb" style="${orbCss(T)}"></span><b>${esc(p.name)}</b><small>${T.name} · ${era.name} · Year ${Math.floor(p.months / 12) + 1}</small><small>${esc(p.species.name)}</small></button>`);
+    out.push(`<button class="slot" data-planet="${p.id}"><span class="orb" style="${orbCss(T)}"></span><b>${esc(p.name)}</b><small>${T.name} · ${p.summary ? p.summary.age : era.name} · Year ${Math.floor(p.months / 12) + 1}</small><small>${esc(p.species.name)}${p.summary ? p.summary.pop ? ` · ${p.summary.pop} living` : ' · none left' : ''}</small></button>`);
   }
   if (game.planets.length < slots) {
     const first = !game.planets.length;
     out.push(`<button class="slot new" data-make><b>${first ? 'Make your first planet' : 'Make a planet'}</b><small>${first ? 'Your sky is empty. The first planet is free, in any era.' : `Costs ${PLAYER.laterPlanetCost} Influence plus the era`}</small></button>`);
   }
   const nextSlot = PLAYER.planetSlots.find(([lv]) => lv > game.level);
-  if (nextSlot) out.push(`<div class="slot locked"><b>Planet slot ${nextSlot[1]}</b><small>Unlocks at level ${nextSlot[0]}</small></div>`);
+  const nextType = PLANET_TYPES.filter((t) => t.level > game.level).sort((a, b) => a.level - b.level)[0];
+  if (nextSlot) out.push(`<div class="slot locked"><b>Planet slot ${nextSlot[1]}</b><small>Unlocks at level ${nextSlot[0]}</small>${nextType ? `<small>${nextType.name} planets unlock at level ${nextType.level}</small>` : ''}</div>`);
   $('#skySlots').innerHTML = out.join('');
   show('sky');
 }
+$('#skyExport').addEventListener('click', () => {
+  const url = URL.createObjectURL(new Blob([exportGame(game)], { type: 'application/json' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${game.name.replace(/[^\w -]+/g, '').trim() || 'ember'}.ember.json` });
+  document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+  toast('Save exported');
+});
+$('#loadImport').addEventListener('click', () => $('#loadFile').click());
+$('#loadFile').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  const r = importGame(await f.text());
+  if (r.error) return toast(r.error);
+  toast(`Imported ${r.game.name}`); loadList();
+});
 $('#skySlots').addEventListener('click', (e) => {
   const p = e.target.closest('[data-planet]');
   if (p) return enterPlanet(p.dataset.planet);
@@ -324,7 +339,7 @@ function createPlanet() {
   };
   game.influence -= eraCost(era);
   game.planets.push(p); game.focus = p.id;
-  saveGame(game);
+  store(game);
   enterPlanet(p.id, true);
 }
 
@@ -366,7 +381,7 @@ async function enterPlanet(id, fresh = false) {
   $('#hudFeed').hidden = !settings.feed;
   tipAt = performance.now() + 2500;
   saveAt = performance.now() + 10000;
-  saveGame(game);
+  store(game);
 }
 
 /* The people: life.js runs them (habits, no AI), creatures.js draws them, their camp and the land around it. */
@@ -452,7 +467,7 @@ let lastMonth = -1;
 function monthly() {
   const m = Math.floor(planet.months);
   if (m === lastMonth) return;
-  if (lastMonth >= 0 && life) { const n = life.living().length; game.influence += Math.round(n / 3 + Object.keys(life.state.known).length); }
+  if (lastMonth >= 0 && life) { const n = life.living().length; game.influence += Math.round(n / 3 + Object.keys(life.state.known).length); if (n) award(2 + Math.floor(n / 8)); }
   lastMonth = m;
 }
 
@@ -602,7 +617,22 @@ function persist() {
   if (!planet || !game) return;
   planet.sunPhase = view.sunPhase; planet.speed = speed;
   planet.cam = { lat: view.cam.lat, lon: view.cam.lon, heading: view.cam.heading, alt: view.cam.alt };
-  saveGame(game);
+  if (life) planet.summary = { pop: life.living().length, age: life.ageName() };
+  store(game);
+}
+// Save, and if this browser's storage is full, trim old memories and logs on every planet and try once more
+let saveWarned = false;
+function store(g) {
+  if (saveGame(g)) return true;
+  for (const p of g.planets) {
+    const L = p.life; if (!L) continue;
+    for (const c of L.creatures || []) if (c.mem && c.mem.length > 10) c.mem = c.mem.slice(-10);
+    if (L.log && L.log.length > 80) L.log = L.log.slice(-80);
+    if (L.dead && L.dead.length > 60) L.dead = L.dead.slice(-60);
+  }
+  if (saveGame(g)) return true;
+  if (!saveWarned) { saveWarned = true; toast("Couldn't save: this browser's storage is full. Export your game from the sky to keep it."); }
+  return false;
 }
 function leavePlanet(to) { persist(); stopLife(); $('#pause').hidden = true; $('#hudTip').hidden = true; paused = false; to === 'title' ? title() : openSky(game.id); }
 
@@ -677,6 +707,16 @@ $('#pResume').addEventListener('click', closePause);
 $('#pHome').addEventListener('click', () => { goHome(); closePause(); });
 $('#pSettings').addEventListener('click', () => openSettings('play'));
 $('#pSky').addEventListener('click', () => leavePlanet('sky'));
+// Abandoning frees the slot. Two clicks, so it can't happen by accident.
+$('#pAbandon').addEventListener('click', (e) => {
+  const b = e.currentTarget;
+  if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = `Click again to abandon ${planet.name} for good`; b.classList.add('danger'); setTimeout(() => { delete b.dataset.sure; b.textContent = 'Abandon this planet'; b.classList.remove('danger'); }, 4000); return; }
+  delete b.dataset.sure; b.textContent = 'Abandon this planet'; b.classList.remove('danger');
+  const id = planet.id, nm = planet.name;
+  stopLife(); $('#pause').hidden = true; $('#hudTip').hidden = true; paused = false;
+  game.planets = game.planets.filter((p) => p.id !== id); if (game.focus === id) game.focus = null;
+  planet = null; store(game); openSky(game.id); toast(`${nm} abandoned`);
+});
 $('#pTitle').addEventListener('click', () => leavePlanet('title'));
 backs.play = () => ($('#pause').hidden ? openPause() : closePause());
 backs.loading = () => {};

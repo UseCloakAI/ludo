@@ -30,6 +30,7 @@ b, .num { font-variant-numeric: tabular-nums; }
 .btn.ghost { border-color: transparent; color: var(--dim); padding-left: 0; padding-right: 0; }
 .btn.ghost:hover { color: var(--paper); }
 .btn[disabled] { opacity: .35; cursor: default; }
+.btn.danger, .btn.ghost.danger { color: #e39a7a; }
 button:focus-visible, input:focus-visible, [data-nav]:focus-visible { outline: 1px solid var(--ember); outline-offset: 3px; }
 button:focus:not(:focus-visible) { outline: none; }
 .row { display: flex; gap: 22px; align-items: center; margin-top: 22px; }

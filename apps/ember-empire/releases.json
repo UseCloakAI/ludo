@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.7.0-beta",
+      "date": "2026-12-16",
+      "title": "Your sky",
+      "notes": [
+        "Planet cards in your sky now show each people's current age and how many are living.",
+        "Export save in your sky downloads the whole game as a file. Import a save file on the Load screen brings it back, on this computer or another one.",
+        "Abandon this planet in the pause menu frees its slot (click twice to confirm).",
+        "A living people now earns a little XP every month, more as it grows, so new planet slots and types come sooner.",
+        "The locked slot in your sky also says which planet type unlocks next.",
+        "If this browser's storage fills up, the game trims old memories to keep saving, and tells you if it still can't."
+      ]
+    },
+    {
       "version": "0.6.0-beta",
       "date": "2026-12-16",
       "title": "Thinking minds",
