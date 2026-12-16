@@ -15,7 +15,7 @@
 <section class="screen" id="s-title" data-screen="title" hidden>
   <div class="title-card">
     <h1 class="wordmark">Ember <span>&amp;</span> Empire</h1>
-    <p class="tag">Make a world. Give it a people. Watch them become something.</p>
+    <p class="tag">Build a planet, then watch a people grow up on it.</p>
     <div class="menu" id="titleMenu">
       <button class="btn primary" data-go="continue" id="btnContinue" hidden>Continue</button>
       <button class="btn" data-go="new">New game</button>
@@ -53,7 +53,6 @@
 <section class="screen" id="s-sky" data-screen="sky" hidden>
   <header class="sky-head">
     <div>
-      <p class="eyebrow">Your sky</p>
       <h2 id="skyName"></h2>
     </div>
     <div class="stats">
@@ -71,7 +70,6 @@
 <!-- Planet maker -->
 <section class="screen maker" id="s-maker" data-screen="maker" hidden>
   <div class="maker-panel">
-    <p class="eyebrow">Planet maker</p>
     <ol class="steps" id="makerSteps"></ol>
     <div class="step-body" id="makerBody"></div>
     <div class="row between maker-nav">
@@ -112,6 +110,7 @@
     <p class="eyebrow" id="hudEra"></p>
     <h2 id="hudName"></h2>
     <p class="hud-sub" id="hudSpecies"></p>
+    <div class="notice" id="hudNotice"></div>
   </div>
   <div class="hud-tr">
     <div class="clock"><b id="hudDate"></b><span id="hudTime"></span></div>
@@ -122,7 +121,6 @@
       <button data-speed="4" title="4x (3)">4×</button>
     </div>
   </div>
-  <div class="notice" id="hudNotice"></div>
   <div class="hint" id="hudHint"></div>
   <div class="stats-ov" id="hudStats" hidden></div>
   <div class="cam-ctl" id="camCtl">
