@@ -1,10 +1,33 @@
-# Minds Worker route: draft for review
+# Minds Worker route
 
-Not deployed. Nothing in `worker/` or the Cloak Worker was changed. The game runs without this route: with
-"Thinking minds" on, minds use the local provider, and `?minds=cloud` falls back to local whenever this
-route is missing or failing.
+Live on Ludo's beta build as `worker/ember.js` (Ludo's own Worker, not the Cloak Worker). With Thinking minds
+on, the game asks this route and thinks locally whenever it fails or is busy. `?minds=local` keeps it local.
 
-## Route
+## What it does now
+
+- `POST /api/ember/think` (`thought`, `council`, `lore`). Origin-checked like `/api/cloak`, 20 calls a minute per IP.
+- Thinking goes through the Cloak gateway first (`cloakChat`, app `ember-empire`, role `fast`), on Cloak's own
+  keys, held to 70 calls a minute for the whole game. Past that, or if Cloak fails, a donated key is used
+  directly with NVIDIA (35 a minute per key). Nothing left: `429`, and the game rests the cloud for 20 s.
+- `POST /api/ember/keys { key }` donates a key: format check, one 1-token call to NVIDIA (only 401/403 counts
+  as refused), then AES-GCM under `EMBER_VAULT_KEY` into KV `ember:key:<id>`. The browser gets back only a
+  masked key and a removal code; KV holds only the code's hash. `POST /api/ember/keys/remove { id, token }`.
+  A key NVIDIA later refuses is deleted. `GET /api/ember/pool` → `{ cloud, donors, donations }`.
+- Rate limits are Workers ratelimit bindings in production (`EMBER_RL_*`); on previews (beta) those bindings
+  don't exist, so a per-isolate count stands in.
+
+## Setup
+
+- Secret `EMBER_VAULT_KEY` on the `ludo` Worker: 32 random bytes, base64 (`openssl rand -base64 32`). Without it
+  donations answer `503 not_set_up`; cloud thinking through Cloak still works.
+- Optional var `EMBER_NV_MODEL`: the NVIDIA model for donated keys. Unset, the Worker picks the first Nemotron
+  Super from NVIDIA's model list and caches it in KV for a day.
+- An installed beta copy runs on ludo.usecloak.org, whose `/api` is main's, so the game (`js/api.js`) checks
+  its own `/api/ember/pool` once and otherwise calls the beta build's address. No cookies are sent.
+
+## Original draft (kept for reference)
+
+### Route
 
 `POST /api/ember/think`, admin-only (same session check as other admin routes), same origin, cookies included.
 

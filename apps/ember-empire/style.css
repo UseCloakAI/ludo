@@ -295,3 +295,9 @@ input[type=range] { width: 100%; accent-color: var(--ember); height: 22px; }
 .side .acts .btn, .seg button, .cam-ctl button, .speeds button { min-height: 32px; }
 .tip .btn { min-height: 30px; }
 .check { min-height: 28px; cursor: pointer; }
+
+/* donate a key (Settings) */
+.don-row { display: flex; gap: 12px; align-items: center; }
+.don-row input { flex: 1; min-width: 0; font-family: var(--sans); font-size: 15px; }
+#donMask { font: 15px var(--sans); color: var(--paper); flex: 1; }
+#donMsg:empty, #mindsLine:empty { display: none; }
