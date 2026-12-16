@@ -27,11 +27,13 @@ export const MATERIALS = {
   fish: M('Fish', 'food', { density: 35, nutrition: 55, toxicity: 12, durability: 4 }),
   ochre: M('Ochre', 'earth', { density: 60, hardness: 25, malleability: 30, durability: 50 }),
   copperOre: M('Green stone', 'stone', { density: 85, hardness: 45, conductivity: 40, durability: 60 }),
+  tinOre: M('Grey stone', 'stone', { density: 82, hardness: 40, conductivity: 38, durability: 55 }),
+  ironOre: M('Red stone', 'stone', { density: 90, hardness: 60, conductivity: 36, durability: 70 }),
   ash: M('Ash', 'earth', { density: 8, malleability: 40, durability: 5 }),
 };
 
 // Age ceilings: results are clamped so the Stone Age can reach its gate but not the next age's tools.
-export const CEILINGS = { stone: { sharpness: 60, ignition: 55, hardness: 75 }, bronze: { sharpness: 75, ignition: 70, hardness: 85 } };
+export const CEILINGS = { stone: { sharpness: 60, ignition: 55, hardness: 75 }, bronze: { sharpness: 75, ignition: 70, hardness: 85 }, iron: { sharpness: 90, ignition: 85, hardness: 95 } };
 
 // The eight verbs. Each takes the input property sets and returns new properties (or null if it can't work).
 const clamp = (v) => Math.max(0, Math.min(100, v));
@@ -56,15 +58,17 @@ export const PROCESSES = {
     p.durability = clamp(Math.min(...ps.map((q) => q.durability)) + cord.durability * 0.2);
     return p;
   },
-  heat(ps, { heat = 30 } = {}) {   // heat in ignition units (30 = open fire ~600 °C, 55 = kiln ~1,100 °C)
+  heat(ps, { heat = 30, sealed = false } = {}) {   // heat in ignition units (30 = open fire ~600 °C, 55 = kiln ~1,100 °C, 75 = forge with bellows)
     const p = { ...ps[0] };
+    // wood heated with the air shut out chars instead of burning away
+    if (sealed && p.flammability > 50 && heat >= p.ignition) return { ...p, density: 20, hardness: 15, flammability: 95, ignition: 20, burn: 95, malleability: 5, durability: 20, nutrition: 0 };
     if (p.flammability > 50 && heat >= p.ignition) return { ...p, state: 0, burn: 0, flammability: 0, hardness: 2, durability: 2, nutrition: 0, _becomes: 'ash' };
     if (p.malleability > 60 && p.state >= 20 && p.state < 90) {   // clay-like: fires hard
       const f = Math.min(1, heat / 45);
       p.hardness = clamp(p.hardness + 55 * f); p.durability = clamp(p.durability + 50 * f); p.malleability = clamp(p.malleability - 80 * f); p.state = 0;
       return p;
     }
-    if (p.conductivity >= 35 && heat >= 55) { p.malleability = clamp(70); p.state = 100; p.conductivity = clamp(p.conductivity + 30); p.hardness = 40; return p; }   // smelt
+    if (p.conductivity >= 35 && heat >= (p.density >= 88 ? 75 : 55)) { p.malleability = clamp(70); p.state = 100; p.conductivity = clamp(p.conductivity + 30); p.hardness = 40; return p; }   // smelt
     p.durability = clamp(p.durability - 5);
     return p;
   },
@@ -88,6 +92,7 @@ export const ARCHETYPES = {
   wheel: { name: 'Wheel', need: { hardness: 45, durability: 50 } },
   spear: { name: 'Spear', need: { sharpness: 35, hardness: 35, durability: 25 } },
   food: { name: 'Meal', need: { nutrition: 20 }, max: { toxicity: 20 } },
+  metal: { name: 'Metal', need: { conductivity: 55 } },
 };
 export const fits = (props, arch) => {
   const A = ARCHETYPES[arch]; if (!A) return false;
@@ -105,11 +110,11 @@ export function createRegistry(saved) {
   const nameOf = (id) => (MATERIALS[id] ? MATERIALS[id].name : reg.items[id]?.name || id);
   const dist = (a, b) => Math.sqrt(PROPS.reduce((s, k) => s + (a[k] - b[k]) ** 2, 0)) / Math.sqrt(PROPS.length) ;
 
-  function craft({ inputs, process, arch, heat, age = 'stone', name }) {
+  function craft({ inputs, process, arch, heat, sealed, age = 'stone', name }) {
     const ps = inputs.map(propsOf);
     if (ps.some((p) => !p)) return { ok: false, reason: 'unknown input' };
     const fn = PROCESSES[process]; if (!fn) return { ok: false, reason: 'unknown process' };
-    let out = fn(ps, { heat });
+    let out = fn(ps, { heat, sealed });
     if (!out) return { ok: false, reason: `${process} does nothing to that` };
     const becomes = out._becomes; delete out._becomes;
     if (becomes) return { ok: false, reason: 'it burned away', becomes };
@@ -140,7 +145,18 @@ export const RECIPES = [
   { id: 'pot', name: 'Fired pot', arch: 'container', steps: [{ inputs: ['clay', 'water'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 32, arch: 'container' }], needs: { clay: 2 }, requires: ['fire'], tier: 2 },
   { id: 'pithouse', name: 'Pit house', arch: 'shelter', steps: [{ inputs: ['wood', 'clay'], process: 'mix', arch: 'shelter' }], needs: { wood: 8, clay: 4 }, requires: ['leanto', 'flake'], tier: 3 },
   { id: 'kiln', name: 'Kiln', arch: 'container', steps: [{ inputs: ['clay', 'granite'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 40, arch: 'container' }], needs: { clay: 6, granite: 4 }, requires: ['pot'], tier: 3, heatReach: 55 },
-  { id: 'copper', name: 'Smelted copper', arch: null, steps: [{ inputs: ['copperOre'], process: 'heat', heat: 55 }], needs: { copperOre: 2 }, requires: ['kiln'], tier: 4 },
+  { id: 'copper', name: 'Smelted copper', arch: null, steps: [{ inputs: ['copperOre'], process: 'heat', heat: 55, arch: 'metal' }], needs: { copperOre: 2 }, requires: ['kiln'], at: 'kiln', tier: 4 },
+  // Farming to writing. `at` = a building that has to stand finished; `uses` = made items used up.
+  { id: 'marks', name: 'Tally marks', arch: null, steps: [{ inputs: ['bone'], process: 'strike' }], needs: { bone: 1 }, requires: ['flake'], tier: 2, idea: true },
+  { id: 'farming', name: 'Planted field', arch: 'food', steps: [{ inputs: ['seeds'], process: 'soak', arch: 'food' }], needs: { plant: 20, fiber: 2 }, requires: ['point', 'pot'], tier: 2, idea: true },
+  { id: 'granary', name: 'Granary', arch: 'shelter', steps: [{ inputs: ['wood', 'clay'], process: 'mix', arch: 'shelter' }], needs: { wood: 8, clay: 6 }, requires: ['farming', 'pot'], tier: 3, building: true },
+  { id: 'glyphs', name: 'Painted signs', arch: null, steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }, { inputs: ['_prev'], process: 'dry' }], needs: { clay: 2 }, requires: ['marks', 'pot'], tier: 3, idea: true },
+  { id: 'longhouse', name: 'Longhouse', arch: 'shelter', steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { wood: 14, clay: 10, fiber: 6 }, requires: ['pithouse', 'kiln'], tier: 4, building: true },
+  { id: 'charcoal', name: 'Charcoal', arch: 'fire', steps: [{ inputs: ['wood'], process: 'heat', heat: 40, sealed: true, arch: 'fire' }], needs: { wood: 4 }, requires: ['kiln'], at: 'kiln', tier: 4 },
+  { id: 'bronze', name: 'Bronze', arch: null, steps: [{ inputs: ['copperOre', 'tinOre'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 60, arch: 'metal' }], needs: { copperOre: 2, tinOre: 1 }, requires: ['copper'], at: 'kiln', tier: 5 },
+  { id: 'forge', name: 'Forge', arch: 'container', steps: [{ inputs: ['clay', 'granite'], process: 'mix' }, { inputs: ['_prev'], process: 'heat', heat: 40, arch: 'container' }], needs: { clay: 6, granite: 8 }, requires: ['bronze', 'charcoal'], tier: 5, building: true, heatReach: 80 },
+  { id: 'iron', name: 'Smelted iron', arch: null, steps: [{ inputs: ['ironOre'], process: 'heat', heat: 78, arch: 'metal' }], needs: { ironOre: 2 }, uses: { charcoal: 1 }, requires: ['forge'], at: 'forge', tier: 6 },
+  { id: 'writing', name: 'Writing', arch: null, steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }], needs: { clay: 1 }, requires: ['glyphs', 'granary', 'bronze'], tier: 6, idea: true },
 ];
 
 /* Run a recipe through the engine. Returns { ok, quality (0..100), result, reason }. `skill` 0..100 shifts quality. */
@@ -155,7 +171,7 @@ export function attempt(reg, recipe, { skill = 50, age = 'stone', known = {} } =
       last = { ok: true, id: 'fire', props: { ...t, flammability: 100 }, name: 'Fire' };
       prev = 'fire'; continue;
     }
-    last = reg.craft({ inputs, process: s.process, arch: s.arch, heat: s.heat, age, name: n === recipe.steps.length - 1 ? recipe.name : `${recipe.name} (part)` });
+    last = reg.craft({ inputs, process: s.process, arch: s.arch, heat: s.heat, sealed: s.sealed, age, name: n === recipe.steps.length - 1 ? recipe.name : `${recipe.name} (part)` });
     if (!last.ok) return { ok: false, reason: last.reason };
     prev = last.id;
   }

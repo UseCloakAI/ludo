@@ -6,6 +6,7 @@ const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
 export function createAudio() {
   let ctx = null, master = null, volume = 0.7, muted = false;
+  let rain = null, rainGain = null, thunderT = 20;
   let wind = null, windGain = null, windFilter = null, night = null, nightGain = null, fireGain = null, fireNode = null;
   const recent = new Map();
 
@@ -28,6 +29,10 @@ export function createAudio() {
     windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 400; windFilter.Q.value = 0.6;
     windGain = ctx.createGain(); windGain.gain.value = 0;
     wind.connect(windFilter).connect(windGain).connect(master); wind.start();
+    // rain: white-ish noise through a high band, louder the harder it falls
+    rain = ctx.createBufferSource(); { const b = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate), d = b.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; rain.buffer = b; }
+    rain.loop = true; const rf = ctx.createBiquadFilter(); rf.type = 'bandpass'; rf.frequency.value = 2600; rf.Q.value = 0.5;
+    rainGain = ctx.createGain(); rainGain.gain.value = 0; rain.connect(rf).connect(rainGain).connect(master); rain.start();
     // night insects: a high tone, chopped into chirps
     night = ctx.createOscillator(); night.type = 'sine'; night.frequency.value = 4300;
     const am = ctx.createGain(); am.gain.value = 0;
@@ -97,13 +102,15 @@ export function createAudio() {
 
   // continuous beds: called every frame with what the camera hears
   let crackleT = 0;
-  function ambience(dt, { alt, night: isNight, fireDist, fireLit }) {
+  function ambience(dt, { alt, night: isNight, fireDist, fireLit, rain: wet = 0, storm = false }) {
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     const w = clamp(0.04 + Math.log10(Math.max(2, alt)) * 0.05, 0.03, 0.22);
     windGain.gain.setTargetAtTime(muted ? 0 : w, t, 0.6);
     windFilter.frequency.setTargetAtTime(280 + Math.sin(t * 0.13) * 120 + Math.sin(t * 0.37) * 60, t, 0.5);
     nightGain.gain.setTargetAtTime(muted || !isNight || alt > 600 ? 0 : 0.012 * clamp(1 - alt / 600, 0, 1), t, 1.2);
+    rainGain.gain.setTargetAtTime(muted ? 0 : wet * 0.05 * clamp(1 - alt / 900, 0, 1), t, 0.8);
+    if (storm) { thunderT -= dt; if (thunderT <= 0) { thunderT = 12 + Math.random() * 25; burst(t + 0.02, { freq: 70 + Math.random() * 40, q: 0.7, peak: 0.5 * clamp(1 - alt / 1500, 0.2, 1), d: 2.2 }); } }
     const fv = fireLit ? clamp(1 / (1 + fireDist / 3), 0, 1) : 0;
     fireGain.gain.setTargetAtTime(muted ? 0 : fv * 0.06, t, 0.3);
     crackleT -= dt;
