@@ -21,6 +21,7 @@
       <button class="btn" data-go="new">New game</button>
       <button class="btn" data-go="load" id="btnLoad">Load game</button>
       <button class="btn" data-go="settings">Settings</button>
+      <button class="btn" data-go="help">How to play</button>
       <button class="btn ghost" data-go="quit" id="btnQuit">Quit</button>
     </div>
     <p class="build" id="buildLine"></p>
@@ -93,6 +94,35 @@
 </section>
 
 <!-- Planet view -->
+<section class="screen panel-screen" id="s-help" data-screen="help" hidden>
+  <div class="panel help">
+    <h2>How to play</h2>
+    <p class="sub">You don't control anyone. Your people find food, make fire, learn and build on their own. You watch, look after them from above, and now and then step in.</p>
+    <div class="help-cols">
+      <div>
+        <h3>Getting around</h3>
+        <dl>
+          <dt>Drag</dt><dd>Move over the planet</dd>
+          <dt>Scroll</dt><dd>Zoom from orbit down to one person</dd>
+          <dt>Right-drag</dt><dd>Turn and tilt the view (or Q and E)</dd>
+          <dt>Click someone</dt><dd>See who they are, follow them, or look inside their home</dd>
+          <dt>Go to camp</dt><dd>Fly back to your people (H)</dd>
+          <dt>Pause and speed</dt><dd>Top right, or Space and 1, 2, 3</dd>
+        </dl>
+      </div>
+      <div>
+        <h3>Your people</h3>
+        <p>The People button (T) shows how many are alive, food, shelter, what they know and what they believe. New ideas come from trying things, not from you.</p>
+        <h3>Your hand</h3>
+        <p>Belief earns Influence each month. Spend it under Powers (G): rain, a dry spell, a blessed herd, lightning, a whispered idea, an earthquake or a falling star. Aim with a click, right-click to cancel.</p>
+        <h3>Ages</h3>
+        <p>Each discovery moves them toward the next age, from Stone to Modern. Start later when you make a planet, and its history is written for you.</p>
+      </div>
+    </div>
+    <div class="row between"><span class="sub small">Your planet saves on its own.</span><button class="btn primary" data-back>Done</button></div>
+  </div>
+</section>
+
 <section class="screen panel-screen" id="s-settings" data-screen="settings" hidden>
   <div class="panel narrow settings">
     <h2>Settings</h2>
@@ -155,6 +185,7 @@
         <button class="btn primary" id="pResume">Resume</button>
         <button class="btn" id="pHome">Go to the camp</button>
         <button class="btn" id="pSettings">Settings</button>
+        <button class="btn" id="pHelp">How to play</button>
         <button class="btn" id="pSky">Back to your sky</button>
         <button class="btn ghost" id="pAbandon">Abandon this planet</button>
         <button class="btn ghost" id="pTitle">Main menu</button>

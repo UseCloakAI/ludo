@@ -55,6 +55,16 @@ button:focus:not(:focus-visible) { outline: none; }
 .panel-screen, .pause { display: grid; place-items: center; background: rgba(6,5,4,.72); }
 .panel { background: var(--panel); border: 1px solid var(--rule); border-top: 2px solid var(--ember); border-radius: 2px; padding: 26px 28px; }
 .panel.narrow { width: min(460px, 92vw); }
+.panel.help { width: min(820px, 94vw); max-height: 92vh; overflow: auto; }
+.panel.help .sub { margin: 4px 0 14px; }
+.help-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 28px; }
+@media (max-width: 680px) { .help-cols { grid-template-columns: 1fr; } }
+.help-cols h3 { font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: var(--ember); margin: 12px 0 6px; }
+.help-cols p { margin: 0 0 6px; line-height: 1.45; }
+.help-cols dl { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; }
+.help-cols dt { font-weight: 600; white-space: nowrap; }
+.help-cols dd { margin: 0; opacity: .85; }
+.panel.help .row { margin-top: 16px; }
 .pause .menu { margin-top: 18px; }
 .field { display: grid; gap: 6px; margin: 14px 0; }
 .field > span { font: 14px var(--serif); color: var(--dim); }
