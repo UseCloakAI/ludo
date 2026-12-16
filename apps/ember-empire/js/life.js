@@ -523,7 +523,7 @@ export function createLife({ planet, terrain, light, era }) {
     // trying something new
     const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc) && !tooSoon(rc));
     const cures = untried.filter((rc) => rc.cure), sickNow = cures.length ? living().filter((o) => o.sick).length : 0;
-    if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
+    if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (wardenOn('explore') ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
     // teaching and talk
     const learner = living().find((o) => o !== c && metresBetween(o.dir, campDir()) < 30 && Object.keys(c.skills).some((k) => c.skills[k] >= 50 && (o.skills[k] || 0) < c.skills[k] - 25));
     if (learner) opts.push([{ k: 'teach', who: learner.id, t: 10 }, 0.4 + social * 1.4 + (st === 'elder' ? 0.6 : 0)]);
@@ -986,6 +986,46 @@ export function createLife({ planet, terrain, light, era }) {
       if (Math.random() < 0.0005 * ld && t.learned.length) { const k = pick(t.learned); t.dialect[k] = word(); t.learned.splice(t.learned.indexOf(k), 1); }
     }
   }
+  // ---- the Warden: quiet checks on whether a people's minds are wearing thin. Once a year, at most 3 fixes, never knowledge or tech ----
+  const WD = () => (S.wd ||= { y: Math.floor(today() / 360), fixes: 0, th: [], log: [], seen: 0, held: 0, pops: [] });
+  function wardenNote(text) { const w = WD(); w.log.push({ d: Math.round(today()), t: text }); if (w.log.length > 40) w.log.shift(); w.fixes++; }
+  function wardenSeen(ok, why) { const w = WD(); w.seen++; if (!ok && (why === 'out of world' || why === 'despair')) w.held++; }
+  const wardenOn = (k) => today() < (S.wd?.[k] || 0);
+  function wardenYear() {
+    const w = WD(), live = living(), yr = Math.floor(today() / 360);
+    w.y = yr; w.fixes = 0;
+    const room = () => w.fixes < 3;
+    // breaking belief: more than 1 in 100 thoughts this year spoke from outside the world. Re-ground memory from what really happened
+    if (room() && w.seen >= 50 && w.held / w.seen > 0.01) {
+      let n = 0; for (const c of live) { const before = c.mem.length; c.mem = c.mem.filter((m) => !m.th); n += before - c.mem.length; }
+      w.th = []; w.vary = today() + 360; wardenNote(`belief slipping (${w.held} of ${w.seen} thoughts held back): dropped ${n} thought-made memories, fresh variety for a year`);
+    }
+    w.seen = 0; w.held = 0;
+    // sameness: the last 200 thoughts across the people say the same few things
+    if (room() && w.th.length >= 60) {
+      const uniq = new Set(w.th).size / w.th.length;
+      if (uniq < 0.3) { w.vary = today() + 360; w.th = []; wardenNote(`sameness: only ${Math.round(uniq * 100)}% of recent thoughts differ, variety raised for a year`); }
+    }
+    // loops: one person thinking the same thing 5 times running gets a spell of plain habit instead
+    for (const c of live) if (room() && (c.loop?.n || 0) >= 5) { c.habit = today() + 30; c.mind = null; c.loop = null; wardenNote(`${c.name} was stuck on one thought; a month of habit`); }
+    // stagnation: 20 years with nothing new, while there is still something to find
+    if (room() && today() - (S.lastDiscovery || 0) > 20 * 360 && RECIPES.some((rc) => !S.known[rc.id] && !tooSoon(rc)) && !wardenOn('explore')) {
+      w.explore = today() + 360; wardenNote('stagnation: 20 years without a discovery, minds pushed toward trying things');
+    }
+    // collapse: shrunk to under 8 people, or fewer at each of the last 3 generations. Once a generation at most
+    w.pops.push(live.length); if (w.pops.length > 80) w.pops.shift();
+    const g = (k) => w.pops[w.pops.length - 1 - k * 25];
+    const falling = g(3) !== undefined && g(0) < g(1) && g(1) < g(2) && g(2) < g(3);
+    if (room() && live.length && ((live.length < 8 && Math.max(...w.pops) > live.length + 1) || falling) && yr - (w.softYr ?? -99) >= 25) {
+      w.soft = today() + 5 * 360; w.softYr = yr; wardenNote(`collapse risk (${live.length} left${falling ? ', falling 3 generations' : ''}): more children and fewer prowler attacks for 5 years`);
+    }
+  }
+  function wardenThought(c, m) {
+    const w = WD(), key = `${m.intent || '-'}|${String(m.thought).toLowerCase().split(/\s+/).slice(0, 6).join(' ')}`;
+    if (!m.local) { w.th.push(key); if (w.th.length > 200) w.th.shift(); }   // the plain local thoughts are set lines; sameness is about minds feeding on each other
+    if (c.loop?.k === key) c.loop.n++; else c.loop = { k: key, n: 1 };
+  }
+
   // ---- minds: feelings that spread, quarrels, a people shaped by what happens to it ----
   function feelingsSpread(live) {
     for (const c of live) {
@@ -1091,6 +1131,7 @@ export function createLife({ planet, terrain, light, era }) {
     // a new age, when the metal that names it is first made
     if (!S.lore && !S.placeName && settlement() !== 'Camp') { const nm = nameFromWords(S.words); if (nm) { S.placeName = nm; logEvent(today(), `People have started calling the camp ${nm}.`, 'camp'); } }
     const ageNew = ageNow();
+    if (Math.floor(today() / 360) !== WD().y) wardenYear();
     if (ageNew !== S.age) { S.age = ageNew; S.ageSince = today(); deepen(); logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
     // weather and cold at camp
     const temp = tempAt(campDir()) + (S.traits.comfort || 0) * -1 - (S.weather.k === 'snow' || S.weather.k === 'storm' ? 4 : 0);
@@ -1461,7 +1502,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (group.length < mode.parents) continue;
       group.forEach((g) => done.add(g.id));
       if (today() < c.nextBirth) continue;
-      const p = (days / (yearsPer * 360)) * S.traits.birth * (surplus ? 1 : 0.15) * (shelter ? 1 : 0.4) * 1.2 * (pop < 8 ? 1.6 : 1);   // a tiny band has children sooner, or it ends
+      const p = (days / (yearsPer * 360)) * S.traits.birth * (surplus ? 1 : 0.15) * (shelter ? 1 : 0.4) * 1.2 * (pop < 8 ? 1.6 : 1) * (wardenOn('soft') ? 1.4 : 1);   // a tiny band has children sooner, or it ends
       if (Math.random() < p) bear(group);
     }
   }
@@ -1564,7 +1605,7 @@ export function createLife({ planet, terrain, light, era }) {
     // pick prey: a grazer first; a creature only if it is out alone, away from camp and the firelight
     let prey = null, pd = 140;
     const lone = (c) => metresBetween(c.dir, campDir()) > LIFE.campRadius * 2 && !S.creatures.some((o) => o !== c && o.alive && metresBetween(o.dir, c.dir) < 8);
-    for (const c of S.creatures) if (c.alive && lone(c)) { const d = metresBetween(c.dir, a.dir); if (d < pd) { pd = d; prey = c; } }
+    if (!wardenOn('soft')) for (const c of S.creatures) if (c.alive && lone(c)) { const d = metresBetween(c.dir, a.dir); if (d < pd) { pd = d; prey = c; } }
     if (!prey) for (const g of S.animals) if (g.k === 'grazer' && g.hp > 0) { const d = metresBetween(g.dir, a.dir); if (d < 200 && d < pd) { pd = d; prey = g; } }
     const spears = living().filter((c) => metresBetween(c.dir, a.dir) < 10 && rt.get(c.id)?.task?.spear).length;
     if (spears >= 2) { r.anim = 'run'; stepTo(a, r, herd.den, 5 * dt, 2); return; }
@@ -1589,9 +1630,10 @@ export function createLife({ planet, terrain, light, era }) {
 
   const MIND_KINDS = { food: ['gather', 'hunt', 'tend'], build: ['build', 'startbuild'], craft: ['craft'], explore: ['explore'], kin: ['talk', 'teach', 'follow'], rest: ['idle', 'rest'] };
   function setMind(id, m) {
-    const c = byId(id); if (!c || !c.alive) return;
+    const c = byId(id); if (!c || !c.alive || today() < (c.habit || 0)) return;
+    wardenThought(c, m);
     c.mind = { t: m.thought, k: m.intent, w: 0.4 + (m.weight || 0.5) * 1.2, d: today(), until: today() + 15 };
-    if (m.remember && !c.mem.some((x) => x.t === m.thought)) remember(c, m.thought, 38);
+    if (m.remember && !c.mem.some((x) => x.t === m.thought)) { remember(c, m.thought, 38); const e = c.mem.find((x) => x.t === m.thought); if (e) e.th = 1; }
   }
   function setCouncil(cn) {
     const was = S.council;
@@ -1871,7 +1913,7 @@ export function createLife({ planet, terrain, light, era }) {
     log: () => S.log,
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
-    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
+    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, wardenSeen, wardenVary: () => wardenOn('vary'), wardenLog: () => S.wd?.log || [], today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
     faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null, godAct, whispers: () => S.whispers || 0,
   };
