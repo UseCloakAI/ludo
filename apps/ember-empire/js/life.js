@@ -781,7 +781,7 @@ export function createLife({ planet, terrain, light, era }) {
         const d = metresBetween(c.dir, w.dir);
         if (d > 2) { go(w.dir, 1.5, true); return; }
         r.anim = 'strike'; faceTo(r, c.dir, w.dir);
-        const side = c.tactics?.includes('flank') && living().some((o) => o !== c && R_(o).task?.foe === w.id) ? 1.3 : 1, rush = c.tactics?.includes('charge') && t.t0 < 5 ? 1.25 : 1;
+        const side = c.tactics?.includes('flank') && living().some((o) => o !== c && R_(o).task?.foe === w.id) ? 1.3 : 1, rush = (c.tactics?.includes('charge') && t.t0 < 5 ? 1.25 : 1) * (w.k === 'stranger' && c.tactics?.includes('ambush') && t.t0 < 3 && metresBetween(c.dir, offset(campDir(), 4.5, -3)) < 14 ? 1.5 : 1);
         const hit = (t.spear ? 0.12 + skillOf(c, 'spear') / 700 : 0.03) * c.tr.strength * dt * 10 * (w.k === 'stranger' ? 0.35 : 1) * side * rush;
         if (Math.random() < hit) {
           w.hp -= 45 * (S.camp.items.iron ? 1.4 : S.camp.items.bronze ? 1.2 : 1); emit('hit', w.dir);
@@ -901,7 +901,7 @@ export function createLife({ planet, terrain, light, era }) {
 
   /* ---------- daily body: needs, health, sickness, aging, births ---------- */
   // ---- ways of fighting: learned from fights, taught like skills, part of the culture once 3 know one ----
-  const TACTICS = { guard: { name: 'Keeping watch', teach: 'how to keep watch for raiders' }, charge: { name: 'The charge', teach: 'how to rush a foe all at once' }, flank: { name: 'Coming round the side', teach: 'how to come at a foe from the side' } };
+  const TACTICS = { guard: { name: 'Keeping watch', teach: 'how to keep watch for raiders' }, charge: { name: 'The charge', teach: 'how to rush a foe all at once' }, flank: { name: 'Coming round the side', teach: 'how to come at a foe from the side' }, ambush: { name: 'Lying in wait', teach: 'how to lie in wait by the stores' } };
   function cultureTactic(x) {
     if (S.tactics[x]) return;
     if (living().filter((c) => c.tactics.includes(x)).length >= 3) { S.tactics[x] = today(); logEvent(today(), `${TACTICS[x].name} is now part of how the ${sp.name} fight.`, 'discovery'); }
@@ -1547,7 +1547,7 @@ export function createLife({ planet, terrain, light, era }) {
       const d = metresBetween(a.dir, c.dir); if (d > range * inCone(c, a.dir)) continue;
       const p = S.parties.find((x) => x.id === a.party), t = tribeOf(a.tribe);
       if (c.sawParty !== a.party) { c.sawParty = a.party; remember(c, `Saw strangers of the ${t ? t.name : 'far hills'}`, 55); c.mood.fear = Math.min(100, c.mood.fear + (t && t.trust < 0 ? 15 : 4)); }
-      const hostile = p && (p.phase === 'raid' || (p.intent === 'raid' && p.phase === 'come' && d < (S.tactics?.guard ? 150 : 60)) || (t && t.trust < -40 && d < 40));
+      const hostile = p && (p.phase === 'raid' || (p.intent === 'raid' && p.phase === 'come' && d < (S.tactics?.guard ? 150 : 60) * (p.sneak ? 0.45 : 1)) || (t && t.trust < -40 && d < 40));
       if (hostile && d < nd) { nd = d; near = a; }
     }
     if (!near) return;
@@ -1567,7 +1567,11 @@ export function createLife({ planet, terrain, light, era }) {
     const group = living().filter((o) => metresBetween(o.dir, c.dir) < 12).length;
     const foes = person ? S.animals.filter((a) => a.party === near.party && a.hp > 0).length : 1;
     const metal = S.camp.items.iron ? 0.35 : S.camp.items.bronze ? 0.2 : 0;
-    const courage = (1 - c.sl.caution / 100) + (spear ? 0.4 : -0.3) + (pathIs('militarist') ? 0.2 : 0) + metal + group * 0.1 - (person ? foes * 0.12 : 0) + (c.tr.strength - 1) - c.mood.fear / 200 + c.mood.anger / 300;
+    // morale: every one of ours the raiders have downed this time, and everyone seen running, takes the heart out of the rest
+    const downed = person ? S.parties.reduce((n, p) => n + (p.intent === 'raid' && p.phase !== 'leave' ? p.killed || 0 : 0), 0) : 0;
+    const panic = living().filter((o) => o !== c && R_(o).task?.k === 'flee' && metresBetween(o.dir, c.dir) < 12).length;
+    const lying = person && S.tactics?.ambush && metresBetween(c.dir, offset(campDir(), 4.5, -3)) < 14 ? 0.15 : 0;   // waiting by the stores, they strike first
+    const courage = (1 - c.sl.caution / 100) - downed * 0.15 - Math.min(3, panic) * 0.08 + lying + (spear ? 0.4 : -0.3) + (pathIs('militarist') ? 0.2 : 0) + metal + group * 0.1 - (person ? foes * 0.12 : 0) + (c.tr.strength - 1) - c.mood.fear / 200 + c.mood.anger / 300;
     const st = stageOf(c);
     if (st !== 'child' && courage > 0.6) { r.task = { k: 'fight', foe: near.id, spear, phase: 'do', t0: 0 }; }
     else if (person && st !== 'child' && courage > 0.25) { r.task = { k: 'home', run: true, hold: true, phase: 'go', t0: 0, to: spot(c, 2.5) }; }   // hold: close ranks by the fire
@@ -1670,7 +1674,7 @@ export function createLife({ planet, terrain, light, era }) {
     let intent = t.trust > 25 ? 'trade' : t.trust < -25 ? (Math.random() < 0.75 ? 'raid' : 'trade') : Math.random() < (cold ? 0.45 : 0.2) ? 'raid' : 'trade';
     if (intent === 'raid' && pop < 8) intent = 'trade';
     const n = intent === 'raid' ? clamp(Math.round(fighters * 0.4) + 1 + Math.floor(Math.random() * 3), 2, 7) : 3 + Math.floor(Math.random() * 3);
-    const p = { id: 'p' + S.nextAnimal, tribe: t.id, intent, phase: 'come', t0: 0, took: 0, lost: 0, size: n, meet: toward(campDir(), t.home, LIFE.campRadius * 2.2) };
+    const p = { id: 'p' + S.nextAnimal, tribe: t.id, intent, phase: 'come', t0: 0, took: 0, lost: 0, size: n, meet: toward(campDir(), t.home, LIFE.campRadius * 2.2), sneak: intent === 'raid' && (t.tactics || []).includes('ambush') };
     for (let i = 0; i < n; i++) S.animals.push({ id: 'a' + S.nextAnimal++, k: 'stranger', tribe: t.id, party: p.id, herd: -1, lead: i === 0, dir: offset(t.home, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10), hp: intent === 'raid' ? 140 : 100 });
     S.parties.push(p); t.met++; if (intent === 'raid') S.lastRaid = today();
     t.next = today() + 70 + Math.random() * 80;
@@ -1693,7 +1697,8 @@ export function createLife({ planet, terrain, light, era }) {
       t.next += 150;   // raiders lie low for a while after a raid
       if (p.lost >= p.size / 2) t.next += 120;
       // a fight teaches, win or lose
-      const want = p.took > 0 ? 'guard' : p.lost >= 2 ? 'charge' : 'flank';
+      const want = p.took > 0 ? (S.tactics?.guard ? 'ambush' : 'guard') : p.lost >= 2 ? 'charge' : 'flank';
+      if (!p.took && !(t.tactics || []).includes('ambush') && Math.random() < 0.35) { (t.tactics ||= []).push('ambush'); }   // beaten raiders learn to come quietly
       const who = living().filter((c) => stageOf(c) === 'adult' && !c.tactics.includes(want)).sort((a, b) => b.kills - a.kills || b.sl.curiosity - a.sl.curiosity)[0];
       if (who && Math.random() < 0.45) { who.tactics.push(want); remember(who, `Worked out ${TACTICS[want].teach} after the fight with the ${t.name}`, 70); logEvent(today(), `After the fight, ${who.name} worked out ${TACTICS[want].teach}.`, 'discovery', who.id); cultureTactic(want); }
     }
