@@ -449,7 +449,19 @@ function monthly() {
 
 /* ---------- inspector (right side) ---------- */
 const STAGE_WORD = { child: 'Child', adult: 'Adult', elder: 'Elder' };
-const SHELTER_NAME = { leanto: 'Lean-to', pithouse: 'Pit house', kiln: 'Kiln' };
+const SHELTER_NAME = { leanto: 'Lean-to', pithouse: 'Pit house', longhouse: 'Longhouse', kiln: 'Kiln', granary: 'Granary', forge: 'Forge', field: 'Field' };
+const SHELTER_ABOUT = {
+  leanto: 'Branches leaned against a frame. Keeps off rain and wind.',
+  pithouse: 'Dug into the ground with a roof of poles and turf. Warm through the cold months.',
+  longhouse: 'A long timber hall with a hearth down the middle. Several families sleep here.',
+  kiln: 'A clay oven that gets hot enough to harden pots and melt green stone.',
+  granary: 'A store up on stilts. Grain and roots keep much longer off the damp ground.',
+  forge: 'An open shed with a clay furnace and an anvil. Charcoal makes it hot enough for bronze and iron.',
+  field: 'Rows of planted food. It grows best in summer and when someone weeds and waters it.',
+};
+const ENTERABLE = new Set(['leanto', 'pithouse', 'longhouse', 'forge']);
+const SHELTER_USE = { kiln: 'For firing pots and metal', granary: 'Keeps food from spoiling', forge: 'For working bronze and iron', field: '' };
+const WEATHER_WORD = { clear: 'Clear', cloud: 'Overcast', rain: 'Raining', storm: 'Storm', snow: 'Snowing' };
 const ANIMAL = { grazer: ['Grazer', 'A shy plant-eater that moves in herds. The people hunt them for meat, hide and bone.'], wolf: ['Prowler', 'A night hunter that runs in a small pack. It stays away from fire and from groups with spears.'] };
 const ANIM_WORD = { graze: 'Grazing', rest: 'Resting', sleep: 'Sleeping', walk: 'Walking', run: 'Running', idle: 'Standing still', dead: 'Dead', strike: 'Attacking' };
 const meter = (label, v, bad) => `<div class="meter${bad ? ' bad' : ''}"><span>${label}</span><b><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i></b></div>`;
@@ -488,9 +500,10 @@ function renderInsp() {
   } else if (sel.kind === 'shelter') {
     const s = life.camp.shelters[sel.id]; if (!s) return select(null);
     const nm = SHELTER_NAME[s.kind] || s.kind;
-    h = `<h3>${nm}</h3><p class="who">${s.prog >= 1 ? (s.cap ? `Sleeps ${s.cap}` : 'For firing pots and metal') : `${Math.round(s.prog * 100)}% built`}</p>`;
-    h += `<p class="small">${s.kind === 'pithouse' ? 'Dug into the ground with a roof of poles and turf. Warm through the cold months.' : s.kind === 'leanto' ? 'Branches leaned against a frame. Keeps off rain and wind.' : 'A clay oven that gets hot enough to harden pots and melt green stone.'}</p>`;
-    h += `<div class="acts">${s.kind !== 'kiln' && s.prog >= 0.5 ? '<button class="btn primary" data-act="inside">Go inside</button>' : ''}<button class="btn" data-act="look">Look</button></div>`;
+    const use = s.kind === 'field' ? `${s.tend >= 0.6 ? 'Well kept' : s.tend >= 0.3 ? 'Getting weedy' : 'Overgrown'}` : s.cap ? `Sleeps ${s.cap}` : SHELTER_USE[s.kind] || '';
+    h = `<h3>${nm}</h3><p class="who">${s.prog >= 1 ? use : `${Math.round(s.prog * 100)}% ${s.kind === 'field' ? 'cleared' : 'built'}`}</p>`;
+    h += `<p class="small">${SHELTER_ABOUT[s.kind] || ''}</p>`;
+    h += `<div class="acts">${ENTERABLE.has(s.kind) && s.prog >= 0.5 ? '<button class="btn primary" data-act="inside">Go inside</button>' : ''}<button class="btn" data-act="look">Look</button></div>`;
   } else {
     const a = life.animals.find((x) => x.id === sel.id); if (!a) return select(null);
     const [nm, blurb] = ANIMAL[a.k] || [a.k, ''], r = life.rt(a.id);
@@ -526,7 +539,7 @@ function renderTribe() {
   const items = Object.entries(t.items).filter(([, v]) => v > 0);
   const G = t.gate, gate = [['Make fire', G.fire], ['Fire clay into pots', G.pot], ['Build a kiln', G.kiln], ['Melt the first metal', G.metal], ['Grow to 80 people', G.pop]];
   const people = life.living().slice().sort((a, b) => a.id - b.id);
-  const ITEM = { flake: 'Stone flakes', point: 'Stone points', cord: 'Cord', spear: 'Spears', clothing: 'Hide clothing', pot: 'Pots', copper: 'Copper' };
+  const ITEM = { flake: 'Stone flakes', point: 'Stone points', cord: 'Cord', spear: 'Spears', clothing: 'Hide clothing', pot: 'Pots', copper: 'Copper', bronze: 'Bronze', charcoal: 'Charcoal', iron: 'Iron' };
   let h = `<button class="x" data-act="close" title="Close (T)" aria-label="Close">×</button><h3>${esc(sp.name)}</h3><p class="who">${esc(t.traits || '')}</p>`;
   h += `<div class="nums"><div><b>${t.pop}</b><span>alive</span></div><div><b>${t.born}</b><span>born</span></div><div><b>${t.died}</b><span>died</span></div></div>`;
   h += `<ul><li><span>Food</span><span>${t.foodDays >= 60 ? 'Plenty' : `${t.foodDays} days`}</span></li><li><span>Fire</span><span>${t.fire ? 'Burning' : 'Out'}</span></li>`;
@@ -534,7 +547,8 @@ function renderTribe() {
   h += `<li><span>Camp air</span><span>${t.temp}°</span></li><li><span>Places known</span><span>${t.sites} of ${t.sitesAll}</span></li></ul>`;
   h += `<h4>They know how to</h4><div class="tags">${t.known.map((k) => `<span>${esc(k)}</span>`).join('')}${t.unknown ? `<span class="off">${t.unknown} more to find</span>` : ''}</div>`;
   if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
-  h += `<h4>The way to the Bronze Age</h4><ul class="gate">${gate.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
+  const [roadName, road] = t.road || ['The way to the Bronze Age', gate];
+  h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
   h += `<h4>People</h4><ul>${people.slice(0, 80).map((c) => `<li data-who="${c.id}" style="cursor:pointer"><span>${esc(c.name)}</span><span>${esc(life.doing(c).split(',')[0])}</span></li>`).join('')}</ul>${people.length > 80 ? `<p class="small">and ${people.length - 80} more</p>` : ''}`;
   if (t.words.length) h += `<h4>Words they share</h4><p class="words">${t.words.slice(0, 24).map(([w]) => esc(w)).join(' · ')}</p>`;
   $('#tribe').innerHTML = h;
@@ -546,7 +560,7 @@ const TIPS = [
   { id: 'select', text: 'Click one of your people to see who they are and what they are doing.' },
   { id: 'tribe', text: 'Press People, or T, to see how the whole tribe is doing.' },
   { id: 'speed', text: 'Space pauses. The speed buttons, or 1, 2 and 3, make time run faster.', done: () => speed >= 2 },
-  { id: 'inside', text: 'Click a shelter, then Go inside to look around in it.', when: () => life && life.camp.shelters.some((s) => s.kind !== 'kiln' && s.prog >= 0.5) },
+  { id: 'inside', text: 'Click a shelter, then Go inside to look around in it.', when: () => life && life.camp.shelters.some((s) => ENTERABLE.has(s.kind) && s.prog >= 0.5) },
 ];
 let tipDone = (() => { try { return Number(localStorage.getItem('ee.tips') || 0); } catch { return 0; } })(), tipAt = 0, tipShown = -1;
 function tipDo(id) { const i = TIPS.findIndex((t) => t.id === id); if (i === tipDone) tipNext(); }
@@ -576,15 +590,15 @@ function hud(force) {
   if (!planet) return;
   const m = planet.months, year = Math.floor(m / 12) + 1, month = Math.floor(m % 12);
   const lightNow = view.daylight();
-  const key = `${year}|${month}|${speed}|${lightNow > 0.05 ? 'd' : lightNow < -0.05 ? 'n' : 't'}|${paused}|${game.level}|${game.xp}`;
+  const key = `${year}|${month}|${speed}|${lightNow > 0.05 ? 'd' : lightNow < -0.05 ? 'n' : 't'}|${paused}|${game.level}|${game.xp}|${life ? life.weather() + life.age() : ''}`;
   if (key === hudKey && !force) return;
   hudKey = key;
   const era = ERAS.find((e) => e.id === planet.era), T = typeOf(planet.type);
-  $('#hudEra').textContent = `${era.name} · ${T.name}`;
+  $('#hudEra').textContent = `${life ? life.ageName() : era.name} · ${T.name}`;
   $('#hudName').textContent = planet.name;
   $('#hudSpecies').textContent = `${planet.species.name} · Level ${game.level}, ${game.xp} of ${xpToNext(game.level)} XP · ${game.influence} Influence`;
   $('#hudDate').textContent = `Year ${year}, ${SEASONS[Math.floor(month / 3)]}`;
-  $('#hudTime').textContent = `Month ${month + 1} of 12 · ${lightNow > 0.05 ? 'Daylight' : lightNow < -0.05 ? 'Night' : 'Twilight'} where you are`;
+  $('#hudTime').textContent = `Month ${month + 1} of 12 · ${life ? WEATHER_WORD[life.weather()] + ' · ' : ''}${lightNow > 0.05 ? 'Daylight' : lightNow < -0.05 ? 'Night' : 'Twilight'} where you are`;
   for (const b of document.querySelectorAll('#hudSpeeds [data-speed]')) b.classList.toggle('on', Number(b.dataset.speed) === (paused ? 0 : speed));
 }
 
@@ -725,7 +739,7 @@ function draw(alpha) {
       ev.length = 0;
       const cd = life.campDir(), cg = terrain.groundAt(cd[0], cd[1], cd[2]);
       const el = eye.length() || 1;
-      audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit });
+      audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit, rain: { rain: 1, storm: 1.6, cloud: 0, clear: 0, snow: 0 }[life.weather()] || 0, storm: life.weather() === 'storm' });
       if (sel && now > inspT) { inspT = now + 400; renderInsp(); }
       if (!$('#tribe').hidden && now > tribeT) { tribeT = now + 1000; renderTribe(); }
       for (const li of $('#hudFeed').children) if (!li.classList.contains('old') && now - li.dataset.at > 20000) li.classList.add('old');

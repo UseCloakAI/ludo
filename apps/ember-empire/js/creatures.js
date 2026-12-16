@@ -325,6 +325,73 @@ export function createWorldLayer(view, terrain, life, species) {
       const floor = new THREE.Mesh(merge([{ geo: new THREE.CircleGeometry(2.6, 12), color: '#4a3a2b', m: M(0, 0.2, 0, -Math.PI / 2) }, { geo: cached('stone', () => new THREE.DodecahedronGeometry(1, 0)), color: '#5d5a55', m: M(0, 0.25, -0.6, 0, 0, 0, 0.35, 0.1, 0.35) }, { geo: new THREE.BoxGeometry(1.2, 0.12, 0.6), color: '#6a5a44', m: M(-1.4, 0.26, -0.6, 0, 0.6, 0) }, { geo: new THREE.BoxGeometry(1.2, 0.12, 0.6), color: '#6a5a44', m: M(1.3, 0.26, -0.7, 0, -0.6, 0) }, { geo: new THREE.BoxGeometry(0.5, 0.35, 0.4), color: '#7a5d3e', m: M(-0.9, 0.38, 1.5, 0, 0.3, 0) }, { geo: new THREE.CylinderGeometry(0.16, 0.12, 0.3, 7), color: '#8a5a3a', m: M(1.6, 0.35, 0.9) }]), mat);
       const roof = new THREE.Mesh(merge([{ geo: new THREE.ConeGeometry(3.2, 2, 12, 1, true), color: '#706640', m: M(0, 2.2, 0) }, { geo: new THREE.CylinderGeometry(0.06, 0.06, 1.2, 4), color: '#4e3a2a', m: M(0, 3.3, 0) }]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
       g.add(wall, floor, roof); parts.roof = roof; parts.r = 2.7; parts.h = 3.2;
+    } else if (s.kind === 'longhouse') {
+      // timber-and-daub hall, long side to the camp, door in the middle; a long hearth and sleeping benches inside
+      const L = 9, W = 4.4, H = 1.7, two = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide });
+      const box = cached('box', () => new THREE.BoxGeometry(1, 1, 1)), post = cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5));
+      const walls = [
+        { geo: box, color: '#86694c', m: M(0, H / 2, -W / 2, 0, 0, 0, L, H, 0.22) },
+        { geo: box, color: '#7d6147', m: M(-L / 2, H / 2, 0, 0, 0, 0, 0.22, H, W) },
+        { geo: box, color: '#7d6147', m: M(L / 2, H / 2, 0, 0, 0, 0, 0.22, H, W) },
+        { geo: box, color: '#86694c', m: M(-(L / 4 + 0.35), H / 2, W / 2, 0, 0, 0, L / 2 - 0.7, H, 0.22) },
+        { geo: box, color: '#86694c', m: M(L / 4 + 0.35, H / 2, W / 2, 0, 0, 0, L / 2 - 0.7, H, 0.22) },
+        { geo: box, color: '#5a4330', m: M(0, H - 0.12, W / 2, 0, 0, 0, 1.6, 0.24, 0.3) },
+      ];
+      for (let i = 0; i < 6; i++) { const x = -L / 2 + 0.2 + i * (L - 0.4) / 5; walls.push({ geo: post, color: '#4e3a2a', m: M(x, H / 2, -W / 2 - 0.13, 0, 0, 0, 1.6, H, 1.6) }, { geo: post, color: '#4e3a2a', m: M(x, H / 2, W / 2 + 0.13, 0, 0, 0, 1.6, H, 1.6) }); }
+      g.add(new THREE.Mesh(merge(walls), two));
+      const floorP = [{ geo: new THREE.PlaneGeometry(L - 0.3, W - 0.3), color: '#4a3a2b', m: M(0, 0.04, 0, -Math.PI / 2) }];
+      for (let i = 0; i < 10; i++) floorP.push({ geo: cached('stone', () => new THREE.DodecahedronGeometry(1, 0)), color: i % 2 ? '#5d5a55' : '#6a665f', m: M(-1.8 + (i % 5) * 0.9, 0.08, i < 5 ? -0.32 : 0.32, i, i * 2, 0, 0.18, 0.1, 0.16) });
+      floorP.push({ geo: box, color: '#2e2620', m: M(0, 0.06, 0, 0, 0, 0, 3.4, 0.04, 0.5) });
+      for (const sx of [-1, 1]) floorP.push({ geo: box, color: '#6a5a44', m: M(sx * 2.6, 0.3, -W / 2 + 0.55, 0, 0, 0, 2.8, 0.14, 0.8) }, { geo: box, color: '#8a7a62', m: M(sx * 2.6, 0.4, -W / 2 + 0.55, 0, 0, 0, 2.5, 0.06, 0.7) });
+      floorP.push({ geo: box, color: '#7a5d3e', m: M(-3.6, 0.3, 1.2, 0, 0.3, 0, 0.6, 0.6, 0.5) }, { geo: new THREE.CylinderGeometry(0.18, 0.13, 0.36, 7), color: '#8a5a3a', m: M(3.7, 0.2, 1.4) }, { geo: new THREE.CylinderGeometry(0.15, 0.11, 0.3, 7), color: '#94603d', m: M(3.3, 0.17, 1.6) });
+      g.add(new THREE.Mesh(merge(floorP), mat));
+      // gable roof: two thatch planes and the end triangles, open to the eye from under it
+      const rise = 1.6, half = W / 2 + 0.45, slope = Math.atan2(rise, half), span = Math.hypot(rise, half);
+      const tri = new THREE.ShapeGeometry(new THREE.Shape([new THREE.Vector2(-W / 2 - 0.1, 0), new THREE.Vector2(W / 2 + 0.1, 0), new THREE.Vector2(0, rise)]));
+      const roof = new THREE.Mesh(merge([
+        { geo: box, color: '#706640', m: M(0, H + rise / 2 - 0.05, -half / 2, -slope, 0, 0, L + 0.8, 0.14, span) },
+        { geo: box, color: '#6a6039', m: M(0, H + rise / 2 - 0.05, half / 2, slope, 0, 0, L + 0.8, 0.14, span) },
+        { geo: tri, color: '#7d6147', m: M(-L / 2, H, 0, 0, Math.PI / 2, 0) },
+        { geo: tri, color: '#7d6147', m: M(L / 2, H, 0, 0, -Math.PI / 2, 0) },
+        { geo: box, color: '#4e3a2a', m: M(0, H + rise, 0, 0, 0, 0, L + 0.9, 0.12, 0.12) },
+      ]), two);
+      g.add(roof); parts.roof = roof; parts.r = L / 2; parts.h = H + rise;
+    } else if (s.kind === 'granary') {
+      // a wicker store up on stilts, out of reach of damp and mice
+      const post = cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), list = [];
+      for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; list.push({ geo: post, color: '#4e3a2a', m: M(Math.cos(a) * 1.1, 0.55, Math.sin(a) * 1.1, 0, 0, 0, 1.8, 1.1, 1.8) }, { geo: cached('stone', () => new THREE.DodecahedronGeometry(1, 0)), color: '#6a665f', m: M(Math.cos(a) * 1.1, 1.12, Math.sin(a) * 1.1, 0, 0, 0, 0.16, 0.06, 0.16) }); }
+      list.push({ geo: new THREE.CylinderGeometry(1.3, 1.2, 0.12, 10), color: '#5a4330', m: M(0, 1.18, 0) });
+      list.push({ geo: new THREE.CylinderGeometry(1.25, 1.15, 1.4, 10), color: '#9a8656', m: M(0, 1.95, 0) });
+      for (let i = 0; i < 4; i++) list.push({ geo: new THREE.TorusGeometry(1.2 + i * 0.012, 0.03, 3, 12), color: '#7a6a42', m: M(0, 1.4 + i * 0.36, 0, Math.PI / 2) });
+      list.push({ geo: new THREE.ConeGeometry(1.7, 1.3, 10), color: '#706640', m: M(0, 3.2, 0) });
+      list.push({ geo: post, color: '#5a4330', m: M(-0.25, 0.7, 1.55, -0.35, 0, 0, 1, 1.6, 1) }, { geo: post, color: '#5a4330', m: M(0.25, 0.7, 1.55, -0.35, 0, 0, 1, 1.6, 1) });
+      for (let i = 0; i < 4; i++) list.push({ geo: post, color: '#5a4330', m: M(0, 0.2 + i * 0.32, 1.78 - i * 0.11, 0, 0, Math.PI / 2, 0.8, 0.5, 0.8) });
+      g.add(new THREE.Mesh(merge(list), mat));
+      parts.r = 1.6; parts.h = 3.8;
+    } else if (s.kind === 'forge') {
+      // open-sided smithy: a clay furnace, a stone anvil, bellows and a quench trough under a lean roof
+      const post = cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), box = cached('box', () => new THREE.BoxGeometry(1, 1, 1)), list = [];
+      for (const [x, z, h] of [[-2, -1.6, 2.7], [2, -1.6, 2.7], [-2, 1.6, 2.1], [2, 1.6, 2.1]]) list.push({ geo: post, color: '#4e3a2a', m: M(x, h / 2, z, 0, 0, 0, 2.2, h, 2.2) });
+      list.push({ geo: new THREE.CylinderGeometry(0.45, 0.7, 1.3, 9), color: '#8f5d3e', m: M(-0.9, 0.65, -0.8) }, { geo: new THREE.CylinderGeometry(0.2, 0.32, 0.5, 7), color: '#7e5236', m: M(-0.9, 1.5, -0.8) });
+      list.push({ geo: box, color: '#1c1410', m: M(-0.9, 0.35, -0.2, 0, 0, 0, 0.36, 0.3, 0.12) }, { geo: box, color: '#c4561e', m: M(-0.9, 0.3, -0.16, 0, 0, 0, 0.26, 0.16, 0.06) });
+      list.push({ geo: cached('stone', () => new THREE.DodecahedronGeometry(1, 0)), color: '#5d5a55', m: M(0.7, 0.32, 0.1, 0, 0.4, 0, 0.42, 0.34, 0.3) }, { geo: box, color: '#4a4c50', m: M(0.7, 0.68, 0.1, 0, 0.4, 0, 0.5, 0.08, 0.2) });
+      list.push({ geo: new THREE.SphereGeometry(0.3, 7, 5), color: '#6b4a34', m: M(-1.7, 0.35, -0.6, 0, 0, 0, 1, 0.55, 0.8) }, { geo: post, color: '#5a4330', m: M(-1.35, 0.32, -0.7, 0, 0, Math.PI / 2.4, 0.8, 0.5, 0.8) });
+      list.push({ geo: box, color: '#5a4330', m: M(1.4, 0.22, -1.0, 0, 0, 0, 0.9, 0.44, 0.5) }, { geo: box, color: '#3a4a55', m: M(1.4, 0.43, -1.0, 0, 0, 0, 0.78, 0.02, 0.38) });
+      list.push({ geo: new THREE.CircleGeometry(1.9, 10), color: '#3b3129', m: M(0, 0.03, 0, -Math.PI / 2) });
+      g.add(new THREE.Mesh(merge(list), mat));
+      const roof = new THREE.Mesh(merge([{ geo: box, color: '#6f6a3c', m: M(0, 2.45, 0, -0.18, 0, 0, 4.6, 0.12, 3.9) }]), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
+      g.add(roof); parts.roof = roof; parts.r = 2.1; parts.h = 2.6;
+      const glow = new THREE.PointLight('#ff8a3a', 0, 9, 2); glow.position.set(-0.9, 0.6, 0.1); g.add(glow); parts.glow = glow;
+    } else if (s.kind === 'field') {
+      // a tilled plot with rows of crop; the crop's height and colour follow the season and the care it gets
+      const PW = 10, PD = 7, rows = 7, per = 14;
+      g.add(new THREE.Mesh(merge([{ geo: cached('box', () => new THREE.BoxGeometry(1, 1, 1)), color: '#5a4630', m: M(0, -0.05, 0, 0, 0, 0, PW, 0.2, PD) },
+        ...Array.from({ length: rows }, (_, r) => ({ geo: cached('box', () => new THREE.BoxGeometry(1, 1, 1)), color: '#4c3a28', m: M(0, 0.06, -PD / 2 + 0.6 + r * (PD - 1.2) / (rows - 1), 0, 0, 0, PW - 0.6, 0.1, 0.35) })),
+        ...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([a, b]) => ({ geo: cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), color: '#5a4330', m: M(a * PW / 2, 0.45, b * PD / 2, 0, 0, 0, 1.4, 0.9, 1.4) }))]), mat));
+      const blades = [];
+      for (let r = 0; r < rows; r++) for (let i = 0; i < per; i++) { const h = hash(s.ang * 1000 + r * 31 + i); blades.push({ geo: cached('crop', () => new THREE.ConeGeometry(0.16, 1, 4)), color: '#ffffff', m: M(-PW / 2 + 0.6 + i * (PW - 1.2) / (per - 1) + (h - 0.5) * 0.2, 0.5, -PD / 2 + 0.6 + r * (PD - 1.2) / (rows - 1), 0, h * 3, 0, 1, 1, 1) }); }
+      const crop = new THREE.Mesh(merge(blades), new THREE.MeshLambertMaterial({ color: '#7a8a3c', flatShading: true }));
+      crop.position.y = 0.1; g.add(crop); parts.crop = crop; parts.r = 5; parts.h = 1;
     } else {
       g.add(new THREE.Mesh(merge([
         { geo: new THREE.SphereGeometry(1.1, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), color: '#9a6b4a', m: M(0, 0, 0) },
@@ -510,8 +577,37 @@ export function createWorldLayer(view, terrain, life, species) {
   }
 
   const FULL_MAX = 40, FULL_DIST = 70;
+  // rain and snow: a box of streaks or flakes that rides along with the eye when it is near the ground
+  const NW = 700, wOff = new Float32Array(NW * 3), wPos = new Float32Array(NW * 6), WB = 36, WH = 26;
+  for (let i = 0; i < NW; i++) { wOff[i * 3] = (Math.random() - 0.5) * WB; wOff[i * 3 + 1] = Math.random() * WH - 6; wOff[i * 3 + 2] = (Math.random() - 0.5) * WB; }
+  const rainGeo = new THREE.BufferGeometry(); rainGeo.setAttribute('position', new THREE.BufferAttribute(wPos, 3).setUsage(THREE.DynamicDrawUsage));
+  const rainFx = new THREE.LineSegments(rainGeo, new THREE.LineBasicMaterial({ color: '#a9b4bd', transparent: true, opacity: 0.35, depthWrite: false }));
+  const snowGeo = new THREE.BufferGeometry(); snowGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(NW * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  const snowFx = new THREE.Points(snowGeo, new THREE.PointsMaterial({ color: '#eef0f2', size: 0.09, transparent: true, opacity: 0.85, depthWrite: false }));
+  rainFx.frustumCulled = snowFx.frustumCulled = false; rainFx.visible = snowFx.visible = false; group.add(rainFx, snowFx);
+  const _up = V(), _ex = V(), _ez = V(); let underRoof = false;
+  function weatherFx(dt, eye, camAlt) {
+    const w = life.weather(), wet = w === 'rain' || w === 'storm', snow = w === 'snow';
+    rainFx.visible = wet && camAlt < 160 && !underRoof; snowFx.visible = snow && camAlt < 160 && !underRoof;
+    if (!rainFx.visible && !snowFx.visible) return;
+    _up.copy(eye).normalize(); _ex.set(0, 1, 0).cross(_up); if (_ex.lengthSq() < 1e-6) _ex.set(1, 0, 0); _ex.normalize(); _ez.crossVectors(_up, _ex);
+    const fall = wet ? (w === 'storm' ? 26 : 18) : 1.6, drift = wet ? (w === 'storm' ? 0.35 : 0.08) : 0.25, len = w === 'storm' ? 1.1 : 0.7;
+    const sp = snowGeo.attributes.position.array;
+    for (let i = 0; i < NW; i++) {
+      let x = wOff[i * 3], y = wOff[i * 3 + 1], z = wOff[i * 3 + 2];
+      y -= fall * dt; x += (wet ? drift * fall : Math.sin(time * 0.7 + i) * drift) * dt;
+      if (y < -6) { y += WH; x = (Math.random() - 0.5) * WB; z = (Math.random() - 0.5) * WB; }
+      if (x > WB / 2) x -= WB; if (x < -WB / 2) x += WB;
+      wOff[i * 3] = x; wOff[i * 3 + 1] = y; wOff[i * 3 + 2] = z;
+      const px = eye.x + _ex.x * x + _up.x * y + _ez.x * z, py = eye.y + _ex.y * x + _up.y * y + _ez.y * z, pz = eye.z + _ex.z * x + _up.z * y + _ez.z * z;
+      if (wet) { wPos.set([px, py, pz, px + (_ex.x * drift - _up.x) * len, py + (_ex.y * drift - _up.y) * len, pz + (_ex.z * drift - _up.z) * len], i * 6); }
+      else { sp[i * 3] = px; sp[i * 3 + 1] = py; sp[i * 3 + 2] = pz; }
+    }
+    (wet ? rainGeo : snowGeo).attributes.position.needsUpdate = true;
+  }
   function update(alpha, dt, eye, camAlt) {
     time += dt;
+    weatherFx(dt, eye, camAlt);
     const close = camAlt < 420;
     const S = life.state;
     // which bodies get full meshes: the nearest 60 within 320 m of the point under the camera
@@ -600,6 +696,7 @@ export function createWorldLayer(view, terrain, life, species) {
     if (lit) { const f = 0.85 + Math.sin(time * 13) * 0.08 + Math.sin(time * 23.7) * 0.06; fl.scale.set(1, f, 1); fl.rotation.y += dt * 1.3; }
     const night = view.lightAt(life.campDir()) < 0.05;
     fire.userData.light.intensity = lit ? (night ? 26 : 6) * (0.9 + Math.sin(time * 17) * 0.1) : 0;
+    underRoof = false;
     while (shelterObjs.length < S.camp.shelters.length) shelterObjs.push(buildShelter(S.camp.shelters[shelterObjs.length]));
     for (const [i, s] of S.camp.shelters.entries()) {
       const g = shelterObjs[i]; if (!g) continue;
@@ -611,8 +708,16 @@ export function createWorldLayer(view, terrain, life, species) {
         const local = g.worldToLocal(view.camera.position.clone());
         const inside = Math.hypot(local.x, local.z) < parts.r + 0.6 && local.y < parts.h + 0.3;
         parts.roof.visible = pr > 0.6;
-        g.userData.inside = inside;
+        g.userData.inside = inside; if (inside && pr > 0.6) underRoof = true;
       }
+      if (parts.crop) {
+        // spring shoots, tall green summer, gold autumn, bare stubble in winter; a neglected plot looks thin
+        const se = life.season(), care = 0.45 + 0.55 * Math.min(1, s.tend ?? 0.5);
+        const hgt = [0.35, 0.95, 1.0, 0.12][se] * care * (pr >= 1 ? 1 : 0.15);
+        parts.crop.scale.set(1, Math.max(0.05, hgt), 1);
+        parts.crop.material.color.set(['#8aa04a', '#5f7f34', '#b8963c', '#7a6a48'][se]);
+      }
+      if (parts.glow) parts.glow.intensity = S.camp.items.iron || S.camp.items.bronze ? (night ? 6 : 2) * (0.8 + Math.sin(time * 9 + i) * 0.2) : 0;
     }
     storeT -= dt; if (storeT <= 0) { storeT = 1; refreshStores(S.camp.stores, S.camp.items); }
     // the dead: a low mound with a stone for each recent death

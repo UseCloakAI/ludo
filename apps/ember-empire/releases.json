@@ -5,6 +5,22 @@
   },
   "releases": [
     {
+      "version": "0.4.0-beta",
+      "date": "2026-12-16",
+      "title": "Bronze, iron and the first villages",
+      "notes": [
+        "New bodies: people are stockier, with knees, elbows, brows and hide wraps, and move with proper walks, squats, kneeling, chopping and sitting poses.",
+        "Crowds stay smooth: people and animals switch to simpler shapes farther away, so a village of 100 keeps a steady frame rate.",
+        "Tin and iron ore to find. Bronze comes from copper and tin in the kiln; iron needs charcoal and a forge.",
+        "Farming: people plant fields, weed and water them, and harvest by the season. A granary keeps food from spoiling.",
+        "New buildings: longhouses you can walk into, granaries on stilts, an open forge, and fields that turn green in summer and gold in autumn.",
+        "Weather: rain, storms and snow, with sound. Storms can put the fire out and drive people indoors.",
+        "Marks, glyphs and writing: knowledge is lost less often once a people can write it down.",
+        "The age changes as they learn: Stone, Copper, Bronze and Iron. The People panel shows the next steps for each age.",
+        "Bronze and Iron Age starts begin as a village with fields, a granary and, for iron, a forge."
+      ]
+    },
+    {
       "version": "0.3.0-beta",
       "date": "2026-12-16",
       "title": "Your people come to life",
