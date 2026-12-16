@@ -1,13 +1,13 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#0c0b0a"/>
-  <g fill="none" stroke="#e9e1d3" stroke-opacity=".18" stroke-width="2">
+  <rect width="512" height="512" fill="#101113"/>
+  <g fill="none" stroke="#ecebe8" stroke-opacity=".18" stroke-width="2">
     <circle cx="372" cy="440" r="300"/>
   </g>
   <circle cx="372" cy="440" r="262" fill="#2a2620"/>
   <path d="M110 440a262 262 0 0 1 74-183c40 18 58 9 92 24 30 13 55-4 88 8 26 9 34 30 62 31 46 2 76-26 116-31v151z" fill="#3b4a33"/>
   <path d="M128 440a244 244 0 0 1 40-134c36 12 61 4 90 20 27 15 46 2 77 13 33 12 37 39 80 41 38 2 71-15 119-17v77z" fill="#56603b"/>
-  <circle cx="246" cy="268" r="11" fill="#e0773a"/>
-  <circle cx="246" cy="268" r="26" fill="#e0773a" fill-opacity=".22"/>
-  <circle cx="132" cy="112" r="3" fill="#e9e1d3"/><circle cx="84" cy="196" r="2" fill="#e9e1d3" fill-opacity=".7"/>
-  <circle cx="214" cy="70" r="2" fill="#e9e1d3" fill-opacity=".6"/><circle cx="420" cy="96" r="2.5" fill="#e9e1d3" fill-opacity=".8"/>
+  <circle cx="246" cy="268" r="11" fill="#f25c2a"/>
+  <circle cx="246" cy="268" r="26" fill="#f25c2a" fill-opacity=".22"/>
+  <circle cx="132" cy="112" r="3" fill="#ecebe8"/><circle cx="84" cy="196" r="2" fill="#ecebe8" fill-opacity=".7"/>
+  <circle cx="214" cy="70" r="2" fill="#ecebe8" fill-opacity=".6"/><circle cx="420" cy="96" r="2.5" fill="#ecebe8" fill-opacity=".8"/>
 </svg>

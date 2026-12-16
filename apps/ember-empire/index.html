@@ -20,6 +20,7 @@
       <button class="btn primary" data-go="continue" id="btnContinue" hidden>Continue</button>
       <button class="btn" data-go="new">New game</button>
       <button class="btn" data-go="load" id="btnLoad">Load game</button>
+      <button class="btn" data-go="settings">Settings</button>
       <button class="btn ghost" data-go="quit" id="btnQuit">Quit</button>
     </div>
     <p class="build" id="buildLine"></p>
@@ -92,6 +93,20 @@
 </section>
 
 <!-- Planet view -->
+<section class="screen panel-screen" id="s-settings" data-screen="settings" hidden>
+  <div class="panel narrow settings">
+    <h2>Settings</h2>
+    <label class="field"><span>Sound <b id="setVolOut"></b></span><input type="range" id="setVol" min="0" max="100" step="5" aria-label="Sound volume"></label>
+    <label class="check"><input type="checkbox" id="setTips"> <span>Show tips while you play</span></label>
+    <label class="check"><input type="checkbox" id="setFeed"> <span>Show what your people are doing</span></label>
+    <div class="field"><span>Graphics</span>
+      <div class="seg" id="setQuality"><button data-q="auto">Auto</button><button data-q="full">Full</button><button data-q="lite">Lite</button></div>
+      <small class="sub small">Takes effect the next time the game loads.</small>
+    </div>
+    <div class="row between"><button class="btn ghost" id="setReset">Show the tips again</button><button class="btn primary" data-back>Done</button></div>
+  </div>
+</section>
+
 <section class="screen play" id="s-play" data-screen="play" hidden>
   <div class="hud-tl">
     <p class="eyebrow" id="hudEra"></p>
@@ -115,17 +130,23 @@
     <button data-cam="out" title="Zoom out (scroll down)">Zoom out</button>
     <button data-cam="left" title="Turn left (Q)">Turn left</button>
     <button data-cam="right" title="Turn right (E)">Turn right</button>
-    <button data-cam="home" title="Go to the founders (H)">Find founders</button>
+    <button data-cam="home" title="Go to the camp (H)">Go to camp</button>
     <div class="alt" id="camAlt"></div>
   </div>
   <button class="menu-btn" id="hudMenu" title="Menu (Esc)">Menu</button>
+  <button class="menu-btn tribe-btn" id="hudTribe" title="Your people (T)">People</button>
+  <ol class="feed" id="hudFeed" aria-live="polite"></ol>
+  <aside class="side insp" id="insp" hidden></aside>
+  <aside class="side tribe" id="tribe" hidden></aside>
+  <div class="tip" id="hudTip" hidden><p id="hudTipText"></p><button class="btn ghost" id="hudTipNext">Got it</button></div>
 
   <div class="pause" id="pause" hidden>
     <div class="panel narrow">
       <h2>Paused</h2>
       <div class="menu">
         <button class="btn primary" id="pResume">Resume</button>
-        <button class="btn" id="pHome">Go to the founders' landing</button>
+        <button class="btn" id="pHome">Go to the camp</button>
+        <button class="btn" id="pSettings">Settings</button>
         <button class="btn" id="pSky">Back to your sky</button>
         <button class="btn ghost" id="pTitle">Main menu</button>
       </div>
