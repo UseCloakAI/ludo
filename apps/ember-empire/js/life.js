@@ -758,7 +758,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (t.k === 'teach') teach(c, o);
         if (c.reads && !o.reads && knows('writing') && Math.random() < 0.06 * (knows('printing') ? 1.6 : 1)) { o.reads = 1; remember(o, `${c.name} showed me how to read`, 55); }
         for (const id of c.distrust) if (id !== o.id && !o.distrust.includes(id) && Math.random() < 0.5) { o.distrust.push(id); if (o.distrust.length > 8) o.distrust.shift(); o.bonds[id] = (o.bonds[id] || 0) - 8; const x = byId(id); if (x) remember(o, `${c.name} says ${x.name} is a liar`, 35); break; }
-        if (stageOf(c) !== 'child' && c.sl.morals < 40 && Math.random() < (40 - c.sl.morals) / 120) lie(c, o);
+        if (stageOf(c) !== 'child' && c.sl.morals < 40 && Math.random() < (40 - c.sl.morals) / 120 * (pathIs('collective') ? 0.4 : 1)) lie(c, o);
         if (S.faith && c.faith && !o.faith && Math.random() < 0.2 * (0.4 + o.sl.spirituality / 80)) { o.faith = 1; remember(o, `${c.name} told me about ${S.faith.name}`, 50); }
         else if (c.mem.length && Math.random() < 0.3) { const m = c.mem[c.mem.length - 1]; if (m.s > 40 && !o.mem.some((x) => x.t.endsWith(m.t.toLowerCase()))) remember(o, `${c.name} told of this: ${retell(c, m.t).toLowerCase()}`, m.s * 0.5 * (0.5 + (o.bonds[c.id] || 0) / 200)); }
         finish(); return;
@@ -892,6 +892,8 @@ export function createLife({ planet, terrain, light, era }) {
     S.stats.died++;
     for (const o of living()) { const b = o.bonds[c.id] || 0; if (b > 15) { o.mood.grief += b; remember(o, `${c.name} died (${cause})`, 70 + b * 0.3); } }
     logEvent(today(), `${c.name} died at ${Math.floor(ageOf(c))}, ${cause}.`, 'death', c.id);
+    // a collective leans on its elders; losing one shakes everyone
+    if (pathIs('collective') && stageOf(c) === 'elder') { for (const o of living()) { o.mood.fear = Math.min(100, o.mood.fear + 15); o.mood.grief = Math.min(100, o.mood.grief + 10); } S.shock = today(); }
     emit('death', c.dir);
     for (const o of S.creatures) o.mates = o.mates.filter((m) => m !== c.id);
     if (!living().length) logEvent(today(), `The last of the ${sp.name} is gone.`, 'end');
@@ -945,13 +947,13 @@ export function createLife({ planet, terrain, light, era }) {
         f.hitCamp = true;
         const st = S.camp.stores; st.wood *= 0.6; st.plant *= 0.7; st.fiber *= 0.7;
         const sh = S.camp.shelters.filter((x) => WOODEN.has(x.kind) && x.prog >= 1);
-        const lost = sh.length ? pick(sh) : null; if (lost) lost.prog = 0.45;
+        const lost = sh.length && !pathIs('nomadic') ? pick(sh) : null; if (lost) lost.prog = 0.45;   // nomads' tents are packed and moved
         logEvent(today(), `The wildfire reached the camp. It took a good part of the wood and plants${lost ? ` and half burned ${(BUILD_BY_KIND[lost.kind] || {}).what || 'a house'}` : ''}.`, 'world');
         for (const c of live) remember(c, 'Fire came into the camp', 80);
       }
     }
     const dryType = !['ice', 'moon', 'ocean'].includes(typeId);
-    if (dryType && S.dry >= 3 && seasonYield() > 0.7 && S.fires.length < 1 && today() - (S.lastFire ?? -999) > 240 && Math.random() < 0.0012 * ld * Math.min(3, S.dry / 3) * (typeId === 'desert' ? 0.5 : 1)) {
+    if (dryType && S.dry >= 3 && seasonYield() > 0.7 && S.fires.length < 1 && today() - (S.lastFire ?? -999) > 240 && Math.random() < 0.0012 * ld * Math.min(3, S.dry / 3) * (typeId === 'desert' ? 0.5 : 1) * (pathIs('ecological') ? 0.5 : 1)) {
       const forests = S.sites.filter((x) => x.k === 'forest' && metresBetween(x.dir, campDir()) < 900 && x.res.wood > 40);
       if (forests.length) {
         const site = pick(forests), lightning = Math.random() < 0.7;
@@ -1005,7 +1007,7 @@ export function createLife({ planet, terrain, light, era }) {
     for (const c of live) {
       if (!c.alive || stageOf(c) !== 'adult' || c.sl.morals > 40) continue;
       const heat = Math.max(c.mood.anger, c.sl.ambition > 70 ? 55 : 0);
-      if (heat < 50 || Math.random() > 0.012 * ld * (heat / 60) * ((45 - c.sl.morals) / 25)) continue;
+      if (heat < 50 || Math.random() > 0.012 * ld * (heat / 60) * ((45 - c.sl.morals) / 25) * (pathIs('standard') ? 1.2 : pathIs('theocratic') ? 0.5 : pathIs('collective') ? 0.7 : 1)) continue;
       const o = live.find((x) => x !== c && x.alive && stageOf(x) === 'adult' && !c.mates.includes(x.id) && x.tribe === c.tribe && metresBetween(x.dir, c.dir) < 15);
       if (!o) continue;
       hurt(o, 8 + Math.random() * 10, 'quarrel'); hurt(c, 4 + Math.random() * 6, 'quarrel');
@@ -1096,7 +1098,7 @@ export function createLife({ planet, terrain, light, era }) {
     const cold = temp < 6;
     let rawMeat = 0;
     for (const c of live) {
-      const stg = stageOf(c), need = LIFE.eatPerDay * c.tr.food * (stg === 'child' ? 0.6 : 1) * (sp.size === 'large' ? 1.5 : sp.size === 'small' ? 0.75 : 1) * ld;
+      const stg = stageOf(c), need = LIFE.eatPerDay * c.tr.food * (stg === 'child' ? 0.6 : 1) * (pathIs('militarist') ? 1.12 : 1) * (sp.size === 'large' ? 1.5 : sp.size === 'small' ? 0.75 : 1) * ld;
       let left = need;
       for (const k of ['cooked', 'plant', 'meat']) { const take = Math.min(st[k], left); st[k] -= take; left -= take; if (k === 'meat') rawMeat += take; }
       if (left > need * 0.5) c.hunger += ld * (left / need); else c.hunger = Math.max(0, c.hunger - ld * 2);
@@ -1524,7 +1526,7 @@ export function createLife({ planet, terrain, light, era }) {
     const group = living().filter((o) => metresBetween(o.dir, c.dir) < 12).length;
     const foes = person ? S.animals.filter((a) => a.party === near.party && a.hp > 0).length : 1;
     const metal = S.camp.items.iron ? 0.35 : S.camp.items.bronze ? 0.2 : 0;
-    const courage = (1 - c.sl.caution / 100) + (spear ? 0.4 : -0.3) + metal + group * 0.1 - (person ? foes * 0.12 : 0) + (c.tr.strength - 1) - c.mood.fear / 200 + c.mood.anger / 300;
+    const courage = (1 - c.sl.caution / 100) + (spear ? 0.4 : -0.3) + (pathIs('militarist') ? 0.2 : 0) + metal + group * 0.1 - (person ? foes * 0.12 : 0) + (c.tr.strength - 1) - c.mood.fear / 200 + c.mood.anger / 300;
     const st = stageOf(c);
     if (st !== 'child' && courage > 0.6) { r.task = { k: 'fight', foe: near.id, spear, phase: 'do', t0: 0 }; }
     else if (person && st !== 'child' && courage > 0.25) { r.task = { k: 'home', run: true, hold: true, phase: 'go', t0: 0, to: spot(c, 2.5) }; }   // hold: close ranks by the fire
@@ -1661,7 +1663,7 @@ export function createLife({ planet, terrain, light, era }) {
     for (const k of ['plant', 'meat', 'cooked']) { const g = Math.min(st[k], give * (st[k] / Math.max(1, st.cooked + st.plant + st.meat))); st[k] -= g; }
     // what they bring: what we lack most, from what their land gives
     const wants = ['tinOre', 'ironOre', 'copperOre', 'hide', 'flint', 'clay', 'fiber'].filter((k) => (k !== 'ironOre' || knows('forge')) && (k !== 'tinOre' || knows('copper')));
-    const got = wants.sort((a, b) => st[a] - st[b])[0], n = 4 + Math.floor(Math.random() * 6);
+    const got = wants.sort((a, b) => st[a] - st[b])[0], n = Math.round((4 + Math.floor(Math.random() * 6)) * (pathIs('standard') ? 1.3 : 1));   // markets: the standard path trades best
     st[got] += n;
     for (const k of Object.keys(t.dialect).filter((k) => !t.learned.includes(k)).slice(0, 2 + Math.floor(Math.random() * 2))) t.learned.push(k);
     // whoever meets them picks up their words; one who knows enough speaks for the band and gets a better deal
