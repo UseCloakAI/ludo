@@ -13,7 +13,7 @@ The local `lowtide/lge` link points to the shared [engine](../../lge/README.md).
 From the Ludo root run the integration suite and package a local build.
 
 ```sh
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
+node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
 python3 tools/build_vela.py
 python3 tools/build_vela.py --beta
 ```

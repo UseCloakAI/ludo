@@ -40,7 +40,7 @@ import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js
 import { ROOMS_ON, setRoomDetail } from "./city/build.js?v=dev";
 import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
-import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex active ragdolls (tier follows Graphics quality)
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse active ragdolls and animation (tier follows Graphics quality)
 import { ThreatBus } from "../lge/ai.js?v=dev";
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails

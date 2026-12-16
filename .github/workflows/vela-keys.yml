@@ -35,7 +35,7 @@ jobs:
         with:
           node-version: 24
       - name: Test shared engine and game adapters
-        run: node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+        run: node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
       - name: Package the private game
         run: python3 tools/build_vela.py ${{ github.ref_name == 'beta' && '--beta' || '' }}
       - name: Publish verified files, then switch the manifest

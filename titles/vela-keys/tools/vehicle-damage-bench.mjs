@@ -1,5 +1,5 @@
 // From titles/vela-keys:
-// node --import ./tools/pulse-instinct/three-loader.mjs tools/vehicle-damage-bench.mjs
+// node --import ./tools/lge-test/three-loader.mjs tools/vehicle-damage-bench.mjs
 // Time a first impact on a fresh car with the model cache warm. Includes
 // instance promotion, damage, glass and debris. Excludes drawing and audio.
 import { Scene } from "three";

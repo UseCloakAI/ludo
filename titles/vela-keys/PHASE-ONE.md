@@ -66,9 +66,9 @@ Compared with the original, the updated porch submitted 78% fewer triangles and 
 From the Ludo root, use these checks. The benchmark commands measure simulation or first-impact work alone.
 
 ```sh
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
+node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
 node lge/vehicle-bench.mjs
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs titles/vela-keys/tools/vehicle-damage-bench.mjs
+node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs titles/vela-keys/tools/vehicle-damage-bench.mjs
 python3 tools/build_vela.py
 python3 tools/build_vela.py --beta
 python3 -m http.server 7301 --directory _private/main/vela-keys --bind 127.0.0.1

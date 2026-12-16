@@ -17,7 +17,7 @@ def build(out,reuse):
         def run(*args):
             subprocess.run(args,cwd=HERE,check=True)
         run('node','ink.mjs')
-        run('node','--import','../pulse-instinct/three-loader.mjs','export.mjs',out)
+        run('node','--import','../lge-test/three-loader.mjs','export.mjs',out)
         run(sys.executable,'signs.py',out)
         run('g++','-O3','-ffast-math','-march=native','-std=c++17','-fopenmp',
             'chase.cpp','-l:libembree4.so.4','-o',out/'camera')

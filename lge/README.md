@@ -95,18 +95,23 @@ Run `node lge/vehicle-bench.mjs` for 12 active cars and `node lge/ai-bench.mjs` 
 With Node 24, run `node --test lge/*.test.mjs` from the folder containing LGE. From the Ludo repository root run this for both suites.
 
 ```sh
-node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
 ```
 
-For a Vela Keys session add `?lgeStats` to the game URL. The overlay shows previous-frame step and pose milliseconds, processed and sleeping rig counts, live controllers, brains, slots and the smoothed total in ms. These timings cover Ragdoll.step and pose, excluding rendering and unrelated game logic.
+For a Vela Keys session add `?lgeStats` to the game URL. The overlay shows previous-frame step and pose milliseconds, processed and sleeping rig counts, live controllers, slots and the smoothed total in ms, plus how many people the animation layer posed (`anim`) and what it cost (`animMs`). These timings cover Ragdoll.step and pose and the animation layer, excluding rendering and unrelated game logic.
 
 ## Optional Pulse integration
 
-Reflex uses Three.js through the bare `three` import. Both controllers expect a compatible 19-point ragdoll. The Vela Keys rig and game assets are outside the portable core. Call `Reflex.frame()` once per frame and tick injuries through the end of a timed death. Pass `budget: Reflex` to Instinct to share slots. Check `.on` before using either controller and release or detach on despawn. Set `Reflex.random = seeded(42)` for repeatable controller randomness. Timing-based quality changes and game-level randomness remain independent.
+LGE: Pulse uses Three.js through the bare `three` import. The ragdoll controller expects a compatible 19-point ragdoll; the animator takes any rig through a bone map. The Vela Keys rig and game assets are outside the portable core. Call `Pulse.frame()` once per frame and tick injuries through the end of a timed death. Check `.on` before using a controller and release it on despawn. Set `Pulse.random = seeded(42)` for repeatable controller randomness. Timing-based quality changes and game-level randomness remain independent.
 
-## LGE: Pulse Reflex (`pulse/reflex.js`)
-Procedural active ragdolls. Muscles drive a verlet ragdoll (Vela Keys: `game/rig.js`) so a body fights
-to stay up instead of going limp:
+## LGE: Pulse
+
+LGE's procedural animation system. No trained models and no AI anywhere: muscles, springs, timers and noise. Two halves:
+active ragdolls (`pulse/ragdoll.js`) for when someone is knocked about or down, and an animation layer
+(`pulse/animate.js`) that brings standing and walking people to life on top of the game's own clips.
+
+### Active ragdolls (`pulse/ragdoll.js`)
+Muscles drive a verlet ragdoll (Vela Keys: `game/rig.js`) so a body fights to stay up instead of going limp:
 
 - **Balance:** capture point over the support polygon, ankle and hip strategies, steps to catch a push,
   feet that grip with friction (they slide only when they would).
@@ -119,21 +124,25 @@ to stay up instead of going limp:
 - **Tiers:** `high` (6 bodies, 8 solver passes), `low` (3, 6), `verylow` (1, 5, no grabs/flailing/spasms),
   with a per-frame time budget; bodies past the budget or slots go passive.
 
-API: `Reflex.setTier(t)`, `Reflex.frame()`, `new Active(ragdoll, { inj, state, dying, hard, alive })`,
+API: `Pulse.setTier(t)`, `Pulse.frame()`, `new Active(ragdoll, { inj, state, dying, hard, alive })`,
 `Injuries.of(owner).add(zone, damage, kind, point, pts, energy)`, `buoy`, `snapshot` / `blendIn` (handback blend).
-Vela Keys glue: `game/pulse.js` (peds.js calls it). Setting: Settings > Ragdolls (LGE: Pulse Reflex / Classic).
 
-## LGE: Pulse Instinct (`pulse/instinct.js`)
-Trained neural balance brains for the same 19-point ragdoll. A small network (30 decisions a second) drives
-10 muscles (waist, neck, shoulders, hips: 2 axes; elbows, knees: 1) so a hit person steps, braces and catches
-themselves. Reads the same injuries (per limb strength, pain shakes, blood loss). If they settle, the game hands
-straight back to the clips; if they can't stay up, the brain lets go mid-fall and Pulse Reflex takes the fall,
-the ground and the get-up.
+### Animation (`pulse/animate.js`)
+An `Animator` per person adds to the pose the mixer just wrote:
 
-- **Model:** `instinct-light.json` (148-64-64-16, ~15 k MACs, built for Chromebooks). Plain synchronous JS,
-  no ONNX Runtime download.
-- **API:** `pickModel(setting)` → Promise of a `Model` (or null), `new Instinct(model, ragdoll, { injuries, onFall })`,
-  `.settled`, `.standing()`, `.hurt(zone)`, `.detach()`, `injuryOf(reflexInjuries, zone)`. The ragdoll calls
-  `brain.pre()` once per substep and `brain.solve(ragdoll, passes)` after its joints each solver pass.
-- Training, export and checks live under `titles/vela-keys/tools/pulse-instinct/`. Setting: Settings > Ragdolls
-  (LGE: Pulse Instinct Light; Pulse Reflex is the default).
+- **Breathing:** rate and depth from exertion (it lingers after a run), fear, pain and blood loss; head stays level.
+- **Idle:** weight shifts from leg to leg with the free knee soft and the feet planted, wandering eyes (head and
+  neck saccades), fidgets (shoulder roll, neck stretch, back stretch, a look over the shoulder, a look at the wrist),
+  and a per-person seed for posture and restlessness.
+- **Moving:** the head leads a turn, the body leans into it and with changes of speed.
+- **Hurt and afraid:** posture from Pulse `Injuries` (hunch, off the bad leg, hurt arm held in, a hand to a torso
+  wound, shaking); fear brings soft knees, a sunk head and a fast scan.
+- **Reactions:** hits, shoves and startles are impulses on damped springs per body part, read in the world, so they
+  go the way of the push (a shoulder shot twists the body and throws that arm back, a leg hit buckles that knee).
+
+API: `new Animator(group, bones, seed)`, `.update(dt, { speed, exert, fear, inj, looking, busy, apply })` every frame
+(`apply` only when the mixer rewrote the bones), `.hit(dx, dz, zone, k)`, `.bump(dx, dz, k)`, `.startle(k)`,
+`.reset()`. Bones: `{ hips, spine, chest, neck, head, armL, armR, legL, legR }` (limbs as `[upper, lower, ...]`).
+
+Vela Keys glue: `game/pulse.js` (peds.js calls it; the animation layer is capped by distance and count per quality
+tier). Setting: Settings > Ragdolls (LGE: Pulse / Classic; Classic turns both halves off).
