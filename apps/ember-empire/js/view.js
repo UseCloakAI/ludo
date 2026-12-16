@@ -2,7 +2,7 @@
    and the full planet with day and night once you load in. One context for the whole game (cheap on Chromebooks). */
 import * as THREE from '../vendor/three/three.module.min.js';
 import { PLANET } from './data.js';
-import { buildChunks } from './planet.js';
+import { buildChunks, surfaceFrameAt } from './planet.js';
 
 const R = PLANET.radius;
 const AXIAL_TILT = 0.38;
@@ -16,14 +16,14 @@ function glowTexture(stops) {
 }
 
 export function createView(canvas, { lite }) {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: false });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: false, logarithmicDepthBuffer: true });
   renderer.setClearColor(0x04050a);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const basePR = Math.min(window.devicePixelRatio || 1, lite ? 1 : 1.5);
   let scale = lite ? 0.85 : 1;
 
   const scene = new THREE.Scene();
-  const camera = new THREE.PerspectiveCamera(55, 1, 1, 200000);
+  const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 200000);
   camera.position.set(0, 0, R * 4);
 
   // Stars
@@ -52,20 +52,29 @@ export function createView(canvas, { lite }) {
   const world = new THREE.Group();
   scene.add(world);
   let planet = null;   // { group, chunks:[mesh], ocean, atmo, beacon, terrain }
+  // Coarse planet terrain. Near the camera a finer patch takes over (see detail below); the coarse mesh cuts a
+  // round hole there so the two don't fight.
+  const clip = { dir: { value: new THREE.Vector3(0, 1, 0) }, cos: { value: 2 } };
   const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  terrainMat.onBeforeCompile = (sh) => {
+    sh.uniforms.uClipDir = clip.dir; sh.uniforms.uClipCos = clip.cos;
+    sh.vertexShader = 'varying vec3 vLocal;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
+    sh.fragmentShader = 'uniform vec3 uClipDir; uniform float uClipCos; varying vec3 vLocal;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (dot(normalize(vLocal), uClipDir) > uClipCos) discard;');
+  };
+  const patchMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 
   function disposePlanet() {
     if (!planet) return;
-    planet.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== terrainMat) { o.material.map?.dispose?.(); o.material.dispose(); } });
-    world.remove(planet.group); planet = null;
+    planet.group.traverse((o) => { if (o.geometry) o.geometry.dispose(); if (o.material && o.material !== terrainMat && o.material !== patchMat) { o.material.map?.dispose?.(); o.material.dispose(); } });
+    world.remove(planet.group); planet = null; clip.cos.value = 2;
   }
 
   function atmosphere(color, radius) {
     return new THREE.Mesh(new THREE.SphereGeometry(radius, lite ? 48 : 72, lite ? 32 : 48), new THREE.ShaderMaterial({
       side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
       uniforms: { uSun: { value: sunDir }, uColor: { value: new THREE.Color(...color) } },
-      vertexShader: 'varying vec3 vN; varying vec3 vW; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: 'uniform vec3 uSun; uniform vec3 uColor; varying vec3 vN; varying vec3 vW; void main(){ vec3 v = normalize(cameraPosition - vW); float rim = pow(1. - abs(dot(v, -vN)), 3.0); float day = smoothstep(-0.35, 0.5, dot(-vN, uSun)); gl_FragColor = vec4(uColor * rim * (0.15 + 1.3 * day), rim * (0.2 + day)); }',
+      vertexShader: '#include <common>\n#include <logdepthbuf_pars_vertex>\nvarying vec3 vN; varying vec3 vW; void main(){ vN = normalize(mat3(modelMatrix) * normal); vec4 w = modelMatrix * vec4(position,1.); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w;\n#include <logdepthbuf_vertex>\n}',
+      fragmentShader: '#include <logdepthbuf_pars_fragment>\nuniform vec3 uSun; uniform vec3 uColor; varying vec3 vN; varying vec3 vW; void main(){\n#include <logdepthbuf_fragment>\nvec3 v = normalize(cameraPosition - vW); float rim = pow(1. - abs(dot(v, -vN)), 3.0); float day = smoothstep(-0.35, 0.5, dot(-vN, uSun)); gl_FragColor = vec4(uColor * rim * (0.15 + 1.3 * day), rim * (0.2 + day)); }',
     }));
   }
 
@@ -97,7 +106,7 @@ export function createView(canvas, { lite }) {
       ocean = new THREE.Mesh(new THREE.SphereGeometry(R, perFace === 1 ? 48 : lite ? 80 : 128, perFace === 1 ? 32 : lite ? 56 : 88), mat);
       group.add(ocean);
     }
-    if (T.atmo) { atmo = atmosphere(T.atmo, R * 1.07); group.add(atmo); }
+    if (T.atmo) { atmo = atmosphere(T.atmo, R * 1.1); group.add(atmo); }
     if (beacon) {
       const d = new THREE.Vector3(...beacon);
       const ground = terrain.groundAt(d.x, d.y, d.z);
@@ -112,13 +121,80 @@ export function createView(canvas, { lite }) {
       group.add(mark);
     }
     world.add(group);
-    planet = { group, meshes, ocean, atmo, mark, terrain };
+    const detail = perFace > 1 ? makeDetail(terrain, group) : null;
+    planet = { group, meshes, ocean, atmo, mark, terrain, detail };
+  }
+
+  /* ---- close-up ground: a fine patch (DETAIL_N quads at DETAIL_STEP metres) built around the point under the
+     camera when it comes low, a few rows per frame so it never stalls. The coarse terrain cuts a hole for it. ---- */
+  const DETAIL_N = 160, DETAIL_STEP = 3, DETAIL_ALT = 700;
+  function makeDetail(terrain, group) {
+    const N = DETAIL_N, W = N + 1, G = N + 3, half = (N / 2) * DETAIL_STEP;
+    const geo = new THREE.BufferGeometry();
+    const index = new Uint16Array(N * N * 6);
+    { let k = 0; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * W + i, b = a + 1, c = a + W + 1, e = a + W; index[k++] = a; index[k++] = b; index[k++] = c; index[k++] = a; index[k++] = c; index[k++] = e; } }
+    geo.setIndex(new THREE.BufferAttribute(index, 1));
+    const mesh = new THREE.Mesh(geo, patchMat);
+    mesh.visible = false; mesh.frustumCulled = false;
+    group.add(mesh);
+    const P = new Float32Array(G * G * 3), H = new Float32Array(G * G), d = [0, 0, 0], f = { up: [0, 0, 0], east: [0, 0, 0], north: [0, 0, 0] };
+    let job = null, center = null;
+    function start(c) {
+      surfaceFrameAt(c, f);
+      job = { c: [c.x, c.y, c.z], row: 0, up: f.up.slice(), east: f.east.slice(), north: f.north.slice() };
+    }
+    function step(budgetMs) {
+      const t0 = performance.now();
+      while (job.row < G && performance.now() - t0 < budgetMs) {
+        const j = job.row++;
+        for (let i = 0; i < G; i++) {
+          const u = ((i - 1) - N / 2) * DETAIL_STEP / R, v = ((j - 1) - N / 2) * DETAIL_STEP / R;
+          d[0] = job.up[0] + job.east[0] * u + job.north[0] * v; d[1] = job.up[1] + job.east[1] * u + job.north[1] * v; d[2] = job.up[2] + job.east[2] * u + job.north[2] * v;
+          const l = Math.hypot(d[0], d[1], d[2]); d[0] /= l; d[1] /= l; d[2] /= l;
+          const h = terrain.height(d[0], d[1], d[2]), r = R + terrain.metres(h), o = (j * G + i) * 3;
+          P[o] = d[0] * r; P[o + 1] = d[1] * r; P[o + 2] = d[2] * r; H[j * G + i] = h;
+        }
+      }
+      if (job.row < G) return;
+      // all rows in: normals, colours, swap in
+      const pos = new Float32Array(W * W * 3), nor = new Float32Array(W * W * 3), col = new Float32Array(W * W * 3);
+      for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+        const g = (j + 1) * G + i + 1, o = (j * W + i) * 3;
+        pos[o] = P[g * 3]; pos[o + 1] = P[g * 3 + 1]; pos[o + 2] = P[g * 3 + 2];
+        const L = (g - 1) * 3, Rr = (g + 1) * 3, D = (g - G) * 3, U = (g + G) * 3;
+        const ax = P[Rr] - P[L], ay = P[Rr + 1] - P[L + 1], az = P[Rr + 2] - P[L + 2], bx = P[U] - P[D], by = P[U + 1] - P[D + 1], bz = P[U + 2] - P[D + 2];
+        let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx; const nl = Math.hypot(nx, ny, nz) || 1; nx /= nl; ny /= nl; nz /= nl;
+        nor[o] = nx; nor[o + 1] = ny; nor[o + 2] = nz;
+        const pl = Math.hypot(pos[o], pos[o + 1], pos[o + 2]), ux = pos[o] / pl, uy = pos[o + 1] / pl, uz = pos[o + 2] / pl;
+        // slope scaled to match the coarse mesh's colouring (its quads are wider)
+        terrain.color(H[g], ux, uy, uz, (1 - (nx * ux + ny * uy + nz * uz)) * 6, col, o);
+      }
+      geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+      geo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      center = job.c; job = null;
+      clip.dir.value.set(...center);
+      mesh.visible = true;
+    }
+    const v = new THREE.Vector3();
+    return {
+      mesh,
+      update(up, alt) {
+        const near = alt < DETAIL_ALT;
+        if (job) step(lite ? 4 : 6);
+        if (!near) { mesh.visible = false; clip.cos.value = 2; return; }
+        // rebuild when the camera has drifted a quarter of the patch away from its centre
+        if (!job && (!center || Math.acos(Math.min(1, up.x * center[0] + up.y * center[1] + up.z * center[2])) * R > half * 0.25)) start(v.copy(up));
+        if (center && mesh.visible) clip.cos.value = Math.cos((half * 0.85) / R);
+      },
+      dispose() { geo.dispose(); },
+    };
   }
 
   // ---- camera: orbit from space, settle toward the horizon near the ground ----
   const cam = { lat: 0.2, lon: 0, heading: 0, alt: R * 2.6, mode: 'sky', spin: 0 };
   const tmp = new THREE.Vector3(), up = new THREE.Vector3(), east = new THREE.Vector3(), north = new THREE.Vector3(), fwd = new THREE.Vector3(), look = new THREE.Vector3();
-  const minAlt = 18, maxAlt = R * 5;
+  const minAlt = 1.4, maxAlt = R * 5;   // down to a creature's eye height, out to the whole planet
 
   function focus(dir, alt) {
     // dir is in planet-local space; turn into lat/lon
@@ -146,21 +222,21 @@ export function createView(canvas, { lite }) {
     planet.group.localToWorld(tmp);
     camera.position.copy(tmp);
     // tilt: straight down from orbit, toward the horizon near the ground
-    const t = Math.max(0, Math.min(1, Math.log(cam.alt / minAlt) / Math.log(1400 / minAlt)));
+    const t = Math.max(0, Math.min(1, Math.log(cam.alt / 4) / Math.log(2200 / 4)));
     const tilt = (12 + 72 * t) * Math.PI / 180;
     look.copy(up).multiplyScalar(-Math.sin(tilt)).addScaledVector(fwd, Math.cos(tilt));
     const wq = planet.group.getWorldQuaternion(new THREE.Quaternion());
     look.applyQuaternion(wq);
     camera.up.copy(up).applyQuaternion(wq);
     camera.lookAt(tmp.add(look));
-    camera.near = Math.max(0.5, cam.alt * 0.04);
+    camera.near = Math.max(0.05, cam.alt * 0.02);
     camera.far = cam.alt + R * 4 + 100000;
     camera.updateProjectionMatrix();
   }
 
   // move: dx/dy are screen-ish units (1 = a fair push), scaled by altitude so it feels the same near and far
   function move(dx, dy) {
-    const k = Math.min(1.2, (cam.alt + 40) / R) * 0.9;
+    const k = Math.min(1.2, (cam.alt + 3) / R) * 0.9;
     const s = Math.sin(cam.heading), c = Math.cos(cam.heading);
     const dn = (dy * c - dx * s) * k, de = (dy * s + dx * c) * k;
     cam.lat = Math.max(-1.5, Math.min(1.5, cam.lat + dn));
@@ -215,13 +291,15 @@ export function createView(canvas, { lite }) {
         tmp.copy(m.userData.dir).applyQuaternion(wq);
         m.visible = Math.acos(Math.max(-1, Math.min(1, tmp.dot(frustumDir)))) < horizon + m.userData.ang + 0.05;
       }
+      if (planet.detail) planet.detail.update(up, cam.alt);
+      if (planet.mark) planet.mark.visible = cam.alt > 140;
       if (planet.mark) { const s = 0.75 + 0.25 * Math.sin(performance.now() / 500); planet.mark.children[0].material.opacity = 0.4 * s + 0.15; }
     } else placeCamera();
     renderer.render(scene, camera);
   }
 
   // Founders (and later, creatures): small glowing bodies placed in planet space each frame
-  const actorGeo = new THREE.SphereGeometry(1.6, 12, 8);
+  const actorGeo = new THREE.SphereGeometry(0.55, 14, 10);
   function setActors(n, color = 0xffb066) {
     if (!planet) return [];
     for (const a of planet.actors || []) { planet.group.remove(a); a.children[0]?.material.dispose(); a.material.dispose(); }
@@ -229,7 +307,7 @@ export function createView(canvas, { lite }) {
     for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(actorGeo, new THREE.MeshBasicMaterial({ color }));
       const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, blending: THREE.AdditiveBlending, depthWrite: false, color }));
-      halo.scale.setScalar(14); m.add(halo);
+      halo.scale.setScalar(4); m.add(halo);
       planet.group.add(m); planet.actors.push(m);
     }
     return planet.actors;

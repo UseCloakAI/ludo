@@ -34,8 +34,12 @@ function show(id) {
   screen = id;
   for (const s of document.querySelectorAll('[data-screen]')) s.hidden = s.dataset.screen !== id;
   const root = $(`[data-screen="${id}"]`);
-  requestAnimationFrame(() => { const f = root.querySelector('.primary:not([disabled])') || focusables(root)[0]; if (f && !matchMedia('(pointer:coarse)').matches) f.focus({ preventScroll: true }); });
+  // mouse first: only put focus on a button when the player is driving the menus with keys or a controller
+  requestAnimationFrame(() => { if (lastInput === 'mouse') return; const f = root.querySelector('.primary:not([disabled])') || focusables(root)[0]; if (f) f.focus({ preventScroll: true }); });
 }
+let lastInput = 'mouse';
+addEventListener('pointerdown', () => { lastInput = 'mouse'; }, true);
+addEventListener('keydown', (e) => { if (e.key !== 'Escape' || lastInput !== 'mouse') lastInput = 'key'; }, true);
 document.addEventListener('click', (e) => { const b = e.target.closest('[data-back]'); if (b && backs[screen]) backs[screen](); });
 
 let toastT = 0;
@@ -325,7 +329,7 @@ async function enterPlanet(id, fresh = false) {
     : `<b>${era.name} start.</b> The Lorekeeper writes this planet's history and peoples in a later build.`;
   $('#hudNotice').style.opacity = '1';
   clearTimeout(noticeT); noticeT = setTimeout(() => { $('#hudNotice').style.opacity = '0'; }, 9000);
-  $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Drag or WASD to move · Wheel or R/F to zoom · Right-drag or Q/E to turn · H home · Space pause · Esc menu';
+  $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Drag to move · Scroll or pinch to zoom · Right-drag to turn · Keys: WASD, Q/E, R/F, Space, Esc';
   saveAt = performance.now() + 10000;
   saveGame(game);
 }
@@ -338,10 +342,10 @@ function spawnFounders(terrain, fresh) {
   const [lx, ly, lz] = planet.landing, n = planet.founders.length;
   const ex = lz, ez = -lx, el = Math.hypot(ex, ez) || 1;   // a sideways direction at the landing
   for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, off = n > 1 ? 7 : 0;
+    const a = (i / n) * Math.PI * 2, off = n > 1 ? 2.5 : 0;
     const sx = lx + (ex / el) * Math.cos(a) * off / PLANET.radius, sy = ly + Math.sin(a) * off / PLANET.radius, sz = lz + (ez / el) * Math.cos(a) * off / PLANET.radius;
     const l = Math.hypot(sx, sy, sz), g = terrain.groundAt(sx / l, sy / l, sz / l) + (fresh ? 320 + i * 40 : 2);
-    world.add({ x: sx / l * g, y: sy / l * g, z: sz / l * g, radius: 1.6, bounce: 0.35, drag: 0.15 });
+    world.add({ x: sx / l * g, y: sy / l * g, z: sz / l * g, radius: 0.55, bounce: 0.35, drag: 0.15 });
   }
   actors = view.setActors(n);
   placeActors(1);
@@ -382,8 +386,23 @@ function hud(force) {
 function openPause() { if (screen !== 'play') return; paused = true; $('#pause').hidden = false; hud(true); requestAnimationFrame(() => $('#pResume').focus()); persist(); }
 function closePause() { paused = false; $('#pause').hidden = true; hud(true); }
 $('#hudMenu').addEventListener('click', openPause);
+
+// Close to the founders: low enough to see them, looking along the ground
+function goHome() {
+  const b = world && world.bodies[0];
+  const d = b ? [b.x, b.y, b.z] : planet.landing, l = Math.hypot(...d);
+  view.focus([d[0] / l, d[1] / l, d[2] / l], 14); view.cam.heading = 0;
+  view.move(0, -20 / PLANET.radius / 0.9 / ((14 + 3) / PLANET.radius));   // step back a little so they're in front
+}
+// On-screen camera buttons: click for a step, hold to keep going
+const camHold = new Set();
+const camStep = { in: () => view.zoom(0.7), out: () => view.zoom(1 / 0.7), left: () => view.turn(0.26), right: () => view.turn(-0.26), home: goHome };
+$('#camCtl').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-cam]'); if (!b) return; e.preventDefault(); camStep[b.dataset.cam](); if (b.dataset.cam !== 'home') { camHold.add(b.dataset.cam); camHoldAt = performance.now() + 350; } });
+let camHoldAt = 0;
+addEventListener('pointerup', () => camHold.clear()); addEventListener('blur', () => camHold.clear());
+const fmtAlt = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km up` : `${Math.round(m)} m up`);
 $('#pResume').addEventListener('click', closePause);
-$('#pHome').addEventListener('click', () => { view.focus(planet.landing, 900); view.cam.heading = 0; closePause(); });
+$('#pHome').addEventListener('click', () => { goHome(); closePause(); });
 $('#pSky').addEventListener('click', () => leavePlanet('sky'));
 $('#pTitle').addEventListener('click', () => leavePlanet('title'));
 backs.play = () => ($('#pause').hidden ? openPause() : closePause());
@@ -397,7 +416,7 @@ const canvas = $('#view');
 const pointers = new Map();
 let pinch = 0;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => { if (screen !== 'play' || paused) return; canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); pinch = 0; });
+canvas.addEventListener('pointerdown', (e) => { if (screen !== 'play' || paused) return; canvas.classList.add('grabbing'); canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); pinch = 0; });
 canvas.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
@@ -409,9 +428,9 @@ canvas.addEventListener('pointermove', (e) => {
   if (p.b === 2 || p.shift) view.turn(-dx * 0.006);
   else view.move(-dx / h * 1.1, dy / h * 1.1);
 });
-const lift = (e) => { pointers.delete(e.pointerId); pinch = 0; };
+const lift = (e) => { pointers.delete(e.pointerId); pinch = 0; if (!pointers.size) canvas.classList.remove('grabbing'); };
 canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
-canvas.addEventListener('wheel', (e) => { if (screen !== 'play' || paused) return; e.preventDefault(); view.zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * 0.0015)))); }, { passive: false });
+canvas.addEventListener('wheel', (e) => { if (screen !== 'play' || paused) return; e.preventDefault(); const k = e.ctrlKey ? 0.012 : e.deltaMode === 1 ? 0.05 : 0.0018; view.zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * k)))); }, { passive: false });
 
 const held = new Set();
 let showStats = false;
@@ -422,7 +441,7 @@ addEventListener('keydown', (e) => {
     held.add(e.code);
     if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : lastSpeed); }
     else if (e.code === 'Digit1') setSpeed(1); else if (e.code === 'Digit2') setSpeed(2); else if (e.code === 'Digit3') setSpeed(4);
-    else if (e.code === 'KeyH') { view.focus(planet.landing, 900); view.cam.heading = 0; }
+    else if (e.code === 'KeyH') goHome();
     else if (e.code === 'KeyI') { showStats = !showStats; $('#hudStats').hidden = !showStats; }
     if (/^(Arrow|Key[WASDQERF]|Space)/.test(e.code)) e.preventDefault();
     return;
@@ -461,7 +480,7 @@ function draw(alpha) {
       view.move(pad.lx * dt * 0.9, -pad.ly * dt * 0.9);
       view.turn(-pad.rx * dt * 1.8);
       view.zoom(Math.exp((pad.ry + pad.lt - pad.rt) * dt * 1.6));
-      if (pad.y) { view.focus(planet.landing, 900); view.cam.heading = 0; }
+      if (pad.y) goHome();
       if (pad.rb) setSpeed(speed === 0 ? 1 : Math.min(4, speed * 2));
       if (pad.lb) setSpeed(speed <= 1 ? 0 : speed / 2);
     }
@@ -475,6 +494,9 @@ function draw(alpha) {
       if (has('KeyQ')) view.turn(dt * 1.5); if (has('KeyE')) view.turn(-dt * 1.5);
       if (has('KeyR') || has('Equal')) view.zoom(Math.exp(-dt * 1.6)); if (has('KeyF') || has('Minus')) view.zoom(Math.exp(dt * 1.6));
     }
+    if (camHold.size && now > camHoldAt) for (const c of camHold) ({ in: () => view.zoom(Math.exp(-dt * 1.8)), out: () => view.zoom(Math.exp(dt * 1.8)), left: () => view.turn(dt * 1.5), right: () => view.turn(-dt * 1.5) })[c]();
+    canvas.classList.toggle('grab', !paused);
+    const altText = fmtAlt(view.cam.alt); if ($('#camAlt').textContent !== altText) $('#camAlt').textContent = altText;
     placeActors(paused ? 1 : alpha);
     hud();
     if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}`; }
