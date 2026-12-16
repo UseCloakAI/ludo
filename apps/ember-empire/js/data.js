@@ -8,14 +8,14 @@ export const VERSION = '0.1.0-beta';
 export const TIME = { monthSeconds: 60, daySeconds: 180, speeds: [1, 2, 4] };
 
 // Planet size (metres). Small planets keep walks short. Target: a Mac running Chrome (Chromebooks later).
-export const PLANET = { radius: 1500, chunkQuads: 32, chunksPerFace: { lite: 2, full: 4 } };
+export const PLANET = { radius: 3000, chunkQuads: 32, chunksPerFace: { lite: 4, full: 6 } };
 
 export const SEASONS = ['Spring', 'Summer', 'Autumn', 'Winter'];
 
 // Planet types. `level` = player level that unlocks it (Levels and planets).
 export const PLANET_TYPES = [
   { id: 'temperate', name: 'Temperate', level: 1, blurb: 'Seas, forests, plains and snowy peaks. The best place for a first people.',
-    sea: 0.0, amp: 1.0, ocean: [0.10, 0.30, 0.48], deep: [0.03, 0.12, 0.25], atmo: [0.38, 0.62, 1.0], ice: 0.82,
+    sea: 0.0, amp: 1.0, ocean: [0.10, 0.30, 0.48], deep: [0.03, 0.12, 0.25], atmo: [0.38, 0.62, 1.0], ice: 0.86, forests: true,
     bands: [[-1, [0.83, 0.77, 0.55]], [0.03, [0.42, 0.62, 0.28]], [0.22, [0.22, 0.42, 0.20]], [0.5, [0.45, 0.41, 0.36]], [0.72, [0.93, 0.94, 0.96]]] },
   { id: 'desert', name: 'Desert', level: 5, blurb: 'Dunes, mesas and rare oases. Water is life and every well is a war.',
     sea: -1.0, amp: 0.9, ocean: [0.12, 0.38, 0.45], deep: [0.05, 0.18, 0.24], atmo: [1.0, 0.72, 0.45], ice: 2,
@@ -24,7 +24,7 @@ export const PLANET_TYPES = [
     sea: -0.1, amp: 0.8, ocean: [0.55, 0.72, 0.82], deep: [0.25, 0.42, 0.55], atmo: [0.70, 0.85, 1.0], ice: 0.0,
     bands: [[-1, [0.78, 0.84, 0.88]], [0.2, [0.86, 0.91, 0.95]], [0.5, [0.62, 0.70, 0.78]], [0.7, [0.97, 0.98, 1.0]]] },
   { id: 'ocean', name: 'Ocean', level: 10, blurb: 'Island chains in an endless sea. Boats come before wheels.',
-    sea: 0.45, amp: 1.0, ocean: [0.06, 0.32, 0.52], deep: [0.02, 0.10, 0.28], atmo: [0.40, 0.66, 1.0], ice: 0.95,
+    sea: 0.45, amp: 1.0, ocean: [0.06, 0.32, 0.52], deep: [0.02, 0.10, 0.28], atmo: [0.40, 0.66, 1.0], ice: 0.95, forests: true,
     bands: [[-1, [0.90, 0.84, 0.62]], [0.5, [0.32, 0.60, 0.30]], [0.7, [0.20, 0.42, 0.22]], [0.85, [0.48, 0.44, 0.38]]] },
   { id: 'volcanic', name: 'Volcanic', level: 18, blurb: 'Black rock and glowing rivers. Metal is everywhere, and so is danger.',
     sea: -0.2, amp: 1.2, ocean: [0.95, 0.32, 0.06], deep: [0.55, 0.10, 0.02], atmo: [1.0, 0.45, 0.25], ice: 2, glow: true,

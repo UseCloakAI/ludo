@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; background: var(--ink); color: var(--paper
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 .vignette { position: fixed; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 60% 50%, transparent 60%, rgba(0,0,0,.5)); }
 .screen { position: fixed; inset: 0; }
-.screen[hidden] { display: none; }
+[hidden] { display: none !important; }   /* beats the per-screen display rules below */
 h1, h2 { margin: 0; font-weight: 400; }
 h2 { font: 400 28px/1.1 var(--serif); }
 .eyebrow { margin: 0 0 6px; font: 400 15px var(--serif); font-style: italic; color: var(--dim); }
@@ -30,7 +30,7 @@ b, .num { font-variant-numeric: tabular-nums; }
 .btn.ghost { border-color: transparent; color: var(--dim); padding-left: 0; padding-right: 0; }
 .btn.ghost:hover { color: var(--paper); }
 .btn[disabled] { opacity: .35; cursor: default; }
-button:focus-visible, input:focus-visible, [data-nav]:focus-visible, .btn:focus { outline: 1px solid var(--ember); outline-offset: 3px; }
+button:focus-visible, input:focus-visible, [data-nav]:focus-visible { outline: 1px solid var(--ember); outline-offset: 3px; }
 button:focus:not(:focus-visible) { outline: none; }
 .row { display: flex; gap: 22px; align-items: center; margin-top: 22px; }
 .row.end { justify-content: flex-end; }
@@ -46,8 +46,8 @@ button:focus:not(:focus-visible) { outline: none; }
 .menu .btn { border: 0; padding: 6px 0; font: 400 20px var(--serif); background: none; color: var(--paper); position: relative; }
 .menu .btn.primary { color: var(--ember); background: none; }
 .menu .btn.ghost { color: var(--dim); }
-.menu .btn:hover, .menu .btn:focus { color: var(--paper); outline: none; }
-.menu .btn:focus::before, .menu .btn:hover::before { content: ""; position: absolute; left: -19px; top: 9px; bottom: 9px; width: 2px; background: var(--ember); }
+.menu .btn:hover, .menu .btn:focus-visible { color: var(--paper); outline: none; }
+.menu .btn:focus-visible::before, .menu .btn:hover::before { content: ""; position: absolute; left: -19px; top: 9px; bottom: 9px; width: 2px; background: var(--ember); }
 .build { margin-top: 30px; color: var(--mute); font: 12px var(--mono); }
 
 /* panels */
@@ -78,8 +78,8 @@ input[type=text], input:not([type]), .field input { font: 400 17px var(--serif);
 .stats .bar i { display: block; height: 3px; margin-top: -1px; width: 0; background: var(--ember); }
 .slots { display: grid; align-content: start; max-width: 760px; overflow: auto; }
 .slot { position: relative; display: grid; grid-template-columns: 64px 1fr; grid-template-rows: auto auto auto; column-gap: 20px; align-items: center; padding: 16px 6px; border: 0; border-bottom: 1px solid var(--rule); background: none; text-align: left; color: var(--paper); font: inherit; cursor: pointer; }
-.slot:hover, .slot:focus { background: rgba(233,225,211,.04); outline: none; }
-.slot:focus::after { content: ""; position: absolute; left: -12px; top: 14px; bottom: 14px; width: 2px; background: var(--ember); }
+.slot:hover, .slot:focus-visible { background: rgba(233,225,211,.04); outline: none; }
+.slot:focus-visible::after, .slot:hover::after { content: ""; position: absolute; left: -12px; top: 14px; bottom: 14px; width: 2px; background: var(--ember); }
 .slot .orb { grid-row: 1 / 4; width: 56px; height: 56px; border-radius: 50%; box-shadow: inset -12px -9px 18px rgba(0,0,0,.7); }
 .slot b { font: 400 22px var(--serif); grid-column: 2; }
 .slot small { color: var(--dim); font-size: 13.5px; grid-column: 2; }
@@ -87,6 +87,8 @@ input[type=text], input:not([type]), .field input { font: 400 17px var(--serif);
 .slot.new::before, .slot.locked::before { content: ""; grid-row: 1 / 4; width: 56px; height: 56px; border-radius: 50%; border: 1px dashed var(--rule2); }
 .slot.new::before { border-color: var(--ember); }
 .slot.locked { cursor: default; color: var(--mute); }
+.slot.locked:hover { background: none; }
+.slot.locked:hover::after { display: none; }
 .slot.locked b { color: var(--mute); }
 .slot.empty-hint { cursor: default; }
 .sky-foot { display: flex; justify-content: space-between; }
@@ -157,8 +159,14 @@ input[type=range] { width: 100%; accent-color: var(--ember); height: 22px; }
 .notice { position: absolute; left: 28px; top: 112px; max-width: 360px; background: rgba(12,11,10,.84); border-left: 2px solid var(--ember); padding: 9px 14px; font-size: 14px; color: var(--dim); transition: opacity .6s; pointer-events: none; }
 .notice b { color: var(--paper); font-weight: 500; }
 .hint { position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); font: 12px var(--mono); color: var(--mute); white-space: nowrap; text-shadow: 0 1px 6px rgba(0,0,0,.95); pointer-events: none; }
+.cam-ctl { position: absolute; right: 26px; bottom: 48px; display: grid; border: 1px solid var(--rule2); background: rgba(12,11,10,.82); }
+.cam-ctl button { appearance: none; border: 0; border-top: 1px solid var(--rule); background: none; color: var(--paper); font: 500 13px var(--sans); padding: 7px 12px; cursor: pointer; text-align: left; }
+.cam-ctl button:first-child { border-top: 0; }
+.cam-ctl button:hover { background: rgba(233,225,211,.08); }
+.cam-ctl .alt { color: var(--mute); font: 11.5px var(--mono); padding: 6px 12px; border-top: 1px solid var(--rule); }
+#view.grab { cursor: grab; } #view.grabbing { cursor: grabbing; }
 .menu-btn { position: absolute; left: 28px; bottom: 18px; appearance: none; border: 1px solid var(--rule2); background: rgba(12,11,10,.8); color: var(--paper); font: 500 14px var(--sans); padding: 7px 14px; border-radius: 2px; cursor: pointer; }
-.stats-ov { position: absolute; right: 26px; bottom: 18px; font: 12px var(--mono); color: var(--dim); background: rgba(12,11,10,.85); padding: 5px 9px; pointer-events: none; }
+.stats-ov { position: absolute; right: 26px; bottom: 14px; font: 12px var(--mono); color: var(--dim); background: rgba(12,11,10,.85); padding: 5px 9px; pointer-events: none; }
 .pause { position: absolute; inset: 0; }
 .pause[hidden] { display: none; }
 .toast { position: fixed; left: 7vw; bottom: 40px; background: var(--panel); border: 1px solid var(--rule2); border-left: 2px solid var(--ember); padding: 9px 14px; font-size: 14px; }

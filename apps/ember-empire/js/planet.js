@@ -2,11 +2,16 @@
    noise, colors from the planet type. Pure data: the renderer (view.js) turns the arrays into meshes. */
 import { simplex3, rng } from './noise.js';
 import { PLANET, PLANET_TYPES } from './data.js';
+import { LAYOUTS } from './layouts.js';
 
 export const typeOf = (id) => PLANET_TYPES.find((t) => t.id === id) || PLANET_TYPES[0];
 
-const LAND_M = 115;   // metres for h = 1 above sea
-const SEA_M = 70;     // metres for h = -1 below sea
+const LAND_M = 230;   // metres for h = 1 above sea
+const SEA_M = 160;    // metres for h = -1 below sea
+
+const D2R = Math.PI / 180;
+const dirOf = (lat, lon) => [Math.cos(lat * D2R) * Math.sin(lon * D2R), Math.sin(lat * D2R), Math.cos(lat * D2R) * Math.cos(lon * D2R)];
+const smooth = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
 
 // Face frames: normal, u, v with u x v = normal, so triangles wind outward.
 const FACES = [
@@ -15,23 +20,77 @@ const FACES = [
   [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [-1, 0, 0], [0, 1, 0]],
 ];
 
+// Prepares a layout: centres as unit vectors, radii in radians, ranges as great-circle segments.
+function prepare(L) {
+  const blob = (a) => ({ c: dirOf(a[0], a[1]), r: a[2] * D2R, v: a[3] });
+  const ranges = (L.ranges || []).map(([la1, lo1, la2, lo2, w, h]) => {
+    const a = dirOf(la1, lo1), b = dirOf(la2, lo2);
+    let n = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const nl = Math.hypot(...n) || 1; n = n.map((v) => v / nl);
+    return { a, b, n, len: Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]))), w: w * D2R, h };
+  });
+  return { land: (L.land || []).map(blob), sea: (L.sea || []).map(blob), hills: (L.hills || []).map(blob), cones: (L.cones || []).map(blob),
+    basins: (L.basins || []).map(blob), ranges, base: L.base === 'land' ? 1 : -1, landing: L.landing };
+}
+const angle = (p, c) => Math.acos(Math.max(-1, Math.min(1, p[0] * c[0] + p[1] * c[1] + p[2] * c[2])));
+function arcDist(p, g) {
+  const pn = p[0] * g.n[0] + p[1] * g.n[1] + p[2] * g.n[2];
+  const fx = p[0] - g.n[0] * pn, fy = p[1] - g.n[1] * pn, fz = p[2] - g.n[2] * pn, fl = Math.hypot(fx, fy, fz) || 1;
+  const foot = [fx / fl, fy / fl, fz / fl];
+  if (angle(foot, g.a) + angle(foot, g.b) <= g.len + 1e-4) return Math.abs(Math.asin(Math.max(-1, Math.min(1, pn))));
+  return Math.min(angle(p, g.a), angle(p, g.b));
+}
+
+// up / east / north at a unit direction (east falls back to +x at the poles)
+export function surfaceFrameAt(c, f) {
+  const x = c.x ?? c[0], y = c.y ?? c[1], z = c.z ?? c[2];
+  f.up[0] = x; f.up[1] = y; f.up[2] = z;
+  let ex = z, ez = -x; const el = Math.hypot(ex, ez);
+  if (el < 1e-6) { ex = 1; ez = 0; } else { ex /= el; ez /= el; }
+  f.east[0] = ex; f.east[1] = 0; f.east[2] = ez;
+  f.north[0] = y * ez - z * 0; f.north[1] = z * ex - x * ez; f.north[2] = x * 0 - y * ex;
+  return f;
+}
+
 export function createTerrain({ type, seed }) {
-  const T = typeOf(type);
+  const T = typeOf(type), M = prepare(LAYOUTS[T.id] || LAYOUTS.temperate);
   const n1 = simplex3(seed), n2 = simplex3(seed ^ 0x9e3779b9), n3 = simplex3(seed ^ 0x85ebca6b), n4 = simplex3(seed ^ 0xc2b2ae35);
   const fbm = (n, x, y, z, oct, f) => { let s = 0, a = 0.5, w = 0; for (let o = 0; o < oct; o++) { s += a * n(x * f, y * f, z * f); w += a; a *= 0.5; f *= 2.03; } return s / w; };
   const ridged = (n, x, y, z, oct, f) => { let s = 0, a = 0.5, w = 0; for (let o = 0; o < oct; o++) { const r = 1 - Math.abs(n(x * f, y * f, z * f)); s += a * r * r; w += a; a *= 0.5; f *= 2.1; } return s / w; };
+  const q = [0, 0, 0];
 
-  // h: unitless height, sea level at 0, roughly -1..1
+  // h: unitless height, sea level at 0. Land is mostly flat lowland; relief comes from the map's ranges,
+  // hills and peaks, so plains, seas and mountains each get room.
   function height(x, y, z) {
-    // light domain warp keeps coastlines from looking like blobs
-    const wx = x + 0.18 * n4(x * 2, y * 2, z * 2), wy = y + 0.18 * n4(y * 2 + 5, z * 2, x * 2), wz = z + 0.18 * n4(z * 2, x * 2 + 9, y * 2);
-    const c = fbm(n1, wx, wy, wz, 5, 1.1);
-    const land = Math.max(0, Math.min(1, (c + 0.05) * 4));
-    const m = ridged(n2, wx, wy, wz, 4, 3.2);
-    const d = fbm(n3, x, y, z, 3, 11);
-    let h = c * 0.9 + m * m * 0.85 * land + d * 0.06;
-    if (T.craters) h = c * 0.5 + d * 0.1 - Math.pow(Math.max(0, n2(x * 6, y * 6, z * 6) - 0.55), 2) * 2.2 + Math.pow(Math.max(0, n4(x * 14, y * 14, z * 14) - 0.6), 2) * -1.6;
-    return h * T.amp - T.sea * 0.35 - 0.12;
+    // a gentle warp so coasts and ridges wander instead of tracing perfect circles
+    q[0] = x + 0.05 * n4(x * 3, y * 3, z * 3); q[1] = y + 0.05 * n4(y * 3 + 5, z * 3, x * 3); q[2] = z + 0.05 * n4(z * 3, x * 3 + 9, y * 3);
+    const ql = Math.hypot(q[0], q[1], q[2]); q[0] /= ql; q[1] /= ql; q[2] /= ql;
+
+    // landness: > 0 land, < 0 sea
+    let s = M.base * 0.8;
+    for (const b of M.land) { const v = (b.r - angle(q, b.c)) / (0.4 * b.r); if (v > s) s = Math.min(1.2, v); }
+    for (const b of M.sea) { const v = (angle(q, b.c) - b.r) / (0.4 * b.r); if (v < s) s = Math.max(-1.2, v); }
+    s += 0.28 * fbm(n1, x, y, z, 4, 3.2);
+
+    let h = s > 0
+      ? 0.035 + 0.05 * smooth(s) + 0.012 * fbm(n3, x, y, z, 3, 26)            // lowland plains
+      : (s > -0.3 ? s * 0.2 : -0.06 + (s + 0.3) * 1.0);                       // shelf, then open sea
+    if (h < -1) h = -1;
+    const k = smooth((s + 0.05) / 0.25);                                     // how much this is land
+
+    for (const b of M.basins) { const t = smooth(1 - angle(q, b.c) / b.r); if (t > 0) h += (0.035 + b.v - h) * t * k; }
+    for (const b of M.hills) { const t = smooth(1 - angle(q, b.c) / b.r); if (t > 0) h += b.v * t * (0.45 + 0.55 * Math.abs(fbm(n3, x, y, z, 3, 9))) * k; }
+    for (const g of M.ranges) {
+      const t = smooth(1 - arcDist(q, g) / g.w);
+      if (t > 0) h += g.h * t * (0.5 + 0.5 * ridged(n2, x, y, z, 4, 8)) * Math.max(k, 0.25);
+    }
+    for (const b of M.cones) {
+      const d = angle(q, b.c) / b.r;
+      if (d < 1) { h += b.v * Math.pow(1 - d, 2.2); if (b.v > 0.6 && d < 0.16) h -= b.v * 0.4 * (1 - d / 0.16); }
+    }
+    if (T.craters) h -= Math.pow(Math.max(0, n2(x * 7, y * 7, z * 7) - 0.55), 2) * 1.6 + Math.pow(Math.max(0, n4(x * 18, y * 18, z * 18) - 0.62), 2) * 1.1;
+    if (T.id === 'desert' && h > 0 && h < 0.2) h += 0.02 * ridged(n4, x * 1.6, y, z, 2, 40);   // dune ripples
+    return h * T.amp;
   }
   const metres = (h) => (h >= 0 ? h * LAND_M : h * SEA_M);
   const hasSea = T.sea > -1.5;
@@ -50,6 +109,10 @@ export function createTerrain({ type, seed }) {
       const a = B[i][1], nb = B[Math.min(B.length - 1, i + 1)];
       const t = i < B.length - 1 ? Math.max(0, Math.min(1, (h - B[i][0]) / (nb[0] - B[i][0]) * 1.6 - 0.6)) : 0;
       r = a[0] + (nb[1][0] - a[0]) * t; g = a[1] + (nb[1][1] - a[1]) * t; b = a[2] + (nb[1][2] - a[2]) * t;
+      if (T.forests && h > 0.03 && h < 0.3) {
+        const fo = Math.max(0, Math.min(1, (n2(x * 9, y * 9, z * 9) + 0.5 * n4(x * 30, y * 30, z * 30) - 0.05) * 2.5)) * (1 - Math.max(0, (h - 0.2) * 10));
+        const fc = T.bands[2][1]; r += (fc[0] - r) * fo; g += (fc[1] - g) * fo; b += (fc[2] - b) * fo;
+      }
       // steep ground shows rock
       const rock = Math.max(0, Math.min(1, (slope - 0.35) * 3));
       r += (0.42 - r) * rock; g += (0.39 - g) * rock; b += (0.36 - b) * rock;
@@ -61,20 +124,19 @@ export function createTerrain({ type, seed }) {
     out[o] = r * v; out[o + 1] = g * v; out[o + 2] = b * v;
   }
 
-  // Founders' landing: low, dry land near the equator-ish band
+  // Founders' landing: the map's chosen spot, nudged onto low dry ground if the seed's detail put it in water
   function landing() {
+    const c = dirOf(M.landing[0], M.landing[1]), f = surfaceFrameAt(c, { up: [], east: [], north: [] });
+    const good = (d) => { const h = height(d[0], d[1], d[2]); return !hasSea || (h > 0.02 && h < 0.2); };
+    if (good(c)) return c;
     const r = rng(seed ^ 0x1234567);
-    let best = null;
-    for (let i = 0; i < 400; i++) {
-      const u = r() * 2 - 1, th = r() * Math.PI * 2, s = Math.sqrt(1 - u * u);
-      const x = s * Math.cos(th), y = u * 0.8, z = s * Math.sin(th);
-      const l = Math.hypot(x, y, z), nx = x / l, ny = y / l, nz = z / l;
-      const h = height(nx, ny, nz);
-      const ok = hasSea ? h > 0.03 && h < 0.3 : true;
-      if (ok && Math.abs(ny) < T.ice - 0.1) { best = [nx, ny, nz]; break; }
-      if (!best && h > 0) best = [nx, ny, nz];
+    for (let i = 1; i < 300; i++) {
+      const a = r() * Math.PI * 2, s = (i / 300) * 0.25;
+      const d = [c[0] + (f.east[0] * Math.cos(a) + f.north[0] * Math.sin(a)) * s, c[1] + (f.north[1] * Math.sin(a)) * s, c[2] + (f.east[2] * Math.cos(a) + f.north[2] * Math.sin(a)) * s];
+      const l = Math.hypot(...d); d[0] /= l; d[1] /= l; d[2] /= l;
+      if (good(d)) return d;
     }
-    return best || [0, 0, 1];
+    return c;
   }
 
   return { type: T, height, radiusAt, groundAt, metres, color, landing, hasSea };
