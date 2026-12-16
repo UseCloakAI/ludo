@@ -23,7 +23,7 @@ export function createAudio() {
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     ctx = new AC();
     master = ctx.createGain(); master.gain.value = muted ? 0 : volume; master.connect(ctx.destination);
-    white = whiteBuffer(1);
+    white = whiteBuffer(4);
     // wind: looping brown noise through a slow-moving band filter
     wind = ctx.createBufferSource(); wind.buffer = noiseBuffer(4); wind.loop = true;
     windFilter = ctx.createBiquadFilter(); windFilter.type = 'bandpass'; windFilter.frequency.value = 400; windFilter.Q.value = 0.6;
@@ -69,13 +69,13 @@ export function createAudio() {
   }
 
   // a sound at a distance (metres) from the camera
-  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700 };
+  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700, thunder: 2500 };
   function play(k, dist, extra = {}) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const range = RANGE[k] || 40; if (dist > range) return;
     // don't stack the same sound many times in one moment
     const now = ctx.currentTime, key = k + (extra.who || ''); if ((recent.get(key) || 0) > now - (k === 'talk' ? 0.5 : 0.12)) return; recent.set(key, now);
-    const v = clamp(1 / (1 + dist / 8), 0, 1) * (k === 'howl' ? clamp(1.4 - dist / 600, 0.1, 1) * 2.5 : 1);
+    const v = clamp(1 / (1 + dist / 8), 0, 1) * (k === 'howl' ? clamp(1.4 - dist / 600, 0.1, 1) * 2.5 : k === 'thunder' ? clamp(1.2 - dist / 2500, 0.15, 1) * 12 : 1);
     const t = now + 0.01, pitch = extra.pitch ?? 50;
     switch (k) {
       case 'talk': voice(t, pitch, 0.07 * v); break;
@@ -90,6 +90,14 @@ export function createAudio() {
       case 'birth': tone(t, { f0: 520, f1: 640, type: 'sine', peak: 0.06 * v, a: 0.05, d: 0.6 }); tone(t + 0.25, { f0: 780, type: 'sine', peak: 0.04 * v, a: 0.05, d: 0.8 }); break;
       case 'ignite': burst(t, { freq: 900, q: 0.5, peak: 0.3 * v, a: 0.08, d: 0.7, type: 'lowpass' }); break;
       case 'discover': tone(t, { f0: 330, type: 'triangle', peak: 0.07 * v, d: 0.5 }); tone(t + 0.12, { f0: 495, type: 'triangle', peak: 0.06 * v, d: 0.7 }); break;
+      case 'thunder': {
+        // a crack, then a long low rumble that arrives later the further away the strike was
+        const lag = Math.min(4, dist / 343);
+        burst(t + lag, { freq: 2600, q: 0.4, peak: 0.25 * v, a: 0.004, d: 0.18, type: 'highpass' });
+        burst(t + lag + 0.05, { freq: 120, q: 0.7, peak: 0.55 * v, a: 0.08, d: 2.4, type: 'lowpass' });
+        burst(t + lag + 0.6, { freq: 70, q: 0.6, peak: 0.35 * v, a: 0.3, d: 2.2, type: 'lowpass' });
+        break;
+      }
       case 'howl': {
         const o = ctx.createOscillator(); o.type = 'sine'; const g = ctx.createGain(); const f = 360 + Math.random() * 80;
         o.frequency.setValueAtTime(f * 0.75, t); o.frequency.linearRampToValueAtTime(f, t + 0.5); o.frequency.linearRampToValueAtTime(f * 0.92, t + 1.8); o.frequency.linearRampToValueAtTime(f * 0.6, t + 2.4);

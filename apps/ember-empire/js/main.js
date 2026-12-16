@@ -589,6 +589,18 @@ function renderTribe() {
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
   const cn = life.council();
   if (cn && cn.focus) h += `<p class="small">This season the elders want effort put into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.</p>`;
+  const sp2 = t.spirit;
+  if (sp2) {
+    const rows = [];
+    if (sp2.path) rows.push(['Way of life', sp2.path]);
+    if (sp2.faith) rows.push([sp2.faith.religion ? 'Faith' : 'New belief', `${sp2.faith.name}, ${sp2.faith.share}% believe`]);
+    else if (sp2.wonders) rows.push(['Belief', 'Wondering at things they saw']);
+    if (sp2.faith && sp2.faith.sacred.length) rows.push(['Sacred places', sp2.faith.sacred.slice(0, 3).join(', ')]);
+    rows.push(['Sick right now', sp2.sick ? `${sp2.sick}${sp2.plague ? ', plague' : ''}` : 'Nobody']);
+    if (sp2.healers) rows.push(['Healers', String(sp2.healers)]);
+    if (sp2.medicine.length) rows.push(['Medicine', sp2.medicine.join(', ')]);
+    h += `<h4>Belief and health</h4><ul>${rows.map(([a, b]) => `<li><span>${esc(a)}</span><span>${esc(b)}</span></li>`).join('')}</ul>`;
+  }
   h += loreHtml(life.lore());
   const tribes = life.tribes();
   if (tribes.length) h += `<h4>Neighbours</h4><ul>${tribes.map((x) => `<li><span>The ${esc(x.name)}, ${esc(life.dirWord(x.home))}</span><span>${x.met ? `${TRUST_WORD(x)} · ${x.trades} trades, ${x.raids} raids` : 'Not met yet'}</span></li>`).join('')}</ul>`;

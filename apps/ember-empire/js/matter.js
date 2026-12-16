@@ -150,6 +150,10 @@ export const RECIPES = [
   // Farming to writing. `at` = a building that has to stand finished; `uses` = made items used up.
   { id: 'marks', name: 'Tally marks', arch: null, steps: [{ inputs: ['bone'], process: 'strike' }], needs: { bone: 1 }, requires: ['flake'], tier: 2, idea: true },
   { id: 'farming', name: 'Planted field', arch: 'food', steps: [{ inputs: ['seeds'], process: 'soak', arch: 'food' }], needs: { plant: 20, fiber: 2 }, requires: ['point', 'pot'], tier: 2, idea: true },
+  // medicine: a poultice of chewed leaves, water boiled before drinking, and keeping the sick apart
+  { id: 'remedy', name: 'Herb remedy', arch: 'food', steps: [{ inputs: ['seeds'], process: 'soak', arch: 'food' }], needs: { plant: 6, fiber: 1 }, requires: ['pot', 'cooking'], tier: 3, idea: true, cure: true },
+  { id: 'boiling', name: 'Boiled water', arch: 'food', steps: [{ inputs: ['seeds'], process: 'soak', arch: 'food' }], needs: { wood: 2 }, requires: ['pot', 'remedy'], tier: 3, idea: true, cure: true },
+  { id: 'quarantine', name: 'Keeping the sick apart', arch: 'food', steps: [{ inputs: ['seeds'], process: 'soak', arch: 'food' }], needs: { plant: 1 }, requires: ['remedy', 'granary'], tier: 6, idea: true, cure: true },
   { id: 'granary', name: 'Granary', arch: 'shelter', steps: [{ inputs: ['wood', 'clay'], process: 'mix', arch: 'shelter' }], needs: { wood: 8, clay: 6 }, requires: ['farming', 'pot'], tier: 3, building: true },
   { id: 'glyphs', name: 'Painted signs', arch: null, steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }, { inputs: ['_prev'], process: 'dry' }], needs: { clay: 2 }, requires: ['marks', 'pot'], tier: 3, idea: true },
   { id: 'longhouse', name: 'Longhouse', arch: 'shelter', steps: [{ inputs: ['clay', 'fiber'], process: 'mix' }, { inputs: ['_prev'], process: 'dry', arch: 'shelter' }], needs: { wood: 14, clay: 10, fiber: 6 }, requires: ['pithouse', 'kiln'], tier: 4, building: true },
