@@ -6,7 +6,7 @@
    Two clocks. The calendar runs at 1 real minute = 1 month and drives aging, births and the seasons. The body
    runs on the sun (one sunrise to the next, TIME.daySeconds): a meal a day, sleep at night, sickness and
    healing in days. Walks, work and fights play out in real seconds (times the speed setting). */
-import { PLANET, LIFE, TIME, SYLLABLES, REPRODUCTION, SLIDERS } from './data.js';
+import { PLANET, LIFE, TIME, SYLLABLES, REPRODUCTION, SLIDERS, PATHS } from './data.js';
 import { surfaceFrameAt } from './planet.js';
 import { createRegistry, RECIPES, attempt, AGES, AGE_GATE, ageOfRecipe } from './matter.js';
 import { shapeSpecies, describeTraits } from './species.js';
@@ -260,6 +260,7 @@ export function createLife({ planet, terrain, light, era }) {
     S.lastDiscovery = day;
     Object.assign(S.stats, { firstCopper: 1, firstBronze: 1, firstIron: ei >= 2 ? 1 : 0, firstHarvest: 1, firstFire: 1, firstKill: 1, firstTaught: 1 });
     for (const k of ['fire', 'water', 'stone', 'tree', 'meat', 'pot', 'spear', 'house', 'wolf', 'deer', 'sun', 'night', 'child', 'friend']) S.words[k] = tongue.word();
+    seedFaithAndHealers(ei, day);
     for (const c of S.creatures) c.words = Object.keys(S.words).length;
     // the elders know the old stories, and everyone knows the name of the place
     const old = S.creatures.filter((c) => ageOf(c, day) > S.traits.lifespan * 0.55);
@@ -456,7 +457,7 @@ export function createLife({ planet, terrain, light, era }) {
     const herdKnown = S.animals.some((a) => a.k === 'grazer' && metresBetween(a.dir, campDir()) < 700);
     const hasSpear = (N.items.spear || 0) > 0;
     opts.push([{ k: 'gather', res: 'plant' }, foodPush * 1.0 * (darkOut ? 0 : 1)]);
-    if (herdKnown && !night) opts.push([{ k: 'hunt' }, (foodPush + (hasSpear && N.st.hide < 4 ? 0.8 : 0)) * (hasSpear ? 1.1 : (1 - caution) * 0.4) * (1 + skillOf(c, 'spear') / 100)]);
+    if (herdKnown && !night) opts.push([{ k: 'hunt' }, (foodPush + (hasSpear && N.st.hide < 4 ? 0.8 : 0)) * (hasSpear ? 1.1 : (1 - caution) * 0.4) * (1 + skillOf(c, 'spear') / 100) * (pathIs('militarist') ? 1.2 : 1)]);
     // materials
     const want = wantedMaterials(N);
     if (!night) for (const [res, n] of Object.entries(want)) if (resForSite[res]) opts.push([{ k: 'gather', res }, 0.5 + Math.min(1.5, n / 6)]);
@@ -491,15 +492,21 @@ export function createLife({ planet, terrain, light, era }) {
     for (const id of craftWant) { const rc = RECIPES.find((x) => x.id === id); if (haveNeeds(rc)) opts.push([{ k: 'craft', rid: id, t: 10 }, 1.6 + skillOf(c, id) / 100]); }
     // trying something new
     const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc));
-    if (untried.length) opts.push([{ k: 'experiment', rid: pick(untried).id, t: 12 }, 0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0)]);
+    const cures = untried.filter((rc) => rc.cure), sickNow = cures.length ? living().filter((o) => o.sick).length : 0;
+    if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
     // teaching and talk
     const learner = living().find((o) => o !== c && metresBetween(o.dir, campDir()) < 30 && Object.keys(c.skills).some((k) => c.skills[k] >= 50 && (o.skills[k] || 0) < c.skills[k] - 25));
     if (learner) opts.push([{ k: 'teach', who: learner.id, t: 10 }, 0.4 + social * 1.4 + (st === 'elder' ? 0.6 : 0)]);
     const friend = living().find((o) => o !== c && stageOf(o) !== 'child' && metresBetween(o.dir, c.dir) < 40);
     if (friend) opts.push([{ k: 'talk', who: friend.id, t: 6 + Math.random() * 5 }, 0.2 + social * 0.8]);
+    // healing: someone who knows remedies sees to the sick and the badly hurt
+    if (knows('remedy') && S.camp.stores.plant >= 2) {
+      const pt = living().find((o) => o !== c && ((o.sick && !o.sick.treated) || o.inj > 30) && metresBetween(o.dir, campDir()) < 40);
+      if (pt) opts.push([{ k: 'heal', who: pt.id, t: 8 }, c.role === 'healer' ? 4 : 0.3 + skillOf(c, 'remedy') / 80]);
+    }
     // exploring
     const unknownSites = S.sites.filter((s) => !s.known).length;
-    if (unknownSites && !night) opts.push([{ k: 'explore', t: 0 }, (1 - caution) * 0.9 + curious * 0.3]);
+    if (unknownSites && !night) opts.push([{ k: 'explore', t: 0 }, ((1 - caution) * 0.9 + curious * 0.3) * (pathIs('nomadic') ? 1.3 : 1)]);
     // a quiet moment at the fire (spirituality: watching the sky, the first rituals)
     opts.push([{ k: 'idle', t: 5 + Math.random() * 5, ritual: spirit > 0.6 && Math.random() < spirit - 0.4 }, 0.15 + spirit * 0.2]);
     // what they set their mind on (Thought tier) and what the band agreed (Council tier) tip the habit weights
@@ -538,7 +545,7 @@ export function createLife({ planet, terrain, light, era }) {
         else { const a = Math.random() * 6.283, rr = 150 + Math.random() * 300; task.to = offset(camp, Math.cos(a) * rr, Math.sin(a) * rr); }
         break;
       }
-      case 'follow': case 'teach': case 'talk': task.to = null; break;
+      case 'follow': case 'teach': case 'talk': case 'heal': task.to = null; break;
       case 'build': { const s = S.camp.shelters[task.id]; if (!s) { task.k = 'idle'; task.t = 3; return begin(c, r, task); } task.to = offset(camp, Math.cos(s.ang) * s.rad + (Math.random() - 0.5) * 2, Math.sin(s.ang) * s.rad + (Math.random() - 0.5) * 2); break; }
       case 'tend': {
         const f = S.camp.shelters[task.id]; if (!f) { task.k = 'idle'; task.t = 3; return begin(c, r, task); }
@@ -672,7 +679,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (t.phase === 'go') { if (go(t.to, 1)) { t.phase = 'do'; t.t0 = 0; } return; }
         r.anim = 'build'; t.t0 += dt;
         if (Math.random() < dt * 0.5) emit('chop', c.dir);
-        s.prog = Math.min(1, s.prog + dt / ((BUILD_BY_KIND[s.kind] || BUILD.leanto).secs) * c.tr.strength * Math.sqrt(toolMult()));
+        s.prog = Math.min(1, s.prog + dt / ((BUILD_BY_KIND[s.kind] || BUILD.leanto).secs) * c.tr.strength * Math.sqrt(toolMult()) * (pathIs('nomadic') ? 0.85 : pathIs('ecological') ? 0.9 : 1));
         if (s.prog >= 1 && !s.done) {
           s.done = true; c.made++;
           const what = (BUILD_BY_KIND[s.kind] || {}).what || 'a building';
@@ -694,6 +701,15 @@ export function createLife({ planet, terrain, light, era }) {
         if (t.t0 > t.t) { c.skills.farming = Math.min(100, skillOf(c, 'farming') + 1); if (Math.random() < 0.15) remember(c, 'Worked the field', 20); finish(); }
         return;
       }
+      case 'heal': {
+        const o = byId(t.who);
+        if (!o || !o.alive || (!o.sick && o.inj <= 30)) return finish();
+        if (t.phase === 'go') { if (go(offset(o.dir, Math.cos(r.slot) * 1.2, Math.sin(r.slot) * 1.2), 0.8)) { t.phase = 'do'; t.t0 = 0; } t.t0 += dt; if (t.t0 > 25) finish(); return; }
+        r.anim = 'kneel'; faceTo(r, c.dir, o.dir); t.t0 += dt;
+        const or = R_(o); if (!or.task || ['idle', 'rest', 'sit'].includes(or.task.k)) { or.anim = 'rest'; }
+        if (t.t0 < t.t) return;
+        heal(c, o); finish(); return;
+      }
       case 'teach': case 'talk': {
         const o = byId(t.who);
         if (!o || !o.alive) return finish();
@@ -708,6 +724,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (c.words > o.words) o.words = Math.min(Object.keys(S.words).length, o.words + 1);
         for (const id of c.map) if (!o.map.includes(id)) { o.map.push(id); if (o.map.length > 64) o.map.shift(); break; }
         if (t.k === 'teach') teach(c, o);
+        if (S.faith && c.faith && !o.faith && Math.random() < 0.2 * (0.4 + o.sl.spirituality / 80)) { o.faith = 1; remember(o, `${c.name} told me about ${S.faith.name}`, 50); }
         else if (c.mem.length && Math.random() < 0.3) { const m = c.mem[c.mem.length - 1]; if (m.s > 40 && !o.mem.some((x) => x.t === m.t)) remember(o, `${c.name} told of this: ${m.t.toLowerCase()}`, m.s * 0.5); }
         finish(); return;
       }
@@ -793,7 +810,7 @@ export function createLife({ planet, terrain, light, era }) {
     if ((rc.arch || rc.item || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
     coin(rid); c.words++;
     c.mood.joy += 40;
-    const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone' };
+    const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone', coins: 'how to stamp metal into coins that stand for goods', remedy: 'which leaves, soaked in hot water, ease a fever or a wound', boiling: 'that water boiled before drinking makes fewer people sick', quarantine: 'that keeping the sick apart stops a sickness spreading' };
     const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
     remember(c, `Found out ${idea}`, 90);
     logEvent(today(), `${c.name} worked out ${idea}.`, 'discovery', c.id);
@@ -805,6 +822,7 @@ export function createLife({ planet, terrain, light, era }) {
     const k = pick(keys);
     let p = LIFE.teachPerDay * 40 * (t.sl.sociability / 50) * l.tr.learning;
     if (knows('writing')) p *= 1.3;
+    if (pathIs('collective')) p *= 1.3;
     if (stageOf(t) === 'elder') p *= 1.1; if (mode.id === 'trios') p *= 1.1; if (stageOf(l) === 'child') p *= 1.5;
     if (Math.random() < Math.min(0.9, p)) {
       const before = l.skills[k] || 0;
@@ -852,12 +870,13 @@ export function createLife({ planet, terrain, light, era }) {
     // weather: a few days of one kind, then the sky changes
     S.weather.d -= ld;
     if (S.weather.d <= 0) rollWeather();
+    skyAndSpirit(ld, live);
     if (S.weather.k === 'storm' && fireLit() && Math.random() < 0.35 * ld) { S.camp.fire.lit = false; logOnce('stormfire', 'The storm put the camp fire out.'); }
     // fields grow on their own, better when tended and watered
     for (const f of fieldsOf()) {
       if (f.prog < 1) continue;
       const wet = S.weather.k === 'rain' ? 1.25 : S.weather.k === 'storm' ? 1.1 : S.weather.k === 'clear' && typeId === 'desert' ? 0.7 : 1;
-      const grow = 6 * seasonYield() * (0.3 + 0.7 * f.tend) * wet * ld;
+      const grow = 6 * seasonYield() * (0.3 + 0.7 * f.tend) * wet * ld * (pathIs('standard') ? 1.1 : 1);
       st.plant += grow; S.stats.harvest = (S.stats.harvest || 0) + grow;
       f.tend = Math.max(0, f.tend - 0.07 * ld);
     }
@@ -889,13 +908,13 @@ export function createLife({ planet, terrain, light, era }) {
       if (c.sick) {
         const K = SICK[c.sick.k], frail = stg !== 'adult' ? 2 : 1;
         const ob = S.outbreaks.find((o) => o.id === c.sick.o);
-        c.health -= ld * K.drain * frail / c.tr.disease;
+        c.health -= ld * K.drain * frail / c.tr.disease * (c.sick.treated ? 0.45 : 1);
         if (ob && ob.dead / Math.max(1, ob.pop) >= LIFE.outbreakCap) c.health = Math.max(c.health, 8);   // the cap: no outbreak takes more than 30%
         c.sick.d -= ld;
         if (c.sick.d <= 0) { c.imm[c.sick.k] = 1; remember(c, `Got over the ${K.name}`, 40); c.sick = null; }
       } else {
         if (cold && Math.random() < 0.01 * ld * (c.cold > 3 ? 3 : 1) / c.tr.disease && !c.imm.cough) catchSick(c, 'cough');
-        if (S.bodies.some((b) => metresBetween(b.dir, campDir()) < 60) && Math.random() < 0.01 * ld / c.tr.disease && !c.imm.fever) catchSick(c, 'fever');
+        if (S.bodies.some((b) => metresBetween(b.dir, campDir()) < 60) && Math.random() < 0.01 * ld / c.tr.disease * (knows('boiling') ? 0.4 : 1) && !c.imm.fever) catchSick(c, 'fever');
       }
       c.health = Math.min(100, c.health + (c.hunger < 2 && !c.sick && c.inj < 20 ? ld * 8 : 0));
       if (c.health <= 0) { die(c, c.sick ? `of the ${SICK[c.sick.k].name}` : c.hunger > LIFE.hungry.starving ? 'starved' : c.cold > 3 ? 'of the cold' : 'of their wounds'); continue; }
@@ -913,13 +932,13 @@ export function createLife({ planet, terrain, light, era }) {
     }
     if (rawMeat > 0 && !knows('cooking')) for (const c of live) if (c.alive && !c.sick && !c.imm.food && Math.random() < 0.0025 * rawMeat / live.length) catchSick(c, 'food');
     // spread among those at camp
-    for (const c of live) if (c.alive && c.sick && SICK[c.sick.k].spread) for (const o of live) if (o !== c && o.alive && !o.sick && !o.imm[c.sick.k] && metresBetween(o.dir, c.dir) < 12 && Math.random() < SICK[c.sick.k].spread * ld * (o.sl.sociability / 60) / o.tr.disease) catchSick(o, c.sick.k, c.sick.o);
+    for (const c of live) if (c.alive && c.sick && SICK[c.sick.k].spread) for (const o of live) if (o !== c && o.alive && !o.sick && !o.imm[c.sick.k] && metresBetween(o.dir, c.dir) < 12 && Math.random() < SICK[c.sick.k].spread * ld * (o.sl.sociability / 60) / o.tr.disease * spreadMult(c.sick.k)) catchSick(o, c.sick.k, c.sick.o);
     // bonds grow with time together, pairs and trios form
     if (Math.random() < cd * 0.3) formMates();
     births(cd);
     // the land recovers
     const sy = seasonYield();
-    for (const s of S.sites) for (const k of Object.keys(s.max)) s.res[k] = Math.min(s.max[k], (s.res[k] || 0) + s.max[k] * (k === 'plant' ? 0.015 * sy : 0.004) * ld);
+    for (const s of S.sites) for (const k of Object.keys(s.max)) s.res[k] = Math.min(s.max[k], (s.res[k] || 0) + s.max[k] * (k === 'plant' ? 0.015 * sy : 0.004) * ld * (pathIs('ecological') ? 1.3 : 1));
     for (const [i, h] of S.herds.entries()) {
       const n = S.animals.filter((a) => a.herd === i && a.hp > 0).length;
       h.regrow += cd;
@@ -950,11 +969,158 @@ export function createLife({ planet, terrain, light, era }) {
   }
   const once = new Set();
   function logOnce(key, text) { if (once.has(key)) return; once.add(key); logEvent(today(), text, 'note'); setTimeout(() => once.delete(key), 60000); }
+
+  /* ---------- awe, belief and healing ---------- */
+  const pathIs = (id) => (S.path ? S.path.id === id : false);
+  function spreadMult(k) { return (knows('quarantine') ? 0.5 : 1) * (knows('boiling') && k !== 'cough' ? 0.4 : 1); }
+  const godName = () => { const w = tongue ? tongue.word(Math.random, 1, 2) : pick(Object.values(S.words)) || word(); return w[0].toUpperCase() + w.slice(1, 8); };
+  // something they cannot explain: lightning, a falling star, later the player's hand
+  function awe(dir, amount, what, radius = 400, noun = 'what they saw') {
+    const live = living().filter((c) => !dir || metresBetween(c.dir, dir) < radius || metresBetween(c.dir, campDir()) < 60);
+    if (!live.length) return 0;
+    let felt = 0;
+    for (const c of live) {
+      const a = amount * (0.5 + 1.5 * c.sl.spirituality / 100);
+      c.awe = (c.awe || 0) + a; felt += a; c.mood.fear += amount * 0.4;
+      if (Math.random() < 0.6) remember(c, what, Math.min(90, 40 + amount));
+    }
+    S.wonders = S.wonders || [];
+    const w = { d: Math.round(today()), what, noun, dir: dir ? dir.slice() : campDir().slice(), amount };
+    S.wonders.push(w); if (S.wonders.length > 40) S.wonders.shift();
+    S.aweTotal = (S.aweTotal || 0) + felt / live.length;
+    if (!S.faith && S.aweTotal >= 100) foundFaith(w);
+    else if (S.faith && amount >= 20) {
+      const near = S.wonders.find((o) => o !== w && metresBetween(o.dir, w.dir) < 250);
+      if (near && !S.faith.sacred.some((s) => metresBetween(s.dir, w.dir) < 250)) {
+        const nm = godName();
+        S.faith.sacred.push({ name: nm, dir: w.dir.slice(), d: w.d });
+        logEvent(today(), `The ${sp.name} now call the place where it happened ${nm}, and go there to pray.`, 'faith');
+      }
+    }
+    return felt;
+  }
+  function foundFaith(w) {
+    const live = living();
+    const seer = live.slice().sort((a, b) => (b.awe || 0) - (a.awe || 0))[0];
+    const name = S.lore?.god || godName();
+    S.faith = { name, object: w.noun, founder: seer?.name, start: Math.round(today()), religion: false, since: null, sacred: [], season: -1 };
+    for (const c of live) if ((c.awe || 0) > 25 || c === seer) c.faith = 1;
+    if (seer) remember(seer, `Understood that ${name} is behind the things we cannot explain`, 90);
+    logEvent(today(), `${seer ? seer.name : 'Someone'} says ${S.faith.object} was the work of ${name}. Others are starting to believe it.`, 'faith', seer?.id);
+    emit('discover', campDir());
+  }
+  function skyAndSpirit(ld, live) {
+    // storms throw lightning, and on a rare clear night a star falls
+    if (S.weather.k === 'storm' && Math.random() < 1.2 * ld) {
+      const a = Math.random() * 6.283, rr = 40 + Math.random() * 260, at = offset(campDir(), Math.cos(a) * rr, Math.sin(a) * rr);
+      emit('thunder', at); S.lastBolt = { dir: at, d: today() };
+      awe(at, 10, 'Saw lightning strike the ground', 350, 'the lightning');
+      if (!S.stats.firstBolt) { S.stats.firstBolt = 1; logEvent(today(), S.faith ? `Lightning struck the ground near camp. People said it was ${S.faith.name}.` : 'Lightning struck the ground near camp. Nobody could say why.', 'note'); }
+    }
+    if (isNightAt(campDir()) && S.weather.k === 'clear' && Math.random() < 0.25 * ld) {
+      awe(null, 25, 'Saw a star fall from the sky', 400, 'the falling star');
+      logEvent(today(), 'A star fell across the night sky. Everyone at camp saw it.', 'note');
+    }
+    // belief: share of believers, a religion once it holds, feasts each season
+    if (S.faith) {
+      const pop = live.length || 1, n = live.filter((c) => c.faith).length, share = n / pop;
+      if (!S.faith.religion) {
+        if (share >= 0.3) { S.faith.since ??= today(); if (today() - S.faith.since >= 360) { S.faith.religion = true; logEvent(today(), `Belief in ${S.faith.name} has become the faith of the ${sp.name}. There are rites now, and people who keep them.`, 'faith'); } }
+        else S.faith.since = null;
+      }
+      const m = planet.months % 12, season = Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3);
+      if (season !== S.faith.season) {
+        const first = S.faith.season === -1; S.faith.season = season;
+        if (!first && n >= 3) {
+          const cost = Math.min(S.camp.stores.plant * 0.05, pop);
+          S.camp.stores.plant -= cost;
+          for (const c of live) if (c.faith) { c.mood.joy += 15; c.mood.grief = Math.max(0, c.mood.grief - 15); if (Math.random() < 0.3) remember(c, `Feasted for ${S.faith.name}`, 35); }
+          if (season === 0) logEvent(today(), `The year turned with a feast for ${S.faith.name}.`, 'faith');
+        }
+      }
+    }
+    // plague: crowded towns from the Bronze Age on, at most once a generation
+    const pop = live.length;
+    if (ageIdx() >= 1 && pop >= 30) {
+      const gen = S.traits.adultAt * S.traits.lifespan * 360;
+      S.lastEpidemic ??= today() - gen + 6 * 360;
+      const crowd = Math.max(0.5, pop / Math.max(1, shelterCap()));
+      if (today() - S.lastEpidemic > gen && Math.random() < 0.4 * ld * crowd * (knows('quarantine') ? 0.5 : 1)) {
+        const first = pick(live.filter((c) => !c.sick && !c.imm.plague));
+        if (first) { S.lastEpidemic = today(); catchSick(first, 'plague'); logEvent(today(), `${first.name} has come down with a plague. It spreads where people live close.`, 'sick', first.id); }
+      }
+    }
+    // the way of life shifts slowly with what people actually do
+    if (!S.path) S.path = { id: pickPath(), lead: null, checked: today() };
+    if (today() - S.path.checked >= 3600) { S.path.checked = today(); rescorePath(live); }
+  }
+  function pathWeights(live) {
+    const avg = (id) => (live.length ? live.reduce((n, c) => n + c.sl[id], 0) / live.length : planet.sliders[id]);
+    const w = Object.fromEntries(PATHS.map((p) => [p.id, p.weight]));
+    w.theocratic += (avg('spirituality') - 50) * 0.4;
+    w.collective += (avg('sociability') - 50) * 0.4;
+    w.nomadic += (avg('curiosity') - 50) * 0.4 - (avg('caution') - 50) * 0.2;
+    w.ecological += (avg('caution') - 50) * 0.3 - (avg('ambition') - 50) * 0.2;
+    w.militarist += (50 - avg('morals')) * 0.4 + (avg('ambition') - 50) * 0.2;
+    w.standard += (avg('ambition') - 50) * 0.2;
+    const ty = { desert: 'nomadic', ocean: 'ecological', volcanic: 'militarist', ice: 'collective', temperate: 'standard', moon: 'collective' }[typeId];
+    if (ty) w[ty] += 15;
+    const lean = planet.lean;
+    if (lean && lean.path && w[lean.path] != null) w[lean.path] += lean.weight * 3;
+    for (const k of Object.keys(w)) w[k] = Math.max(1, w[k]);
+    return w;
+  }
+  function pickPath() { const w = pathWeights(living()); return wpick(Object.entries(w)) || 'standard'; }
+  function rescorePath(live) {
+    const w = pathWeights(live), pop = live.length || 1;
+    // what they have been doing
+    if (S.faith) w.theocratic += 25 * live.filter((c) => c.faith).length / pop + (S.faith.religion ? 10 : 0);
+    w.collective += Math.min(20, (S.stats.taught || 0) / pop * 2);
+    w.militarist += Math.min(20, live.reduce((n, c) => n + (c.kills || 0), 0) / pop * 4);
+    w.standard += Math.min(20, fieldsOf().length * 2);
+    w.ecological += Math.min(15, S.sites.reduce((n, s) => n + (s.res.plant || 0) / Math.max(1, s.max.plant || 1), 0) / Math.max(1, S.sites.length) * 15);
+    w.nomadic += Math.min(15, S.camp.shelters.length < 4 ? 15 : 0);
+    const top = Object.entries(w).sort((a, b) => b[1] - a[1])[0][0];
+    if (top === S.path.id) { S.path.lead = null; return; }
+    if (!S.path.lead || S.path.lead.id !== top) { S.path.lead = { id: top, since: today() }; return; }
+    if (today() - S.path.lead.since >= 2 * S.traits.adultAt * S.traits.lifespan * 360) {
+      S.path = { id: top, lead: null, checked: today() };
+      logEvent(today(), `Over the generations the ${sp.name} have come to live differently: ${PATH_SAY[top]}.`, 'note');
+    }
+  }
+  const PATH_SAY_NAME = { standard: 'Towns and fields', nomadic: 'On the move', theocratic: 'Ruled by the faith', collective: 'All share alike', ecological: 'Living lightly', militarist: 'Strength first' };
+  const PATH_SAY = { standard: 'towns, fields and trade', nomadic: 'always moving on to new ground', theocratic: 'everything turns on the faith and its keepers', collective: 'everyone shares the work and the stores', ecological: 'taking only what the land gives back', militarist: 'strength, raids and guarding what is theirs' };
+  function heal(c, o) {
+    S.camp.stores.plant = Math.max(0, S.camp.stores.plant - 1);
+    const sk = skillOf(c, 'remedy');
+    if (o.sick) { o.sick.treated = 1; o.sick.d -= 1 + sk / 100; }
+    else o.inj = Math.max(0, o.inj - 20 - sk / 5);
+    c.skills.remedy = Math.min(100, sk + 3 * c.tr.learning);
+    c.bonds[o.id] = Math.min(100, (c.bonds[o.id] || 0) + 6); o.bonds[c.id] = Math.min(100, (o.bonds[c.id] || 0) + 8);
+    remember(o, `${c.name} looked after me when I was ${o.sick ? 'sick' : 'hurt'}`, 55);
+    if (Math.random() < 0.4) remember(c, `Treated ${o.name}`, 30);
+    S.stats.healed = (S.stats.healed || 0) + 1;
+    if (!c.role && c.skills.remedy >= 60 && living().filter((x) => x.role === 'healer').length < Math.ceil(living().length / 20)) { c.role = 'healer'; logEvent(today(), `${c.name} has become the one people go to when they are sick.`, 'grow', c.id); }
+  }
+  function seedFaithAndHealers(ei, day) {
+    const live = S.creatures;
+    if (S.lore?.god) {
+      S.faith = { name: S.lore.god, object: 'the world', founder: null, start: Math.round(day - 360 * (20 + ei * 40)), religion: true, since: day, sacred: [], season: -1 };
+      for (const c of live) if (Math.random() < 0.7 + (c.sl.spirituality - 50) / 200) c.faith = 1;
+      const tp = S.camp.shelters.find((s) => s.kind === 'temple');
+      if (tp) S.faith.sacred.push({ name: S.lore.town, dir: offset(S.camp.dir, Math.cos(tp.ang) * tp.rad, Math.sin(tp.ang) * tp.rad), d: S.faith.start });
+    }
+    if (S.known.remedy) {
+      const adults = live.filter((c) => ageOf(c, day) >= S.traits.adultAt * S.traits.lifespan);
+      for (let i = 0; i < Math.min(adults.length, 2 + (ei >= 4 ? 1 : 0)); i++) { const c = adults[Math.floor(Math.random() * adults.length)]; c.role = 'healer'; c.skills.remedy = 70 + Math.round(Math.random() * 20); }
+    }
+  }
   const SICK = {
     cough: { name: 'cough', days: 6, drain: 2, spread: 0.15 },
     fever: { name: 'fever', days: 5, drain: 7, spread: 0.06 },
     rot: { name: 'wound rot', days: 6, drain: 6, spread: 0 },
     food: { name: 'food sickness', days: 1.5, drain: 8, spread: 0 },
+    plague: { name: 'plague', days: 8, drain: 9, spread: 0.1 },
   };
   function catchSick(c, k, outbreak) {
     // design doc: no outbreak kills more than 30% of a tribe
@@ -964,8 +1130,8 @@ export function createLife({ planet, terrain, light, era }) {
     if (deadShare >= LIFE.outbreakCap) return;
     c.sick = { k, d: SICK[k].days * (0.7 + Math.random() * 0.6), o: ob.id }; ob.sick++;
     remember(c, `Fell sick with a ${SICK[k].name}`, 55);
-    if (ob.sick === 3) logEvent(today(), `A ${SICK[k].name} is going round the camp.`, 'sick');
-    else if (ob.sick === 1 && k !== 'cough') logEvent(today(), `${c.name} is sick with ${SICK[k].name}.`, 'sick', c.id);
+    if (ob.sick === 3) logEvent(today(), `A ${SICK[k].name} is going round ${S.lore?.town || S.placeName || 'the camp'}.`, 'sick');
+    else if (ob.sick === 1 && k !== 'cough' && k !== 'plague') logEvent(today(), `${c.name} is sick with ${SICK[k].name}.`, 'sick', c.id);
   }
   function formMates() {
     const need = mode.parents - 1;
@@ -1000,6 +1166,7 @@ export function createLife({ planet, terrain, light, era }) {
     const kid = newCreature({ name: personName(), born: d, parents: group.map((g) => g.id), gen: Math.max(...group.map((g) => g.gen)) + 1, sliders: sl, dir: offset(group[0].dir, 1, 0.5) });
     kid.mem.push({ d: Math.round(d), t: `Born to ${group.map((g) => g.name).join(' and ')}`, s: 80 });
     for (const g of group) { g.nextBirth = d + 200; kid.bonds[g.id] = 70; g.bonds[kid.id] = 70; g.mood.joy += 40; remember(g, `${kid.name} was born`, 85); }
+    if (S.faith && group.some((g) => g.faith) && Math.random() < 0.85) kid.faith = 1;
     S.creatures.push(kid); S.stats.born++;
     logEvent(d, `${kid.name} was born to ${group.map((g) => g.name).join(' and ')}.`, 'birth', kid.id);
     if (coin('child')) group[0].words++;
@@ -1291,7 +1458,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (c.inj > 30) return 'Hurting';
     return 'Calm';
   }
-  const TASK_WORDS = { home: 'Heading back to camp', sleep: 'Sleeping', rest: 'Resting', idle: 'By the fire', follow: 'Following a parent', play: 'Playing', gather: 'Gathering', hunt: 'Hunting', explore: 'Exploring', lightfire: 'Lighting the fire', craft: 'Making', experiment: 'Trying something new', build: 'Building', teach: 'Teaching', talk: 'Talking', fight: 'Fighting off a prowler', flee: 'Running from a prowler', tend: 'Tending a field' };
+  const TASK_WORDS = { home: 'Heading back to camp', sleep: 'Sleeping', rest: 'Resting', idle: 'By the fire', follow: 'Following a parent', play: 'Playing', gather: 'Gathering', hunt: 'Hunting', explore: 'Exploring', lightfire: 'Lighting the fire', craft: 'Making', experiment: 'Trying something new', build: 'Building', teach: 'Teaching', talk: 'Talking', heal: 'Tending the sick', fight: 'Fighting off a prowler', flee: 'Running from a prowler', tend: 'Tending a field' };
   function doing(c) {
     const r = R_(c), t = r.task;
     if (!c.alive) return '';
@@ -1300,8 +1467,9 @@ export function createLife({ planet, terrain, light, era }) {
     if (t.k === 'gather') s += ' ' + RES_NAMES[t.res].toLowerCase() + (t.phase === 'back' ? ', carrying it home' : '');
     if (t.k === 'craft' || t.k === 'experiment') { const rc = RECIPES.find((x) => x.id === t.rid); if (rc && t.k === 'craft') s += ' a ' + rc.name.toLowerCase(); }
     if ((t.k === 'teach' || t.k === 'talk') && byId(t.who)) s += (t.k === 'teach' ? ' ' : ' with ') + byId(t.who).name;
+    if (t.k === 'heal' && byId(t.who)) s = `Tending ${byId(t.who).name}`;
     if (t.k === 'build' && S.camp.shelters[t.id]) s += ` (${Math.round(S.camp.shelters[t.id].prog * 100)}%)`;
-    if (t.k === 'idle' && t.ritual) s = 'Singing to the sky';
+    if (t.k === 'idle' && t.ritual) s = S.faith && c.faith ? `Praying to ${S.faith.name}` : 'Singing to the sky';
     return s;
   }
   function card(c) {
@@ -1328,6 +1496,15 @@ export function createLife({ planet, terrain, light, era }) {
       known: RECIPES.filter((r) => knows(r.id)).map((r) => r.name), unknown: RECIPES.filter((r) => !knows(r.id)).length,
       words: Object.entries(S.words).slice(0, 40), temp: Math.round(S.temp ?? tempAt(campDir())), sites: S.sites.filter((s) => s.known).length, sitesAll: S.sites.length,
       traits: describeTraits(S.traits), lifespan: S.traits.lifespan,
+      spirit: (() => {
+        const f = S.faith, believers = f ? live.filter((c) => c.faith).length : 0;
+        return {
+          faith: f ? { name: f.name, object: f.object, religion: f.religion, share: Math.round(100 * believers / Math.max(1, live.length)), believers, sacred: f.sacred.map((x) => x.name) } : null,
+          wonders: (S.wonders || []).length, path: S.path ? PATH_SAY_NAME[S.path.id] : null,
+          healers: live.filter((c) => c.role === 'healer').length, medicine: ['remedy', 'boiling', 'quarantine'].filter(knows).map((k) => RECIPES.find((r) => r.id === k).name),
+          sick: live.filter((c) => c.sick).length, plague: live.some((c) => c.sick && c.sick.k === 'plague'),
+        };
+      })(),
       gate: { fire: knows('firemaking'), pot: knows('pot'), kiln: S.camp.shelters.some((s) => s.kind === 'kiln' && s.prog >= 1), metal: knows('copper'), pop: live.length >= 80 },
       road: (() => {
         const has = (k) => S.camp.shelters.some((s) => s.kind === k && s.prog >= 1);
@@ -1351,5 +1528,6 @@ export function createLife({ planet, terrain, light, era }) {
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
     tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
+    faith: () => S.faith || null, believers: () => (S.faith ? living().filter((c) => c.faith).length : 0), awe, wonders: () => S.wonders || [], lastBolt: () => S.lastBolt || null,
   };
 }

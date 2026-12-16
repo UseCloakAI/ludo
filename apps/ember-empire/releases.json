@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.11.0-beta",
+      "date": "2026-12-16",
+      "title": "Gods, plagues and healers",
+      "notes": [
+        "Storms now throw lightning, with thunder you hear later the further away it lands, and now and then a star falls at night. People who see these things remember them.",
+        "Once enough strange things have happened, someone puts a name to the power behind them and a belief starts. It spreads by talk and passes to children, and becomes a religion once it holds most of a generation. Believers feast each season.",
+        "A place where two wonders happen close together becomes a sacred place with its own name.",
+        "Plague can break out in crowded towns from the Bronze Age on, at most once a generation. No outbreak takes more than 30% of a people.",
+        "Three new ideas to find: herb remedies, boiling water and keeping the sick apart. People who know remedies tend the sick and hurt, and the best of them become the town's healers.",
+        "Each people quietly settles into a way of life (towns and fields, on the move, ruled by the faith, all share alike, living lightly, strength first) from its instincts, its planet and what it actually does. It shapes the work they lean toward and can change over generations.",
+        "The People panel has a new Belief and health section."
+      ]
+    },
+    {
       "version": "0.10.0-beta",
       "date": "2026-12-16",
       "title": "The Lorekeeper",
