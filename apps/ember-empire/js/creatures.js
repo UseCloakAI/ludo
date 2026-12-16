@@ -59,6 +59,24 @@ function limb(len, w, color, key) {
   const pivot = new THREE.Group(); pivot.add(new THREE.Mesh(g, mat)); pivot.userData.key = key; return pivot;
 }
 
+// A jointed limb: upper part from the hip or shoulder, a knee or elbow, then the shin or forearm with a foot or hand.
+// The lower pivot is in userData.lower so poses can bend it.
+function jointLimb(upLen, loLen, w, color, end, key) {
+  const up = cached(`ju${upLen}|${w}|${color}`, () => merge([
+    { geo: new THREE.CylinderGeometry(w * 0.62, w * 0.46, upLen, 6), color, m: M(0, -upLen / 2, 0) },
+    { geo: cached('joint', () => new THREE.IcosahedronGeometry(1, 0)), color: shade(color, 0.96), m: M(0, -upLen, 0, 0, 0, 0, w * 0.48) },
+  ]));
+  const lo = cached(`jl${loLen}|${w}|${color}|${end}`, () => merge([
+    { geo: new THREE.CylinderGeometry(w * 0.46, w * 0.32, loLen, 6), color: shade(color, 0.95), m: M(0, -loLen / 2, 0) },
+    end === 'foot'
+      ? { geo: cached('foot', () => new THREE.BoxGeometry(1, 1, 1)), color: shade(color, 0.7), m: M(0, -loLen - w * 0.12, w * 0.42, 0.08, 0, 0, w * 0.95, w * 0.42, w * 2.0) }
+      : { geo: cached('hand', () => new THREE.IcosahedronGeometry(1, 0)), color: shade(color, 0.86), m: M(0, -loLen - w * 0.42, w * 0.06, 0, 0, 0, w * 0.6, w * 0.95, w * 0.42) },
+  ]));
+  const pivot = new THREE.Group(), joint = new THREE.Group();
+  pivot.add(new THREE.Mesh(up, mat)); joint.position.y = -upLen; joint.add(new THREE.Mesh(lo, mat)); pivot.add(joint);
+  pivot.userData.key = key; pivot.userData.lower = joint; return pivot;
+}
+
 /* ---------- bodies ---------- */
 // look: { plan: biped|quadruped|sixlimb, skin, eyes, pattern, scale, kind: creature|grazer|wolf }
 function buildBody(look) {
@@ -88,23 +106,51 @@ function buildBody(look) {
     return merge(parts);
   };
   if (plan === 'biped') {
+    // A stocky, slightly stooped build: barrel chest, short neck, heavy brow, big hands and feet.
+    // Proportions sit between an early human and a creature so it never reads as a store mannequin.
+    const hair = shade(skin, 0.42);
     const torso = merge([
-      { geo: cached('torso', () => new THREE.CylinderGeometry(0.19, 0.16, 0.58, 7)), color: skin, m: M(0, 0.29, 0) },
-      { geo: cached('chest', () => new THREE.CylinderGeometry(0.15, 0.15, 0.3, 7)), color: belly, m: M(0, 0.3, 0.05, 0, 0, 0, 1, 1, 0.9) },
-      { geo: cached('neck', () => new THREE.CylinderGeometry(0.06, 0.07, 0.12, 6)), color: skin, m: M(0, 0.62, 0) },
-      { geo: cached('shoulder', () => new THREE.CylinderGeometry(0.075, 0.075, 0.46, 6)), color: skin, m: M(0, 0.55, -0.01, 0, 0, Math.PI / 2) },
-      { geo: cached('hips', () => new THREE.CylinderGeometry(0.17, 0.15, 0.14, 7)), color: dark, m: M(0, 0.02, 0) },
-      ...patternParts(0, 0.29, 0, 0.58, 0.18, false),
+      { geo: cached('btorso', () => new THREE.CylinderGeometry(0.2, 0.15, 0.5, 7)), color: skin, m: M(0, 0.3, 0.01, 0, 0, 0, 1, 1, 0.82) },
+      { geo: cached('bchest', () => new THREE.IcosahedronGeometry(1, 1)), color: mix(skin, belly, 0.3), m: M(0, 0.4, 0.07, 0, 0, 0, 0.17, 0.16, 0.12) },
+      { geo: cached('bbelly', () => new THREE.IcosahedronGeometry(1, 1)), color: mix(skin, belly, 0.18), m: M(0, 0.14, 0.05, 0, 0, 0, 0.14, 0.13, 0.11) },
+      { geo: cached('btrap', () => new THREE.CylinderGeometry(0.09, 0.11, 0.44, 6)), color: skin, m: M(0, 0.55, -0.02, 0, 0, Math.PI / 2, 1, 1, 0.8) },
+      { geo: cached('bneck', () => new THREE.CylinderGeometry(0.07, 0.09, 0.12, 6)), color: skin, m: M(0, 0.62, 0.03, 0.35, 0, 0) },
+      { geo: cached('bhips', () => new THREE.CylinderGeometry(0.16, 0.15, 0.14, 7)), color: dark, m: M(0, 0.03, 0, 0, 0, 0, 1, 1, 0.85) },
+      ...patternParts(0, 0.3, 0, 0.5, 0.18, false),
     ]);
-    hip.position.y = 0.8; hip.add(new THREE.Mesh(torso, mat));
-    head.add(new THREE.Mesh(headGeo(0.02, 'round'), mat)); head.position.set(0, 0.78, 0.02); hip.add(head);
-    // a dark crest of hair, swept back, so the head reads as a creature's and not a doll's
-    head.add(new THREE.Mesh(cached(`crest${skin}`, () => merge([{ geo: new THREE.IcosahedronGeometry(1, 0), color: shade(skin, 0.45), m: M(0, 0.09, -0.04, -0.5, 0, 0, 0.13, 0.08, 0.15) }])), mat));
+    const chest = new THREE.Group(); hip.add(chest);
+    hip.position.y = 0.82; chest.add(new THREE.Mesh(torso, mat));
+    const headParts = merge([
+      { geo: cached('skull', () => new THREE.IcosahedronGeometry(1, 1)), color: skin, m: M(0, 0.02, -0.01, 0, 0, 0, 0.14, 0.15, 0.155) },
+      { geo: cached('jaw', () => new THREE.BoxGeometry(1, 1, 1)), color: shade(skin, 0.93), m: M(0, -0.085, 0.055, 0.2, 0, 0, 0.17, 0.08, 0.13) },
+      { geo: cached('brow', () => new THREE.BoxGeometry(1, 1, 1)), color: shade(skin, 0.82), m: M(0, 0.045, 0.118, -0.15, 0, 0, 0.2, 0.04, 0.05) },
+      { geo: cached('nose', () => new THREE.ConeGeometry(1, 1, 4)), color: shade(skin, 0.86), m: M(0, -0.005, 0.15, 1.45, Math.PI / 4, 0, 0.035, 0.06, 0.03) },
+      { geo: cached('eye', () => new THREE.IcosahedronGeometry(1, 0)), color: eyes, m: M(0.052, 0.018, 0.128, 0, 0, 0, 0.022) },
+      { geo: cached('eye', () => new THREE.IcosahedronGeometry(1, 0)), color: eyes, m: M(-0.052, 0.018, 0.128, 0, 0, 0, 0.022) },
+      { geo: cached('rear', () => new THREE.IcosahedronGeometry(1, 0)), color: dark, m: M(0.14, 0.0, -0.01, 0, 0, 0, 0.025, 0.045, 0.03) },
+      { geo: cached('rear', () => new THREE.IcosahedronGeometry(1, 0)), color: dark, m: M(-0.14, 0.0, -0.01, 0, 0, 0, 0.025, 0.045, 0.03) },
+      // hair: a few rough clumps, swept back, never a smooth cap
+      { geo: cached('tuft', () => new THREE.IcosahedronGeometry(1, 0)), color: hair, m: M(0, 0.12, -0.03, -0.4, 0, 0, 0.13, 0.07, 0.14) },
+      { geo: cached('tuft', () => new THREE.IcosahedronGeometry(1, 0)), color: hair, m: M(0.06, 0.08, -0.1, -0.9, 0.4, 0, 0.08, 0.06, 0.1) },
+      { geo: cached('tuft', () => new THREE.IcosahedronGeometry(1, 0)), color: hair, m: M(-0.07, 0.07, -0.1, -0.9, -0.5, 0, 0.08, 0.06, 0.1) },
+      { geo: cached('tuft', () => new THREE.IcosahedronGeometry(1, 0)), color: shade(hair, 1.15), m: M(0, 0.02, -0.15, -1.2, 0, 0, 0.09, 0.05, 0.1) },
+    ]);
+    head.add(new THREE.Mesh(headParts, mat)); head.position.set(0, 0.76, 0.07); chest.add(head);
+    // a hide wrap, shown once the people make clothing
+    const wrapCol = '#6e5137';
+    const wrap = new THREE.Mesh(cached('wrap', () => merge([
+      { geo: new THREE.CylinderGeometry(0.175, 0.2, 0.26, 7, 1, true), color: wrapCol, m: M(0, -0.02, 0, 0, 0, 0, 1, 1, 0.9) },
+      { geo: new THREE.CylinderGeometry(0.205, 0.215, 0.04, 7), color: shade(wrapCol, 0.7), m: M(0, 0.1, 0, 0, 0, 0, 1, 1, 0.9) },
+      { geo: new THREE.BoxGeometry(0.06, 0.62, 0.3), color: shade(wrapCol, 1.12), m: M(0.02, 0.34, 0.0, 0, 0, -0.55) },
+    ])), mat);
+    wrap.visible = false; chest.add(wrap); P.wrap = wrap;
+    P.chest = chest;
+    const legCol = shade(skin, 0.9);
     for (const s of [-1, 1]) {
-      const leg = limb(0.78, 0.12, shade(skin, 0.9), 'leg'); leg.position.set(s * 0.1, 0.8, 0); body.add(leg); P.legs.push(leg);
-      const arm = limb(0.6, 0.09, skin, 'arm'); arm.position.set(s * 0.25, 0.55, 0); hip.add(arm); P.arms.push(arm);
+      const leg = jointLimb(0.42, 0.38, 0.13, legCol, 'foot', 'leg'); leg.position.set(s * 0.1, 0.82, 0); body.add(leg); P.legs.push(leg);
+      const arm = jointLimb(0.3, 0.29, 0.095, skin, 'hand', 'arm'); arm.position.set(s * 0.24, 0.55, -0.01); arm.rotation.z = s * 0.06; chest.add(arm); P.arms.push(arm);
     }
-    P.h = 1.6;
+    P.h = 1.6; P.biped = true;
   } else {
     // four-legged base (creatures, grazers, prowlers); six-limbed adds an upright front with arms
     const wolf = look.kind === 'wolf', graz = look.kind === 'grazer';
@@ -129,7 +175,7 @@ function buildBody(look) {
       ]);
       const up = new THREE.Mesh(front, mat); up.position.set(0, r * 0.4, len * 0.42); hip.add(up);
       head.position.set(0, r * 0.4 + 0.7, len * 0.45); head.add(new THREE.Mesh(headGeo(0.02, 'round'), mat)); hip.add(head);
-      for (const s of [-1, 1]) { const arm = limb(0.5, 0.08, skin, 'arm'); arm.position.set(s * 0.2, r * 0.4 + 0.48, len * 0.45); hip.add(arm); P.arms.push(arm); }
+      for (const s of [-1, 1]) { const arm = jointLimb(0.26, 0.25, 0.085, skin, 'hand', 'arm'); arm.position.set(s * 0.2, r * 0.4 + 0.48, len * 0.45); hip.add(arm); P.arms.push(arm); }
       P.h = hip.position.y + 1.0;
     } else {
       const neck = new THREE.Mesh(cached(`neck${skin}${wolf}${graz}`, () => merge([{ geo: new THREE.CylinderGeometry(r * 0.45, r * 0.6, graz ? 0.5 : 0.3, 6), color: skin, m: M(0, 0, 0) }])), mat);
@@ -303,7 +349,7 @@ export function createWorldLayer(view, terrain, life, species) {
   function makeBody(id, lk, isChild) {
     const P = buildBody({ ...lk, scale: lk.scale * (isChild ? 0.62 : 1) });
     P.root.userData.pick = id;
-    const carry = new THREE.Mesh(cached('carry', () => new THREE.IcosahedronGeometry(0.16, 0)), new THREE.MeshLambertMaterial({ color: '#7a8a3c', flatShading: true }));
+    const carry = new THREE.Mesh(cached('carry', () => new THREE.IcosahedronGeometry(0.12, 0)), new THREE.MeshLambertMaterial({ color: '#7a8a3c', flatShading: true }));
     carry.visible = false; carry.position.set(0, 0.25, 0.28); P.hip.add(carry); P.carry = carry;
     group.add(P.root);
     return { P, gait: hash(id) * 10, q: new THREE.Quaternion(), child: isChild, seen: 0, init: false };
@@ -330,7 +376,72 @@ export function createWorldLayer(view, terrain, life, species) {
   const lerpDir = (a, b, t) => { tmpDir[0] = a[0] + (b[0] - a[0]) * t; tmpDir[1] = a[1] + (b[1] - a[1]) * t; tmpDir[2] = a[2] + (b[2] - a[2]) * t; const l = Math.hypot(tmpDir[0], tmpDir[1], tmpDir[2]); tmpDir[0] /= l; tmpDir[1] /= l; tmpDir[2] /= l; return tmpDir; };
   const targetQ = new THREE.Quaternion();
   let storeT = 0, time = 0;
+  // Bipeds: every pose sets hips, knees, shoulders, elbows, chest and head together, then eases toward it,
+  // so moves blend instead of snapping. Angles in radians; legs swing forward with negative x, knees bend with positive x.
+  const ease = (o, k, v, r) => { o[k] += (v - o[k]) * r; };
+  function poseBiped(b, anim, dt, moved) {
+    const P = b.P, t = time + b.gait, r = Math.min(1, dt * 9);
+    b.walk = (b.walk || 0) + moved * 3.3 / (P.root.scale.x || 1);
+    const w = b.walk, sw = Math.sin(w), cw = Math.cos(w);
+    const L = [0, 0], K = [0.05, 0.05], A = [0, 0], E = [-0.2, -0.2], Az = [0, 0];
+    let lean = 0.1, chestX = 0, headX = -0.05, headY = 0, low = 0, bob = 0, lie = 0, twist = 0, sway = 0;
+    const breathe = Math.sin(t * 1.7) * 0.015;
+    switch (anim) {
+      case 'walk': case 'run': {
+        const run = anim === 'run', amp = run ? 0.75 : 0.5;
+        L[0] = -sw * amp; L[1] = sw * amp;
+        K[0] = 0.12 + Math.max(0, cw) * (run ? 1.3 : 0.8); K[1] = 0.12 + Math.max(0, -cw) * (run ? 1.3 : 0.8);
+        A[0] = sw * (run ? 0.7 : 0.4); A[1] = -sw * (run ? 0.7 : 0.4); E[0] = E[1] = run ? -1.2 : -0.35;
+        lean = run ? 0.3 : 0.14; bob = Math.abs(cw) * (run ? 0.06 : 0.03); twist = sw * 0.09; headX = -lean * 0.6; break;
+      }
+      case 'sleep': case 'dead':
+        lie = 1; L[0] = L[1] = -0.9; K[0] = K[1] = 1.5; A[0] = A[1] = -1.1; E[0] = E[1] = -1.4; headX = 0.4; lean = 0.4; break;
+      case 'sit': case 'rest': case 'listen':
+        // cross-legged on the ground
+        low = 0.62; L[0] = L[1] = -1.45; Az[0] = -0.55; Az[1] = 0.55; K[0] = K[1] = 2.3; A[0] = A[1] = -0.45; E[0] = E[1] = -1.0;
+        lean = 0.05 + (anim === 'listen' ? 0.12 : 0); headX = anim === 'listen' ? 0.1 + Math.sin(t * 0.7) * 0.06 : Math.sin(t * 0.4) * 0.05;
+        headY = anim === 'listen' ? 0.3 : Math.sin(t * 0.23) * 0.4; break;
+      case 'kneel': case 'craft':
+        // one knee down, working with both hands in front
+        low = 0.36; L[0] = -1.35; K[0] = 1.6; L[1] = 0.15; K[1] = 1.7; lean = 0.45; headX = 0.4;
+        A[0] = -0.9 + Math.sin(t * 7) * 0.3; A[1] = -0.8 - Math.sin(t * 7) * 0.25; E[0] = E[1] = -0.9; break;
+      case 'chop':
+        A[0] = A[1] = -2.0 + Math.max(0, Math.sin(t * 6)) * 1.5; E[0] = E[1] = -0.4; lean = 0.1 + Math.max(0, Math.sin(t * 6)) * 0.3;
+        L[0] = -0.25; L[1] = 0.25; K[0] = K[1] = 0.25; break;
+      case 'build':
+        // one arm hammering, the other steadying
+        A[0] = -1.4 + Math.sin(t * 5) * 0.7; E[0] = -0.7 - Math.max(0, Math.sin(t * 5)) * 0.6; A[1] = -0.8; E[1] = -0.9; lean = 0.35; headX = 0.3; K[0] = K[1] = 0.25; break;
+      case 'dig': case 'gather':
+        // a deep squat, reaching down
+        low = 0.28; L[0] = L[1] = -1.1; K[0] = K[1] = 1.9; lean = 0.7 + Math.sin(t * 3) * 0.06; headX = 0.1;
+        A[0] = -1.1 + Math.sin(t * 5) * 0.3; A[1] = -1.1 - Math.sin(t * 5) * 0.3; E[0] = E[1] = -0.3; break;
+      case 'talk':
+        A[0] = -0.5 + Math.sin(t * 3) * 0.35; E[0] = -1.0 + Math.sin(t * 4) * 0.3; headX = Math.sin(t * 5) * 0.08; headY = Math.sin(t * 0.9) * 0.25; break;
+      case 'strike':
+        A[0] = A[1] = -2.4 + Math.max(0, Math.sin(t * 9)) * 1.7; E[0] = E[1] = -0.3; lean = 0.3; L[0] = -0.5; K[0] = 0.5; L[1] = 0.3; K[1] = 0.2; break;
+      case 'play':
+        bob = Math.abs(Math.sin(t * 6)) * 0.25; A[0] = A[1] = -2.5; E[0] = E[1] = -0.2; K[0] = K[1] = 0.3 + Math.abs(Math.cos(t * 6)) * 0.5; break;
+      case 'ritual':
+        A[0] = A[1] = -2.7 + Math.sin(t * 1.2) * 0.25; E[0] = E[1] = -0.15; headX = -0.4; lean = -0.05; break;
+      default:
+        // idle: weight shifts, glances around, arms loose
+        sway = Math.sin(t * 0.5) * 0.04; headY = Math.sin(t * 0.31) * 0.5 * Math.max(0, Math.sin(t * 0.13)); headX = Math.sin(t * 0.47) * 0.06;
+        K[0] = 0.05 + Math.max(0, Math.sin(t * 0.5)) * 0.12; K[1] = 0.05 + Math.max(0, -Math.sin(t * 0.5)) * 0.12;
+        A[0] = Math.sin(t * 1.3) * 0.04; A[1] = -A[0];
+    }
+    P.legs.forEach((l, i) => { ease(l.rotation, 'x', L[i], r); ease(l.rotation, 'z', Az[i], r); ease(l.userData.lower.rotation, 'x', K[i], r); });
+    P.arms.forEach((a, i) => { ease(a.rotation, 'x', A[i], r); ease(a.userData.lower.rotation, 'x', E[i], r); });
+    ease(P.hip.rotation, 'x', lean, r); ease(P.hip.rotation, 'y', twist, r); ease(P.hip.rotation, 'z', sway, r);
+    P.chest.scale.y = 1 + breathe; ease(P.chest.rotation, 'x', chestX, r);
+    ease(P.head.rotation, 'x', headX, r); ease(P.head.rotation, 'y', headY, r);
+    // feet stay on the ground: drop the body by how much the legs fold
+    const fold = Math.min((1 - Math.cos(P.legs[0].rotation.x) * Math.cos(P.legs[0].userData.lower.rotation.x * 0.5)), (1 - Math.cos(P.legs[1].rotation.x) * Math.cos(P.legs[1].userData.lower.rotation.x * 0.5)));
+    const targetY = lie ? 0.16 : -(low || fold * 0.25) + bob;
+    ease(P.body.position, 'y', targetY, r);
+    P.body.rotation.z += ((lie ? Math.PI / 2 : 0) - P.body.rotation.z) * Math.min(1, dt * 4);
+  }
   function pose(b, anim, dt, moved) {
+    if (b.P.biped) return poseBiped(b, anim, dt, moved);
     const P = b.P, t = time + b.gait;
     let legA = 0, armA = 0, armB = 0, bend = 0, lower = 0, lie = 0, headX = 0, hop = 0;
     b.walk = (b.walk || 0) + moved * (P.legs.length > 2 ? 2.4 : 3.1) / (P.root.scale.x || 1);
@@ -354,7 +465,7 @@ export function createWorldLayer(view, terrain, life, species) {
     if (anim === 'rest') { lower = P.legs.length > 2 ? 0.25 : lower; }
     const quad = P.legs.length === 4;
     P.legs.forEach((l, i) => { l.rotation.x = (quad ? (i % 2 ? -1 : 1) * (i < 2 ? 1 : -1) : i % 2 ? -1 : 1) * legA; if (lower && !quad) l.rotation.x = -1.35; if (lower && quad) l.rotation.z = (i % 2 ? 1 : -1) * 0.8; else l.rotation.z = 0; });
-    P.arms.forEach((a, i) => { a.rotation.x = i ? armB : armA; });
+    P.arms.forEach((a, i) => { a.rotation.x = i ? armB : armA; if (a.userData.lower) a.userData.lower.rotation.x = -0.4; });
     if (P.tail) P.tail.rotation.x = -2.3 + Math.sin(t * 2) * 0.12;
     P.hip.rotation.x = bend;
     P.head.rotation.x = headX;
@@ -381,6 +492,7 @@ export function createWorldLayer(view, terrain, life, species) {
     if (close) { for (const e of all) if (e.dist < 320) near.push(e); near.sort((a, b) => a.dist - b.dist); near.length = Math.min(near.length, 60); }
     const keep = new Set(near.map((e) => e.o.id));
     for (const id of [...bodies.keys()]) if (!keep.has(id)) dropBody(id);
+    const clothed = (S.camp.items.clothing || 0) / Math.max(1, S.creatures.filter((c) => c.alive).length);
     for (const e of near) {
       const { o, kind, r } = e;
       const child = kind === 'c' && life.stageOf(o) === 'child';
@@ -396,6 +508,7 @@ export function createWorldLayer(view, terrain, life, species) {
       b.P.root.quaternion.copy(b.q);
       // inside a pit house, sleeping creatures lie on the floor and the camera can see them
       pose(b, anim, dt, moved);
+      if (b.P.wrap) b.P.wrap.visible = clothed > hash(o.id + 'w');
       if (kind === 'c' && r) {
         b.P.carry.visible = !!(r.carry && r.carry.n > 0.5);
         if (b.P.carry.visible) b.P.carry.material.color.set(CARRY[r.carry.k] || '#888');
