@@ -901,7 +901,7 @@ export function createLife({ planet, terrain, light, era }) {
 
   /* ---------- daily body: needs, health, sickness, aging, births ---------- */
   // ---- ways of fighting: learned from fights, taught like skills, part of the culture once 3 know one ----
-  const TACTICS = { guard: { name: 'Keeping watch', teach: 'how to keep watch for raiders' }, charge: { name: 'The charge', teach: 'how to rush a foe all at once' }, flank: { name: 'Coming round the side', teach: 'how to come at a foe from the side' }, ambush: { name: 'Lying in wait', teach: 'how to lie in wait by the stores' } };
+  const TACTICS = { guard: { name: 'Keeping watch', teach: 'how to keep watch for raiders' }, charge: { name: 'The charge', teach: 'how to rush a foe all at once' }, flank: { name: 'Coming round the side', teach: 'how to come at a foe from the side' }, ambush: { name: 'Lying in wait', teach: 'how to lie in wait by the stores' }, wall: { name: 'The shield wall', teach: 'how to stand shoulder to shoulder behind shields' } };
   function cultureTactic(x) {
     if (S.tactics[x]) return;
     if (living().filter((c) => c.tactics.includes(x)).length >= 3) { S.tactics[x] = today(); logEvent(today(), `${TACTICS[x].name} is now part of how the ${sp.name} fight.`, 'discovery'); }
@@ -1697,7 +1697,8 @@ export function createLife({ planet, terrain, light, era }) {
       t.next += 150;   // raiders lie low for a while after a raid
       if (p.lost >= p.size / 2) t.next += 120;
       // a fight teaches, win or lose
-      const want = p.took > 0 ? (S.tactics?.guard ? 'ambush' : 'guard') : p.lost >= 2 ? 'charge' : 'flank';
+      const bronzeUp = ageOrd(S.age) >= AGES.indexOf('bronze');
+      const want = p.took > 0 ? (S.tactics?.guard ? 'ambush' : 'guard') : (p.killed || 0) >= 1 && S.tactics?.charge && bronzeUp ? 'wall' : p.lost >= 2 ? 'charge' : 'flank';
       if (!p.took && !(t.tactics || []).includes('ambush') && Math.random() < 0.35) { (t.tactics ||= []).push('ambush'); }   // beaten raiders learn to come quietly
       const who = living().filter((c) => stageOf(c) === 'adult' && !c.tactics.includes(want)).sort((a, b) => b.kills - a.kills || b.sl.curiosity - a.sl.curiosity)[0];
       if (who && Math.random() < 0.45) { who.tactics.push(want); remember(who, `Worked out ${TACTICS[want].teach} after the fight with the ${t.name}`, 70); logEvent(today(), `After the fight, ${who.name} worked out ${TACTICS[want].teach}.`, 'discovery', who.id); cultureTactic(want); }
@@ -1768,7 +1769,8 @@ export function createLife({ planet, terrain, light, era }) {
     for (const c of S.creatures) if (c.alive && stageOf(c) !== 'child') { const d = metresBetween(c.dir, a.dir); if (d < fd) { fd = d; foe = c; } }
     if (foe && Math.random() < dt * 0.6) {
       r.anim = 'strike'; faceTo(r, a.dir, foe.dir); emit('hit', foe.dir);
-      hurt(foe, (16 + Math.random() * 20) * (S.age === 'iron' ? 1.3 : 1), `wounded by a raider of the ${t.name}`);
+      const ranks = S.tactics?.wall && living().filter((o) => o !== foe && stageOf(o) !== 'child' && ['fight', 'home'].includes(R_(o).task?.k) && metresBetween(o.dir, foe.dir) < 4).length >= 2;   // shoulder to shoulder, blows glance off
+      hurt(foe, (16 + Math.random() * 20) * (S.age === 'iron' ? 1.3 : 1) * (ranks ? 0.65 : 1), `wounded by a raider of the ${t.name}`);
       if (!foe.alive) { S.dead[S.dead.length - 1].cause = `killed by raiders of the ${t.name}`; p.killed = (p.killed || 0) + 1; }
       // a raid is for food, not slaughter: after a couple of deaths the raiders grab what they can and go
       if ((p.killed || 0) >= 2 && p.phase === 'raid') { p.phase = 'leave'; logEvent(today(), `The ${t.name} raiders pulled back with blood on their hands.`, 'fight'); }
