@@ -34,11 +34,6 @@ const CATALOGUE = [
     hue: [30, 22], url: here('apps/encore/'),
     inputs: 'Keyboard, mouse or phone only. No controllers.',
     icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', fade: '#0B0A09', cards: [] },
-  // Ember & Empire: admin beta, Beta channel only (draft). Built in this repo: apps/ember-empire/.
-  { id: 'ember-empire', title: 'Ember & Empire (Admin beta)', studio: 'Cloak Studios', genre: 'God sim',
-    blurb: 'Make a small round world, give it a people, and watch them build something. Early build: make planets and land on them.',
-    hue: [24, 90], url: here('apps/ember-empire/'), draft: true,
-    icon: 'games/ember-empire/icon.svg', image: 'games/ember-empire/art.svg', fade: '#0C0B0A', cards: [] },
 ];
 // Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.
 const HERE = new URL('../', import.meta.url).href;

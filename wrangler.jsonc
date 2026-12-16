@@ -47,11 +47,6 @@
   // Cloak gateway limits per app+IP (worker/cloak.js APPS picks the tier)
   "ratelimits": [
     { "name": "CLOAK_RL_LOW", "namespace_id": "4201", "simple": { "limit": 8, "period": 60 } },
-    { "name": "CLOAK_RL_HIGH", "namespace_id": "4202", "simple": { "limit": 30, "period": 60 } },
-    // Ember & Empire (worker/ember.js): per IP, the whole game's share of Cloak's keys, each donated key, donations per IP
-    { "name": "EMBER_RL_IP", "namespace_id": "4211", "simple": { "limit": 20, "period": 60 } },
-    { "name": "EMBER_RL_CLOAK", "namespace_id": "4212", "simple": { "limit": 70, "period": 60 } },
-    { "name": "EMBER_RL_KEY", "namespace_id": "4213", "simple": { "limit": 35, "period": 60 } },
-    { "name": "EMBER_RL_DONATE", "namespace_id": "4214", "simple": { "limit": 5, "period": 60 } }
+    { "name": "CLOAK_RL_HIGH", "namespace_id": "4202", "simple": { "limit": 30, "period": 60 } }
   ]
 }
