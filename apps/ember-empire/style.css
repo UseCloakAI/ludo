@@ -215,6 +215,7 @@ input[type=range] { width: 100%; accent-color: var(--ember); height: 22px; }
 .side li > span:last-child { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
 .side .mem li { display: block; color: var(--dim); }
 .side .mem li em { font: normal 11px var(--mono); color: var(--mute); margin-right: 6px; }
+.side .mem li.core { color: var(--paper); border-left: 2px solid var(--rule2); padding-left: 6px; }
 .meter { display: grid; grid-template-columns: 62px 1fr; align-items: center; gap: 8px; font-size: 12.5px; color: var(--dim); margin: 3px 0; }
 .meter b { height: 4px; background: var(--rule); position: relative; }
 .meter b i { position: absolute; inset: 0 auto 0 0; background: var(--paper); }

@@ -529,11 +529,13 @@ function renderInsp() {
       h += `<div class="now">${esc(k.doing)}<br><span class="sub">${esc(k.mood)}</span></div>`;
       if (k.mind) h += `<p class="thought">${esc(k.mind)}</p>`;
       h += meter('Health', k.health / 100, k.health < 40) + meter('Fed', 1 - Math.min(1, k.hunger / 10), k.hunger > 5) + meter('Unhurt', 1 - k.inj / 100, k.inj > 30) + meter('Fear', k.fear / 100, k.fear > 45);
+      if (k.needs) h += meter('Belongs', k.needs.belonging / 100, k.needs.belonging < 20) + meter('Purpose', k.needs.purpose / 100, k.needs.purpose < 15);
+      if (k.self?.length) h += `<h4>Thinks of themself</h4><ul class="mem">${k.self.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`;
     }
     const fam = [['Parents', k.parents], [k.mates.length > 1 ? 'Mates' : 'Mate', k.mates], ['Children', k.kids]].filter(([, v]) => v.length);
     if (fam.length) h += `<h4>Family</h4><ul>${fam.map(([n, v]) => `<li><span>${n}</span><span>${v.map(esc).join(', ')}</span></li>`).join('')}</ul>`;
     if (k.skills.length) h += `<h4>Knows how to</h4><div class="tags">${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
-    if (k.mem.length) h += `<h4>Remembers</h4><ul class="mem">${k.mem.map((m) => `<li><em>yr ${Math.floor(m.d / 360) + 1}</em>${esc(m.t)}</li>`).join('')}</ul>`;
+    if (k.mem.length) h += `<h4>Remembers</h4><ul class="mem">${k.mem.map((m) => `<li${m.core ? ' class="core" title="Will never forget this"' : ''}><em>yr ${Math.floor(m.d / 360) + 1}</em>${esc(m.t)}</li>`).join('')}</ul>`;
     h += `<h4>Instincts</h4><ul>${k.instincts.map((x) => `<li><span>${x.name}</span><span>${x.v}</span></li>`).join('')}</ul>`;
     h += `<div class="acts">${k.alive ? `<button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button>` : ''}<button class="btn" data-act="look">Look</button></div>`;
   } else if (sel.kind === 'shelter') {
