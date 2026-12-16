@@ -335,9 +335,10 @@ export function createWorldLayer(view, terrain, life, species) {
     place(fire, life.campDir(), 0);
   }
   const shelterObjs = [];
+  let builtPath = null;
   function buildShelter(s) {
     const g = new THREE.Group(), parts = {};
-    if (LATER_KINDS.has(s.kind)) buildLater(s.kind, g, parts, { M, merge, mat, cached });
+    if (LATER_KINDS.has(s.kind)) buildLater(s.kind, g, parts, { M, merge, mat, cached, path: life.state.path?.id });
     else if (s.kind === 'leanto') {
       g.add(new THREE.Mesh(merge([
         { geo: cached('pole', () => new THREE.CylinderGeometry(0.05, 0.06, 1, 5)), color: '#5a4330', m: M(-1.1, 0.8, 0.6, 0, 0, 0, 1, 1.6, 1) },
@@ -864,6 +865,16 @@ export function createWorldLayer(view, terrain, life, species) {
     fire.userData.light.intensity = lit ? (night ? 26 : 6) * (0.9 + Math.sin(time * 17) * 0.1) : 0;
     underRoof = false;
     lightWindows(night, S.age === 'modern' || S.age === 'industrial');
+    // a people that settles into a new way of life rebuilds its later buildings in that style
+    const pathNow = S.path?.id || 'standard';
+    if (pathNow !== builtPath) {
+      if (builtPath !== null) for (const [i, s] of S.camp.shelters.entries()) {
+        if (!LATER_KINDS.has(s.kind) || !shelterObjs[i]) continue;
+        const old = shelterObjs[i]; campG.remove(old); old.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData?.shared) o.geometry.dispose(); });
+        const g = buildShelter(s); g.visible = old.visible; shelterObjs[i] = g;
+      }
+      builtPath = pathNow; townSig = '';
+    }
     while (shelterObjs.length < S.camp.shelters.length) shelterObjs.push(buildShelter(S.camp.shelters[shelterObjs.length]));
     // from far off the whole town is one merged block (one draw); up close each building is its own kit
     const townEye = view.camera.position.distanceTo(fire.getWorldPosition(_tw));

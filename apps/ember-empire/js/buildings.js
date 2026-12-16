@@ -12,7 +12,7 @@ const glassMat = new THREE.MeshLambertMaterial({ color: '#3a4a58', flatShading: 
 const smokeMat = new THREE.MeshLambertMaterial({ color: '#8c8780', transparent: true, opacity: 0.55, depthWrite: false });
 export function lightWindows(night, modern) { litMat.color.set(night ? '#ffcf7a' : modern ? '#4c6378' : '#2c3540'); }
 
-export function buildLater(kind, g, parts, { M, merge, mat, cached }) {
+export function buildLater(kind, g, parts, { M, merge, mat, cached, path = 'standard' }) {
   const two = cached('mat2', () => new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, side: THREE.DoubleSide }));
   const box = cached('box', () => new THREE.BoxGeometry(1, 1, 1));
   const cyl = cached('cyl8', () => new THREE.CylinderGeometry(1, 1, 1, 8));
@@ -193,7 +193,16 @@ export function buildLater(kind, g, parts, { M, merge, mat, cached }) {
     parts.smoke = smoke; finish(L / 2, H);
   } else if (kind === 'apartment' || kind === 'office' || kind === 'skyscraper') {
     // Modern: a glazed lobby you can walk into, then floors stacked above it
-    const T = { apartment: { L: 14, W: 10, fl: 5, fh: 3, col: '#bdb8ae', band: '#a9a39a', tiers: 1 }, office: { L: 12, W: 12, fl: 9, fh: 3.4, col: '#7d8a94', band: '#5e6a74', tiers: 1 }, skyscraper: { L: 15, W: 15, fl: 20, fh: 3.6, col: '#8a96a0', band: '#6a7680', tiers: 3 } }[kind];
+    const T = { ...{ apartment: { L: 14, W: 10, fl: 5, fh: 3, col: '#bdb8ae', band: '#a9a39a', tiers: 1 }, office: { L: 12, W: 12, fl: 9, fh: 3.4, col: '#7d8a94', band: '#5e6a74', tiers: 1 }, skyscraper: { L: 15, W: 15, fl: 20, fh: 3.6, col: '#8a96a0', band: '#6a7680', tiers: 3 } }[kind] };
+    // each way of life builds its city its own way
+    const STYLE = {
+      theocratic: { col: '#c9bc9a', band: '#a8977a' },                  // pale stone, spires
+      nomadic: { col: '#b89a6e', band: '#8a6a44', maxFl: 3 },           // low, wide halls under canvas
+      collective: { col: '#c4c6bc', band: '#9ea296', tiers: 3 },         // stepped blocks joined by bridges
+      ecological: { col: '#9aa58a', band: '#5d7a4e', tiers: 2 },         // planted terraces
+      militarist: { col: '#5e6164', band: '#3f4244' },                   // dark, walled, battlements
+    }[path];
+    if (STYLE) { T.col = STYLE.col; T.band = STYLE.band; if (STYLE.tiers) T.tiers = Math.max(T.tiers, STYLE.tiers); if (STYLE.maxFl) T.fl = Math.min(T.fl, STYLE.maxFl); }
     const { L, W } = T, LH = 4, w = [plinth(L, W, '#5a5856'), floor(L, W, '#cfc8bc')];
     room(w, L, W, LH, '#9a9690', 2.2, 2.8, 0.2);
     w.push(B(0, LH - 0.1, 0, L - 0.3, 0.2, W - 0.3, '#d8d4cc'));
@@ -221,11 +230,26 @@ export function buildLater(kind, g, parts, { M, merge, mat, cached }) {
         }
         if (kind === 'apartment' && f % 1 === 0) for (let i = 0; i < 3; i++) w.push(B(-w0 / 3 + i * w0 / 3, fy + 0.35, d0 / 2 + 0.6, 2.2, 0.12, 1.1, '#9a958c'), B(-w0 / 3 + i * w0 / 3, fy + 0.8, d0 / 2 + 1.12, 2.2, 0.8, 0.05, '#8a8680'));
       }
+      if (path === 'ecological') { const sph = cached('sph', () => new THREE.SphereGeometry(1, 8, 6)); w.push(B(0, y + h + 0.1, 0, w0, 0.2, d0, '#4e6e3a')); for (let i = 0; i < 6; i++) { const a = i * 1.05 + t, rx = Math.cos(a) * w0 * 0.42, rz = Math.sin(a) * d0 * 0.42; w.push(C(rx, y + h + 0.6, rz, 0.12, 1, '#5a4430'), { geo: sph, color: i % 2 ? '#3e6a34' : '#4f7d3a', m: M(rx, y + h + 1.5, rz, 0, 0, 0, 0.9 + (i % 3) * 0.3) }); } for (const [x, z] of [[w0 / 2 + 0.08, 0], [-w0 / 2 - 0.08, 0]]) w.push(B(x, y + h / 2, z, 0.12, h * 0.9, d0 * 0.3, '#4a6e3c')); }
+      if (path === 'collective' && t < T.tiers - 1) for (const dx of [-1, 1]) w.push(B(dx * (w0 / 2 + 3), y + h * 0.6, 0, 6, 2.2, 3, T.band), B(dx * (w0 / 2 + 3), y + h * 0.6 + 1.2, 0, 6, 0.2, 3.2, '#8e9288'));
       y += h; w0 *= 0.74; d0 *= 0.74;
     }
     w.push(B(0, y + 0.4, 0, w0 * 0.9, 0.8, d0 * 0.9, '#6a6e72'));
     if (kind === 'apartment') w.push(C(L / 4, y + 1.6, -W / 4, 1, 2, '#7a6a5a'));
-    if (kind === 'skyscraper') w.push(C(0, y + 6, 0, 0.18, 12, '#b8bcc0'), C(0, y + 0.8, 0, 1.4, 1.6, '#6a6e72'));
+    if (kind === 'skyscraper' && path !== 'theocratic' && path !== 'nomadic') w.push(C(0, y + 6, 0, 0.18, 12, '#b8bcc0'), C(0, y + 0.8, 0, 1.4, 1.6, '#6a6e72'));
+    if (path === 'theocratic') {   // a tall spire with a pinnacle at each corner
+      const sp = kind === 'skyscraper' ? 18 : kind === 'office' ? 11 : 7;
+      w.push({ geo: cone, color: '#b8a888', m: M(0, y + 0.8 + sp / 2, 0, 0, Math.PI / 8, 0, w0 * 0.32, sp, w0 * 0.32) }, B(0, y + 1.2, 0, w0 * 0.55, 1.6, d0 * 0.55, '#c9bc9a'));
+      for (const [x, z] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) w.push({ geo: cone, color: '#b8a888', m: M(x * w0 * 0.42, y + 2.2, z * d0 * 0.42, 0, 0, 0, 0.5, 3.2, 0.5) });
+    }
+    if (path === 'nomadic') {      // canvas canopies over the roof, tied down at the corners
+      for (const [x, z] of [[-w0 / 4, 0], [w0 / 4, 0]]) w.push({ geo: cone, color: '#c8a46a', m: M(x, y + 2.2, z, 0, Math.PI / 8, 0, w0 * 0.32, 3.2, d0 * 0.5) });
+      w.push(C(0, y + 3.4, 0, 0.1, 3.6, '#5a4430'));
+    }
+    if (path === 'militarist') {   // battlements round the roof edge
+      const n = Math.max(4, Math.round(w0 / 1.6));
+      for (let i = 0; i < n; i++) { const a = -w0 / 2 + (i + 0.5) * w0 / n; w.push(B(a, y + 1.3, d0 / 2, 0.8, 1, 0.5, '#4a4d50'), B(a, y + 1.3, -d0 / 2, 0.8, 1, 0.5, '#4a4d50'), B(d0 / 2 === w0 / 2 ? w0 / 2 : w0 / 2, y + 1.3, a * d0 / w0, 0.5, 1, 0.8, '#4a4d50'), B(-w0 / 2, y + 1.3, a * d0 / w0, 0.5, 1, 0.8, '#4a4d50')); }
+    }
     g.add(new THREE.Mesh(merge(w), two));
     const glass = []; for (const z of [W / 2 + 0.11]) for (const x of [-L / 2 + 2, L / 2 - 2]) glass.push(B(x, 1.8, z, L / 2 - 2.6, 2.6, 0.05, '#ffffff'));
     win.push(...glass);

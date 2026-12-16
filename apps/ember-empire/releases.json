@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.22.0-beta",
+      "date": "2026-12-16",
+      "title": "Cities that show their way of life",
+      "notes": [
+        "Modern apartment blocks, offices and towers now look different for each way of life. Theocratic cities are pale stone with spires. Nomadic cities stay low, with canvas canopies on the roofs. Collective cities step back in tiers joined by bridges. Ecological cities have planted terraces with trees and climbing green. Militarist cities are dark, with battlements round the roofs. Standard cities look as before.",
+        "When a people settles into a different way of life, its modern buildings are rebuilt in the new style."
+      ]
+    },
+    {
       "version": "0.21.0-beta",
       "date": "2026-12-16",
       "title": "Six ways of life",
