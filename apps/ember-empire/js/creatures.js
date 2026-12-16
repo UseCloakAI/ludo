@@ -768,6 +768,33 @@ export function createWorldLayer(view, terrain, life, species) {
     }
     if (townBlock) townBlock.visible = true;
   }
+  // a militarist town rings itself with a stone wall, with a gap for the gate
+  let wallMesh = null, wallSig = '';
+  function townWall(S) {
+    const town = life.settlement(), want = S.path?.id === 'militarist' && town !== 'Camp' && town !== 'Village';
+    const maxRad = S.camp.shelters.reduce((m, s) => Math.max(m, s.rad || 0), 0), R0 = Math.round(maxRad + 9);
+    const sig = want ? `${R0}:${S.age === 'stone' || S.age === 'copper' ? 'wood' : 'stone'}` : '';
+    if (sig === wallSig) return;
+    wallSig = sig;
+    if (wallMesh) { campG.remove(wallMesh); wallMesh.geometry.dispose(); wallMesh = null; }
+    if (!want) return;
+    const stone = !sig.endsWith('wood'), col = stone ? '#6c6660' : '#5c4632', top = stone ? '#57524d' : '#4a3828';
+    const box = cached('box', () => new THREE.BoxGeometry(1, 1, 1)), tmp = new THREE.Object3D(), list = [];
+    const n = Math.max(16, Math.round((Math.PI * 2 * R0) / 3.4)), seg = (Math.PI * 2 * R0) / n + 0.15;
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      if (Math.abs(Math.atan2(Math.sin(a - 1.2), Math.cos(a - 1.2))) < 0.13) continue;   // the gate
+      const d = offset(life.campDir(), Math.cos(a) * R0, Math.sin(a) * R0);
+      if (terrain.isWater(d[0], d[1], d[2])) continue;
+      const out = offset(life.campDir(), Math.cos(a) * (R0 + 5), Math.sin(a) * (R0 + 5));
+      place(tmp, d, -0.3, [out[0] - d[0], out[1] - d[1], out[2] - d[2]]); tmp.updateMatrix();
+      const at = (x, y, z, sx, sy, sz) => list.push({ geo: box, color: y > 2.6 ? top : col, m: tmp.matrix.clone().multiply(M(x, y, z, 0, 0, 0, sx, sy, sz)) });
+      at(0, 1.4, 0, seg, 2.8, 0.9);
+      for (let k = -1; k <= 1; k += 2) at(k * seg * 0.25, 3.05, 0.25, seg * 0.3, 0.5, 0.4);
+      if (i % 6 === 0) at(0, 2.1, 0, 1.9, 4.2, 1.9);   // a tower every so often
+    }
+    if (list.length) { wallMesh = new THREE.Mesh(merge(list), mat); campG.add(wallMesh); }
+  }
   function update(alpha, dt, eye, camAlt) {
     time += dt; govern();
     weatherFx(dt, eye, camAlt);
@@ -875,6 +902,7 @@ export function createWorldLayer(view, terrain, life, species) {
       }
       builtPath = pathNow; townSig = '';
     }
+    if (Math.floor(time) !== Math.floor(time - dt)) townWall(S);
     while (shelterObjs.length < S.camp.shelters.length) shelterObjs.push(buildShelter(S.camp.shelters[shelterObjs.length]));
     // from far off the whole town is one merged block (one draw); up close each building is its own kit
     const townEye = view.camera.position.distanceTo(fire.getWorldPosition(_tw));
