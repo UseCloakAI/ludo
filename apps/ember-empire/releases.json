@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.19.0-beta",
+      "date": "2026-12-16",
+      "title": "Readers and rivals",
+      "notes": [
+        "Reading is a skill now. Some creatures can read and others can't. Readers teach better, remember longer and pass stories on without changing them, and they can teach others to read. From the Classical Age on, a people needs 1 in 10 adults reading before its next big discovery. The age panel shows how close they are.",
+        "Fighters learn from raids. After a raid, a creature may pick up guarding the stores, charging first or going round the side, and teach it to others. Once three know it, the whole people uses it.",
+        "Creatures with low morals sometimes lie, boasting or blaming someone else. If they're found out, the person they fooled stops trusting them, and word gets around.",
+        "Raids end sooner once two people have died, and raiders strike less often, so small peoples in harsh places don't get wiped out by back-to-back raids.",
+        "Fixed: a world started in the Classical Age could get stuck in the Medieval Age forever, because the wait for steel and steam kept restarting with each new age. A people that has gone a long time without a discovery now tries harder."
+      ]
+    },
+    {
       "version": "0.18.0-beta",
       "date": "2026-12-16",
       "title": "More worlds",

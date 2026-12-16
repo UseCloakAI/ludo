@@ -181,7 +181,7 @@ export function createLife({ planet, terrain, light, era }) {
       health: 100, hunger: 0, thirst: 0, inj: 0, sick: null, imm: {}, cold: 0,
       mood: { fear: 0, anger: 0, joy: 20, grief: 0, pride: 0, shame: 0 }, skills: {}, mem: [], bonds: {}, map: [], words: 0, mates: [],
       dir: dir.slice(), alive: true, kills: 0, made: 0, nextBirth: 0,
-      sl0: { ...sliders }, memo: clamp(Math.round((memo ?? MEMO_BASE[sp.memory] ?? 50) + (Math.random() * 2 - 1) * 8), (MEMO_BASE[sp.memory] ?? 50) - 15, (MEMO_BASE[sp.memory] ?? 50) + 15), fled: 0, found: 0, taught: 0, quarrels: 0,
+      sl0: { ...sliders }, memo: clamp(Math.round((memo ?? MEMO_BASE[sp.memory] ?? 50) + (Math.random() * 2 - 1) * 8), (MEMO_BASE[sp.memory] ?? 50) - 15, (MEMO_BASE[sp.memory] ?? 50) + 15), fled: 0, found: 0, taught: 0, quarrels: 0, tactics: [], heard: [], distrust: [],
     };
   }
 
@@ -225,6 +225,13 @@ export function createLife({ planet, terrain, light, era }) {
   if (!S.age) S.age = 'stone';
   for (const c of S.creatures) { c.mood.pride ??= 0; c.mood.shame ??= 0; c.sl0 ??= { ...c.sl }; c.memo ??= MEMO_BASE[sp.memory] ?? 50; c.fled ??= 0; c.found ??= 0; c.taught ??= 0; c.quarrels ??= 0; }
   S.ageSince ??= planet.months * 30;
+  // reading: a skill some have and others don't. A world that starts with writing, or an old save, gets its readers here
+  if (S.known.writing && !S.creatures.some((c) => c.reads)) {
+    const share = { stone: 0.3, copper: 0.3, bronze: 0.15, iron: 0.15, classical: 0.2, medieval: 0.3, industrial: 0.6, modern: 0.95 }[S.age] ?? 0.2;
+    for (const c of S.creatures) if (c.alive && (c.born < planet.months * 30 - 360 * 6) && Math.random() < share) c.reads = 1;
+  }
+  for (const c of S.creatures) { c.tactics ??= []; c.heard ??= []; c.distrust ??= []; }
+  S.tactics ??= {};
   if (!S.parties) S.parties = [];
 
   /* A later-era start: a settled people from the plan's era table. They know everything up to their own age,
@@ -312,7 +319,10 @@ export function createLife({ planet, terrain, light, era }) {
   // (a little under the plan's low end, since Weston asked for slightly faster). A whisper from the player skips the wait.
   const AGE_MIN = { stone: 10, copper: 3, bronze: 13, iron: 17, classical: 21, medieval: 24, industrial: 28 };
   const GATE_FOR = { copper: 'stone', bronze: 'copper', iron: 'bronze', masonry: 'iron', steel: 'classical', steam: 'medieval', electricity: 'industrial' };
-  const tooSoon = (rc) => { const from = GATE_FOR[rc.id]; return !!from && (today() - (S.ageSince || 0)) / 360 < (AGE_MIN[from] || 0); };
+  const READ_FROM = new Set(['classical', 'medieval', 'industrial']);
+  const readers = () => { const a = S.creatures.filter((c) => c.alive && stageOf(c) !== 'child'); return { have: a.filter((c) => c.reads).length, need: Math.max(1, Math.ceil(a.length / 10)) }; };
+  const ageOrd = (a) => (a === 'copper' ? 0.5 : AGES.indexOf(a));
+  const tooSoon = (rc) => { const from = GATE_FOR[rc.id]; if (!from) return false; const cur = ageOrd(S.age), f = ageOrd(from); if (cur < f) return true; if (cur > f) return false; if ((today() - (S.ageSince || 0)) / 360 < (AGE_MIN[from] || 0)) return true; if (READ_FROM.has(from)) { const rd = readers(); return rd.have < rd.need; } return false; };
   const ageNow = () => { for (let i = AGES.length - 1; i > 0; i--) if (knows(AGE_GATE[AGES[i]])) return AGES[i]; return knows('copper') ? 'copper' : 'stone'; };
   function ageIdx(a = S.age) { return Math.max(0, AGES.indexOf(a === 'copper' ? 'stone' : a)); }
   const AGE_NAMES = { stone: 'Stone Age', copper: 'Copper Age', bronze: 'Bronze Age', iron: 'Iron Age', classical: 'Classical Age', medieval: 'Medieval Age', industrial: 'Industrial Age', modern: 'Modern Age' };
@@ -746,6 +756,9 @@ export function createLife({ planet, terrain, light, era }) {
         if (c.words > o.words) o.words = Math.min(Object.keys(S.words).length, o.words + 1);
         for (const id of c.map) if (!o.map.includes(id)) { o.map.push(id); if (o.map.length > 64) o.map.shift(); break; }
         if (t.k === 'teach') teach(c, o);
+        if (c.reads && !o.reads && knows('writing') && Math.random() < 0.06 * (knows('printing') ? 1.6 : 1)) { o.reads = 1; remember(o, `${c.name} showed me how to read`, 55); }
+        for (const id of c.distrust) if (id !== o.id && !o.distrust.includes(id) && Math.random() < 0.5) { o.distrust.push(id); if (o.distrust.length > 8) o.distrust.shift(); o.bonds[id] = (o.bonds[id] || 0) - 8; const x = byId(id); if (x) remember(o, `${c.name} says ${x.name} is a liar`, 35); break; }
+        if (stageOf(c) !== 'child' && c.sl.morals < 40 && Math.random() < (40 - c.sl.morals) / 120) lie(c, o);
         if (S.faith && c.faith && !o.faith && Math.random() < 0.2 * (0.4 + o.sl.spirituality / 80)) { o.faith = 1; remember(o, `${c.name} told me about ${S.faith.name}`, 50); }
         else if (c.mem.length && Math.random() < 0.3) { const m = c.mem[c.mem.length - 1]; if (m.s > 40 && !o.mem.some((x) => x.t.endsWith(m.t.toLowerCase()))) remember(o, `${c.name} told of this: ${retell(c, m.t).toLowerCase()}`, m.s * 0.5 * (0.5 + (o.bonds[c.id] || 0) / 200)); }
         finish(); return;
@@ -768,7 +781,8 @@ export function createLife({ planet, terrain, light, era }) {
         const d = metresBetween(c.dir, w.dir);
         if (d > 2) { go(w.dir, 1.5, true); return; }
         r.anim = 'strike'; faceTo(r, c.dir, w.dir);
-        const hit = (t.spear ? 0.12 + skillOf(c, 'spear') / 700 : 0.03) * c.tr.strength * dt * 10 * (w.k === 'stranger' ? 0.35 : 1);
+        const side = c.tactics?.includes('flank') && living().some((o) => o !== c && R_(o).task?.foe === w.id) ? 1.3 : 1, rush = c.tactics?.includes('charge') && t.t0 < 5 ? 1.25 : 1;
+        const hit = (t.spear ? 0.12 + skillOf(c, 'spear') / 700 : 0.03) * c.tr.strength * dt * 10 * (w.k === 'stranger' ? 0.35 : 1) * side * rush;
         if (Math.random() < hit) {
           w.hp -= 45 * (S.camp.items.iron ? 1.4 : S.camp.items.bronze ? 1.2 : 1); emit('hit', w.dir);
           if (w.hp <= 0 && w.k === 'stranger') {
@@ -818,7 +832,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (knows(rid) || !haveNeeds(rc)) return;
     const curious = c.sl.curiosity / 100;
     const related = (rc.requires || []).length > 0;
-    const chance = (LIFE.experimentBase * (0.5 + curious * 1.5) + (related ? 0.1 : 0)) * (rc.tier >= 5 ? 0.3 : rc.tier >= 4 ? 0.6 : 1);
+    const chance = (LIFE.experimentBase * (0.5 + curious * 1.5) + (related ? 0.1 : 0)) * (rc.tier >= 5 ? 0.3 : rc.tier >= 4 ? 0.6 : 1) * (today() - S.lastDiscovery > 4 * 360 ? 2 : 1);   // a long dry spell sharpens minds
     for (const [k, n] of Object.entries(rc.needs)) S.camp.stores[k] -= Math.ceil(n / 2);
     S.stats.tries = (S.stats.tries || 0) + 1;
     if (Math.random() > chance) {
@@ -832,24 +846,27 @@ export function createLife({ planet, terrain, light, era }) {
     c.skills[rid] = Math.round(45 + Math.random() * 15); c.made++;
     if ((rc.arch || rc.item || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
     coin(rid); c.words++;
-    c.mood.joy += 40; c.mood.pride = Math.min(100, (c.mood.pride || 0) + 35); c.found = (c.found || 0) + 1;
+    c.mood.joy += 40; c.mood.pride = Math.min(100, (c.mood.pride || 0) + 35); c.found = (c.found || 0) + 1; if (rc.id === 'writing') c.reads = 1;
     const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
     remember(c, `Found out ${idea}`, 90);
     logEvent(today(), `${c.name} worked out ${idea}.`, 'discovery', c.id);
     emit('discover', c.dir);
   }
   function teach(t, l) {
+    if (t.reads && !l.reads && knows('writing') && Math.random() < 0.2 * (MEM_TEACH[sp.memory] / 0.6) * (knows('printing') ? 1.6 : 1) * (stageOf(l) === 'child' ? 1.5 : 1)) { l.reads = 1; remember(l, `${t.name} taught me to read`, 55); }
+    const tk = (t.tactics || []).filter((x) => !l.tactics.includes(x));
+    if (tk.length && stageOf(l) !== 'child' && Math.random() < 0.3) { const x = pick(tk); l.tactics.push(x); remember(l, `${t.name} showed me ${TACTICS[x].teach}`, 45); cultureTactic(x); }
     const keys = Object.keys(t.skills).filter((k) => t.skills[k] >= 50 && (l.skills[k] || 0) < t.skills[k] - 25);
     if (!keys.length) return;
     const k = pick(keys);
     let p = LIFE.teachPerDay * 40 * (t.sl.sociability / 50) * l.tr.learning * (MEM_TEACH[sp.memory] / 0.6) * (1 + ((t.memo ?? 50) - 50) / 250);
-    if (knows('writing')) p *= 1.3;
+    if (knows('writing') && t.reads) p *= 1.3;
     if (pathIs('collective')) p *= 1.3;
     if (stageOf(t) === 'elder') p *= 1.1; if (mode.id === 'trios') p *= 1.1; if (stageOf(l) === 'child') p *= 1.5;
     if (Math.random() < Math.min(0.9, p)) {
       const before = l.skills[k] || 0;
       // nothing passes on whole: each hand-down keeps most of the teacher's hand, writing keeps more
-      l.skills[k] = Math.round(Math.max(before, t.skills[k] * MEM_KEEP[sp.memory] * (knows('writing') ? 1.03 : 1) * (0.88 + Math.random() * 0.08)));
+      l.skills[k] = Math.round(Math.max(before, t.skills[k] * MEM_KEEP[sp.memory] * (t.reads && l.reads ? 1.04 : 1) * (0.88 + Math.random() * 0.08)));
       t.taught = (t.taught || 0) + 1; t.mood.pride = Math.min(100, (t.mood.pride || 0) + 6);
       const rc = RECIPES.find((x) => x.id === k);
       remember(l, `${t.name} showed me ${rc ? (rc.id === 'firemaking' ? 'how to make fire' : 'how to make ' + an(rc.name.toLowerCase())) : k}`, 45);
@@ -881,6 +898,37 @@ export function createLife({ planet, terrain, light, era }) {
   }
 
   /* ---------- daily body: needs, health, sickness, aging, births ---------- */
+  // ---- ways of fighting: learned from fights, taught like skills, part of the culture once 3 know one ----
+  const TACTICS = { guard: { name: 'Keeping watch', teach: 'how to keep watch for raiders' }, charge: { name: 'The charge', teach: 'how to rush a foe all at once' }, flank: { name: 'Coming round the side', teach: 'how to come at a foe from the side' } };
+  function cultureTactic(x) {
+    if (S.tactics[x]) return;
+    if (living().filter((c) => c.tactics.includes(x)).length >= 3) { S.tactics[x] = today(); logEvent(today(), `${TACTICS[x].name} is now part of how the ${sp.name} fight.`, 'discovery'); }
+  }
+  // ---- lies: said for gain, believed as far as the speaker is trusted, sometimes found out ----
+  function lie(c, o) {
+    const others = living().filter((x) => x !== c && x !== o && stageOf(x) !== 'child' && !c.mates.includes(x.id));
+    const trust = Math.max(0, o.bonds[c.id] || 0);
+    let claim, about = null, kind;
+    if (!c.kills && Math.random() < 0.5) { kind = 'boast'; claim = 'they killed a great beast alone out past the hills'; }
+    else if (others.length) { const x = pick(others); kind = 'blame'; about = x.id; claim = `${x.name} has been taking from the stores at night`; o.bonds[x.id] = (o.bonds[x.id] || 0) - 10 * Math.max(0.2, trust / 60); }
+    else return;
+    remember(o, `${c.name} says ${claim}`, 30 + trust * 0.3);
+    o.heard.push({ from: c.id, kind, about, d: today() }); if (o.heard.length > 4) o.heard.shift();
+    c.lies = (c.lies || 0) + 1;
+  }
+  function liesFoundOut(live, ld) {
+    for (const o of live) {
+      if (!o.alive || !o.heard.length) continue;
+      for (const h of o.heard.slice()) {
+        if (today() - h.d > 720) { o.heard.splice(o.heard.indexOf(h), 1); continue; }
+        if (Math.random() > 0.03 * ld * (o.sl.curiosity + o.sl.caution) / 100) continue;
+        const c = byId(h.from); o.heard.splice(o.heard.indexOf(h), 1); if (!c) continue;
+        o.bonds[c.id] = (o.bonds[c.id] || 0) - 30; if (!o.distrust.includes(c.id)) o.distrust.push(c.id);
+        if (h.about) o.bonds[h.about] = (o.bonds[h.about] || 0) + 10;
+        remember(o, `Found out ${c.name} lied to me`, 70); o.mood.anger = Math.min(100, o.mood.anger + 20);
+      }
+    }
+  }
   // ---- minds: feelings that spread, quarrels, a people shaped by what happens to it ----
   function feelingsSpread(live) {
     for (const c of live) {
@@ -928,8 +976,8 @@ export function createLife({ planet, terrain, light, era }) {
   // a story changes a little each time it is told; how much depends on how well the teller remembers
   const DIRS8 = ['east', 'north-east', 'north', 'north-west', 'west', 'south-west', 'south', 'south-east'];
   function retell(c, t) {
-    const keep = MEM_ACC[sp.memory] * (0.85 + (c.memo ?? 50) / 330) * (knows('writing') ? 1.05 : 1);
-    if (Math.random() < keep) return t;
+    const keep = MEM_ACC[sp.memory] * (0.85 + (c.memo ?? 50) / 330);
+    if (c.reads || Math.random() < keep) return t;   // a reader tells it as it was written
     const d = DIRS8.find((x) => new RegExp(`\\b${x}\\b`).test(t));
     if (d) return t.replace(new RegExp(`\\b${d}\\b`), DIRS8[(DIRS8.indexOf(d) + (Math.random() < 0.5 ? 1 : 7)) % 8]);
     if (/\d/.test(t)) return t.replace(/\d+/, (n) => String(Math.max(1, +n + (Math.random() < 0.5 ? -1 : 2))));
@@ -951,6 +999,8 @@ export function createLife({ planet, terrain, light, era }) {
     if ((c.made || 0) >= 12) out.push('My hands are good at their work.');
     if ((c.quarrels || 0) >= 2) out.push('People had better not cross me.');
     if ((c.fled || 0) >= 4 && !c.kills) out.push('I would rather run than fight.');
+    if ((c.lies || 0) >= 3) out.push('I say whatever gets me by.');
+    if (c.reads && S.age !== 'modern') out.push('I can read what others wrote.');
     if (c.faith) out.push(`${S.faith?.name || 'The gods'} watch${S.faith ? 'es' : ''} over me.`);
     if (!out.length) out.push(stageOf(c) === 'child' ? 'I am small, and there is a lot to learn.' : 'I am still finding my place.');
     return out.slice(0, 3);
@@ -1023,7 +1073,7 @@ export function createLife({ planet, terrain, light, era }) {
       m.fear -= m.fear * k * 2 * (1.3 - c.sl.caution / 125); m.anger -= m.anger * k; m.joy -= m.joy * k * 0.7; m.grief -= m.grief * k * 0.3; m.pride -= m.pride * k * 0.5; m.shame -= m.shame * k * 0.5;
       for (const key of Object.keys(m)) m[key] = clamp(m[key], 0, 100);
       // forgetting
-      const loss = { short: 3, average: 1.2, long: 0.5 }[sp.memory] * cd / 30 * (knows('writing') ? 0.5 : knows('glyphs') ? 0.75 : knows('marks') ? 0.9 : 1);
+      const loss = { short: 3, average: 1.2, long: 0.5 }[sp.memory] * cd / 30 * (knows('writing') && c.reads ? 0.5 : knows('glyphs') || knows('writing') ? 0.75 : knows('marks') ? 0.9 : 1);
       const own = 1.2 - (c.memo ?? 50) / 125;   // a sharp elder forgets slower than a scatterbrained youngster
       for (const mm of c.mem) if (!mm.core || sp.memory === 'short') mm.s -= loss * own * (mm.core ? 0.25 : 1); c.mem = c.mem.filter((mm) => mm.s > 0);
       // aging
@@ -1034,7 +1084,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (rawMeat > 0 && !knows('cooking')) for (const c of live) if (c.alive && !c.sick && !c.imm.food && Math.random() < 0.0025 * rawMeat / live.length) catchSick(c, 'food');
     // spread among those at camp
     for (const c of live) if (c.alive && c.sick && SICK[c.sick.k].spread) for (const o of live) if (o !== c && o.alive && !o.sick && !o.imm[c.sick.k] && metresBetween(o.dir, c.dir) < 12 && Math.random() < SICK[c.sick.k].spread * ld * (o.sl.sociability / 60) / o.tr.disease * spreadMult(c.sick.k)) catchSick(o, c.sick.k, c.sick.o);
-    feelingsSpread(live); quarrels(live, ld); cultureDrift(live, ld);
+    feelingsSpread(live); quarrels(live, ld); cultureDrift(live, ld); liesFoundOut(live, ld);
     // bonds grow with time together, pairs and trios form
     if (Math.random() < cd * 0.3) formMates();
     births(cd);
@@ -1136,7 +1186,7 @@ export function createLife({ planet, terrain, light, era }) {
           const res = attempt(reg, rc, { skill: 50, known: S.known });
           if (!res.ok) continue;
           S.known[rc.id] = res.result.id; S.lastDiscovery = today();
-          c.skills[rc.id] = 55; coin(rc.id); c.words++;
+          c.skills[rc.id] = 55; coin(rc.id); c.words++; if (rc.id === 'writing') c.reads = 1;
           c.awe = (c.awe || 0) + 30; if (S.faith) c.faith = 1;
           const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
           remember(c, `Woke knowing ${idea}. It came in a dream`, 95);
@@ -1399,7 +1449,7 @@ export function createLife({ planet, terrain, light, era }) {
       const d = metresBetween(a.dir, c.dir); if (d > range * inCone(c, a.dir)) continue;
       const p = S.parties.find((x) => x.id === a.party), t = tribeOf(a.tribe);
       if (c.sawParty !== a.party) { c.sawParty = a.party; remember(c, `Saw strangers of the ${t ? t.name : 'far hills'}`, 55); c.mood.fear = Math.min(100, c.mood.fear + (t && t.trust < 0 ? 15 : 4)); }
-      const hostile = p && (p.phase === 'raid' || (p.intent === 'raid' && p.phase === 'come' && d < 60) || (t && t.trust < -40 && d < 40));
+      const hostile = p && (p.phase === 'raid' || (p.intent === 'raid' && p.phase === 'come' && d < (S.tactics?.guard ? 150 : 60)) || (t && t.trust < -40 && d < 40));
       if (hostile && d < nd) { nd = d; near = a; }
     }
     if (!near) return;
@@ -1537,7 +1587,12 @@ export function createLife({ planet, terrain, light, era }) {
       t.raids++;
       if (p.took > 0) { t.trust -= 25; logEvent(today(), `Raiders of the ${t.name} carried off ${Math.round(p.took)} food.`, 'fight'); for (const c of living()) { c.mood.anger = Math.min(100, c.mood.anger + 25); remember(c, `The ${t.name} raided our camp`, 70); } }
       else { t.trust -= 10; logEvent(today(), `The ${t.name} raiders were driven off${p.lost ? `, leaving ${p.lost} dead` : ''}.`, 'fight'); for (const c of living()) { c.mood.joy += 10; remember(c, `We drove off the ${t.name}`, 60); } }
+      t.next += 150;   // raiders lie low for a while after a raid
       if (p.lost >= p.size / 2) t.next += 120;
+      // a fight teaches, win or lose
+      const want = p.took > 0 ? 'guard' : p.lost >= 2 ? 'charge' : 'flank';
+      const who = living().filter((c) => stageOf(c) === 'adult' && !c.tactics.includes(want)).sort((a, b) => b.kills - a.kills || b.sl.curiosity - a.sl.curiosity)[0];
+      if (who && Math.random() < 0.45) { who.tactics.push(want); remember(who, `Worked out ${TACTICS[want].teach} after the fight with the ${t.name}`, 70); logEvent(today(), `After the fight, ${who.name} worked out ${TACTICS[want].teach}.`, 'discovery', who.id); cultureTactic(want); }
     }
   }
   function resolveMeet(p, c) {
@@ -1598,17 +1653,19 @@ export function createLife({ planet, terrain, light, era }) {
     const stores = offset(campDir(), 4.5, -3);
     let foe = null, fd = 2.2;
     for (const c of S.creatures) if (c.alive && stageOf(c) !== 'child') { const d = metresBetween(c.dir, a.dir); if (d < fd) { fd = d; foe = c; } }
-    if (foe && Math.random() < dt * 0.9) {
+    if (foe && Math.random() < dt * 0.6) {
       r.anim = 'strike'; faceTo(r, a.dir, foe.dir); emit('hit', foe.dir);
       hurt(foe, (16 + Math.random() * 20) * (S.age === 'iron' ? 1.3 : 1), `wounded by a raider of the ${t.name}`);
-      if (!foe.alive) S.dead[S.dead.length - 1].cause = `killed by raiders of the ${t.name}`;
+      if (!foe.alive) { S.dead[S.dead.length - 1].cause = `killed by raiders of the ${t.name}`; p.killed = (p.killed || 0) + 1; }
+      // a raid is for food, not slaughter: after a couple of deaths the raiders grab what they can and go
+      if ((p.killed || 0) >= 2 && p.phase === 'raid') { p.phase = 'leave'; logEvent(today(), `The ${t.name} raiders pulled back with blood on their hands.`, 'fight'); }
       return;
     }
     if (foe && R_(foe).task?.foe === a.id) { r.anim = 'strike'; faceTo(r, a.dir, foe.dir); return; }
     if (stepTo(a, r, offset(stores, (hashId(a.id) % 5) - 2, 0), 3.2 * dt, 1.5)) {
       r.anim = 'dig'; a.grab = (a.grab || 0) + dt;
       if (a.grab > 4) {
-        const st = S.camp.stores; let take = 10;
+        const st = S.camp.stores; let take = S.tactics?.guard ? 6 : 10;   // watchers raise the alarm sooner
         for (const k of ['cooked', 'meat', 'plant']) { const g = Math.min(st[k], take); st[k] -= g; take -= g; p.took += g; }
         a.grab = 0; a.carry = true;
         if (S.animals.filter((x) => x.party === p.id && x.hp > 0 && !x.carry).length === 0 || p.t0 > 120) p.phase = 'leave';
@@ -1699,6 +1756,7 @@ export function createLife({ planet, terrain, light, era }) {
       parents: c.parents.map((id) => byId(id)?.name || S.dead.find((d) => d.id === id)?.name).filter(Boolean),
       mates: c.mates.map((id) => byId(id)?.name).filter(Boolean),
       kids: S.creatures.filter((o) => o.parents.includes(c.id)).map((o) => o.name),
+      reads: !!c.reads, tactics: (c.tactics || []).map((x) => TACTICS[x]?.name || x),
       skills: Object.entries(c.skills).map(([k, v]) => ({ name: (RECIPES.find((r) => r.id === k) || {}).name || k, v: Math.round(v) })).sort((a, b) => b.v - a.v),
       mem: c.mem.slice(-6).reverse().map((m) => ({ t: m.t, d: m.d, core: !!m.core })),
       instincts: SLIDERS.map((s) => ({ name: s.name, v: c.sl[s.id] })),
@@ -1735,6 +1793,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (S.age === 'modern') return ['A modern city', [['Pour concrete', knows('concrete')], ['Build apartment blocks', has('apartment')], ['Open an office tower', has('office')], ['Raise a skyscraper', has('skyscraper')]]];
         return null;
       })(),
+      readers: READ_FROM.has(S.age) ? readers() : null,
       ageWait: AGE_MIN[S.age] ? { have: Math.floor((today() - (S.ageSince || 0)) / 360), need: AGE_MIN[S.age] } : null,
     };
   }
