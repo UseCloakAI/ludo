@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.20.2-beta",
+      "date": "2026-12-16",
+      "title": "Easier to use",
+      "notes": [
+        "If your Mac is set to reduce motion, the camera cuts to a place instead of swooping there, and the screen no longer shakes in quakes or meteor strikes.",
+        "Close buttons, side panel buttons and the speed buttons have bigger click areas, and the keyboard focus ring is thicker.",
+        "Locked planets, unavailable choices and older lines in the event feed are easier to read."
+      ]
+    },
+    {
       "version": "0.20.1-beta",
       "date": "2026-12-16",
       "title": "Fire you can see",

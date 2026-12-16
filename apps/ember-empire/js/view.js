@@ -15,6 +15,7 @@ function glowTexture(stops) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
 }
 
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function createView(canvas, { lite }) {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: !lite, powerPreference: 'high-performance', alpha: false, logarithmicDepthBuffer: true });
   renderer.setClearColor(0x04050a);
@@ -275,6 +276,7 @@ export function createView(canvas, { lite }) {
   const zoom = (f) => { if (fly) { goal = fly.b.alt; fly = null; } goal = Math.max(minAlt, Math.min(maxAlt, goal * f)); };
   // a flight to a new spot: rises over long distances, then settles in, eased at both ends
   function flyTo(to, sec = 1) {
+    if (reduceMotion()) sec = Math.min(sec, 0.15);   // a quick cut, not a long swoop
     const a = { lat: cam.lat, lon: cam.lon, alt: cam.alt };
     let dl = to.lon - a.lon; while (dl > Math.PI) dl -= 2 * Math.PI; while (dl < -Math.PI) dl += 2 * Math.PI;
     const b = { lat: to.lat, lon: a.lon + dl, alt: Math.max(minAlt, Math.min(maxAlt, to.alt)) };
