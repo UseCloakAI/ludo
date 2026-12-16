@@ -45,7 +45,8 @@
   <div class="panel narrow">
     <h2>Load game</h2>
     <div class="list" id="loadList"></div>
-    <div class="row end"><button class="btn ghost" data-back>Back</button></div>
+    <div class="row between"><button class="btn" id="loadImport">Import a save file</button><button class="btn ghost" data-back>Back</button></div>
+    <input type="file" id="loadFile" accept=".json,application/json" hidden>
   </div>
 </section>
 
@@ -64,6 +65,7 @@
   <div class="slots" id="skySlots"></div>
   <footer class="sky-foot">
     <button class="btn ghost" data-back>Main menu</button>
+    <button class="btn ghost" id="skyExport" title="Download this game as a file you can import on another computer">Export save</button>
   </footer>
 </section>
 
@@ -152,6 +154,7 @@
         <button class="btn" id="pHome">Go to the camp</button>
         <button class="btn" id="pSettings">Settings</button>
         <button class="btn" id="pSky">Back to your sky</button>
+        <button class="btn ghost" id="pAbandon">Abandon this planet</button>
         <button class="btn ghost" id="pTitle">Main menu</button>
       </div>
       <p class="sub small">Your planet saves on its own.</p>
