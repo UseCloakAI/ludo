@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.2.0-beta",
+      "date": "2026-12-16",
+      "title": "Fixed menus, bigger mapped planets, zoom to the ground",
+      "notes": [
+        "Menus no longer stack on top of each other.",
+        "Planets are about three times bigger, with hand-laid continents: wide plains, real oceans and mountain ranges, different on every type.",
+        "Zoom from orbit right down to the ground, close enough to see a single founder. On-screen buttons to zoom, turn and find your founders.",
+        "Mouse first: drag to move, scroll or pinch to zoom, right-drag to turn. Keyboard and controller still work."
+      ]
+    },
+    {
       "version": "0.1.0-beta",
       "date": "2026-12-16",
       "title": "First bootable build: make a planet and land on it",
