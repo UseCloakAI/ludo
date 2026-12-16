@@ -97,6 +97,7 @@
     <label class="field"><span>Sound <b id="setVolOut"></b></span><input type="range" id="setVol" min="0" max="100" step="5" aria-label="Sound volume"></label>
     <label class="check"><input type="checkbox" id="setTips"> <span>Show tips while you play</span></label>
     <label class="check"><input type="checkbox" id="setFeed"> <span>Show what your people are doing</span></label>
+    <label class="check"><input type="checkbox" id="setBubbles"> <span>Show speech, with what the words mean</span></label>
     <div class="field"><span>Graphics</span>
       <div class="seg" id="setQuality"><button data-q="auto">Auto</button><button data-q="full">Full</button><button data-q="lite">Lite</button></div>
       <small class="sub small">Takes effect the next time the game loads.</small>
@@ -106,6 +107,7 @@
 </section>
 
 <section class="screen play" id="s-play" data-screen="play" hidden>
+  <div class="bubbles" id="bubbles" aria-hidden="true"></div>
   <div class="hud-tl">
     <p class="eyebrow" id="hudEra"></p>
     <h2 id="hudName"></h2>

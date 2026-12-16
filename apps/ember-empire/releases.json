@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.5.0-beta",
+      "date": "2026-12-16",
+      "title": "Neighbours",
+      "notes": [
+        "Other bands now live a day's walk away, each with its own name, skin tone, body paint and words.",
+        "They come to trade: an elder goes out to meet them, food changes hands for stone, hides or ore, and your people pick up some of their words. Bands that come to trust you show you how to make things.",
+        "Some come to raid instead, waiting for dark before going for the food stores. Your people fight, close ranks by the fire, or run, depending on their nerve, their numbers and their weapons. Bronze and iron make a difference.",
+        "Raids leave people angry and grieving, and they remember who did it. Old quarrels fade slowly.",
+        "Speech bubbles: people speak in their own tongue, with the meaning underneath. Strangers' words show as unknown until your people learn them. You can turn this off in Settings.",
+        "Click a stranger to see which band they're from and how that band feels about you. The People panel lists your neighbours."
+      ]
+    },
+    {
       "version": "0.4.0-beta",
       "date": "2026-12-16",
       "title": "Bronze, iron and the first villages",

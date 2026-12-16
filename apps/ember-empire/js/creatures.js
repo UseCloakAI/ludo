@@ -136,6 +136,12 @@ function buildBody(look) {
       { geo: cached('tuft', () => new THREE.IcosahedronGeometry(1, 0)), color: shade(hair, 1.15), m: M(0, 0.02, -0.15, -1.2, 0, 0, 0.09, 0.05, 0.1) },
     ]);
     head.add(new THREE.Mesh(headParts, mat)); head.position.set(0, 0.76, 0.07); chest.add(head);
+    // band paint: another people mark their faces and chests, so you can tell them from yours at a glance
+    if (look.paint) {
+      const box = cached('box', () => new THREE.BoxGeometry(1, 1, 1));
+      head.add(new THREE.Mesh(merge([{ geo: box, color: look.paint, m: M(0, 0.03, 0.118, 0, 0, 0, 0.23, 0.04, 0.03) }]), mat));
+      chest.add(new THREE.Mesh(merge([-1, 1].map((sx) => ({ geo: box, color: look.paint, m: M(sx * 0.07, 0.42, 0.165, 0.2, 0, sx * 0.45, 0.035, 0.24, 0.02) }))), mat));
+    }
     // a hide wrap, shown once the people make clothing
     const wrapCol = '#6e5137';
     const wrap = new THREE.Mesh(cached('wrap', () => merge([
@@ -437,6 +443,16 @@ export function createWorldLayer(view, terrain, life, species) {
   const animalLooks = {
     grazer: { plan: 'quadruped', skin: '#8b6a45', eyes: '#1b1410', pattern: 'Plain', kind: 'grazer', scale: 1.05 },
     wolf: { plan: 'quadruped', skin: '#4a4743', eyes: '#c9a227', pattern: 'Plain', kind: 'wolf', scale: 1 },
+    stranger: { ...look, skin: '#8d5f3e', wrap: true, paint: '#9c3a24' },
+  };
+  // people of another band: the same kind of body, their own skin tone, always in hides
+  const tribeLooks = new Map();
+  const lookOf = (kind, o) => {
+    if (kind === 'c') return look;
+    if (kind !== 'stranger') return animalLooks[kind];
+    let lk = tribeLooks.get(o.tribe);
+    if (!lk) { const t = life.tribeOf(o.tribe); lk = { ...look, skin: t ? t.skin : '#8d5f3e', wrap: true, paint: (t && t.paint) || ['#9c3a24', '#d9d2c0', '#c8962e'][o.tribe % 3] }; tribeLooks.set(o.tribe, lk); }
+    return lk;
   };
   const CARRY = { plant: '#7a8a3c', wood: '#5a4330', branch: '#6b5238', fiber: '#a39a5c', tinder: '#c2b26a', flint: '#4b4e55', granite: '#8a857b', clay: '#9a6b4a', copperOre: '#4f7a5f', meat: '#8e3b32' };
   function makeBody(id, lk, isChild) {
@@ -458,14 +474,14 @@ export function createWorldLayer(view, terrain, life, species) {
   dots.frustumCulled = false; group.add(dots);
   // middle distance: everyone between the full bodies and the dots, as instanced statues (one draw per kind)
   const MAXMID = 300;
-  const midKinds = { c: look, cw: { ...look, wrap: true }, grazer: animalLooks.grazer, wolf: animalLooks.wolf };
+  const midKinds = { c: look, cw: { ...look, wrap: true }, grazer: animalLooks.grazer, wolf: animalLooks.wolf, stranger: animalLooks.stranger };
   const midIM = {};
   for (const [k, lk] of Object.entries(midKinds)) {
     const im = new THREE.InstancedMesh(bakeBody(lk), mat, MAXMID); im.count = 0; im.frustumCulled = false;
     im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); group.add(im); midIM[k] = im;
   }
   const _ms = V(), _mq = new THREE.Quaternion(), _mq2 = new THREE.Quaternion(), _mp = V(), _mm4 = new THREE.Matrix4(), _zAxis = V().set(0, 0, 1);
-  const skinCol = new THREE.Color(look.skin).lerp(new THREE.Color('#ffffff'), 0.2), wildCol = { grazer: new THREE.Color('#b08a5a'), wolf: new THREE.Color('#8c8780') };
+  const skinCol = new THREE.Color(look.skin).lerp(new THREE.Color('#ffffff'), 0.2), wildCol = { grazer: new THREE.Color('#b08a5a'), wolf: new THREE.Color('#8c8780'), stranger: new THREE.Color('#d2a36c') };
 
   // selection ring and the dead
   const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 0.9, 28), new THREE.MeshBasicMaterial({ color: 0xe9c548, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide }));
@@ -640,7 +656,7 @@ export function createWorldLayer(view, terrain, life, species) {
       const child = kind === 'c' && life.stageOf(o) === 'child';
       let b = bodies.get(o.id);
       if (b && b.child !== child) { dropBody(o.id); b = null; }
-      if (!b) { b = makeBody(o.id, kind === 'c' ? look : animalLooks[kind], child); bodies.set(o.id, b); }
+      if (!b) { b = makeBody(o.id, lookOf(kind, o), child); bodies.set(o.id, b); }
       const anim = kind === 'c' ? (o.alive ? (r ? r.anim : 'idle') : 'dead') : o.hp <= 0 ? 'dead' : r ? (r.anim === 'rest' ? 'rest_animal' : r.anim) : 'idle';
       const prevPos = b.P.root.position.clone();
       place(b.P.root, e.d, 0);
@@ -650,7 +666,7 @@ export function createWorldLayer(view, terrain, life, species) {
       b.P.root.quaternion.copy(b.q);
       // inside a pit house, sleeping creatures lie on the floor and the camera can see them
       pose(b, anim, dt, moved);
-      if (b.P.wrap) b.P.wrap.visible = clothed > hash(o.id + 'w');
+      if (b.P.wrap) b.P.wrap.visible = kind === 'stranger' || clothed > hash(o.id + 'w');
       if (kind === 'c' && r) {
         b.P.carry.visible = !!(r.carry && r.carry.n > 0.5);
         if (b.P.carry.visible) b.P.carry.material.color.set(CARRY[r.carry.k] || '#888');

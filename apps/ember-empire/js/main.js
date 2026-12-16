@@ -12,6 +12,7 @@ import { rng, hashSeed } from './noise.js';
 import { createLoop } from '../lge/index.js';
 import { createLife, RES_NAMES } from './life.js';
 import { createWorldLayer } from './creatures.js';
+import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -50,7 +51,7 @@ function toast(text) { const t = $('#toast'); t.textContent = text; t.hidden = f
 
 /* ---------- settings (kept in this browser) ---------- */
 const SET_KEY = 'ee.settings';
-const settings = Object.assign({ vol: 70, tips: true, feed: true, q: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
+const settings = Object.assign({ vol: 70, tips: true, feed: true, bubbles: true, q: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} };
 const audio = createAudio();
 // browsers only allow sound after the player does something
@@ -61,13 +62,14 @@ let settingsFrom = 'title';
 function openSettings(from) {
   settingsFrom = from;
   $('#setVol').value = settings.vol; $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off';
-  $('#setTips').checked = settings.tips; $('#setFeed').checked = settings.feed;
+  $('#setTips').checked = settings.tips; $('#setFeed').checked = settings.feed; $('#setBubbles').checked = settings.bubbles;
   for (const b of document.querySelectorAll('#setQuality [data-q]')) b.classList.toggle('on', b.dataset.q === settings.q);
   show('settings');
 }
 backs.settings = () => { if (settingsFrom === 'play') { show('play'); requestAnimationFrame(() => $('#pResume').focus()); } else title(); };
 $('#setVol').addEventListener('input', (e) => { settings.vol = Number(e.target.value); $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off'; audio.setVolume(settings.vol / 100); saveSettings(); });
 $('#setTips').addEventListener('change', (e) => { settings.tips = e.target.checked; saveSettings(); if (!settings.tips) $('#hudTip').hidden = true; });
+$('#setBubbles').addEventListener('change', (e) => { settings.bubbles = e.target.checked; saveSettings(); if (!settings.bubbles) clearBubbles(); });
 $('#setFeed').addEventListener('change', (e) => { settings.feed = e.target.checked; saveSettings(); $('#hudFeed').hidden = !settings.feed; });
 $('#setQuality').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; settings.q = b.dataset.q; saveSettings(); for (const x of document.querySelectorAll('#setQuality [data-q]')) x.classList.toggle('on', x === b); });
 $('#setReset').addEventListener('click', () => { settings.tips = true; $('#setTips').checked = true; saveSettings(); try { localStorage.removeItem('ee.tips'); } catch {} tipDone = 0; toast('Tips will show again'); });
@@ -380,7 +382,7 @@ function startLife(t) {
 function stopLife() {
   if (offLog) offLog(); offLog = null;
   if (layer) layer.dispose();
-  layer = null; life = null; follow = null; sel = null;
+  clearBubbles(); layer = null; life = null; follow = null; sel = null;
   $('#insp').hidden = true; closeTribe();
 }
 
@@ -401,7 +403,7 @@ const dirOf = (kind, id) => {
 };
 
 /* ---------- event feed (bottom left) ---------- */
-const FEED_TONE = { discovery: 'hi', build: 'hi', fire: 'hi', teach: 'hi', hunt: 'hi', death: 'bad', sick: 'bad', fight: 'bad', end: 'bad', birth: 'good', bond: 'good', grow: 'good' };
+const FEED_TONE = { trade: 'good', discovery: 'hi', build: 'hi', fire: 'hi', teach: 'hi', hunt: 'hi', death: 'bad', sick: 'bad', fight: 'bad', end: 'bad', birth: 'good', bond: 'good', grow: 'good' };
 function feedAdd(e, quiet) {
   const ol = $('#hudFeed'), li = document.createElement('li');
   const y = Math.floor(e.d / 360) + 1;
@@ -424,7 +426,7 @@ $('#hudFeed').addEventListener('click', (e) => {
 });
 
 /* ---------- your progress: XP from what your people do, levels unlock planet types and slots ---------- */
-const XP_FOR = { discovery: 60, fire: 40, build: 25, teach: 30, hunt: 25, explore: 20, birth: 12, grow: 8, bond: 5, fight: 15 };
+const XP_FOR = { trade: 30, discovery: 60, fire: 40, build: 25, teach: 30, hunt: 25, explore: 20, birth: 12, grow: 8, bond: 5, fight: 15 };
 function award(xp) {
   if (!xp || !game) return;
   game.xp += xp;
@@ -462,6 +464,7 @@ const SHELTER_ABOUT = {
 const ENTERABLE = new Set(['leanto', 'pithouse', 'longhouse', 'forge']);
 const SHELTER_USE = { kiln: 'For firing pots and metal', granary: 'Keeps food from spoiling', forge: 'For working bronze and iron', field: '' };
 const WEATHER_WORD = { clear: 'Clear', cloud: 'Overcast', rain: 'Raining', storm: 'Storm', snow: 'Snowing' };
+const TRUST_WORD = (t) => (t.trust >= 30 ? 'Friendly' : t.trust >= -10 ? 'Wary' : 'Hostile');
 const ANIMAL = { grazer: ['Grazer', 'A shy plant-eater that moves in herds. The people hunt them for meat, hide and bone.'], wolf: ['Prowler', 'A night hunter that runs in a small pack. It stays away from fire and from groups with spears.'] };
 const ANIM_WORD = { graze: 'Grazing', rest: 'Resting', sleep: 'Sleeping', walk: 'Walking', run: 'Running', idle: 'Standing still', dead: 'Dead', strike: 'Attacking' };
 const meter = (label, v, bad) => `<div class="meter${bad ? ' bad' : ''}"><span>${label}</span><b><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i></b></div>`;
@@ -506,6 +509,15 @@ function renderInsp() {
     h += `<div class="acts">${ENTERABLE.has(s.kind) && s.prog >= 0.5 ? '<button class="btn primary" data-act="inside">Go inside</button>' : ''}<button class="btn" data-act="look">Look</button></div>`;
   } else {
     const a = life.animals.find((x) => x.id === sel.id); if (!a) return select(null);
+    if (a.k === 'stranger') {
+      const t = life.tribeOf(a.tribe), p = life.parties().find((x) => x.id === a.party), r = life.rt(a.id);
+      const why = !p ? '' : p.phase === 'raid' || (p.intent === 'raid' && p.phase !== 'come') ? 'Raiding the camp' : p.phase === 'meet' ? 'Waiting to trade' : p.phase === 'leave' ? 'Heading home' : 'Coming closer';
+      h = `<h3>Stranger</h3><p class="who">${a.hp > 0 ? why || ANIM_WORD[r?.anim] || 'Standing' : 'Dead'}</p>`;
+      if (t) h += `<p class="small">One of the ${esc(t.name)}, a band living to the ${esc(life.dirWord(t.home))}. Your people understand ${t.learned.length} of their words.</p><ul><li><span>Feeling toward you</span><span>${TRUST_WORD(t)}</span></li><li><span>Visits</span><span>${t.met}</span></li><li><span>Trades / raids</span><span>${t.trades} / ${t.raids}</span></li></ul>`;
+      if (a.hp > 0) h += `<div class="acts"><button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button></div>`;
+      h = `<button class="x" data-act="close" title="Close" aria-label="Close">×</button>` + h;
+      $('#insp').innerHTML = h; return;
+    }
     const [nm, blurb] = ANIMAL[a.k] || [a.k, ''], r = life.rt(a.id);
     h = `<h3>${nm}</h3><p class="who">${a.hp > 0 ? ANIM_WORD[r?.anim] || 'Wandering' : 'Dead'}</p><p class="small">${blurb}</p>`;
     if (a.hp > 0) h += `<div class="acts"><button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button></div>`;
@@ -549,6 +561,8 @@ function renderTribe() {
   if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
   const [roadName, road] = t.road || ['The way to the Bronze Age', gate];
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
+  const tribes = life.tribes();
+  if (tribes.length) h += `<h4>Neighbours</h4><ul>${tribes.map((x) => `<li><span>The ${esc(x.name)}, ${esc(life.dirWord(x.home))}</span><span>${x.met ? `${TRUST_WORD(x)} · ${x.trades} trades, ${x.raids} raids` : 'Not met yet'}</span></li>`).join('')}</ul>`;
   h += `<h4>People</h4><ul>${people.slice(0, 80).map((c) => `<li data-who="${c.id}" style="cursor:pointer"><span>${esc(c.name)}</span><span>${esc(life.doing(c).split(',')[0])}</span></li>`).join('')}</ul>${people.length > 80 ? `<p class="small">and ${people.length - 80} more</p>` : ''}`;
   if (t.words.length) h += `<h4>Words they share</h4><p class="words">${t.words.slice(0, 24).map(([w]) => esc(w)).join(' · ')}</p>`;
   $('#tribe').innerHTML = h;
@@ -586,6 +600,36 @@ function setSpeed(s) { if (s) lastSpeed = s; speed = s; hud(true); }
 $('#hudSpeeds').addEventListener('click', (e) => { const b = e.target.closest('[data-speed]'); if (b) setSpeed(Number(b.dataset.speed)); });
 
 let hudKey = '';
+/* ---------- speech bubbles: words in the speaker's own tongue, what they mean underneath ---------- */
+const bubbles = new Map(), _bv = new THREE.Vector3();
+function sayBubble(x, eye, now) {
+  if (!settings.bubbles) return;
+  if (view.cam.alt > 90) return;
+  const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]);
+  if (Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g) > 70) return;
+  let b = bubbles.get(x.who);
+  if (!b) {
+    if (bubbles.size >= 8) { const [k, old] = [...bubbles.entries()].sort((p, q) => p[1].until - q[1].until)[0]; old.el.remove(); bubbles.delete(k); }
+    b = { el: document.createElement('div') }; b.el.className = 'bubble'; $('#bubbles').append(b.el); bubbles.set(x.who, b);
+  }
+  b.el.classList.toggle('them', !!x.tribe); b.el.classList.remove('fade');
+  b.el.innerHTML = `${esc(x.text)}<i>${x.mean === '?' || /^\?(, \?)*$/.test(x.mean) ? 'Words they don\u2019t know yet' : esc(x.mean)}</i>`;
+  b.until = now + 3400;
+}
+function moveBubbles(now) {
+  for (const [who, b] of bubbles) {
+    const d = dirOf(who.startsWith('a') ? 'a' : 'c', who);
+    if (!d || now > b.until + 500 || view.cam.alt > 90) { b.el.remove(); bubbles.delete(who); continue; }
+    if (now > b.until) b.el.classList.add('fade');
+    const g = terrain.groundAt(d[0], d[1], d[2]) + 2.15;
+    _bv.set(d[0] * g, d[1] * g, d[2] * g).project(view.camera);
+    if (_bv.z > 1 || Math.abs(_bv.x) > 1.1 || Math.abs(_bv.y) > 1.1) { b.el.style.visibility = 'hidden'; continue; }
+    b.el.style.visibility = '';
+    b.el.style.left = ((_bv.x + 1) / 2 * innerWidth).toFixed(1) + 'px'; b.el.style.top = ((1 - _bv.y) / 2 * innerHeight).toFixed(1) + 'px';
+  }
+}
+function clearBubbles() { for (const b of bubbles.values()) b.el.remove(); bubbles.clear(); }
+
 function hud(force) {
   if (!planet) return;
   const m = planet.months, year = Math.floor(m / 12) + 1, month = Math.floor(m % 12);
@@ -735,8 +779,9 @@ function draw(alpha) {
       layer.update(paused || !speed ? 1 : alpha, paused ? 0 : dt, eye, view.cam.alt);
       // sounds from the sim, quieter with distance from the camera
       const ev = life.events;
-      for (const x of ev) { const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
+      for (const x of ev) { if (x.k === 'say') { sayBubble(x, eye, now); continue; } const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
       ev.length = 0;
+      moveBubbles(now);
       const cd = life.campDir(), cg = terrain.groundAt(cd[0], cd[1], cd[2]);
       const el = eye.length() || 1;
       audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit, rain: { rain: 1, storm: 1.6, cloud: 0, clear: 0, snow: 0 }[life.weather()] || 0, storm: life.weather() === 'storm' });
