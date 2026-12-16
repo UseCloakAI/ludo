@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.16.0-beta",
+      "date": "2026-12-16",
+      "title": "Minds",
+      "notes": [
+        "People now feel pride and shame as well as fear, anger, joy and grief. Feelings steer what they choose to do, and fear and anger spread to whoever is close by.",
+        "Strong moments become memories that are never forgotten. Each person has their own memory, passed down from their parents, so some recall and teach better than others.",
+        "Teaching loses a little with each hand-down, less for long-memory species and once writing exists. Stories change a little each time they are retold.",
+        "People see in a cone ahead of them and notice little behind. Prowlers can be smelled from downwind.",
+        "Hard times change a people: famine lowers morals, long peace raises them, and disasters turn people toward the gods. No one drifts more than 15 from how they were born.",
+        "Quarrelsome people sometimes come to blows at camp. Kind people calm tempers around them.",
+        "A person's card now shows how they see themself, plus how much they belong and how much purpose they have."
+      ]
+    },
+    {
       "version": "0.15.0-beta",
       "date": "2026-12-16",
       "title": "Long runs",
