@@ -71,6 +71,9 @@ function openSettings(from) {
   show('settings');
 }
 backs.settings = () => { if (settingsFrom === 'play') { show('play'); requestAnimationFrame(() => $('#pResume').focus()); } else title(); };
+let helpFrom = 'title';
+function openHelp(from) { helpFrom = from; try { localStorage.setItem('ee.helped', '1'); } catch {} show('help'); }
+backs.help = () => { if (helpFrom === 'play') { show('play'); requestAnimationFrame(() => $('#pResume').focus()); } else title(); };
 $('#setVol').addEventListener('input', (e) => { settings.vol = Number(e.target.value); $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off'; audio.setVolume(settings.vol / 100); saveSettings(); });
 $('#setTips').addEventListener('change', (e) => { settings.tips = e.target.checked; saveSettings(); if (!settings.tips) $('#hudTip').hidden = true; });
 $('#setBubbles').addEventListener('change', (e) => { settings.bubbles = e.target.checked; saveSettings(); if (!settings.bubbles) clearBubbles(); });
@@ -97,6 +100,7 @@ $('#titleMenu').addEventListener('click', (e) => {
   else if (go === 'new') { $('#newName').value = `Sky of ${name(rng(Date.now()))}`; show('new'); setTimeout(() => $('#newName').select(), 30); }
   else if (go === 'load') loadList();
   else if (go === 'settings') openSettings('title');
+  else if (go === 'help') openHelp('title');
   else if (go === 'quit') ludo.quit();
 });
 backs.title = () => { if (ludo.hosted) ludo.quick(); };
@@ -690,6 +694,7 @@ const TIPS = [
   { id: 'tribe', text: 'Press People, or T, to see how the whole tribe is doing.' },
   { id: 'speed', text: 'Space pauses. The speed buttons, or 1, 2 and 3, make time run faster.', done: () => speed >= 2 },
   { id: 'inside', text: 'Click a shelter, then Go inside to look around in it.', when: () => life && life.camp.shelters.some((s) => ENTERABLE.has(s.kind) && s.prog >= 0.5) },
+  { id: 'powers', text: 'Belief earns Influence. Press Powers, or G, to spend it on the planet. Menu, then How to play, has the rest.', when: () => (game?.influence || 0) >= 20 },
 ];
 let tipDone = (() => { try { return Number(localStorage.getItem('ee.tips') || 0); } catch { return 0; } })(), tipAt = 0, tipShown = -1;
 function tipDo(id) { const i = TIPS.findIndex((t) => t.id === id); if (i === tipDone) tipNext(); }
@@ -796,6 +801,7 @@ const fmtAlt = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km up` : `${Math.ro
 $('#pResume').addEventListener('click', closePause);
 $('#pHome').addEventListener('click', () => { goHome(); closePause(); });
 $('#pSettings').addEventListener('click', () => openSettings('play'));
+$('#pHelp').addEventListener('click', () => openHelp('play'));
 $('#pSky').addEventListener('click', () => leavePlanet('sky'));
 // Abandoning frees the slot. Two clicks, so it can't happen by accident.
 $('#pAbandon').addEventListener('click', (e) => {

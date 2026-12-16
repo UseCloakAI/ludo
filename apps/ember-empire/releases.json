@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.14.0-beta",
+      "date": "2026-12-16",
+      "title": "How to play",
+      "notes": [
+        "How to play is on the main menu and in the pause menu: moving around, your people, Powers and Influence, and ages, on one page.",
+        "A new tip points to Powers once you have enough Influence to use one."
+      ]
+    },
+    {
       "version": "0.13.0-beta",
       "date": "2026-12-16",
       "title": "Closer in",
