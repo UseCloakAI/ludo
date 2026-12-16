@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.13.0-beta",
+      "date": "2026-12-16",
+      "title": "Closer in",
+      "notes": [
+        "Zooming eases in and out instead of jumping, and picking a person, going to camp or stepping inside a building now flies the camera there from wherever you are, orbit included.",
+        "Birds sing near the ground by day, towns from the Classical Age on have work sounds, and industrial towns hum and blow a whistle now and then.",
+        "A temple bell rings when a religion forms and at the yearly feast."
+      ]
+    },
+    {
       "version": "0.12.0-beta",
       "date": "2026-12-16",
       "title": "Your hand",
