@@ -30,8 +30,12 @@ const LATER = [
   [/\b(bronze)\b/i, 'bronze'], [/\b(iron|steel)\b/i, 'iron'], [/\b(copper|metal)\b/i, 'copper'], [/\b(pots?|pottery)\b/i, 'pot'],
   [/\b(writ\w*|letters?|books?|scrolls?)\b/i, 'writing'], [/\b(fields?|farm\w*|plough|seeds)\b/i, 'farming'], [/\b(kiln)\b/i, 'kiln'],
   [/\b(forge|smith\w*)\b/i, 'forge'], [/\b(granar\w*)\b/i, 'granary'], [/\b(longhouse|hall)\b/i, 'longhouse'],
+  // later ages: towns, temples and coins, then castles and books, then engines, then wires and towers
+  [/\b(cit(?:y|ies)|temples?|masons?|money|coins?|markets?)\b/i, 'masonry'], [/\b(kings?|queens?|castles?|keeps?|mills?|school|clocks?|hours?)\b/i, 'steel'],
+  [/\b(books?|print\w*|newspapers?)\b/i, 'printing'], [/\b(engines?|machines?|factor(?:y|ies)|trains?|rail\w*|steam|coal)\b/i, 'steam'],
+  [/\b(electric\w*|lights?|wires?|phones?|cars?|offices?|towers?|skyscrapers?|minutes?)\b/i, 'electricity'],
 ];
-const NEVER = /\b(wheel\w*|cit(?:y|ies)|kings?|money|coins?|guns?|cars?|phones?|electric\w*|engines?|machines?|robots?|internet|school|clock|hours?|minutes?|seconds?)\b/i;
+const NEVER = /\b(wheel\w*|guns?|robots?|internet|seconds?)\b/i;
 const words = (s) => new Set(s.toLowerCase().replace(/[^a-z' ]/g, ' ').split(/\s+/).filter((w) => w.length > 2));
 function similar(a, b) { const A = words(a), B = words(b); if (!A.size || !B.size) return 0; let n = 0; for (const w of A) if (B.has(w)) n++; return n / Math.min(A.size, B.size); }
 

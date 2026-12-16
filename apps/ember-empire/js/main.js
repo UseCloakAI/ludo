@@ -13,6 +13,7 @@ import { createLoop } from '../lge/index.js';
 import { createLife, RES_NAMES } from './life.js';
 import { createWorldLayer } from './creatures.js';
 import { createMinds } from './minds.js';
+import { cloudLore } from './lore.js';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
 
@@ -288,7 +289,7 @@ function renderStep() {
         <dt>Path lean</dt><dd>${path ? `${path.name} +${mk.lean.weight}` : 'None'}</dd>
         <dt>Cost</dt><dd>${eraCost(era) ? eraCost(era) + ' Influence' : 'Free'}</dd>
       </dl>
-      ${era.id !== 'stone' ? '<p class="sub small">In this build a later-era planet starts with a settled people and what they know. The Lorekeeper writes their full history in a later build.</p>' : ''}`;
+      ${era.id !== 'stone' ? '<p class="sub small">A later-era planet starts with a settled people, their town and what they know. The Lorekeeper writes their language, beliefs and history before you land.</p>' : ''}`;
   }
 }
 function sliderNote(id) {
@@ -397,6 +398,8 @@ function startLife(t) {
   life = createLife({ planet, terrain, light: view.lightAt, era });
   layer = createWorldLayer(view, terrain, life, planet.species);
   minds = createMinds({ life, planet, mode: mindsMode() });
+  // with cloud minds on, the Lorekeeper may reword a later-era people's myth and chronicle; names and facts stay
+  if (mindsMode() === 'cloud' && life.lore() && life.lore().source === 'local') cloudLore(life.lore()).then((L) => { if (life && life.lore() && L.source === 'cloud') { life.state.lore = L; renderTribe(); } });
   $('#hudFeed').innerHTML = '';
   for (const e of life.log().slice(-4)) feedAdd(e, true);
   offLog = life.onLog((e) => feedAdd(e));
@@ -586,12 +589,27 @@ function renderTribe() {
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
   const cn = life.council();
   if (cn && cn.focus) h += `<p class="small">This season the elders want effort put into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.</p>`;
+  h += loreHtml(life.lore());
   const tribes = life.tribes();
   if (tribes.length) h += `<h4>Neighbours</h4><ul>${tribes.map((x) => `<li><span>The ${esc(x.name)}, ${esc(life.dirWord(x.home))}</span><span>${x.met ? `${TRUST_WORD(x)} · ${x.trades} trades, ${x.raids} raids` : 'Not met yet'}</span></li>`).join('')}</ul>`;
   h += `<h4>People</h4><ul>${people.slice(0, 80).map((c) => `<li data-who="${c.id}" style="cursor:pointer"><span>${esc(c.name)}</span><span>${esc(life.doing(c).split(',')[0])}</span></li>`).join('')}</ul>${people.length > 80 ? `<p class="small">and ${people.length - 80} more</p>` : ''}`;
   if (t.words.length) h += `<h4>Words they share</h4><p class="words">${t.words.slice(0, 24).map(([w]) => esc(w)).join(' · ')}</p>`;
   $('#tribe').innerHTML = h;
 }
+
+// what the Lorekeeper wrote about a later-era people: who they are, what they believe, how they got here
+let chronOpen = false;
+function loreHtml(L) {
+  if (!L) return '';
+  const ago = (n) => (n >= 1000 ? `${n.toLocaleString('en-US')} years ago` : `${n} years ago`);
+  let h = `<h4>The ${esc(L.people)} of ${esc(L.town)}</h4><p class="small">${esc(L.myth)}</p><p class="small">${esc(L.belief)}</p>`;
+  h += `<ul>${L.gov ? `<li><span>Governed by</span><span>${esc(L.gov)}</span></li>` : ''}<li><span>They value</span><span>${esc(L.values[0])}</span></li><li><span>And</span><span>${esc(L.values[1])}</span></li></ul>`;
+  h += `<p class="small">${L.customs.map(esc).join(' ')}</p>`;
+  if (L.places.length) h += `<p class="small">Around town: ${L.places.map((p) => esc(p.name)).join(', ')}, and the river ${esc(L.river.replace(/^the /, ''))}.</p>`;
+  h += `<details class="chron"${chronOpen ? ' open' : ''}><summary>Chronicle, ${L.chronicle.length} entries</summary><ol>${L.chronicle.map((c) => `<li><b>${ago(c.ago)}</b> ${esc(c.text)}</li>`).join('')}</ol></details>`;
+  return h;
+}
+document.addEventListener('toggle', (e) => { if (e.target.classList && e.target.classList.contains('chron')) chronOpen = e.target.open; }, true);
 
 /* ---------- tips: one at a time, each clears when the player does it ---------- */
 const TIPS = [
@@ -678,7 +696,7 @@ function hud(force) {
   if (key === hudKey && !force) return;
   hudKey = key;
   const era = ERAS.find((e) => e.id === planet.era), T = typeOf(planet.type);
-  $('#hudEra').textContent = life ? `${life.ageName()} · ${life.settlement()} · ${T.name}` : `${era.name} · ${T.name}`;
+  $('#hudEra').textContent = life ? `${life.ageName()} · ${life.settlement()}${life.placeName() ? ` of ${life.placeName()}` : ''} · ${T.name}` : `${era.name} · ${T.name}`;
   $('#hudName').textContent = planet.name;
   $('#hudSpecies').textContent = `${planet.species.name} · Level ${game.level}, ${game.xp} of ${xpToNext(game.level)} XP · ${game.influence} Influence`;
   $('#hudDate').textContent = `Year ${year}, ${SEASONS[Math.floor(month / 3)]}`;

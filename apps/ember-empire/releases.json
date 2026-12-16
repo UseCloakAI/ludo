@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.10.0-beta",
+      "date": "2026-12-16",
+      "title": "The Lorekeeper",
+      "notes": [
+        "A planet started after the Stone Age now comes with a past: its own language, a name for its people and its town, named woods, shores and hills, and neighbours with their own tongues.",
+        "The People panel tells you who they are: their oldest story, what they believe, who governs them, what they value and a few of their customs.",
+        "A Chronicle lists how they got here, from the first fire to the age they start in, with named ancestors and dates.",
+        "People born into a people with a past get names in its language, and the elders remember the old stories.",
+        "A Stone Age camp names itself from its own words once it grows into a village.",
+        "The top bar now shows the town's name.",
+        "Thinking minds in later ages can talk about cities, coins, books, engines and electric light once their people know them."
+      ]
+    },
+    {
       "version": "0.9.0-beta",
       "date": "2026-12-16",
       "title": "From temples to towers",
