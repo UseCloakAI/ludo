@@ -539,7 +539,7 @@ function renderInsp() {
     }
     const fam = [['Parents', k.parents], [k.mates.length > 1 ? 'Mates' : 'Mate', k.mates], ['Children', k.kids]].filter(([, v]) => v.length);
     if (fam.length) h += `<h4>Family</h4><ul>${fam.map(([n, v]) => `<li><span>${n}</span><span>${v.map(esc).join(', ')}</span></li>`).join('')}</ul>`;
-    if (k.skills.length || k.reads || k.tactics?.length) h += `<h4>Knows how to</h4><div class="tags">${k.reads ? '<span>Read</span>' : ''}${(k.tactics || []).map((x) => `<span title="A way of fighting">${esc(x)}</span>`).join('')}${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
+    if (k.skills.length || k.reads || k.tactics?.length || k.speaks?.length) h += `<h4>Knows how to</h4><div class="tags">${k.reads ? '<span>Read</span>' : ''}${(k.speaks || []).map((x) => `<span title="Can talk with them in their own words">Speak with the ${esc(x)}</span>`).join('')}${(k.tactics || []).map((x) => `<span title="A way of fighting">${esc(x)}</span>`).join('')}${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
     if (k.mem.length) h += `<h4>Remembers</h4><ul class="mem">${k.mem.map((m) => `<li${m.core ? ' class="core" title="Will never forget this"' : ''}><em>yr ${Math.floor(m.d / 360) + 1}</em>${esc(m.t)}</li>`).join('')}</ul>`;
     h += `<h4>Instincts</h4><ul>${k.instincts.map((x) => `<li><span>${x.name}</span><span>${x.v}</span></li>`).join('')}</ul>`;
     h += `<div class="acts">${k.alive ? `<button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button>` : ''}<button class="btn" data-act="look">Look</button></div>`;

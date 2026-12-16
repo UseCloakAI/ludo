@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.20.0-beta",
+      "date": "2026-12-16",
+      "title": "A living world",
+      "notes": [
+        "Wildfires. After a run of dry, clear days in summer, lightning or a spark can set a stand of trees burning. The fire spreads until rain puts it out, burns up the wood and plants there, drives the herds away and frightens anyone close. If it reaches the camp it takes stores and can half burn a wooden building.",
+        "The dead draw scavengers. Prowlers with nothing to hunt go to unburied bodies, which keeps them nearer the camp.",
+        "Each people settles on what it does with its dead. The first time, they either bury the body away from water or burn it on a pyre, and from then on they do the same for everyone. Buried bodies stop spreading sickness and stay as graves.",
+        "Interpreters. Whoever meets traders picks up their words. Once someone knows enough, they speak for the band, trades go better, and the card shows who they can talk with. A neighbour's language slowly changes, so some words have to be learned again.",
+        "Raiders lose heart and run when their leader falls."
+      ]
+    },
+    {
       "version": "0.19.0-beta",
       "date": "2026-12-16",
       "title": "Readers and rivals",
