@@ -11,7 +11,7 @@
   Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; });
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "{}"); Object.keys(DEF).forEach(function (k) { if (saved[k] !== undefined) S[k] = saved[k]; }); } catch (e) { /* defaults */ }
   if (!Number.isInteger(S.fpsLimit) || S.fpsLimit < 20 || S.fpsLimit > 360) S.fpsLimit = 0;
-  if (S.ragdoll === "auto" || S.ragdoll === "heavy") S.ragdoll = "light";   // the first beta's Pulse Instinct Auto / Heavy: Light is the one that stayed
+  if (S.ragdoll === "auto" || S.ragdoll === "heavy" || S.ragdoll === "light") S.ragdoll = "on";   // the old Pulse Instinct choices: Instinct is gone, LGE: Pulse takes over
   // Chromebooks: motion blur starts off. Saves made before this default existed hold motionBlur:true, so turn it off once;
   // after that the player's own choice in Settings sticks.
   if (isChromeOS) { try { if (!localStorage.getItem("lowtide_mb_auto")) { S.motionBlur = false; localStorage.setItem("lowtide_mb_auto", "1"); localStorage.setItem(KEY, JSON.stringify(S)); } } catch (e) { /* private window: the default already covers it */ } }

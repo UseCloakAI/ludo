@@ -10,14 +10,11 @@ import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { seeded } from "../lowtide/lge/index.js?v=dev";
-import { Reflex, Active, buoy } from "../lowtide/lge/pulse/reflex.js?v=dev";
-import { Instinct, Model, loadModel } from "../lowtide/lge/pulse/instinct.js?v=dev";
+import { Pulse as Core, Active, buoy } from "../lowtide/lge/pulse/ragdoll.js?v=dev";
 import { Pulse } from "../lowtide/game/pulse.js?v=dev";
 import { Ragdoll } from "../lowtide/game/rig.js?v=dev";
-import { makeRag } from "./pulse-instinct/fixture.mjs";
+import { makeRag } from "./lge-test/fixture.mjs";
 
-const doc = JSON.parse(readFileSync(new URL("../lowtide/lge/pulse/instinct-light.json", import.meta.url)));
-const model = new Model(doc);
 function rag(x = 0) {
   const points = [[0,1,0],[0,1.2,0],[0,1.42,0],[0,1.56,0],[0,1.8,0]];
   for (const s of [-1,1]) points.push([s*.18,1.5,0],[s*.24,1.2,0],[s*.26,.94,0]);
@@ -25,8 +22,8 @@ function rag(x = 0) {
   return makeRag(points.map(([a,b,c]) => [a+x,b,c]));
 }
 beforeEach(() => {
-  for (const c of Reflex.live) c.demote();
-  Reflex.random = seeded(42);
+  for (const c of Core.live) c.demote();
+  Core.random = seeded(42);
   Pulse.setTier(0);
   Pulse.frame(0,{x:0,z:0},[]);
 });
@@ -37,7 +34,7 @@ test("dead pedestrian drains tone and releases grounded controller", () => {
   for (let n=0;n<65;n++) { Pulse.frame(1/60,null,[pd]); if (c.on) c.sub(); }
   assert.equal(c.tone,0);
   assert.equal(c.awake(),false);
-  assert.equal(Reflex.live.size,0);
+  assert.equal(Core.live.size,0);
 });
 
 test("water exit, elevation and Classic mode clear wet contacts", () => {
@@ -59,23 +56,20 @@ test("water exit, elevation and Classic mode clear wet contacts", () => {
   } finally { delete globalThis.window; }
 });
 
-test("shared admission, priority, eviction and restored radii", () => {
+test("shared admission, priority and eviction", () => {
   Pulse.setTier(2);
-  const r = rag(12), original = [...r.rad];
-  const brain = new Instinct(model,r,{budget:Reflex});
-  for (let n=0;n<18;n++) brain.pre();
-  assert.equal(r.rad[13],brain.radTo[0]);
-  assert.equal(Pulse.stats().brains,1);
+  const near = new Active(rag(12));
+  assert.equal(near.on,true);
+  assert.equal(Core.live.size,1);
   const far = rag(20), before = structuredClone(far.rad);
-  assert.equal(Reflex.canClaim(far.p[0]),false);
+  assert.equal(Core.canClaim(far.p[0]),false);
   assert.equal(new Active(far).on,false);
   assert.deepEqual(far.rad,before);
   assert.equal(far.ctl,null);
-  assert.equal(new Active(rag()).on,true);
-  assert.equal(r.brain,null);
-  assert.deepEqual(r.rad,original);
-  assert.equal(Reflex.live.size,1);
-  assert.equal(new Instinct(model,far,{budget:Reflex}).on,false);
+  const closer = new Active(rag());
+  assert.equal(closer.on,true);
+  assert.equal(near.on,false);
+  assert.equal(Core.live.size,1);
 });
 
 test("tier changes affect a live rig and metrics include the solver", () => {
@@ -91,15 +85,6 @@ test("tier changes affect a live rig and metrics include the solver", () => {
   Pulse.frame(1/60,null,[]);
   assert.ok(Pulse.stats().physics>0);
   assert.equal(Pulse.stats().steps,2);
-});
-
-test("failed fetch is evicted and retry succeeds", async t => {
-  let calls=0;
-  t.mock.method(globalThis,"fetch",async()=>({ok:++calls>1,status:503,json:async()=>doc}));
-  t.mock.method(console,"warn",()=>{});
-  assert.equal(await loadModel("light"),null);
-  assert.ok(await loadModel("light") instanceof Model);
-  assert.equal(calls,2);
 });
 
 test("a released ragdoll settles to sleep on flat ground", () => {
@@ -651,4 +636,94 @@ test("deep contact with a thin barrier keeps the impulse and skid audio finite",
       v.drive(1/120, { hit: () => false, down: () => false });
     }
   }
+});
+
+/* ---- LGE: Pulse animation (lge/pulse/animate.js) ---- */
+import { Animator } from "../lowtide/lge/pulse/animate.js?v=dev";
+import { Group } from "three";
+function miniRig() {
+  const g = new Group(), mk = (parent, x, y, z) => { const b = new Bone(); b.position.set(x, y, z); parent.add(b); return b; };
+  const hips = mk(g, 0, 1, 0), spine = mk(hips, 0, 0.12, 0), chest = mk(spine, 0, 0.2, 0), neck = mk(chest, 0, 0.22, 0), head = mk(neck, 0, 0.1, 0);
+  const arm = (s) => { const u = mk(chest, s * 0.18, 0.18, 0), l = mk(u, 0, -0.28, 0), w = mk(l, 0, -0.26, 0); return [u, l, w, mk(w, 0, -0.08, 0)]; };
+  const leg = (s) => { const u = mk(hips, s * 0.1, -0.05, 0), l = mk(u, 0, -0.45, 0), f = mk(l, 0, -0.43, 0); return [u, l, f, mk(f, 0, -0.05, 0.12)]; };
+  const B = { hips, spine, chest, neck, head, armL: arm(1), armR: arm(-1), legL: leg(1), legR: leg(-1) };
+  const all = []; g.traverse((o) => { if (o.isBone) all.push(o); });
+  return { g, B, rest: () => { for (const b of all) b.quaternion.identity(); g.updateMatrixWorld(true); } };
+}
+const calmS = (o = {}) => ({ speed: 0, exert: 0, fear: 0, inj: null, looking: false, busy: false, apply: true, ...o });
+const angle = (q) => 2 * Math.acos(Math.min(1, Math.abs(q.w)));
+
+test("Pulse idle animation is subtle, repeatable and never piles up", () => {
+  const a = miniRig(), b = miniRig(), A = new Animator(a.g, a.B, 7), Bn = new Animator(b.g, b.B, 7);
+  let peak = 0;
+  for (let n = 0; n < 1800; n++) {   // 30 s: breathing, weight shifts, glances, a fidget or two
+    a.rest(); b.rest(); A.update(1 / 60, calmS()); Bn.update(1 / 60, calmS());
+    a.g.traverse((o) => { if (o.isBone) peak = Math.max(peak, angle(o.quaternion)); });
+  }
+  const qa = [], qb = []; a.g.traverse((o) => o.isBone && qa.push(o.quaternion.toArray())); b.g.traverse((o) => o.isBone && qb.push(o.quaternion.toArray()));
+  assert.deepEqual(qa, qb);
+  assert.ok(peak > 0.005 && peak < 1.2, "peak " + peak);
+  // a frame the mixer skipped: the pose it left is not touched
+  const before = qa.flat(); A.update(1 / 60, calmS({ apply: false }));
+  const after = []; a.g.traverse((o) => o.isBone && after.push(...o.quaternion.toArray()));
+  assert.deepEqual(after, before);
+});
+
+test("Pulse weight shifts keep the feet planted", () => {
+  const a = miniRig(), A = new Animator(a.g, a.B, 3), P = new Vector3();
+  a.rest(); const L0 = a.B.legL[2].getWorldPosition(new Vector3()), R0 = a.B.legR[2].getWorldPosition(new Vector3());
+  let worst = 0;
+  for (let n = 0; n < 1200; n++) {
+    a.rest(); A.update(1 / 60, calmS({ busy: true })); a.g.updateMatrixWorld(true);
+    worst = Math.max(worst, a.B.legL[2].getWorldPosition(P).distanceTo(L0), a.B.legR[2].getWorldPosition(P).distanceTo(R0));
+  }
+  assert.ok(worst < 0.025, "feet moved " + worst);
+});
+
+test("Pulse hit reactions go the way of the push and settle", () => {
+  const hit = miniRig(), base = miniRig(), H = new Animator(hit.g, hit.B, 11), Bs = new Animator(base.g, base.B, 11);
+  H.hit(1, 0, "chest", 1); Bs.hit(1, 0, "chest", 0);   // same randomness used, no push on the second
+  let dx = 0;
+  for (let n = 0; n < 12; n++) { hit.rest(); base.rest(); H.update(1 / 60, calmS()); Bs.update(1 / 60, calmS()); }
+  hit.g.updateMatrixWorld(true); base.g.updateMatrixWorld(true);
+  dx = hit.B.head.getWorldPosition(new Vector3()).x - base.B.head.getWorldPosition(new Vector3()).x;
+  assert.ok(dx > 0.02, "head moved " + dx);   // pushed toward +x, the top of the body goes that way
+  for (let n = 0; n < 240; n++) H.update(1 / 60, calmS());
+  assert.equal(H.busy, false);
+  // a leg hit buckles that knee, not the other
+  const k = miniRig(), K = new Animator(k.g, k.B, 5);
+  K.hit(0, -1, "legL", 1);
+  for (let n = 0; n < 8; n++) { k.rest(); K.update(1 / 60, calmS({ busy: true })); }
+  assert.ok(angle(k.B.legL[1].quaternion) > angle(k.B.legR[1].quaternion) + 0.1);
+  // turned round, the push is still read in the world
+  const t = miniRig(), T = new Animator(t.g, t.B, 11), tb = miniRig(), TB = new Animator(tb.g, tb.B, 11);
+  t.g.rotation.y = tb.g.rotation.y = Math.PI / 2; T.hit(1, 0, "chest", 1); TB.hit(1, 0, "chest", 0);
+  for (let n = 0; n < 12; n++) { t.rest(); tb.rest(); T.update(1 / 60, calmS()); TB.update(1 / 60, calmS()); }
+  t.g.updateMatrixWorld(true); tb.g.updateMatrixWorld(true);
+  assert.ok(t.B.head.getWorldPosition(new Vector3()).x - tb.B.head.getWorldPosition(new Vector3()).x > 0.02);
+});
+
+test("Pulse animation: setting, distance and the per-frame cap", () => {
+  Pulse.setTier(2);
+  const peds = []; for (let i = 0; i < 9; i++) { const r = miniRig(); peds.push({ h: { group: r.g }, B: r.B, mixed: true }); }
+  Pulse.frame(0, { x: 0, z: 0 }, []);
+  let n = 0; for (const pd of peds) if (Pulse.animate(pd, pd.h.group, 1 / 60, 5, { speed: 0 })) n++;
+  assert.equal(n, 6);
+  assert.equal(Pulse.stats().anim, 6);
+  assert.equal(Pulse.animate(peds[0], peds[0].h.group, 1 / 60, 30, {}), false);   // too far for very low
+  globalThis.window = { LT_SET: { get: () => "off" } };
+  try { Pulse.frame(0, null, []); assert.equal(Pulse.animate(peds[0], peds[0].h.group, 1 / 60, 2, {}), false); }
+  finally { delete globalThis.window; Pulse.frame(0, null, []); }
+  Pulse.react(peds[1], { dir: new Vector3(0, 0, 1), force: 4, damage: 20 }, "armR");
+  assert.ok(peds[1].anim.busy);
+  Pulse.reset(peds[1]); assert.equal(peds[1].anim.busy, false);
+});
+
+test("Pulse animation on bones the clips don't animate stays put", () => {
+  const a = miniRig(), A = new Animator(a.g, a.B, 9);
+  a.rest(); A.hit(0, 1, "chest", 1);
+  let peak = 0;
+  for (let n = 0; n < 600; n++) { A.update(1 / 60, calmS()); peak = Math.max(peak, angle(a.B.chest.quaternion)); }   // no rest(): nothing rewrites the bones
+  assert.ok(peak < 0.6, "piled up to " + peak);
+  assert.ok(angle(a.B.chest.quaternion) < 0.2);
 });

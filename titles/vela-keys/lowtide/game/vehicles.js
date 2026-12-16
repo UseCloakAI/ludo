@@ -24,7 +24,7 @@ import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpee
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
-import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: a car hitting someone already in a ragdoll
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
 
 const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
@@ -943,7 +943,7 @@ export class Vehicles {
       const at = rag ? new THREE.Vector3(g.x, Math.min(g.y, (c.y || 0) + 0.7), g.z) : new THREE.Vector3(g.x, g.y + 0.45, g.z);
       this.peds.damage(pd, { point: at, dir, damage: v * 9, from: { x: c.x, z: c.z }, force: Math.min(11, v * 0.75), byPlayer, car: c, speed: v, zone: rag ? "chest" : undefined });
       if (pd.rag) {
-        // into LGE: Pulse Reflex: the body takes the car's push, and whatever it was doing (balance, rise) turns into a fall
+        // into LGE: Pulse: the body takes the car's push, and whatever it was doing (balance, rise) turns into a fall
         if (rag && !pd.dead) { pd.rag.impulse(at, dir, Math.min(11, v * 0.75), "pelvis"); if (Pulse.ctl(pd)) Pulse.drive(pd, { hard: v }); }
         pd.rag.carry(c);
       }

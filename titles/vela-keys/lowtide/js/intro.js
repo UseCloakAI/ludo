@@ -933,7 +933,7 @@
     { cat: "display", k: "shake", label: "Camera shake", bool: true, note: "Subtle camera impact on gunfire, collisions, and blasts." },
     { cat: "display", k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting." },
     { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["verylow", "Performance"], ["low", "Balanced"], ["high", "High"], ["ultra", "Ultra"]], note: "Auto follows your frame rate. Balanced suits most Chromebooks. Performance trims distant detail and effects." },
-    { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse Reflex"], ["light", "LGE: Pulse Instinct Light"], ["off", "Classic"]], note: "LGE: Pulse Instinct Light (beta): neural balance keeps people upright when hit, then Pulse Reflex takes the fall. Classic: plain ragdolls." },
+    { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "LGE: Pulse"], ["off", "Classic"]], note: "LGE: Pulse: active ragdolls plus procedural idle and reaction animation. Classic: plain ragdolls, no Pulse animation." },
     { cat: "display", k: "ps1", label: "Retro filter", bool: true, note: "Switch to sharp pixel edges and film grain. Leave off for smoother textures." },
     { cat: "display", k: "fpsLimit", label: "FPS limit", fmt: function (v) { return v ? v + " FPS" : "Auto"; }, note: "Auto follows graphics settings. Type 20–360 or adjust by 1 FPS. Press 0 or click the value for Auto." },
     { cat: "display", k: "fps", label: "Show FPS", bool: true, note: "Display live frame rate counter in the corner." },
