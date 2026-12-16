@@ -649,7 +649,8 @@ function renderTribe() {
   h += `<li><span>Camp air</span><span>${t.temp}°</span></li><li><span>Places known</span><span>${t.sites} of ${t.sitesAll}</span></li></ul>`;
   h += `<h4>They know how to</h4><div class="tags">${t.known.map((k) => `<span>${esc(k)}</span>`).join('')}${t.unknown ? `<span class="off">${t.unknown} more to find</span>` : ''}</div>`;
   if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
-  const [roadName, road] = t.road || ['The way to the Bronze Age', gate];
+  const [roadName, road0] = t.road || ['The way to the Bronze Age', gate];
+  const road = t.ageWait ? [...road0, [`${t.ageWait.need} years in this age (${Math.min(t.ageWait.have, t.ageWait.need)} so far)`, t.ageWait.have >= t.ageWait.need]] : road0;
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
   const cn = life.council();
   if (cn && cn.focus) h += `<p class="small">This season the elders want effort put into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.</p>`;

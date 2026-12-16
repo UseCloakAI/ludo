@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.15.0-beta",
+      "date": "2026-12-16",
+      "title": "Long runs",
+      "notes": [
+        "Towns no longer die out after a few decades: people whose partner has died or grown old pair again, and in big towns people who barely know each other still meet.",
+        "A founding pair now has children sooner, and brothers and sisters may pair when nobody else exists, so Stone Age starts grow instead of fading.",
+        "Inland towns always have a clay bank and green rock within a walk, so bricks and factories can happen away from the sea.",
+        "Raids are sized to the camp they hit, and a camp of a handful is left alone.",
+        "Ages last as long as the plan says: each one takes a set number of years before its people can find the way into the next, shown in the People panel. A whispered idea still skips the wait.",
+        "Industrial and Modern towns have medicine: plagues are rarer and sickness hurts less."
+      ]
+    },
+    {
       "version": "0.14.0-beta",
       "date": "2026-12-16",
       "title": "How to play",

@@ -41,8 +41,9 @@ const SITE_RES = {
   rock: { flint: 160, granite: 260, ironOre: 90, sand: 120 },
   shore: { clay: 260, plant: 300, fiber: 60, sand: 300 },
   ore: { copperOre: 120, tinOre: 70, granite: 100 },
+  claybank: { clay: 240, sand: 100, fiber: 40, plant: 120 },
 };
-const SITE_NAMES = { forest: 'trees', grass: 'grassland', rock: 'rocky ground', shore: 'shore', ore: 'green rock' };
+const SITE_NAMES = { forest: 'trees', grass: 'grassland', rock: 'rocky ground', shore: 'shore', ore: 'green rock', claybank: 'clay bank' };
 // what each building is: how long it takes, who it sleeps, where it goes, what it's called
 const BUILD = {
   leanto: { kind: 'leanto', secs: 70, cap: 3, rad: 9, gap: 5, what: 'a lean-to' },
@@ -132,7 +133,14 @@ export function createLife({ planet, terrain, light, era }) {
       const d = offset(camp, 60 + Math.random() * 60, (Math.random() - 0.5) * 120);
       sites.push({ id: sites.length, k, dir: d, res: { ...SITE_RES[k] }, max: { ...SITE_RES[k] }, known: true, sparse: true });
     }
+    ensureDeposits(sites, camp);
     return sites;
+  }
+  // clay and green rock somewhere within a walk, even inland or on a moon, or the later ages can never be reached
+  function ensureDeposits(sites, camp) {
+    const add = (k, r) => { const a = Math.random() * 6.283, d = offset(camp, Math.cos(a) * r, Math.sin(a) * r); sites.push({ id: sites.length, k, dir: d, res: { ...SITE_RES[k] }, max: { ...SITE_RES[k] }, known: r < 170, sparse: true }); };
+    if (!sites.some((s) => s.k === 'shore' || s.k === 'claybank')) add('claybank', 120 + Math.random() * 160);
+    if (!sites.some((s) => s.k === 'ore')) add('ore', 260 + Math.random() * 240);
   }
   function makeWild(camp, sites) {
     const herds = [], animals = [];
@@ -187,7 +195,7 @@ export function createLife({ planet, terrain, light, era }) {
     const adultAge = traits.adultAt * traits.lifespan;
     planet.founders.forEach((n, i) => {
       const a = (i / planet.founders.length) * 6.283;
-      const c = newCreature({ name: n, born: startDay - (adultAge + 2 + Math.random() * 6) * 360, sliders: planet.sliders, dir: offset(camp, Math.cos(a) * 3, Math.sin(a) * 3) });
+      const c = newCreature({ name: n, born: startDay - (adultAge + 0.5 + Math.random() * 2.5) * 360, sliders: planet.sliders, dir: offset(camp, Math.cos(a) * 3, Math.sin(a) * 3) });
       c.skills.flake = 45 + Math.round(Math.random() * 15);   // founders know how to knock a flake off flint
       c.mem.push({ d: startDay, t: 'Woke under a strange sky', s: 90 });
       S.creatures.push(c);
@@ -208,8 +216,10 @@ export function createLife({ planet, terrain, light, era }) {
   // saves from before metals and fields: fill in what's new
   for (const k of Object.keys(RES_NAMES)) if (S.camp.stores[k] == null) S.camp.stores[k] = 0;
   for (const st of S.sites) for (const [k, n] of Object.entries(SITE_RES[st.k] || {})) if (st.max[k] == null) { st.max[k] = n; st.res[k] = n; }
+  ensureDeposits(S.sites, S.camp.dir);
   if (!S.weather) S.weather = { k: 'clear', d: 2 };
   if (!S.age) S.age = 'stone';
+  S.ageSince ??= planet.months * 30;
   if (!S.parties) S.parties = [];
 
   /* A later-era start: a settled people from the plan's era table. They know everything up to their own age,
@@ -237,7 +247,7 @@ export function createLife({ planet, terrain, light, era }) {
     for (const a of S.creatures) for (const b of S.creatures) if (a !== b && r() < 0.15) a.bonds[b.id] = 20 + Math.round(r() * 40);
     for (const rc of RECIPES) if (knownIds.includes(rc.id)) { const res = attempt(reg, rc, { known: S.known, age: AGES[Math.min(ei, 4)] }); if (res.ok) S.known[rc.id] = res.result.id; }
     S.camp.fire = { lit: true };
-    S.age = e.id;
+    S.age = e.id; S.ageSince = day;
     // the town of its age: the old works by the hearth, then homes, public buildings and fields further out
     const add = (kind) => { const { ang, rad } = siteFor(kind); S.camp.shelters.push({ kind, ang, rad, prog: 1, done: true, cap: (BUILD_BY_KIND[kind] || {}).cap || 0, tend: 0.8 }); };
     add('kiln'); add('granary'); if (knownIds.includes('forge')) add('forge');
@@ -293,6 +303,11 @@ export function createLife({ planet, terrain, light, era }) {
   // metal tools make every job with stone and wood go faster
   // later ages bring machines, so building and quarrying speed up as well
   const toolMult = () => (knows('electricity') ? 3 : knows('steam') ? 2.4 : knows('steel') ? 1.9 : (S.camp.items.iron || 0) > 0 ? 1.6 : (S.camp.items.bronze || 0) > 0 ? 1.3 : (S.camp.items.copper || 0) > 0 ? 1.12 : 1);
+  // the plan's pacing: each age lasts at least this many years before its people can find the way into the next
+  // (a little under the plan's low end, since Weston asked for slightly faster). A whisper from the player skips the wait.
+  const AGE_MIN = { stone: 10, copper: 3, bronze: 13, iron: 17, classical: 21, medieval: 24, industrial: 28 };
+  const GATE_FOR = { copper: 'stone', bronze: 'copper', iron: 'bronze', masonry: 'iron', steel: 'classical', steam: 'medieval', electricity: 'industrial' };
+  const tooSoon = (rc) => { const from = GATE_FOR[rc.id]; return !!from && (today() - (S.ageSince || 0)) / 360 < (AGE_MIN[from] || 0); };
   const ageNow = () => { for (let i = AGES.length - 1; i > 0; i--) if (knows(AGE_GATE[AGES[i]])) return AGES[i]; return knows('copper') ? 'copper' : 'stone'; };
   function ageIdx(a = S.age) { return Math.max(0, AGES.indexOf(a === 'copper' ? 'stone' : a)); }
   const AGE_NAMES = { stone: 'Stone Age', copper: 'Copper Age', bronze: 'Bronze Age', iron: 'Iron Age', classical: 'Classical Age', medieval: 'Medieval Age', industrial: 'Industrial Age', modern: 'Modern Age' };
@@ -431,7 +446,7 @@ export function createLife({ planet, terrain, light, era }) {
     for (const k of ['flint', 'fiber', 'branch', 'tinder', 'clay', 'wood']) add(k, 3);
     return want;
   }
-  const resForSite = { sand: ['shore', 'rock'], plant: ['grass', 'forest', 'shore'], wood: ['forest'], branch: ['forest'], fiber: ['grass', 'forest', 'shore'], tinder: ['grass'], flint: ['rock'], granite: ['rock', 'ore'], clay: ['shore'], copperOre: ['ore'], tinOre: ['ore'], ironOre: ['rock'] };
+  const resForSite = { sand: ['shore', 'rock', 'claybank'], plant: ['grass', 'forest', 'shore', 'claybank'], wood: ['forest'], branch: ['forest'], fiber: ['grass', 'forest', 'shore', 'claybank'], tinder: ['grass'], flint: ['rock'], granite: ['rock', 'ore'], clay: ['shore', 'claybank'], copperOre: ['ore'], tinOre: ['ore'], ironOre: ['rock'] };
 
   function choose(c, r, N) {
     const st = stageOf(c), here = metresBetween(c.dir, campDir());
@@ -491,7 +506,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (knows('coins') && (N.items.coins || 0) < 6) craftWant.push('coins');
     for (const id of craftWant) { const rc = RECIPES.find((x) => x.id === id); if (haveNeeds(rc)) opts.push([{ k: 'craft', rid: id, t: 10 }, 1.6 + skillOf(c, id) / 100]); }
     // trying something new
-    const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc));
+    const untried = RECIPES.filter((rc) => !knows(rc.id) && (rc.requires || []).every(knows) && haveNeeds(rc) && !tooSoon(rc));
     const cures = untried.filter((rc) => rc.cure), sickNow = cures.length ? living().filter((o) => o.sick).length : 0;
     if (untried.length) opts.push([{ k: 'experiment', rid: (sickNow && Math.random() < 0.7 ? pick(cures) : pick(untried)).id, t: 12 }, (0.6 + curious * 1.6 + (today() - S.lastDiscovery > 2 * 360 ? 1.5 : 0) + (sickNow ? 1 + sickNow * 0.3 : 0)) * (pathIs('theocratic') ? 0.85 : 1)]);
     // teaching and talk
@@ -884,7 +899,7 @@ export function createLife({ planet, terrain, light, era }) {
     // a new age, when the metal that names it is first made
     if (!S.lore && !S.placeName && settlement() !== 'Camp') { const nm = nameFromWords(S.words); if (nm) { S.placeName = nm; logEvent(today(), `People have started calling the camp ${nm}.`, 'camp'); } }
     const ageNew = ageNow();
-    if (ageNew !== S.age) { S.age = ageNew; deepen(); logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
+    if (ageNew !== S.age) { S.age = ageNew; S.ageSince = today(); deepen(); logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
     // weather and cold at camp
     const temp = tempAt(campDir()) + (S.traits.comfort || 0) * -1 - (S.weather.k === 'snow' || S.weather.k === 'storm' ? 4 : 0);
     S.temp = temp;
@@ -908,7 +923,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (c.sick) {
         const K = SICK[c.sick.k], frail = stg !== 'adult' ? 2 : 1;
         const ob = S.outbreaks.find((o) => o.id === c.sick.o);
-        c.health -= ld * K.drain * frail / c.tr.disease * (c.sick.treated ? 0.45 : 1);
+        c.health -= ld * K.drain * frail / c.tr.disease * (c.sick.treated ? 0.45 : 1) * (ageIdx() >= 6 ? 0.5 : ageIdx() >= 5 ? 0.7 : 1);   // hospitals and clean water
         if (ob && ob.dead / Math.max(1, ob.pop) >= LIFE.outbreakCap) c.health = Math.max(c.health, 8);   // the cap: no outbreak takes more than 30%
         c.sick.d -= ld;
         if (c.sick.d <= 0) { c.imm[c.sick.k] = 1; remember(c, `Got over the ${K.name}`, 40); c.sick = null; }
@@ -1125,7 +1140,7 @@ export function createLife({ planet, terrain, light, era }) {
       const gen = S.traits.adultAt * S.traits.lifespan * 360;
       S.lastEpidemic ??= today() - gen + 6 * 360;
       const crowd = Math.max(0.5, pop / Math.max(1, shelterCap()));
-      if (today() - S.lastEpidemic > gen && Math.random() < 0.4 * ld * crowd * (knows('quarantine') ? 0.5 : 1)) {
+      if (today() - S.lastEpidemic > gen && Math.random() < 0.4 * ld * crowd * (knows('quarantine') ? 0.5 : 1) * [1, 1, 1, 1, 1, 0.5, 0.25][ageIdx()]) {
         const first = pick(live.filter((c) => !c.sick && !c.imm.plague));
         if (first) { S.lastEpidemic = today(); catchSick(first, 'plague'); logEvent(today(), `${first.name} has come down with a plague. It spreads where people live close.`, 'sick', first.id); }
       }
@@ -1216,15 +1231,32 @@ export function createLife({ planet, terrain, light, era }) {
   function formMates() {
     const need = mode.parents - 1;
     if (!need) return;
+    // a partner who has died or grown old no longer keeps someone from pairing again
+    for (const c of living()) if (stageOf(c) === 'adult' && c.mates.length) {
+      const gone = c.mates.filter((id) => { const o = byId(id); return !o || !o.alive || stageOf(o) !== 'adult'; });
+      if (gone.length) { c.mates = c.mates.filter((id) => !gone.includes(id)); for (const id of gone) { const o = byId(id); if (o) o.mates = o.mates.filter((m) => m !== c.id); } }
+    }
     const free = living().filter((c) => stageOf(c) === 'adult' && c.mates.length < need);
+    const kin = (c, o) => c.parents.includes(o.id) || o.parents.includes(c.id) || (o.parents.length && o.parents.some((p) => c.parents.includes(p)));
     for (const c of free) {
-      const cand = free.filter((o) => o !== c && !c.mates.includes(o.id) && (c.bonds[o.id] || 0) >= 30 && !c.parents.includes(o.id) && !o.parents.includes(c.id) && !(o.parents.length && o.parents.some((p) => c.parents.includes(p)))).sort((a, b) => (c.bonds[b.id] || 0) - (c.bonds[a.id] || 0))[0];
-      if (cand && cand.mates.length < need) { c.mates.push(cand.id); cand.mates.push(c.id); logEvent(today(), `${c.name} and ${cand.name} have paired up.`, 'bond', c.id); }
+      if (c.mates.length >= need) continue;
+      let open = free.filter((o) => o !== c && o.mates.length < need && !c.mates.includes(o.id) && !kin(c, o));
+      // a founding family with no one else in reach: brothers and sisters still pair, never a parent and child
+      if (!open.length && living().length < 12) open = free.filter((o) => o !== c && o.mates.length < need && !c.mates.includes(o.id) && !c.parents.includes(o.id) && !o.parents.includes(c.id));
+      if (!open.length) continue;
+      open.sort((a, b) => (c.bonds[b.id] || 0) - (c.bonds[a.id] || 0));
+      // close friends pair first; in a big town people who barely know each other still meet, more slowly
+      let cand = (c.bonds[open[0].id] || 0) >= 30 ? open[0] : null;
+      if (!cand && Math.random() < 0.3) cand = (c.bonds[open[0].id] || 0) >= 10 ? open[0] : Math.random() < 0.35 ? open[Math.floor(Math.random() * Math.min(open.length, 8))] : null;
+      if (!cand) continue;
+      c.mates.push(cand.id); cand.mates.push(c.id);
+      c.bonds[cand.id] = Math.max(c.bonds[cand.id] || 0, 50); cand.bonds[c.id] = Math.max(cand.bonds[c.id] || 0, 50);
+      logEvent(today(), `${c.name} and ${cand.name} have paired up.`, 'bond', c.id);
     }
   }
   function births(days) {
     const pop = living().length;
-    const surplus = foodTotal() >= pop * 6;
+    const surplus = foodTotal() >= pop * 4;
     const shelter = shelterCap() > 0 || S.camp.shelters.length > 0;
     if (pop >= 140) return;   // keep the crowd within what a Mac can draw and think about
     const yearsPer = LIFE.birthEvery[mode.id] || 2;
@@ -1235,7 +1267,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (group.length < mode.parents) continue;
       group.forEach((g) => done.add(g.id));
       if (today() < c.nextBirth) continue;
-      const p = (days / (yearsPer * 360)) * S.traits.birth * (surplus ? 1 : 0.15) * (shelter ? 1 : 0.4) * 1.2;
+      const p = (days / (yearsPer * 360)) * S.traits.birth * (surplus ? 1 : 0.15) * (shelter ? 1 : 0.4) * 1.2 * (pop < 8 ? 1.6 : 1);   // a tiny band has children sooner, or it ends
       if (Math.random() < p) bear(group);
     }
   }
@@ -1379,8 +1411,11 @@ export function createLife({ planet, terrain, light, era }) {
   }
   function startParty(t) {
     const cold = seasonYield() < 0.5 || ['desert', 'ice'].includes(typeId);
-    const intent = t.trust > 25 ? 'trade' : t.trust < -25 ? (Math.random() < 0.75 ? 'raid' : 'trade') : Math.random() < (cold ? 0.45 : 0.2) ? 'raid' : 'trade';
-    const n = intent === 'raid' ? 4 + Math.floor(Math.random() * 4) : 3 + Math.floor(Math.random() * 3);
+    const pop = living().length, fighters = living().filter((c) => stageOf(c) === 'adult').length;
+    // a handful of people with little in store is not worth a raid; raiding parties are sized to the camp they hit
+    let intent = t.trust > 25 ? 'trade' : t.trust < -25 ? (Math.random() < 0.75 ? 'raid' : 'trade') : Math.random() < (cold ? 0.45 : 0.2) ? 'raid' : 'trade';
+    if (intent === 'raid' && pop < 8) intent = 'trade';
+    const n = intent === 'raid' ? clamp(Math.round(fighters * 0.4) + 1 + Math.floor(Math.random() * 3), 2, 7) : 3 + Math.floor(Math.random() * 3);
     const p = { id: 'p' + S.nextAnimal, tribe: t.id, intent, phase: 'come', t0: 0, took: 0, lost: 0, size: n, meet: toward(campDir(), t.home, LIFE.campRadius * 2.2) };
     for (let i = 0; i < n; i++) S.animals.push({ id: 'a' + S.nextAnimal++, k: 'stranger', tribe: t.id, party: p.id, herd: -1, lead: i === 0, dir: offset(t.home, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10), hp: intent === 'raid' ? 140 : 100 });
     S.parties.push(p); t.met++;
@@ -1596,6 +1631,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (S.age === 'modern') return ['A modern city', [['Pour concrete', knows('concrete')], ['Build apartment blocks', has('apartment')], ['Open an office tower', has('office')], ['Raise a skyscraper', has('skyscraper')]]];
         return null;
       })(),
+      ageWait: AGE_MIN[S.age] ? { have: Math.floor((today() - (S.ageSince || 0)) / 360), need: AGE_MIN[S.age] } : null,
     };
   }
 
