@@ -4,6 +4,7 @@
 import { VERSION, TIME, PLANET_TYPES, ERAS, PATHS, PATH_LEAN_MAX, BODY_PLANS, SIZES, MEMORY, REPRODUCTION, SKIN, EYES, PATTERNS,
   SLIDERS, SLIDER_POINTS, SEASONS, SYLLABLES, PLAYER, PLANET, xpToNext, slotsFor } from './data.js';
 import { createTerrain, typeOf } from './planet.js';
+import { LAYOUTS } from './layouts.js';
 import { createView } from './view.js';
 import { listGames, getGame, newGame, saveGame, deleteGame, exportGame, importGame } from './save.js';
 import { navigate, focusables, readPad } from './input.js';
@@ -190,7 +191,7 @@ function freshMaker() {
   const r = rng(Date.now() ^ (Math.random() * 1e9));
   const sp = { name: name(r, 2), body: 'biped', size: 'medium', skin: SKIN[Math.floor(r() * SKIN.length)], eyes: EYES[Math.floor(r() * EYES.length)], pattern: 'Plain', voice: 50, memory: 'average' };
   const sliders = Object.fromEntries(SLIDERS.map((s) => [s.id, 50]));
-  return { name: name(r, 3), type: 'temperate', seed: String(Math.floor(r() * 899999) + 100000), species: sp, repro: 'pairs',
+  return { name: name(r, 3), type: 'temperate', map: 0, seed: String(Math.floor(r() * 899999) + 100000), species: sp, repro: 'pairs',
     founders: [name(r, 2), name(r, 2), name(r, 2)], sliders, era: 'stone', lean: { path: '', weight: 5 } };
 }
 function openMaker() {
@@ -209,12 +210,12 @@ $('#makerNext').addEventListener('click', () => {
 const focusFirst = () => requestAnimationFrame(() => { const f = focusables($('#makerBody'))[0]; f && f.focus({ preventScroll: true }); });
 
 function schedulePreview() {
-  const key = mk.type + ':' + mk.seed;
+  const key = mk.type + ':' + mk.map + ':' + mk.seed;
   if (key === previewKey) return;
   previewKey = key;
   clearTimeout(previewT);
   previewT = setTimeout(async () => {
-    const t = createTerrain({ type: mk.type, seed: hashSeed(mk.seed) });
+    const t = createTerrain({ type: mk.type, seed: hashSeed(mk.seed), map: mk.map });
     await view.setPlanet(t, { perFace: 1 });
     view.mode = screen === 'maker' ? 'preview' : view.mode;
   }, 180);
@@ -252,7 +253,9 @@ function renderStep() {
       <label class="field"><span>Planet name</span><input id="mkName" maxlength="28" value="${esc(mk.name)}" spellcheck="false"></label>
       <div class="field"><span>Seed</span><div class="seedrow"><input id="mkSeed" maxlength="12" value="${esc(mk.seed)}" spellcheck="false"><button class="btn" id="mkReroll">New seed</button></div></div>
       <p class="group">Planet type</p>
-      ${cards(PLANET_TYPES.map((t) => ({ id: t.id, name: t.name, note: t.blurb, locked: t.level > game.level })), mk.type, 'type', { cls: 'two', meta: (t) => { const L = PLANET_TYPES.find((x) => x.id === t.id).level; return L > game.level ? `Unlocks at level ${L}` : ''; } })}`;
+      ${cards(PLANET_TYPES.map((t) => ({ id: t.id, name: t.name, note: t.blurb, locked: t.level > game.level })), mk.type, 'type', { cls: 'two', meta: (t) => { const L = PLANET_TYPES.find((x) => x.id === t.id).level; return L > game.level ? `Unlocks at level ${L}` : ''; } })}
+      <p class="group">Map</p>
+      ${cards((LAYOUTS[mk.type] || LAYOUTS.temperate).map((m, i) => ({ id: String(i), name: m.name, note: m.note })), String(mk.map || 0), 'map', { cls: 'three' })}`;
   } else if (step === 1) {
     body.innerHTML = `<h2>Your species</h2><p class="sub">Looks are cosmetic. Body plan and size change how they live.</p>
       <label class="field"><span>Species name</span><input id="mkSpecies" maxlength="20" value="${esc(sp.name)}" spellcheck="false"></label>
@@ -306,7 +309,8 @@ $('#makerBody').addEventListener('click', (e) => {
   const b = e.target.closest('button'); if (!b || b.disabled) return;
   const d = b.dataset, sp = mk.species;
   if (b.id === 'mkReroll') { mk.seed = String(Math.floor(Math.random() * 899999) + 100000); $('#mkSeed').value = mk.seed; schedulePreview(); return; }
-  if (d.type) { mk.type = d.type; schedulePreview(); }
+  if (d.type) { if (mk.type !== d.type) mk.map = 0; mk.type = d.type; schedulePreview(); }
+  else if (d.map !== undefined) { mk.map = +d.map; schedulePreview(); }
   else if (d.body) sp.body = d.body; else if (d.size) sp.size = d.size; else if (d.skin) sp.skin = d.skin; else if (d.eyes) sp.eyes = d.eyes;
   else if (d.pattern) sp.pattern = d.pattern; else if (d.memory) sp.memory = d.memory; else if (d.repro) mk.repro = d.repro;
   else if (d.era) mk.era = d.era; else if (d.lean !== undefined) mk.lean.path = d.lean;
@@ -341,7 +345,7 @@ function createPlanet() {
     species: { ...mk.species, name: mk.species.name.trim() }, repro: mk.repro,
     founders: mk.founders.slice(0, rp.parents).map((f) => f.trim()), sliders: { ...mk.sliders },
     era: mk.era, lean: mk.lean.path ? { path: mk.lean.path, weight: mk.lean.weight } : null,
-    months: 0, sunPhase: 0.12, landing: createTerrain({ type: mk.type, seed }).landing(), speed: 1,
+    months: 0, sunPhase: 0.12, map: mk.map, landing: createTerrain({ type: mk.type, seed, map: mk.map }).landing(), speed: 1,
   };
   game.influence -= eraCost(era);
   game.planets.push(p); game.focus = p.id;
@@ -362,7 +366,7 @@ async function enterPlanet(id, fresh = false) {
   $('#loadStep').textContent = steps[0];
   view.mode = 'sky';
   show('loading');
-  const terrain = createTerrain({ type: planet.type, seed: hashSeed(planet.seed) });
+  const terrain = createTerrain({ type: planet.type, seed: hashSeed(planet.seed), map: planet.map || 0 });
   const t0 = performance.now();
   await view.setPlanet(terrain, { perFace: lite ? PLANET.chunksPerFace.lite : PLANET.chunksPerFace.full, beacon: planet.landing,
     onProgress: (f) => { $('#loadBar').style.width = `${Math.round(f * 92)}%`; $('#loadStep').textContent = steps[Math.min(steps.length - 1, Math.floor(f * steps.length))]; } });
@@ -370,6 +374,7 @@ async function enterPlanet(id, fresh = false) {
   await new Promise((r) => setTimeout(r, Math.max(0, 700 - (performance.now() - t0))));
   $('#loadBar').style.width = '100%';
   view.setSun(planet.sunPhase || 0);
+  view.setSeason(planet.months || 0, planet.type);
   startLife(terrain);
   view.focus(life.campDir(), fresh ? PLANET.radius * 2.2 : PLANET.radius * 1.4);
   if (planet.cam) Object.assign(view.cam, planet.cam);
@@ -888,6 +893,7 @@ function tick(dt) {
   if (speed) {
     planet.months += (dt * speed) / TIME.monthSeconds;
     view.setSun((view.sunPhase + (dt * speed) / TIME.daySeconds) % 1);
+    view.setSeason(planet.months || 0, planet.type);
   }
   if (life) { life.tick(dt, speed); monthly(); }
 }

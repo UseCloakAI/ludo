@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.18.0-beta",
+      "date": "2026-12-16",
+      "title": "More worlds",
+      "notes": [
+        "Every planet type now has three hand-made maps to pick from when you make a planet: for example Two continents, One great land or Island seas on a Temperate world. Planets made before keep the map they had.",
+        "Seasons show on the ground. In winter, snow spreads toward the equator and down the mountains in whichever half of the planet is having winter. In autumn the forests in the middle latitudes turn gold and brown."
+      ]
+    },
+    {
       "version": "0.17.0-beta",
       "date": "2026-12-16",
       "title": "Big towns",

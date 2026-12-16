@@ -55,13 +55,41 @@ export function createView(canvas, { lite }) {
   // Coarse planet terrain. Near the camera a finer patch takes over (see detail below); the coarse mesh cuts a
   // round hole there so the two don't fight.
   const clip = { dir: { value: new THREE.Vector3(0, 1, 0) }, cos: { value: 2 } };
+  // seasons on the ground: winter snow creeps toward the equator and down the slopes in whichever half of the
+  // planet is in winter; leaves turn in autumn. x/y: winter in the north/south (0..1), z/w: autumn north/south.
+  const seasonU = { sea: { value: new THREE.Vector4() }, kind: { value: new THREE.Vector2() }, R: { value: R } };
+  const SEASON_GLSL = `
+    float sl = vLocal.y / length(vLocal), alt = length(vLocal) - uR;
+    float win = sl > 0. ? uSea.x : uSea.y, aut = sl > 0. ? uSea.z : uSea.w;
+    if (alt > 1.5 && uKind.x > 0.) {
+      float cold = abs(sl) - (0.82 - 0.38 * win) + (alt - (190. - 120. * win)) / 260.;
+      float snow = smoothstep(0., 0.08, cold) * uKind.x * step(0.02, win + step(0.7, abs(sl)));
+      diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), snow * 0.85);
+    }
+    float leaf = step(diffuseColor.b * 1.15, diffuseColor.g) * step(diffuseColor.r, diffuseColor.g) * smoothstep(0.15, 0.35, abs(sl)) * (1. - smoothstep(0.6, 0.75, abs(sl)));
+    diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.55, 0.95, 0.55), leaf * aut * uKind.y * 0.6);`;
+  const withSeasons = (sh) => {
+    sh.uniforms.uSea = seasonU.sea; sh.uniforms.uKind = seasonU.kind; sh.uniforms.uR = seasonU.R;
+    if (!sh.vertexShader.includes('vLocal = position')) sh.vertexShader = 'varying vec3 vLocal;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
+    sh.fragmentShader = sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SEASON_GLSL);
+    sh.fragmentShader = (sh.fragmentShader.includes('varying vec3 vLocal;') ? '' : 'varying vec3 vLocal;\n') + 'uniform vec4 uSea; uniform vec2 uKind; uniform float uR;\n' + sh.fragmentShader;
+  };
   const terrainMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   terrainMat.onBeforeCompile = (sh) => {
     sh.uniforms.uClipDir = clip.dir; sh.uniforms.uClipCos = clip.cos;
     sh.vertexShader = 'varying vec3 vLocal;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvLocal = position;');
     sh.fragmentShader = 'uniform vec3 uClipDir; uniform float uClipCos; varying vec3 vLocal;\n' + sh.fragmentShader.replace('void main() {', 'void main() {\nif (dot(normalize(vLocal), uClipDir) > uClipCos) discard;');
+    withSeasons(sh);
   };
   const patchMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  patchMat.onBeforeCompile = withSeasons;
+  const SEASON_KIND = { temperate: [1, 1], ocean: [0.7, 0.5], ice: [0, 0], desert: [0, 0], volcanic: [0, 0], moon: [0, 0] };
+  // months since landing, on the sim's calendar: in the north, summer peaks at month 4.5, autumn ~7.5, winter ~10.5
+  function setSeason(months, typeId) {
+    const k = SEASON_KIND[typeId] || [0, 0], a = ((months % 12) / 12) * Math.PI * 2, W = (10.5 / 12) * Math.PI * 2, A = (7.5 / 12) * Math.PI * 2;
+    const wn = Math.max(0, Math.cos(a - W)), ws = Math.max(0, Math.cos(a - W + Math.PI)), an = Math.max(0, Math.cos(a - A)), as = Math.max(0, Math.cos(a - A + Math.PI));
+    seasonU.sea.value.set(wn * wn, ws * ws, an * an, as * as); seasonU.kind.value.set(k[0], k[1]);
+  }
 
   function disposePlanet() {
     if (!planet) return;
@@ -363,6 +391,6 @@ export function createView(canvas, { lite }) {
   return {
     setPlanet, disposePlanet, setActors, frame, focus, move, zoom, turn, flyTo, get flying() { return !!fly; }, setSun, stats, daylight, lightAt, eye, camera,
     get mode() { return cam.mode; }, set mode(m) { cam.mode = m; if (m === 'play' && planet) planet.group.rotation.y = 0; },
-    get cam() { return cam; }, get planet() { return planet; }, get sunPhase() { return sunPhase; },
+    get cam() { return cam; }, setSeason, get planet() { return planet; }, get sunPhase() { return sunPhase; },
   };
 }
