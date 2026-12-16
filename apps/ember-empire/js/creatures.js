@@ -430,6 +430,8 @@ export function createWorldLayer(view, terrain, life, species) {
       parts.r = 1.2; parts.h = 1.6;
     }
     g.userData = { kind: 'shelter', parts };
+    // a forge's glow is lent from a small shared pool (see glowPool) so a big town doesn't pay for a light per building
+    if (parts.glow) { const l = parts.glow; parts.glowAt = l.position.clone(); parts.glowCol = l.color.clone(); parts.glowDist = l.distance; g.remove(l); parts.glow = null; parts.glowing = true; }
     const d = offset(life.campDir(), Math.cos(s.ang) * s.rad, Math.sin(s.ang) * s.rad);
     place(g, d, 0, towardCamp(d));
     g.userData.dir = d;
@@ -682,6 +684,47 @@ export function createWorldLayer(view, terrain, life, species) {
     if (frameEma > 20.5 && fullMax > 12 && govT > 400) { fullMax -= 2; govT = 0; }
     else if (frameEma < 17.6 && fullMax < FULL_MAX && govT > 1200) { fullMax += 1; govT = 0; }
   }
+  // ---- town level of detail and the shared glow lights ----
+  const TOWN_FAR = 1100, GLOWS = 3, _tw = V(), _tl = V(), glowWant = [];
+  const glowLights = Array.from({ length: GLOWS }, () => { const l = new THREE.PointLight('#ff9a48', 0, 10, 2); l.visible = false; campG.add(l); return l; });
+  function glowPool(night) {
+    glowWant.sort((a, b) => a.d - b.d);
+    const on = glowWant.length > 0;   // all three or none, so the shaders only ever see two light counts
+    for (let k = 0; k < GLOWS; k++) {
+      const l = glowLights[k], w = glowWant[k];
+      l.visible = on; if (!w) { l.intensity = 0; continue; }
+      campG.worldToLocal(l.position.copy(w.p.glowW)); l.color.copy(w.p.glowCol); l.distance = w.p.glowDist;
+      l.intensity = (night ? 6 : 2) * (0.8 + Math.sin(time * 9 + w.i) * 0.2);
+    }
+  }
+  let townBlock = null, townSig = '';
+  const blockMat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
+  function avgColour(g) {
+    const c = new THREE.Color(0.55, 0.52, 0.48), m = g.children.find((x) => x.isMesh && x.geometry.attributes.color); if (!m) return c;
+    const a = m.geometry.attributes.color.array; let r = 0, gg = 0, b = 0, n = 0;
+    for (let i = 0; i < a.length; i += 3 * 7) { r += a[i]; gg += a[i + 1]; b += a[i + 2]; n++; }
+    return n ? c.setRGB(r / n, gg / n, b / n) : c;
+  }
+  function farTown(shelters) {
+    const sig = shelters.length + ':' + shelters.filter((s) => s.prog >= 1).length;
+    if (sig !== townSig) {
+      townSig = sig;
+      const list = [], box = cached('box', () => new THREE.BoxGeometry(1, 1, 1)), bb = new THREE.Box3(), sz = V(), ctr = V();
+      for (const [i, s] of shelters.entries()) {
+        const g = shelterObjs[i]; if (!g || s.prog < 0.3) continue;
+        const ud = g.userData;
+        if (!ud.bb) { ud.bb = new THREE.Box3(); for (const ch of g.children) if (ch.isMesh && ch.geometry.attributes.position) { ch.updateMatrix(); if (!ch.geometry.boundingBox) ch.geometry.computeBoundingBox(); ud.bb.union(bb.copy(ch.geometry.boundingBox).applyMatrix4(ch.matrix)); } ud.col = avgColour(g); }
+        if (ud.bb.isEmpty()) continue;
+        ud.bb.getSize(sz); ud.bb.getCenter(ctr);
+        const m = new THREE.Matrix4().makeTranslation(ctr.x, ctr.y, ctr.z).scale(sz.set(Math.max(sz.x, 0.5), Math.max(sz.y * (s.prog >= 1 ? 1 : 0.5), 0.5), Math.max(sz.z, 0.5)));
+        g.updateMatrix(); m.premultiply(g.matrix);
+        list.push({ geo: box, color: '#' + ud.col.getHexString(), m });
+      }
+      if (townBlock) { campG.remove(townBlock); townBlock.geometry.dispose(); townBlock = null; }
+      if (list.length) { townBlock = new THREE.Mesh(merge(list), blockMat); campG.add(townBlock); }
+    }
+    if (townBlock) townBlock.visible = true;
+  }
   function update(alpha, dt, eye, camAlt) {
     time += dt; govern();
     weatherFx(dt, eye, camAlt);
@@ -780,28 +823,36 @@ export function createWorldLayer(view, terrain, life, species) {
     underRoof = false;
     lightWindows(night, S.age === 'modern' || S.age === 'industrial');
     while (shelterObjs.length < S.camp.shelters.length) shelterObjs.push(buildShelter(S.camp.shelters[shelterObjs.length]));
+    // from far off the whole town is one merged block (one draw); up close each building is its own kit
+    const townEye = view.camera.position.distanceTo(fire.getWorldPosition(_tw));
+    const far = townEye > TOWN_FAR && shelterObjs.length > 6;
+    if (far) farTown(S.camp.shelters); else if (townBlock) townBlock.visible = false;
+    const metal = !!(S.camp.items.iron || S.camp.items.bronze), se = life.season();
+    glowWant.length = 0;
     for (const [i, s] of S.camp.shelters.entries()) {
       const g = shelterObjs[i]; if (!g) continue;
-      const pr = s.prog;
-      g.scale.set(1, 0.2 + 0.8 * Math.min(1, pr * 1.2), 1);
-      const parts = g.userData.parts;
+      g.visible = !far;
+      if (far) continue;
+      const pr = s.prog, parts = g.userData.parts;
+      const sy = 0.2 + 0.8 * Math.min(1, pr * 1.2); if (g.scale.y !== sy) g.scale.set(1, sy, 1);
       if (parts.roof) {
         // the roof stays on when you step inside: you see its poles and thatch from under it
-        const local = g.worldToLocal(view.camera.position.clone());
-        const inside = Math.hypot(local.x, local.z) < parts.r + 0.6 && local.y < parts.h + 0.3;
+        let inside = false;
+        if (camAlt < 80) { const local = g.worldToLocal(_tl.copy(view.camera.position)); inside = Math.hypot(local.x, local.z) < parts.r + 0.6 && local.y < parts.h + 0.3; }
         parts.roof.visible = pr > 0.6;
         g.userData.inside = inside; if (inside && pr > 0.6) underRoof = true;
       }
       if (parts.crop) {
         // spring shoots, tall green summer, gold autumn, bare stubble in winter; a neglected plot looks thin
-        const se = life.season(), care = 0.45 + 0.55 * Math.min(1, s.tend ?? 0.5);
+        const care = 0.45 + 0.55 * Math.min(1, s.tend ?? 0.5);
         const hgt = [0.35, 0.95, 1.0, 0.12][se] * care * (pr >= 1 ? 1 : 0.15);
         parts.crop.scale.set(1, Math.max(0.05, hgt), 1);
-        parts.crop.material.color.set(['#8aa04a', '#5f7f34', '#b8963c', '#7a6a48'][se]);
+        if (parts.cropSe !== se) { parts.cropSe = se; parts.crop.material.color.set(['#8aa04a', '#5f7f34', '#b8963c', '#7a6a48'][se]); }
       }
-      if (parts.sails || parts.smoke) animateLater(parts, dt * (parts.smoke && pr < 1 ? 0 : 1), time);
-      if (parts.glow) parts.glow.intensity = S.camp.items.iron || S.camp.items.bronze ? (night ? 6 : 2) * (0.8 + Math.sin(time * 9 + i) * 0.2) : 0;
+      if ((parts.sails || parts.smoke) && townEye < 900) animateLater(parts, dt * (parts.smoke && pr < 1 ? 0 : 1), time);
+      if (parts.glowing && metal && pr >= 1) { parts.glowW ??= g.localToWorld(parts.glowAt.clone()); glowWant.push({ p: parts, i, d: parts.glowW.distanceToSquared(view.camera.position) }); }
     }
+    glowPool(night);
     storeT -= dt; if (storeT <= 0) { storeT = 1; refreshStores(S.camp.stores, S.camp.items); }
     // the dead: a low mound with a stone for each recent death
     graveIM.count = Math.min(60, S.bodies.length);

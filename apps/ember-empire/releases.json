@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.17.0-beta",
+      "date": "2026-12-16",
+      "title": "Big towns",
+      "notes": [
+        "From far away a town is drawn as one simple block instead of dozens of separate buildings, so zooming out over a big city stays smooth.",
+        "Forges and workshops share three glow lights, given to the ones nearest the camera, instead of one light each. Large late-age towns no longer get slower with every forge.",
+        "Windmill sails and chimney smoke only animate when you are close enough to see them. Fields only change colour when the season turns."
+      ]
+    },
+    {
       "version": "0.16.0-beta",
       "date": "2026-12-16",
       "title": "Minds",
