@@ -368,6 +368,7 @@ async function enterPlanet(id, fresh = false) {
 let terrain = null, life = null, layer = null, follow = null, sel = null, offLog = null;
 function startLife(t) {
   stopLife();
+  lastMonth = -1;
   terrain = t;
   const era = ERAS.find((e) => e.id === planet.era);
   life = createLife({ planet, terrain, light: view.lightAt, era });
@@ -412,6 +413,7 @@ function feedAdd(e, quiet) {
   while (ol.children.length > 6) ol.firstElementChild.remove();
   if (!quiet && life) {
     if (e.k === 'discovery' || e.k === 'end') toast(e.t);
+    award(XP_FOR[e.k] || 0);
   }
 }
 $('#hudFeed').addEventListener('click', (e) => {
@@ -420,6 +422,30 @@ $('#hudFeed').addEventListener('click', (e) => {
   if (c) { select({ kind: 'c', id }); lookAt(dirOf('c', id), 6); }
   else lookAt(life.campDir(), 26);
 });
+
+/* ---------- your progress: XP from what your people do, levels unlock planet types and slots ---------- */
+const XP_FOR = { discovery: 60, fire: 40, build: 25, teach: 30, hunt: 25, explore: 20, birth: 12, grow: 8, bond: 5, fight: 15 };
+function award(xp) {
+  if (!xp || !game) return;
+  game.xp += xp;
+  while (game.xp >= xpToNext(game.level)) {
+    game.xp -= xpToNext(game.level); game.level++;
+    const types = PLANET_TYPES.filter((t) => t.level === game.level).map((t) => t.name.toLowerCase());
+    const slot = PLAYER.planetSlots.find(([lv]) => lv === game.level);
+    const what = [types.length ? `${types.join(' and ')} planets unlocked` : '', slot ? `room for ${slot[1]} planets in your sky` : ''].filter(Boolean).join(', ');
+    toast(`Level ${game.level}${what ? `: ${what}` : ''}`);
+    audio.play('discover', 0);
+  }
+  hud(true);
+}
+let lastMonth = -1;
+// Influence: a living people earns it every month, more as they grow and learn
+function monthly() {
+  const m = Math.floor(planet.months);
+  if (m === lastMonth) return;
+  if (lastMonth >= 0 && life) { const n = life.living().length; game.influence += Math.round(n / 3 + Object.keys(life.state.known).length); }
+  lastMonth = m;
+}
 
 /* ---------- inspector (right side) ---------- */
 const STAGE_WORD = { child: 'Child', adult: 'Adult', elder: 'Elder' };
@@ -550,13 +576,13 @@ function hud(force) {
   if (!planet) return;
   const m = planet.months, year = Math.floor(m / 12) + 1, month = Math.floor(m % 12);
   const lightNow = view.daylight();
-  const key = `${year}|${month}|${speed}|${lightNow > 0.05 ? 'd' : lightNow < -0.05 ? 'n' : 't'}|${paused}`;
+  const key = `${year}|${month}|${speed}|${lightNow > 0.05 ? 'd' : lightNow < -0.05 ? 'n' : 't'}|${paused}|${game.level}|${game.xp}`;
   if (key === hudKey && !force) return;
   hudKey = key;
   const era = ERAS.find((e) => e.id === planet.era), T = typeOf(planet.type);
   $('#hudEra').textContent = `${era.name} · ${T.name}`;
   $('#hudName').textContent = planet.name;
-  $('#hudSpecies').textContent = `${planet.species.name} · founders ${planet.founders.join(', ')}`;
+  $('#hudSpecies').textContent = `${planet.species.name} · Level ${game.level}, ${game.xp} of ${xpToNext(game.level)} XP · ${game.influence} Influence`;
   $('#hudDate').textContent = `Year ${year}, ${SEASONS[Math.floor(month / 3)]}`;
   $('#hudTime').textContent = `Month ${month + 1} of 12 · ${lightNow > 0.05 ? 'Daylight' : lightNow < -0.05 ? 'Night' : 'Twilight'} where you are`;
   for (const b of document.querySelectorAll('#hudSpeeds [data-speed]')) b.classList.toggle('on', Number(b.dataset.speed) === (paused ? 0 : speed));
@@ -653,7 +679,7 @@ function tick(dt) {
     planet.months += (dt * speed) / TIME.monthSeconds;
     view.setSun((view.sunPhase + (dt * speed) / TIME.daySeconds) % 1);
   }
-  if (life) life.tick(dt, speed);
+  if (life) { life.tick(dt, speed); monthly(); }
 }
 
 let last = performance.now();
