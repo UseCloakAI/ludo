@@ -2,6 +2,7 @@
    Everything here is short-lived. Effects live in the planet's own frame so they turn with it. */
 import * as THREE from '../vendor/three/three.module.min.js';
 
+const reduceMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 export function createGodFx({ view, terrain, canvas }) {
   const live = [];
   const flashEl = document.createElement('div');
@@ -75,7 +76,7 @@ export function createGodFx({ view, terrain, canvas }) {
     });
   }
 
-  function shake(sec, amp) { shakeT = Math.max(shakeT, sec); shakeAmp = Math.max(shakeAmp, amp); }
+  function shake(sec, amp) { if (reduceMotion()) return; shakeT = Math.max(shakeT, sec); shakeAmp = Math.max(shakeAmp, amp); }
 
   function update(dt) {
     for (let i = live.length - 1; i >= 0; i--) {
