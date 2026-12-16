@@ -69,13 +69,13 @@ export function createAudio() {
   }
 
   // a sound at a distance (metres) from the camera
-  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700, thunder: 2500 };
+  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700, thunder: 2500, meteor: 9000, quake: 4000 };
   function play(k, dist, extra = {}) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const range = RANGE[k] || 40; if (dist > range) return;
     // don't stack the same sound many times in one moment
     const now = ctx.currentTime, key = k + (extra.who || ''); if ((recent.get(key) || 0) > now - (k === 'talk' ? 0.5 : 0.12)) return; recent.set(key, now);
-    const v = clamp(1 / (1 + dist / 8), 0, 1) * (k === 'howl' ? clamp(1.4 - dist / 600, 0.1, 1) * 2.5 : k === 'thunder' ? clamp(1.2 - dist / 2500, 0.15, 1) * 12 : 1);
+    const v = clamp(1 / (1 + dist / 8), 0, 1) * (k === 'howl' ? clamp(1.4 - dist / 600, 0.1, 1) * 2.5 : k === 'thunder' ? clamp(1.2 - dist / 2500, 0.15, 1) * 12 : k === 'meteor' || k === 'quake' ? clamp(1.2 - dist / 9000, 0.2, 1) * 14 : 1);
     const t = now + 0.01, pitch = extra.pitch ?? 50;
     switch (k) {
       case 'talk': voice(t, pitch, 0.07 * v); break;
@@ -96,6 +96,21 @@ export function createAudio() {
         burst(t + lag, { freq: 2600, q: 0.4, peak: 0.25 * v, a: 0.004, d: 0.18, type: 'highpass' });
         burst(t + lag + 0.05, { freq: 120, q: 0.7, peak: 0.55 * v, a: 0.08, d: 2.4, type: 'lowpass' });
         burst(t + lag + 0.6, { freq: 70, q: 0.6, peak: 0.35 * v, a: 0.3, d: 2.2, type: 'lowpass' });
+        break;
+      }
+      case 'meteor': {
+        // a rising hiss as it comes down, then the blast once it lands (the fall takes 1.6 s)
+        burst(t, { freq: 1400, q: 0.5, peak: 0.12 * v, a: 1.4, d: 0.25, type: 'bandpass' });
+        const hit = t + 1.6 + Math.min(4, dist / 343);
+        burst(hit, { freq: 90, q: 0.6, peak: 0.8 * v, a: 0.01, d: 2.8, type: 'lowpass' });
+        burst(hit, { freq: 1800, q: 0.4, peak: 0.3 * v, a: 0.003, d: 0.4, type: 'highpass' });
+        tone(hit, { f0: 55, f1: 32, type: 'sine', peak: 0.25 * v, a: 0.02, d: 2.5 });
+        break;
+      }
+      case 'quake': {
+        burst(t, { freq: 60, q: 0.5, peak: 0.6 * v, a: 0.5, d: 2.6, type: 'lowpass' });
+        tone(t, { f0: 38, f1: 30, type: 'sine', peak: 0.2 * v, a: 0.4, d: 2.4 });
+        for (let i = 0; i < 5; i++) burst(t + 0.3 + Math.random() * 1.8, { freq: 600 + Math.random() * 900, q: 2, peak: 0.08 * v, d: 0.06 });
         break;
       }
       case 'howl': {

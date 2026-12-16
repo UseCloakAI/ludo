@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.12.0-beta",
+      "date": "2026-12-16",
+      "title": "Your hand",
+      "notes": [
+        "A Powers button (or G) opens what you can do to the planet, paid in Influence: rain, a dry spell, blessing a herd, lightning, whispering an idea, an earthquake and a falling star.",
+        "Pick a power, then click the ground (or a person, for a whisper). Right-click or Esc cancels.",
+        "Lightning shows as a forked bolt with a flash and thunder. A falling star streaks down, lands with a blast and a dust ring, and leaves iron if it falls near the camp. An earthquake shakes the view and can crack buildings, which people then mend.",
+        "A whisper makes someone wake up knowing their people's next discovery. Each whisper costs more than the last.",
+        "People remember what you do, and strange things make believers. Believers add to the Influence you earn each month."
+      ]
+    },
+    {
       "version": "0.11.0-beta",
       "date": "2026-12-16",
       "title": "Gods, plagues and healers",

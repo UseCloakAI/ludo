@@ -16,6 +16,7 @@ import { createMinds } from './minds.js';
 import { cloudLore } from './lore.js';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
+import { createGodFx, groundUnder } from './godfx.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -378,7 +379,7 @@ async function enterPlanet(id, fresh = false) {
     : `<b>${era.name} start.</b> ${esc(planet.species.name)} have lived here a long time. Zoom in on the camp at the glowing light.`;
   $('#hudNotice').style.opacity = '1';
   clearTimeout(noticeT); noticeT = setTimeout(() => { $('#hudNotice').style.opacity = '0'; }, 9000);
-  $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Click someone to see them · Drag to move · Scroll to zoom · Right-drag to turn · T people · H camp · Space pause';
+  hintDefault();
   $('#hudFeed').hidden = !settings.feed;
   tipAt = performance.now() + 2500;
   saveAt = performance.now() + 10000;
@@ -397,6 +398,7 @@ function startLife(t) {
   const era = ERAS.find((e) => e.id === planet.era);
   life = createLife({ planet, terrain, light: view.lightAt, era });
   layer = createWorldLayer(view, terrain, life, planet.species);
+  fx = createGodFx({ view, terrain, canvas });
   minds = createMinds({ life, planet, mode: mindsMode() });
   // with cloud minds on, the Lorekeeper may reword a later-era people's myth and chronicle; names and facts stay
   if (mindsMode() === 'cloud' && life.lore() && life.lore().source === 'local') cloudLore(life.lore()).then((L) => { if (life && life.lore() && L.source === 'cloud') { life.state.lore = L; renderTribe(); } });
@@ -407,6 +409,7 @@ function startLife(t) {
 function stopLife() {
   if (offLog) offLog(); offLog = null;
   if (layer) layer.dispose();
+  if (fx) fx.clear(); fx = null; cancelAim(); closePowers();
   clearBubbles(); minds = null; layer = null; life = null; follow = null; sel = null;
   $('#insp').hidden = true; closeTribe();
 }
@@ -470,8 +473,9 @@ let lastMonth = -1;
 function monthly() {
   const m = Math.floor(planet.months);
   if (m === lastMonth) return;
-  if (lastMonth >= 0 && life) { const n = life.living().length; game.influence += Math.round(n / 3 + Object.keys(life.state.known).length); if (n) award(2 + Math.floor(n / 8)); }
+  if (lastMonth >= 0 && life) { const n = life.living().length; game.influence += Math.round(n / 3 + Object.keys(life.state.known).length + life.believers() / 12); if (n) award(2 + Math.floor(n / 8)); }
   lastMonth = m;
+  renderPowers();
 }
 
 /* ---------- inspector (right side) ---------- */
@@ -560,6 +564,60 @@ $('#insp').addEventListener('click', (e) => {
   else if (act === 'inside' && d) { follow = null; lookAt(d, 1.5, 1.6); tipDo('inside'); }
 });
 
+function hintDefault() { $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Click someone to see them · Drag to move · Scroll to zoom · Right-drag to turn · T people · G powers · H camp · Space pause'; }
+/* ---------- powers: what the player can do to the planet, paid in Influence ---------- */
+const POWERS = [
+  { id: 'rain', name: 'Rain', cost: 20, says: 'Rain over the fields. Crops grow better.' },
+  { id: 'drought', name: 'Dry spell', cost: 20, says: 'Keep the rain away for a few months.' },
+  { id: 'herd', name: 'Bless a herd', cost: 30, aim: 'the ground near a herd', says: 'New animals join the nearest grazing herd.' },
+  { id: 'bolt', name: 'Lightning', cost: 40, aim: 'the ground', says: 'Strike one spot. Deadly up close.' },
+  { id: 'whisper', name: 'Whisper an idea', cost: 60, step: 40, aim: 'a person', says: 'Someone wakes up knowing their next discovery.' },
+  { id: 'quake', name: 'Earthquake', cost: 120, aim: 'the ground', says: 'Shake the land. Buildings near it may crack.' },
+  { id: 'meteor', name: 'Falling star', cost: 150, aim: 'the ground', says: 'A star falls where you point. Kills everything close, leaves iron.' },
+];
+let fx = null, aim = null;
+const powerCost = (p) => p.cost + (p.step ? p.step * (life ? life.whispers() : 0) : 0);
+function renderPowers() {
+  if (!life || $('#powers').hidden) return;
+  const b = life.believers(), f = life.faith();
+  let h = `<button class="x" data-act="close" title="Close (G)" aria-label="Close">×</button><h3>Your hand</h3>`;
+  h += `<p class="who">${game.influence} Influence${f ? ` · ${b} believe in ${esc(f.name)}` : ''}</p>`;
+  h += `<ul class="plist">${POWERS.map((p) => { const c = powerCost(p), off = c > game.influence; return `<li><button data-power="${p.id}" ${off ? 'aria-disabled="true" class="off"' : ''}><b>${p.name}</b><span>${c}</span><em>${p.says}</em></button></li>`; }).join('')}</ul>`;
+  h += `<p class="small">What they see you do, they remember. Strange things make believers, and believers bring more Influence.</p>`;
+  $('#powers').innerHTML = h;
+}
+function openPowers() { if (!life) return; closeTribe(); $('#powers').hidden = false; $('#s-play').classList.add('powers-open'); $('#hudPowers').classList.add('on'); renderPowers(); }
+function closePowers() { $('#powers').hidden = true; $('#s-play').classList.remove('powers-open'); $('#hudPowers').classList.remove('on'); }
+const togglePowers = () => ($('#powers').hidden ? openPowers() : closePowers());
+$('#hudPowers').addEventListener('click', togglePowers);
+$('#powers').addEventListener('click', (e) => {
+  if (e.target.closest('[data-act="close"]')) return closePowers();
+  const b = e.target.closest('[data-power]'); if (!b || !life) return;
+  const p = POWERS.find((x) => x.id === b.dataset.power);
+  if (powerCost(p) > game.influence) return toast(`${p.name} needs ${powerCost(p)} Influence. You have ${game.influence}.`);
+  if (!p.aim) return cast(p, life.campDir());
+  aim = p; closePowers(); canvas.classList.add('aiming');
+  $('#hudHint').textContent = `Click ${p.aim} for ${p.name} · Right-click or Esc to cancel`;
+});
+function cancelAim() { if (!aim) return; aim = null; canvas.classList.remove('aiming'); hintDefault(); }
+function aimAt(nx, ny) {
+  const p = aim; if (!p || !life) return cancelAim();
+  let who = null, dir = null;
+  if (p.id === 'whisper') { const hit = layer.pick(nx, ny); if (hit && hit.kind === 'c') { who = hit.id; dir = life.byId(who).dir; } }
+  if (!dir) dir = groundUnder(view, terrain, nx, ny, PLANET.radius);
+  if (!dir) return toast('Point at the planet.');
+  if (p.id === 'whisper' && !who) return toast('Click a person to whisper to.');
+  cancelAim();
+  cast(p, dir, who);
+}
+function cast(p, dir, who) {
+  const c = powerCost(p);
+  if (c > game.influence) return toast(`${p.name} needs ${c} Influence.`);
+  const res = life.godAct(p.id, dir, who);
+  if (!res.ok) return toast(res.text);
+  game.influence -= c;
+  toast(res.text); hud(true); renderPowers();
+}
 /* ---------- tribe panel (left) ---------- */
 let tribeT = 0;
 function openTribe() { if (!life) return; $('#tribe').hidden = false; $('#s-play').classList.add('tribe-open'); $('#hudTribe').classList.add('on'); renderTribe(); tipDo('tribe'); }
@@ -777,8 +835,10 @@ canvas.addEventListener('pointermove', (e) => {
 const lift = (e) => { pointers.delete(e.pointerId); pinch = 0; if (!pointers.size) canvas.classList.remove('grabbing'); };
 canvas.addEventListener('pointerup', (e) => {
   const d = downAt; downAt = null; lift(e);
+  if (aim && d && d.b === 2) return cancelAim();
   if (!d || d.b !== 0 || !layer || performance.now() - d.t > 600) return;
   const r = canvas.getBoundingClientRect();
+  if (aim) { aimAt(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); return; }
   const hit = layer.pick(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   if (hit) select(hit.kind === 'shelter' ? { kind: 'shelter', id: hit.index } : { kind: hit.kind, id: hit.id });
   else if (sel) select(null);
@@ -790,13 +850,14 @@ const held = new Set();
 let showStats = false;
 addEventListener('keydown', (e) => {
   const typing = e.target.matches && e.target.matches('input:not([type=range])');
-  if (e.key === 'Escape') { e.preventDefault(); if (backs[screen]) backs[screen](); return; }
+  if (e.key === 'Escape') { e.preventDefault(); if (aim) return cancelAim(); if (!$('#powers').hidden) return closePowers(); if (backs[screen]) backs[screen](); return; }
   if (screen === 'play' && !paused) {
     held.add(e.code);
     if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : lastSpeed); }
     else if (e.code === 'Digit1') setSpeed(1); else if (e.code === 'Digit2') setSpeed(2); else if (e.code === 'Digit3') setSpeed(4);
     else if (e.code === 'KeyH') goHome();
     else if (e.code === 'KeyT') toggleTribe();
+    else if (e.code === 'KeyG') togglePowers();
     else if (e.code === 'KeyX' && sel) select(null);
     else if (e.code === 'KeyI') { showStats = !showStats; $('#hudStats').hidden = !showStats; }
     if (/^(Arrow|Key[WASDQERF]|Space)/.test(e.code)) e.preventDefault();
@@ -859,7 +920,8 @@ function draw(alpha) {
       layer.update(paused || !speed ? 1 : alpha, paused ? 0 : dt, eye, view.cam.alt);
       // sounds from the sim, quieter with distance from the camera
       const ev = life.events;
-      for (const x of ev) { if (x.k === 'say') { sayBubble(x, eye, now); continue; } const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
+      if (fx) fx.update(paused ? 0 : dt);
+      for (const x of ev) { if (x.k === 'say') { sayBubble(x, eye, now); continue; } if (fx) { if (x.k === 'thunder') fx.bolt(x.dir); else if (x.k === 'meteor') fx.meteor(x.dir); else if (x.k === 'quake') fx.shake(2.2, 6); } const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
       ev.length = 0;
       moveBubbles(now);
       if (minds && !paused) minds.tick(dt, speed);
