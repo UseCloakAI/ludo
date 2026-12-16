@@ -191,6 +191,7 @@ export function createLife({ planet, terrain, light, era }) {
   for (const st of S.sites) for (const [k, n] of Object.entries(SITE_RES[st.k] || {})) if (st.max[k] == null) { st.max[k] = n; st.res[k] = n; }
   if (!S.weather) S.weather = { k: 'clear', d: 2 };
   if (!S.age) S.age = 'stone';
+  if (!S.parties) S.parties = [];
 
   /* A later-era start without the Lorekeeper: a local fallback writes a settled people from the plan's era table.
      Everything the Stone Age can make is known, there are houses and full stores. Ages past Bronze have no buildings
@@ -636,6 +637,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (t.phase === 'go') { if (go(offset(o.dir, Math.cos(r.slot) * 1.6, Math.sin(r.slot) * 1.6), 0.8)) { t.phase = 'do'; t.t0 = 0; } t.t0 += dt; if (t.t0 > 25) finish(); return; }
         r.anim = 'talk'; faceTo(r, c.dir, o.dir); t.t0 += dt;
         if (Math.random() < dt * 0.8) emit('talk', c.dir, { pitch: c.sl ? sp.voice : 50, who: c.id });
+        if (Math.random() < dt * 0.12) { const ks = Object.keys(S.words).slice(0, Math.max(2, c.words)); say(c.id, c.dir, Math.random() < 0.6 ? [pick(ks)] : [pick(ks), pick(ks)], null); }
         const or = R_(o); if (!or.task || or.task.k === 'idle' || or.task.k === 'sit') { or.anim = 'listen'; faceTo(or, o.dir, c.dir); }
         if (t.t0 < t.t) return;
         // what passes between them
@@ -646,6 +648,16 @@ export function createLife({ planet, terrain, light, era }) {
         else if (c.mem.length && Math.random() < 0.3) { const m = c.mem[c.mem.length - 1]; if (m.s > 40 && !o.mem.some((x) => x.t === m.t)) remember(o, `${c.name} told of this: ${m.t.toLowerCase()}`, m.s * 0.5); }
         finish(); return;
       }
+      case 'greet': {
+        const p = S.parties.find((x) => x.id === t.party);
+        const lead = p && S.animals.find((x) => x.party === p.id && x.lead && x.hp > 0);
+        if (!p || !lead || p.phase !== 'meet') return finish();
+        if (t.phase === 'go') { if (go(toward(lead.dir, campDir(), 1.8), 1, false)) { t.phase = 'do'; t.t0 = 0; } t.t0 += dt; if (t.t0 > 60) finish(); return; }
+        r.anim = 'talk'; faceTo(r, c.dir, lead.dir); faceTo(A_(lead), lead.dir, c.dir); t.t0 += dt;
+        if (Math.random() < dt * 0.3) { const ks = Object.keys(S.words).slice(0, Math.max(3, c.words)); say(c.id, c.dir, [pick(['friend', ...ks.slice(0, 6)])], null); emit('talk', c.dir, { pitch: sp.voice, who: c.id }); }
+        if (t.t0 > t.t) { resolveMeet(p, c); finish(); }
+        return;
+      }
       case 'fight': case 'flee': {
         const w = S.animals.find((a) => a.id === t.foe);
         t.t0 += dt;
@@ -654,10 +666,16 @@ export function createLife({ planet, terrain, light, era }) {
         const d = metresBetween(c.dir, w.dir);
         if (d > 2) { go(w.dir, 1.5, true); return; }
         r.anim = 'strike'; faceTo(r, c.dir, w.dir);
-        const hit = (t.spear ? 0.12 + skillOf(c, 'spear') / 700 : 0.03) * c.tr.strength * dt * 10;
+        const hit = (t.spear ? 0.12 + skillOf(c, 'spear') / 700 : 0.03) * c.tr.strength * dt * 10 * (w.k === 'stranger' ? 0.35 : 1);
         if (Math.random() < hit) {
-          w.hp -= 45; emit('hit', w.dir);
-          if (w.hp <= 0) {
+          w.hp -= 45 * (S.camp.items.iron ? 1.4 : S.camp.items.bronze ? 1.2 : 1); emit('hit', w.dir);
+          if (w.hp <= 0 && w.k === 'stranger') {
+            const t = tribeOf(w.tribe), p = S.parties.find((x) => x.id === w.party); if (p) p.lost++;
+            c.kills++; c.mood.fear = 0; c.mood.grief += 10;
+            logEvent(today(), `${c.name} killed a raider of the ${t ? t.name : 'strangers'}.`, 'fight', c.id);
+            remember(c, `Killed a man of the ${t ? t.name : 'strangers'}`, 85);
+            finish();
+          } else if (w.hp <= 0) {
             c.kills++; S.camp.stores.hide += 1; c.mood.joy += 30; c.mood.fear = 0;
             logEvent(today(), `${c.name} killed a ${w.k === 'wolf' ? 'prowler' : 'beast'} that came for the camp.`, 'fight', c.id);
             remember(c, 'Killed a prowler in the dark', 80); if (coin('wolf')) c.words++;
@@ -760,6 +778,7 @@ export function createLife({ planet, terrain, light, era }) {
   /* ---------- daily body: needs, health, sickness, aging, births ---------- */
   function daily(cd, ld) {
     const live = living(), st = S.camp.stores;
+    neighboursDaily();
     // spoil and burn
     st.plant -= st.plant * LIFE.spoil.plant * (built('granary') ? 0.35 : 1) * ld; st.meat -= st.meat * LIFE.spoil.meat * ld; st.cooked -= st.cooked * LIFE.spoil.cooked * ld;
     if (fireLit()) {
@@ -934,25 +953,39 @@ export function createLife({ planet, terrain, light, era }) {
     const range = sightRange(c);
     let near = null, nd = 1e9;
     for (const a of S.animals) if (a.k === 'wolf' && a.hp > 0) { const d = metresBetween(a.dir, c.dir); if (d < nd) { nd = d; near = a; } }
+    for (const a of S.animals) if (a.k === 'stranger' && a.hp > 0) {
+      const d = metresBetween(a.dir, c.dir); if (d > range) continue;
+      const p = S.parties.find((x) => x.id === a.party), t = tribeOf(a.tribe);
+      if (c.sawParty !== a.party) { c.sawParty = a.party; remember(c, `Saw strangers of the ${t ? t.name : 'far hills'}`, 55); c.mood.fear = Math.min(100, c.mood.fear + (t && t.trust < 0 ? 15 : 4)); }
+      const hostile = p && (p.phase === 'raid' || (p.intent === 'raid' && p.phase === 'come' && d < 60) || (t && t.trust < -40 && d < 40));
+      if (hostile && d < nd) { nd = d; near = a; }
+    }
     if (!near) return;
     const seen = nd < range, heard = A_(near).howled && nd < LIFE.hearLoud;
     if (!seen && !heard) return;
-    c.mood.fear = Math.min(100, c.mood.fear + (seen ? 25 : 8));
-    if (coin('wolf')) c.words++;
-    if (seen && !c.sawWolf) { c.sawWolf = 1; remember(c, `Saw prowlers in the ${isNightAt(c.dir) ? 'dark' : 'open'}`, 65); }
-    if (!seen || nd > 16) return;
+    const person = near.k === 'stranger';
+    c.mood.fear = Math.min(100, c.mood.fear + (seen ? (person ? 12 : 25) : 8));
+    if (person) c.mood.anger = Math.min(100, c.mood.anger + 6);
+    if (!person && coin('wolf')) c.words++;
+    if (!person && seen && !c.sawWolf) { c.sawWolf = 1; remember(c, `Saw prowlers in the ${isNightAt(c.dir) ? 'dark' : 'open'}`, 65); }
+    if (!seen || nd > (person ? 30 : 16)) return;
     const t = r.task;
     if (t && (t.k === 'fight' || t.k === 'flee')) return;
     const spear = (S.camp.items.spear || 0) > 0 || (t && t.spear);
     const group = living().filter((o) => metresBetween(o.dir, c.dir) < 12).length;
-    const courage = (1 - c.sl.caution / 100) + (spear ? 0.4 : -0.3) + group * 0.1 + (c.tr.strength - 1) - c.mood.fear / 200;
-    if (stageOf(c) !== 'child' && courage > 0.6) { r.task = { k: 'fight', foe: near.id, spear, phase: 'do', t0: 0 }; }
+    const foes = person ? S.animals.filter((a) => a.party === near.party && a.hp > 0).length : 1;
+    const metal = S.camp.items.iron ? 0.35 : S.camp.items.bronze ? 0.2 : 0;
+    const courage = (1 - c.sl.caution / 100) + (spear ? 0.4 : -0.3) + metal + group * 0.1 - (person ? foes * 0.12 : 0) + (c.tr.strength - 1) - c.mood.fear / 200 + c.mood.anger / 300;
+    const st = stageOf(c);
+    if (st !== 'child' && courage > 0.6) { r.task = { k: 'fight', foe: near.id, spear, phase: 'do', t0: 0 }; }
+    else if (person && st !== 'child' && courage > 0.25) { r.task = { k: 'home', run: true, hold: true, phase: 'go', t0: 0, to: spot(c, 2.5) }; }   // hold: close ranks by the fire
     else { r.task = { k: 'flee', foe: near.id, phase: 'do', t0: 0 }; }
   }
   function animalTick(a, dt, days) {
     const r = A_(a);
     r.prev[0] = a.dir[0]; r.prev[1] = a.dir[1]; r.prev[2] = a.dir[2];
     if (a.hp <= 0) { r.anim = 'dead'; return; }
+    if (a.k === 'stranger') return strangerTick(a, r, dt);
     const herd = S.herds[a.herd];
     if (a.k === 'grazer') {
       // flee anything running at it, otherwise graze around the herd's centre
@@ -999,11 +1032,143 @@ export function createLife({ planet, terrain, light, era }) {
     r.next -= dt; r.anim = 'walk'; stepTo(a, r, r.target, 2.2 * dt, 2);
   }
 
+  /* ---------- neighbours: other bands of the same kind, with their own words, who come to trade or to raid ---------- */
+  const TALK_MEAN = { firemaking: 'fire', greenstone: 'green stone', copperOre: 'green stone', tinOre: 'grey stone', ironOre: 'red stone', leanto: 'shelter', pithouse: 'house', longhouse: 'hall', flake: 'sharp stone', point: 'point', clothing: 'hide', pot: 'pot', marks: 'marks', glyphs: 'signs', writing: 'writing' };
+  const meanOf = (k) => TALK_MEAN[k] || k.replace(/([A-Z])/g, ' $1').toLowerCase();
+  const STRANGER_SKINS = ['#7a5236', '#a8744c', '#5e3d2a', '#c49a72', '#8d5f3e'];
+  const tribeOf = (id) => (S.tribes || []).find((t) => t.id === id);
+  function makeTribes(n) {
+    const camp = campDir(), out = [];
+    for (let i = 0; i < n; i++) {
+      let home = null;
+      for (let k = 0; k < 40 && !home; k++) { const a = Math.random() * 6.283, rr = 650 + Math.random() * 400; const d = offset(camp, Math.cos(a) * rr, Math.sin(a) * rr); if (walkable(d) && out.every((t) => metresBetween(t.home, d) > 300)) home = d; }
+      if (!home) continue;
+      out.push({ id: i + 1, name: nameOf(), home, skin: STRANGER_SKINS[(i + Math.floor(Math.random() * 5)) % 5], paint: ['#9c3a24', '#d9d2c0', '#c8962e', '#1d1a18'][(i + Math.floor(Math.random() * 4)) % 4], dialect: {}, learned: [], trust: Math.round((Math.random() - 0.5) * 20), met: 0, raids: 0, trades: 0, next: today() + (S.age === 'stone' ? 140 : 50) + Math.random() * 60 + i * 40 });
+    }
+    return out;
+  }
+  const dia = (t, k) => t.dialect[k] || (t.dialect[k] = word());
+  function say(who, dir, keys, t) {
+    keys = keys.filter(Boolean); if (!keys.length) return;
+    const text = keys.map((k) => (t ? dia(t, k) : S.words[k] || word())).join(' ');
+    const mean = keys.map((k) => (!t || t.learned.includes(k) ? meanOf(k) : '?')).join(', ');
+    emit('say', dir, { who, text: text[0].toUpperCase() + text.slice(1) + (keys.length > 1 ? '.' : '!'), mean, tribe: t ? t.id : 0 });
+  }
+  function startParty(t) {
+    const cold = seasonYield() < 0.5 || ['desert', 'ice'].includes(typeId);
+    const intent = t.trust > 25 ? 'trade' : t.trust < -25 ? (Math.random() < 0.75 ? 'raid' : 'trade') : Math.random() < (cold ? 0.45 : 0.2) ? 'raid' : 'trade';
+    const n = intent === 'raid' ? 4 + Math.floor(Math.random() * 4) : 3 + Math.floor(Math.random() * 3);
+    const p = { id: 'p' + S.nextAnimal, tribe: t.id, intent, phase: 'come', t0: 0, took: 0, lost: 0, size: n, meet: toward(campDir(), t.home, LIFE.campRadius * 2.2) };
+    for (let i = 0; i < n; i++) S.animals.push({ id: 'a' + S.nextAnimal++, k: 'stranger', tribe: t.id, party: p.id, herd: -1, lead: i === 0, dir: offset(t.home, (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 10), hp: intent === 'raid' ? 140 : 100 });
+    S.parties.push(p); t.met++;
+    t.next = today() + 70 + Math.random() * 80;
+  }
+  function neighboursDaily() {
+    if (!S.tribes) S.tribes = typeId === 'moon' ? [] : makeTribes(S.age === 'stone' ? 1 : 2);
+    for (const t of S.tribes) {
+      t.trust += (0 - t.trust) * 0.004;   // old quarrels and old favours both fade
+      if (today() >= t.next && !S.parties.some((p) => p.tribe === t.id) && living().length >= 4) startParty(t);
+    }
+  }
+  function partyDone(p) {
+    const t = tribeOf(p.tribe); S.parties = S.parties.filter((x) => x !== p);
+    if (!t) return;
+    if (p.intent === 'raid') {
+      t.raids++;
+      if (p.took > 0) { t.trust -= 25; logEvent(today(), `Raiders of the ${t.name} carried off ${Math.round(p.took)} food.`, 'fight'); for (const c of living()) { c.mood.anger = Math.min(100, c.mood.anger + 25); remember(c, `The ${t.name} raided our camp`, 70); } }
+      else { t.trust -= 10; logEvent(today(), `The ${t.name} raiders were driven off${p.lost ? `, leaving ${p.lost} dead` : ''}.`, 'fight'); for (const c of living()) { c.mood.joy += 10; remember(c, `We drove off the ${t.name}`, 60); } }
+      if (p.lost >= p.size / 2) t.next += 120;
+    }
+  }
+  function resolveMeet(p, c) {
+    const t = tribeOf(p.tribe); if (!t || p.phase !== 'meet') return;
+    p.phase = 'leave'; t.trades++;
+    const st = S.camp.stores, give = Math.min(12, Math.floor((st.cooked + st.plant + st.meat) * 0.15));
+    for (const k of ['plant', 'meat', 'cooked']) { const g = Math.min(st[k], give * (st[k] / Math.max(1, st.cooked + st.plant + st.meat))); st[k] -= g; }
+    // what they bring: what we lack most, from what their land gives
+    const wants = ['tinOre', 'ironOre', 'copperOre', 'hide', 'flint', 'clay', 'fiber'].filter((k) => (k !== 'ironOre' || knows('forge')) && (k !== 'tinOre' || knows('copper')));
+    const got = wants.sort((a, b) => st[a] - st[b])[0], n = 4 + Math.floor(Math.random() * 6);
+    st[got] += n;
+    for (const k of Object.keys(t.dialect).filter((k) => !t.learned.includes(k)).slice(0, 2 + Math.floor(Math.random() * 2))) t.learned.push(k);
+    t.trust += give >= 6 ? 14 : 6;
+    let line = `${c.name} met traders of the ${t.name} and swapped ${give ? `${give} food` : 'a few words'} for ${n} ${RES_NAMES[got].toLowerCase()}.`;
+    if (t.trust >= 45) {
+      const rc = RECIPES.find((x) => !knows(x.id) && (x.requires || []).every(knows) && x.tier <= ({ stone: 3, copper: 4, bronze: 5, iron: 6 }[S.age] || 3) + 1);
+      if (rc) { const res = attempt(reg, rc, { skill: 40, known: S.known }); if (res.ok) { S.known[rc.id] = res.result.id; c.skills[rc.id] = 45; coin(rc.id); line += ` They showed how to make ${rc.name.toLowerCase()}.`; } }
+    }
+    logEvent(today(), line, 'trade', c.id);
+    remember(c, `Traded with the ${t.name}`, 65); c.mood.joy += 20;
+  }
+  function strangerTick(a, r, dt) {
+    const p = S.parties.find((x) => x.id === a.party), t = tribeOf(a.tribe);
+    if (!p || !t) { a.hp = 0; a.gone = true; return; }
+    const lead = S.animals.find((x) => x.party === p.id && x.lead && x.hp > 0) || a;
+    if (p.intent === 'raid' && p.phase !== 'leave' && p.lost >= Math.max(2, p.size * 0.4) || (p.phase === 'raid' && p.t0 > 300)) { p.phase = 'leave'; logEvent(today(), `The ${t.name} raiders broke and ran.`, 'fight'); }
+    if (a.hp < 35 || p.phase === 'leave') {
+      r.anim = a.hp < 35 ? 'run' : 'walk';
+      if (stepTo(a, r, t.home, (a.hp < 35 ? 4 : 1.8) * dt, 15)) { a.gone = true; a.hp = 0; }
+      return;
+    }
+    p.t0 += dt / Math.max(1, S.animals.filter((x) => x.party === p.id && x.hp > 0).length);
+    if (p.phase === 'come') {
+      const near = metresBetween(a.dir, campDir()) < 120;
+      // raiders wait out of sight for dark
+      if (p.intent === 'raid' && metresBetween(lead.dir, campDir()) < 220 && !isNightAt(campDir()) && p.t0 < 1200) { r.anim = a === lead ? 'idle' : 'sit'; return; }
+      if (p.intent === 'raid' && !p.seen && metresBetween(a.dir, campDir()) < 60) { p.seen = true; logEvent(today(), `The ${t.name} are raiding the camp!`, 'fight'); }
+      r.anim = p.intent === 'raid' && near ? 'run' : 'walk';
+      const spotAt = a === lead ? p.meet : offset(lead.dir, Math.cos(hashId(a.id)) * 2.5, Math.sin(hashId(a.id)) * 2.5);
+      if (stepTo(a, r, spotAt, (r.anim === 'run' ? 3.6 : 2.2) * dt, 1.5) && a === lead) {
+        p.phase = p.intent === 'raid' ? 'raid' : 'meet'; p.t0 = 0;
+        if (p.phase === 'meet') {
+          const greeter = living().filter((c) => stageOf(c) !== 'child').sort((x, y) => (stageOf(y) === 'elder') - (stageOf(x) === 'elder') || y.words - x.words)[0];
+          if (greeter) { const gr = R_(greeter); gr.task = null; begin(greeter, gr, { k: 'greet', party: p.id, t: 8 }); }
+          logEvent(today(), `Strangers of the ${t.name} came to the edge of the camp.`, 'trade');
+        } else if (!p.seen) { p.seen = true; logEvent(today(), `The ${t.name} are raiding the camp!`, 'fight'); }
+      }
+      if (p.t0 > 1500) p.phase = 'leave';
+      return;
+    }
+    if (p.phase === 'meet') {
+      r.anim = 'talk'; faceTo(r, a.dir, campDir());
+      if (Math.random() < dt * 0.25) { say(a.id, a.dir, [pick(['friend', 'trade', 'meat', 'fire', 'stone', 'child'])].concat(Math.random() < 0.5 ? [pick(['sun', 'water', 'house', 'deer'])] : []), t); emit('talk', a.dir, { pitch: 40, who: a.id }); }
+      if (p.t0 > 60) { p.phase = 'leave'; t.trust -= 3; logEvent(today(), `The ${t.name} waited, but nobody came out to meet them.`, 'trade'); }
+      return;
+    }
+    // raid: make for the stores, grab what can be carried, hit back at anyone in the way
+    const stores = offset(campDir(), 4.5, -3);
+    let foe = null, fd = 2.2;
+    for (const c of S.creatures) if (c.alive && stageOf(c) !== 'child') { const d = metresBetween(c.dir, a.dir); if (d < fd) { fd = d; foe = c; } }
+    if (foe && Math.random() < dt * 0.9) {
+      r.anim = 'strike'; faceTo(r, a.dir, foe.dir); emit('hit', foe.dir);
+      hurt(foe, (16 + Math.random() * 20) * (S.age === 'iron' ? 1.3 : 1), `wounded by a raider of the ${t.name}`);
+      if (!foe.alive) S.dead[S.dead.length - 1].cause = `killed by raiders of the ${t.name}`;
+      return;
+    }
+    if (foe && R_(foe).task?.foe === a.id) { r.anim = 'strike'; faceTo(r, a.dir, foe.dir); return; }
+    if (stepTo(a, r, offset(stores, (hashId(a.id) % 5) - 2, 0), 3.2 * dt, 1.5)) {
+      r.anim = 'dig'; a.grab = (a.grab || 0) + dt;
+      if (a.grab > 4) {
+        const st = S.camp.stores; let take = 10;
+        for (const k of ['cooked', 'meat', 'plant']) { const g = Math.min(st[k], take); st[k] -= g; take -= g; p.took += g; }
+        a.grab = 0; a.carry = true;
+        if (S.animals.filter((x) => x.party === p.id && x.hp > 0 && !x.carry).length === 0 || p.t0 > 120) p.phase = 'leave';
+      }
+    } else r.anim = 'run';
+  }
+  function partiesTick() {
+    if (!S.parties) return;
+    for (const p of S.parties.slice()) {
+      const left = S.animals.filter((x) => x.party === p.id && x.hp > 0 && !x.gone);
+      if (!left.length) partyDone(p);
+    }
+    S.animals = S.animals.filter((a) => !a.gone);
+  }
+
   // Habit-tier interrupts: hunger and nightfall break off whatever a creature was doing
   const FOOD_TASKS = new Set(['hunt', 'fight', 'flee', 'home', 'sleep', 'rest']);
   function interrupt(c, r, N) {
     const t = r.task; if (!t) return;
-    if (t.k === 'fight' || t.k === 'flee') return;
+    if (t.k === 'fight' || t.k === 'flee' || t.k === 'greet' || t.hold) return;
     const night = isNightAt(campDir());
     if (night && (t.k === 'explore' || t.k === 'hunt' || (t.k === 'gather' && t.res !== 'plant')) && t.phase === 'go') { r.task = null; r.next = 0; return; }
     if (!night && t.k === 'sleep' && t.phase !== 'go') { r.task = null; r.next = 0; return; }
@@ -1031,6 +1196,7 @@ export function createLife({ planet, terrain, light, era }) {
       run(c, r, sdt, ld);
     }
     for (const a of S.animals) animalTick(a, sdt, days);
+    partiesTick();
   }
 
   /* ---------- for the screens ---------- */
@@ -1101,6 +1267,7 @@ export function createLife({ planet, terrain, light, era }) {
     log: () => S.log,
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
+    tribes: () => S.tribes || [], tribeOf, dirWord, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], weather: () => S.weather?.k || "clear", temp: () => S.temp,
   };
 }
