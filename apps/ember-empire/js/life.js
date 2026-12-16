@@ -886,7 +886,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (!c.alive) return;
     c.alive = false; c.died = today(); c.cause = cause;
     if (c.sick) { const ob = S.outbreaks.find((o) => o.id === c.sick.o); if (ob) ob.dead++; }
-    S.bodies.push({ name: c.name, dir: c.dir.slice(), d: today(), face: R_(c).face.slice() });
+    S.bodies.push({ id: c.id, name: c.name, dir: c.dir.slice(), d: today(), face: R_(c).face.slice() });
     S.dead.push({ id: c.id, name: c.name, born: c.born, died: c.died, cause, gen: c.gen, parents: c.parents });
     if (S.dead.length > 200) S.dead.shift();
     S.stats.died++;
@@ -927,6 +927,61 @@ export function createLife({ planet, terrain, light, era }) {
         if (h.about) o.bonds[h.about] = (o.bonds[h.about] || 0) + 10;
         remember(o, `Found out ${c.name} lied to me`, 70); o.mood.anger = Math.min(100, o.mood.anger + 20);
       }
+    }
+  }
+  // ---- the living world: wildfire, scavengers at the dead, burial, other peoples' tongues ----
+  const WOODEN = new Set(['leanto', 'pithouse', 'longhouse', 'timberhouse', 'rowhouse', 'granary', 'mill']);
+  function wildfireDaily(live, ld) {   // ld here is calendar days: fires and burials run on the calendar, not on lived time
+    S.dry = S.weather.k === 'clear' ? (S.dry || 0) + ld : 0;
+    if (!S.fires) S.fires = [];
+    for (const f of S.fires.slice()) {
+      if (S.weather.k === 'rain' || S.weather.k === 'storm' || S.weather.k === 'snow' || today() - f.d > 6) { S.fires.splice(S.fires.indexOf(f), 1); if (f.where !== 'far trees' || f.hitCamp) logEvent(today(), `The fire in the ${f.where} burned itself out${S.weather.k === 'rain' || S.weather.k === 'storm' ? ' in the rain' : ''}.`, 'world'); continue; }
+      f.r = Math.min(220, f.r + 25 * ld);
+      const site = S.sites[f.site]; if (site) for (const k of Object.keys(site.res)) site.res[k] = Math.max(0, site.res[k] - site.max[k] * 0.05 * ld);
+      for (const g of S.animals) if (g.hp > 0 && metresBetween(g.dir, f.dir) < f.r + 40) { const h = S.herds[g.herd]; if (h && g.k === 'grazer' && metresBetween(h.center, f.dir) < f.r + 80) { let v = h.center; for (let i = 0; i < 3; i++) v = norm([v[0] * 2 - f.dir[0], v[1] * 2 - f.dir[1], v[2] * 2 - f.dir[2]]); h.center = v; } }
+      const dc = metresBetween(f.dir, campDir());
+      for (const c of live) { const d = metresBetween(c.dir, f.dir); if (d < f.r + 60) { c.mood.fear = Math.min(100, c.mood.fear + 8 * ld); if (!c.sawFire) { c.sawFire = 1; remember(c, `Saw the ${f.where} burn`, 75); } } if (d < f.r * 0.6 && Math.random() < 0.08 * ld) hurt(c, 8 + Math.random() * 12, 'burned in a wildfire'); }
+      if (dc < f.r + LIFE.campRadius && !f.hitCamp) {
+        f.hitCamp = true;
+        const st = S.camp.stores; st.wood *= 0.6; st.plant *= 0.7; st.fiber *= 0.7;
+        const sh = S.camp.shelters.filter((x) => WOODEN.has(x.kind) && x.prog >= 1);
+        const lost = sh.length ? pick(sh) : null; if (lost) lost.prog = 0.45;
+        logEvent(today(), `The wildfire reached the camp. It took a good part of the wood and plants${lost ? ` and half burned ${(BUILD_BY_KIND[lost.kind] || {}).what || 'a house'}` : ''}.`, 'world');
+        for (const c of live) remember(c, 'Fire came into the camp', 80);
+      }
+    }
+    const dryType = !['ice', 'moon', 'ocean'].includes(typeId);
+    if (dryType && S.dry >= 3 && seasonYield() > 0.7 && S.fires.length < 1 && today() - (S.lastFire ?? -999) > 240 && Math.random() < 0.0012 * ld * Math.min(3, S.dry / 3) * (typeId === 'desert' ? 0.5 : 1)) {
+      const forests = S.sites.filter((x) => x.k === 'forest' && metresBetween(x.dir, campDir()) < 900 && x.res.wood > 40);
+      if (forests.length) {
+        const site = pick(forests), lightning = Math.random() < 0.7;
+        S.lastFire = today(); S.fires.push({ dir: site.dir.slice(), r: 20, d: today(), site: site.id, where: metresBetween(site.dir, campDir()) < 250 ? 'trees near the camp' : 'far trees' });
+        if (lightning) emit('thunder', site.dir);
+        logEvent(today(), `${lightning ? 'Lightning in a dry spell set' : 'A spark in the dry grass set'} the ${metresBetween(site.dir, campDir()) < 250 ? 'trees near the camp' : 'far trees'} on fire.`, 'world');
+      }
+    }
+  }
+  const fireAt = (dir) => (S.fires || []).find((f) => metresBetween(f.dir, dir) < f.r);
+  function burialDaily(live, ld) {
+    for (const b of S.bodies.slice()) {
+      if (b.buried || metresBetween(b.dir, campDir()) > 120) continue;
+      const kin = live.filter((c) => stageOf(c) !== 'child' && metresBetween(c.dir, b.dir) < 150);
+      if (!kin.length) continue;
+      const spirit = kin.reduce((t, c) => t + c.sl.spirituality, 0) / kin.length;
+      if (!S.custom && Math.random() > 0.08 * ld * (0.4 + spirit / 100)) continue;
+      if (S.custom && Math.random() > 0.4 * ld) continue;
+      if (!S.custom) {
+        S.custom = knows('firemaking') && spirit < 45 && Math.random() < 0.4 ? 'burn' : 'bury';
+        logEvent(today(), S.custom === 'burn' ? `The ${sp.name} burned ${b.name}'s body on a pyre. Now they do it for all their dead.` : `The ${sp.name} buried ${b.name} away from the water. Now they bury all their dead.`, 'world');
+      }
+      if (S.custom === 'burn') S.bodies.splice(S.bodies.indexOf(b), 1); else { b.buried = true; b.d = today(); }
+      for (const c of kin) { c.mood.grief = Math.max(0, c.mood.grief - 10); if ((c.bonds[b.id] || 0) > 15) remember(c, `We ${S.custom === 'burn' ? 'burned' : 'buried'} ${b.name}`, 55); }
+    }
+  }
+  function tonguesDaily(live, ld) {
+    for (const t of S.tribes || []) {
+      // a language drifts: now and then a word they use changes and must be learned again
+      if (Math.random() < 0.0005 * ld && t.learned.length) { const k = pick(t.learned); t.dialect[k] = word(); t.learned.splice(t.learned.indexOf(k), 1); }
     }
   }
   // ---- minds: feelings that spread, quarrels, a people shaped by what happens to it ----
@@ -1064,7 +1119,7 @@ export function createLife({ planet, terrain, light, era }) {
         if (c.sick.d <= 0) { c.imm[c.sick.k] = 1; remember(c, `Got over the ${K.name}`, 40); c.sick = null; }
       } else {
         if (cold && Math.random() < 0.01 * ld * (c.cold > 3 ? 3 : 1) / c.tr.disease && !c.imm.cough) catchSick(c, 'cough');
-        if (S.bodies.some((b) => metresBetween(b.dir, campDir()) < 60) && Math.random() < 0.01 * ld / c.tr.disease * (knows('boiling') ? 0.4 : 1) && !c.imm.fever) catchSick(c, 'fever');
+        if (S.bodies.some((b) => !b.buried && metresBetween(b.dir, campDir()) < 60) && Math.random() < 0.01 * ld / c.tr.disease * (knows('boiling') ? 0.4 : 1) && !c.imm.fever) catchSick(c, 'fever');
       }
       c.health = Math.min(100, c.health + (c.hunger < 2 && !c.sick && c.inj < 20 ? ld * 8 : 0));
       if (c.health <= 0) { die(c, c.sick ? `of the ${SICK[c.sick.k].name}` : c.hunger > LIFE.hungry.starving ? 'starved' : c.cold > 3 ? 'of the cold' : 'of their wounds'); continue; }
@@ -1084,7 +1139,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (rawMeat > 0 && !knows('cooking')) for (const c of live) if (c.alive && !c.sick && !c.imm.food && Math.random() < 0.0025 * rawMeat / live.length) catchSick(c, 'food');
     // spread among those at camp
     for (const c of live) if (c.alive && c.sick && SICK[c.sick.k].spread) for (const o of live) if (o !== c && o.alive && !o.sick && !o.imm[c.sick.k] && metresBetween(o.dir, c.dir) < 12 && Math.random() < SICK[c.sick.k].spread * ld * (o.sl.sociability / 60) / o.tr.disease * spreadMult(c.sick.k)) catchSick(o, c.sick.k, c.sick.o);
-    feelingsSpread(live); quarrels(live, ld); cultureDrift(live, ld); liesFoundOut(live, ld);
+    feelingsSpread(live); quarrels(live, ld); cultureDrift(live, ld); liesFoundOut(live, ld); wildfireDaily(live, cd); burialDaily(live, cd); tonguesDaily(live, cd);
     // bonds grow with time together, pairs and trios form
     if (Math.random() < cd * 0.3) formMates();
     births(cd);
@@ -1102,7 +1157,7 @@ export function createLife({ planet, terrain, light, era }) {
     }
     for (const a of S.animals) if (a.hp <= 0 && a.deadAt == null) a.deadAt = today();
     S.animals = S.animals.filter((a) => a.hp > 0 || today() - a.deadAt < 20);
-    S.bodies = S.bodies.filter((b) => today() - b.d < 30);
+    S.bodies = S.bodies.filter((b) => today() - b.d < (b.buried ? 360 : 30)).slice(-80);
     S.creatures = S.creatures.filter((c) => c.alive || today() - c.died < 1);
   }
   function rollWeather() {
@@ -1522,6 +1577,10 @@ export function createLife({ planet, terrain, light, era }) {
       }
       return;
     }
+    // nothing to hunt: the dead draw scavengers
+    let body = null, bd = 320;
+    for (const b of S.bodies) { if (b.buried) continue; const d = metresBetween(b.dir, a.dir); if (d < bd) { bd = d; body = b; } }
+    if (body) { if (stepTo(a, r, body.dir, 2.6 * dt, 1.5)) { r.anim = 'graze'; body.eaten = (body.eaten || 0) + dt; if (body.eaten > 90) body.d -= 10; } else r.anim = 'walk'; return; }
     if (!r.target || r.next <= 0) { r.target = offset(herd.den, (Math.random() - 0.5) * 160, (Math.random() - 0.5) * 160); r.next = 10; }
     r.next -= dt; r.anim = 'walk'; stepTo(a, r, r.target, 2.2 * dt, 2);
   }
@@ -1605,8 +1664,12 @@ export function createLife({ planet, terrain, light, era }) {
     const got = wants.sort((a, b) => st[a] - st[b])[0], n = 4 + Math.floor(Math.random() * 6);
     st[got] += n;
     for (const k of Object.keys(t.dialect).filter((k) => !t.learned.includes(k)).slice(0, 2 + Math.floor(Math.random() * 2))) t.learned.push(k);
-    t.trust += give >= 6 ? 14 : 6;
-    let line = `${c.name} met traders of the ${t.name} and swapped ${give ? `${give} food` : 'a few words'} for ${n} ${RES_NAMES[got].toLowerCase()}.`;
+    // whoever meets them picks up their words; one who knows enough speaks for the band and gets a better deal
+    c.tongues ??= {}; const had = c.tongues[t.id] || 0; c.tongues[t.id] = had + 2 + Math.floor(c.sl.curiosity / 40);
+    const fluent = c.tongues[t.id] >= 8, extra = fluent ? 3 : 0;
+    st[got] += extra; t.trust += (give >= 6 ? 14 : 6) + (fluent ? 4 : 0);
+    let line = `${c.name} met traders of the ${t.name} and swapped ${give ? `${give} food` : 'a few words'} for ${n + extra} ${RES_NAMES[got].toLowerCase()}${fluent ? ', talking with them in their own words' : ''}.`;
+    if (fluent && had < 8) { remember(c, `I can speak with the ${t.name} now`, 70); logEvent(today(), `${c.name} has picked up enough of the ${t.name}'s words to speak for the ${sp.name}.`, 'trade', c.id); }
     if (t.trust >= 45) {
       const rc = RECIPES.find((x) => !knows(x.id) && (x.requires || []).every(knows) && x.tier <= ({ stone: 3, copper: 4, bronze: 5, iron: 6 }[S.age] || 3) + 1);
       if (rc) { const res = attempt(reg, rc, { skill: 40, known: S.known }); if (res.ok) { S.known[rc.id] = res.result.id; c.skills[rc.id] = 45; coin(rc.id); line += ` They showed how to make ${rc.name.toLowerCase()}.`; } }
@@ -1619,6 +1682,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (!p || !t) { a.hp = 0; a.gone = true; return; }
     const lead = S.animals.find((x) => x.party === p.id && x.lead && x.hp > 0) || a;
     if (p.intent === 'raid' && p.phase !== 'leave' && p.lost >= Math.max(2, p.size * 0.4) || (p.phase === 'raid' && p.t0 > 300)) { p.phase = 'leave'; logEvent(today(), `The ${t.name} raiders broke and ran.`, 'fight'); }
+    else if (p.intent === 'raid' && p.phase !== 'leave' && p.phase !== 'come' && S.animals.some((x) => x.party === p.id && x.lead && x.hp <= 0 && !x.gone) && p.size > 2) { p.phase = 'leave'; logEvent(today(), `When their leader fell, the ${t.name} raiders lost heart and ran.`, 'fight'); }
     if (a.hp < 35 || p.phase === 'leave') {
       r.anim = a.hp < 35 ? 'run' : 'walk';
       if (stepTo(a, r, t.home, (a.hp < 35 ? 4 : 1.8) * dt, 15)) { a.gone = true; a.hp = 0; }
@@ -1635,7 +1699,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (stepTo(a, r, spotAt, (r.anim === 'run' ? 3.6 : 2.2) * dt, 1.5) && a === lead) {
         p.phase = p.intent === 'raid' ? 'raid' : 'meet'; p.t0 = 0;
         if (p.phase === 'meet') {
-          const greeter = S.council?.stance?.[t.id] === 'avoid' ? null : living().filter((c) => stageOf(c) !== 'child').sort((x, y) => (stageOf(y) === 'elder') - (stageOf(x) === 'elder') || y.words - x.words)[0];
+          const greeter = S.council?.stance?.[t.id] === 'avoid' ? null : living().filter((c) => stageOf(c) !== 'child').sort((x, y) => ((y.tongues?.[t.id] || 0) >= 8) - ((x.tongues?.[t.id] || 0) >= 8) || (stageOf(y) === 'elder') - (stageOf(x) === 'elder') || y.words - x.words)[0];
           if (greeter) { const gr = R_(greeter); gr.task = null; begin(greeter, gr, { k: 'greet', party: p.id, t: 8 }); }
           logEvent(today(), `Strangers of the ${t.name} came to the edge of the camp.`, 'trade');
         } else if (!p.seen) { p.seen = true; logEvent(today(), `The ${t.name} are raiding the camp!`, 'fight'); }
@@ -1756,7 +1820,7 @@ export function createLife({ planet, terrain, light, era }) {
       parents: c.parents.map((id) => byId(id)?.name || S.dead.find((d) => d.id === id)?.name).filter(Boolean),
       mates: c.mates.map((id) => byId(id)?.name).filter(Boolean),
       kids: S.creatures.filter((o) => o.parents.includes(c.id)).map((o) => o.name),
-      reads: !!c.reads, tactics: (c.tactics || []).map((x) => TACTICS[x]?.name || x),
+      reads: !!c.reads, speaks: Object.entries(c.tongues || {}).filter(([, n]) => n >= 8).map(([id]) => tribeOf(+id)?.name).filter(Boolean), tactics: (c.tactics || []).map((x) => TACTICS[x]?.name || x),
       skills: Object.entries(c.skills).map(([k, v]) => ({ name: (RECIPES.find((r) => r.id === k) || {}).name || k, v: Math.round(v) })).sort((a, b) => b.v - a.v),
       mem: c.mem.slice(-6).reverse().map((m) => ({ t: m.t, d: m.d, core: !!m.core })),
       instincts: SLIDERS.map((s) => ({ name: s.name, v: c.sl[s.id] })),
