@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.25.0",
+      "date": "2026-12-16",
+      "title": "Thinking minds go live, and you can donate a key",
+      "notes": [
+        "With Thinking minds on, people now think with real AI through Ludo's server, and fall back to thinking on your computer if the cloud is busy.",
+        "Settings has a new Donate an NVIDIA key box: the key is checked once, stored encrypted and never shown again. Remove it any time.",
+        "Every thought still passes the Warden before it touches the world."
+      ]
+    },
+    {
       "version": "0.24.1-beta",
       "date": "2026-12-16",
       "title": "The shield wall",

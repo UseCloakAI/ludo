@@ -7,6 +7,7 @@
    The cloud Lorekeeper (behind the minds flag, route not deployed: docs/minds-worker-route.md) can only
    rewrite the wording of the myth and the chronicle; names, dates and facts always come from here. */
 import { AGES } from './matter.js';
+import { api } from './api.js';
 
 // a small seeded generator so the same planet always gets the same past
 export function rng(seed) {
@@ -182,13 +183,12 @@ export function nameFromWords(words, r = Math.random) {
 // It may only reword the myth and the chronicle lines. Anything that names the world from outside, or
 // brings in a name or a thing the local lore didn't, is thrown away and the local text stays.
 const OUTSIDE = /\b(a\.?i\.?|artificial|language model|llm|simulat\w*|game|player|npc|program\w*|computer|prompt|assistant|chatbot|virtual|nvidia|cloak|earth|human\w*)\b/i;
-export async function cloudLore(lore, { endpoint = '/api/ember/think', timeout = 12000 } = {}) {
-  const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), timeout);
+export async function cloudLore(lore, { timeout = 20000 } = {}) {
   try {
-    const res = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, credentials: 'include', signal: ctl.signal,
-      body: JSON.stringify({ kind: 'lore', lore: { people: lore.people, town: lore.town, myth: lore.myth, chronicle: lore.chronicle.map((c) => c.text) } }) });
+    const res = await api('think', { method: 'POST', timeout,
+      body: { kind: 'lore', lore: { people: lore.people, town: lore.town, myth: lore.myth, chronicle: lore.chronicle.map((c) => c.text) } } });
     if (!res.ok) return lore;
-    const j = await res.json(), out = j.result || {};
+    const out = res.j.result || {};
     const names = new Set([lore.people, lore.town, lore.god, ...lore.heroes.map((x) => x.name), ...lore.places.map((p) => p.name.split(' ')[0]), ...lore.neighbours.map((n) => n.name)].filter(Boolean));
     const ok = (orig, t) => typeof t === 'string' && t.length > 10 && t.length < orig.length * 2 + 80 && !OUTSIDE.test(t)
       && [...t.matchAll(/\b[A-Z][a-z]{2,}\b/g)].every(([w]) => names.has(w) || orig.includes(w) || /^(The|They|Their|A|An|In|On|At|By|When|Within|After|Every|Its|It|His|Her|She|He|Children|Smiths|Masons|Traders|Families|Wires|Power|Trade|Factory|Hunters|Weddings)$/.test(w));
@@ -196,5 +196,5 @@ export async function cloudLore(lore, { endpoint = '/api/ember/think', timeout =
     if (ok(lore.myth, out.myth)) next.myth = out.myth.trim();
     next.source = 'cloud';
     return next;
-  } catch { return lore; } finally { clearTimeout(to); }
+  } catch { return lore; }
 }

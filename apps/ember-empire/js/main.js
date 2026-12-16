@@ -15,6 +15,7 @@ import { createLife, RES_NAMES } from './life.js';
 import { createWorldLayer } from './creatures.js';
 import { createMinds } from './minds.js';
 import { cloudLore } from './lore.js';
+import { api } from './api.js';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
 import { shapeSpecies, describeTraits } from './species.js';
@@ -70,8 +71,48 @@ function openSettings(from) {
   $('#setTips').checked = settings.tips; $('#setFeed').checked = settings.feed; $('#setBubbles').checked = settings.bubbles;
   for (const b of document.querySelectorAll('#setMinds [data-m]')) b.classList.toggle('on', b.dataset.m === (settings.minds === 'off' ? 'off' : 'local'));
   for (const b of document.querySelectorAll('#setQuality [data-q]')) b.classList.toggle('on', b.dataset.q === settings.q);
+  showDonation(); $('#donMsg').textContent = '';
   show('settings');
+  refreshPool();
 }
+/* ---------- donate an NVIDIA key (worker/ember.js keeps it encrypted; this device keeps only the mask and a removal code) ---------- */
+const DON_KEY = 'ee.donation';
+const donation = () => { try { return JSON.parse(localStorage.getItem(DON_KEY) || 'null'); } catch { return null; } };
+function showDonation() {
+  const d = donation();
+  $('#donForm').hidden = !!d; $('#donHave').hidden = !d;
+  if (d) $('#donMask').textContent = `Your key ${d.mask} is in the pool. Thank you.`;
+}
+async function refreshPool() {
+  try {
+    const { ok, j } = await api('pool', { timeout: 6000 });
+    $('#mindsLine').textContent = ok ? `Minds think in the cloud, with ${j.donors} donated key${j.donors === 1 ? '' : 's'} helping. If the cloud is busy they think on this computer.` : '';
+    if (ok && !j.donations) $('#donMsg').textContent = 'Key donations are not switched on yet.';
+  } catch { $('#mindsLine').textContent = 'The cloud is out of reach, so minds think on this computer.'; }
+}
+$('#donGo').addEventListener('click', async () => {
+  const key = $('#donKey').value.trim(), msg = $('#donMsg');
+  if (!/^nvapi-/.test(key)) { msg.textContent = 'An NVIDIA key starts with nvapi-.'; return; }
+  $('#donGo').disabled = true; msg.textContent = 'Checking the key with NVIDIA…';
+  try {
+    const { ok, j } = await api('keys', { method: 'POST', body: { key }, timeout: 25000 });
+    if (ok) { try { localStorage.setItem(DON_KEY, JSON.stringify({ id: j.id, mask: j.mask, token: j.token })); } catch {} $('#donKey').value = ''; msg.textContent = ''; showDonation(); toast('Key donated. Thank you!'); refreshPool(); }
+    else msg.textContent = j.message || 'That did not work. Try again in a minute.';
+  } catch { msg.textContent = 'Could not reach the server. Try again in a minute.'; }
+  $('#donGo').disabled = false;
+});
+$('#donKey').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); $('#donGo').click(); } });
+$('#donRemove').addEventListener('click', async () => {
+  const d = donation(), msg = $('#donMsg');
+  if (!d) return showDonation();
+  $('#donRemove').disabled = true; msg.textContent = 'Removing…';
+  try {
+    const { ok, j } = await api('keys/remove', { method: 'POST', body: { id: d.id, token: d.token } });
+    if (ok) { try { localStorage.removeItem(DON_KEY); } catch {} msg.textContent = 'Your key was removed from the pool.'; showDonation(); refreshPool(); }
+    else msg.textContent = j.message || 'That did not work. Try again in a minute.';
+  } catch { msg.textContent = 'Could not reach the server. Try again in a minute.'; }
+  $('#donRemove').disabled = false;
+});
 backs.settings = () => { if (settingsFrom === 'play') { show('play'); requestAnimationFrame(() => $('#pResume').focus()); } else title(); };
 let helpFrom = 'title';
 function openHelp(from) { helpFrom = from; try { localStorage.setItem('ee.helped', '1'); } catch {} show('help'); }
@@ -93,7 +134,7 @@ function title() {
   $('#btnContinue').hidden = !games.length;
   $('#btnLoad').disabled = !games.length;
   $('#btnQuit').hidden = !ludo.hosted;
-  $('#buildLine').textContent = `Admin beta ${VERSION} · ${lite ? 'Lite' : 'Full'} graphics · Creatures live on habit; their AI minds arrive in a later build`;
+  $('#buildLine').textContent = `Admin beta ${VERSION} · ${lite ? 'Lite' : 'Full'} graphics · Turn on Thinking minds in Settings for AI thoughts`;
   show('title');
 }
 $('#titleMenu').addEventListener('click', (e) => {
@@ -398,8 +439,8 @@ async function enterPlanet(id, fresh = false) {
 }
 
 /* The people: life.js runs them (habits, no AI), creatures.js draws them, their camp and the land around it. */
-// ?minds=cloud asks the game's Worker route for thoughts (admin testing); otherwise the local minds or none
-const mindsMode = () => (settings.minds === 'off' ? 'off' : new URLSearchParams(location.search).get('minds') === 'cloud' ? 'cloud' : 'local');
+// with minds on, thoughts come from the cloud (Ludo's Worker) and fall back to local; ?minds=local keeps them local
+const mindsMode = () => (settings.minds === 'off' ? 'off' : new URLSearchParams(location.search).get('minds') === 'local' ? 'local' : 'cloud');
 let minds = null;
 let terrain = null, life = null, layer = null, follow = null, sel = null, offLog = null;
 function startLife(t) {
@@ -954,7 +995,7 @@ function draw(alpha) {
       tips(now);
     }
     hud();
-    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls, ${minds.stats.rejected} held back` : ''}${life ? ` · warden ${life.wardenLog().length}` : ''}`; if (life) $('#hudStats').title = life.wardenLog().slice(-6).map((x) => `y${Math.floor(x.d / 360)}: ${x.t}`).join('\n'); }
+    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls (${minds.stats.cloud} cloud), ${minds.stats.rejected} held back` : ''}${life ? ` · warden ${life.wardenLog().length}` : ''}`; if (life) $('#hudStats').title = life.wardenLog().slice(-6).map((x) => `y${Math.floor(x.d / 360)}: ${x.t}`).join('\n'); }
     if (now > saveAt) { saveAt = now + 10000; persist(); }
   }
   view.frame(dt);

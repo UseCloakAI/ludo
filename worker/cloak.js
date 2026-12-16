@@ -19,6 +19,8 @@ export const APPS = {
   ludo: { models: ['fast'], maxTokens: 800, limit: 'high', search: true },
   encore: { models: ['smart', 'fast'], maxTokens: 2000, limit: 'low', search: true, fetch: true },
   'vela-keys': { models: ['fast'], maxTokens: 600, limit: 'high', search: false },
+  // Ember & Empire's minds: called only from worker/ember.js, which holds the whole game to 70 calls a minute
+  'ember-empire': { models: ['fast'], maxTokens: 1400, limit: 'high', search: false },
 };
 
 const ip = (req) => req?.headers.get('cf-connecting-ip') || 'anon';

@@ -28,5 +28,7 @@ Calls draw on cloak-api's NVIDIA free-tier key pool, shared with Cloak chat: kee
 - `/api/encore/*`: Encore (`encore/`, contract in `encore/README.md`).
 - `/api/live/*`: Ludo Live (`live.js`), multiplayer for any game. `GET /api/live/status`, `GET /api/live/rooms?game=`, WebSocket `/api/live/ws` (subprotocols `ludo-live` + `bearer.<Ludo access token>`). The account is checked here; the socket goes to Cloak Brain through the `BLINKS` binding. Games use the SDK, `src/live.js`.
 
+- `/api/ember/*`: Ember & Empire (`ember.js`): creature minds through the Cloak gateway (app `ember-empire`, 70 calls/min for the whole game), then a pool of donated NVIDIA keys (AES-GCM under secret `EMBER_VAULT_KEY`, KV `ember:key:*`). Contract in `apps/ember-empire/docs/minds-worker-route.md`.
+
 ## Local dev
 `python3 -m http.server` has no `/api`. For the full thing: `sh tools/build.sh && npx wrangler dev` (http://localhost:8787).

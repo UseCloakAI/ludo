@@ -133,6 +133,13 @@
     <div class="field"><span>Thinking minds <em class="tag-beta">Beta</em></span>
       <div class="seg" id="setMinds"><button data-m="off">Off</button><button data-m="local">On</button></div>
       <small class="sub small">People stop now and then to think about their day, and the elders meet each season. Their thoughts show when you click someone.</small>
+      <small class="sub small" id="mindsLine"></small>
+    </div>
+    <div class="field" id="donate"><span>Donate an NVIDIA key</span>
+      <div class="don-row" id="donForm"><input id="donKey" type="password" autocomplete="off" spellcheck="false" placeholder="nvapi-…" aria-label="NVIDIA API key"><button class="btn" id="donGo">Donate</button></div>
+      <div class="don-row" id="donHave" hidden><span id="donMask"></span><button class="btn ghost danger" id="donRemove">Remove my key</button></div>
+      <small class="sub small">More keys means more people can think at once. Your key is checked once, stored encrypted on Ludo's server, never shown to anyone and only used for Ember &amp; Empire minds. Remove it any time.</small>
+      <small class="sub small" id="donMsg" role="status"></small>
     </div>
     <div class="field"><span>Graphics</span>
       <div class="seg" id="setQuality"><button data-q="auto">Auto</button><button data-q="full">Full</button><button data-q="lite">Lite</button></div>

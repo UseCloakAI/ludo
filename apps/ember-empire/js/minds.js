@@ -6,9 +6,11 @@
    - Council: once a season the band as a whole settles how it feels about each neighbour and what to put
      its effort into.
    Thoughts come from a provider. 'local' writes them here from the person's own state and needs no network;
-   'cloud' asks the game's Worker route (see docs/minds-worker-route.md, not deployed) and falls back to local
-   on any failure. Everything a provider returns passes the Warden before it touches the world.
+   'cloud' asks Ludo's Worker (/api/ember/think, worker/ember.js: Cloak's models, then donated keys) and falls
+   back to local on any failure. Everything a provider returns passes the Warden before it touches the world.
    Requests share one token bucket (70 a minute by default) and are batched, several people per request. */
+
+import { api } from './api.js';
 
 export const INTENTS = {
   food: ['gather', 'hunt', 'tend'],
@@ -91,10 +93,10 @@ function localCouncil(c, r) {
 }
 
 /* ---------- the minds themselves ---------- */
-export function createMinds({ life, planet, mode = 'off', endpoint = '/api/ember/think', rpm = 70, batch = 6 }) {
+export function createMinds({ life, planet, mode = 'off', rpm = 70, batch = 6 }) {
   let tokens = rpm / 6, backoff = 0, inflight = 0, thinkT = 2, lastSeason = -1;
   const history = new Map(), strikes = new Map();
-  const stats = { calls: 0, thoughts: 0, rejected: 0, fallbacks: 0, refreshes: 0, why: {} };
+  const stats = { calls: 0, cloud: 0, thoughts: 0, rejected: 0, fallbacks: 0, refreshes: 0, why: {} };
   let seed = (Date.now() >>> 0) || 1;
   const r = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
 
@@ -127,13 +129,11 @@ export function createMinds({ life, planet, mode = 'off', endpoint = '/api/ember
   const cloud = {
     name: 'cloud',
     async post(body) {
-      const ctl = new AbortController(), to = setTimeout(() => ctl.abort(), 9000);
-      try {
-        const res = await fetch(endpoint, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal, credentials: 'include' });
-        if (res.status === 429) { backoff = 20; throw new Error('busy'); }
-        if (!res.ok) { backoff = 30; throw new Error('http ' + res.status); }
-        return await res.json();
-      } finally { clearTimeout(to); }
+      const { ok, status, j } = await api('think', { method: 'POST', body, timeout: 16000 });
+      if (status === 429) { backoff = 20; throw new Error('busy'); }
+      if (!ok) { backoff = 30; throw new Error('http ' + status); }
+      stats.cloud++;
+      return j;
     },
     async think(items) { const j = await this.post({ kind: 'thought', world: worldLine(), items, ...(life.wardenVary?.() ? { temperature: 0.9 } : {}) }); return Array.isArray(j.results) ? j.results : []; },
     async council(c) { const j = await this.post({ kind: 'council', world: worldLine(), council: c }); return j.result || {}; },
