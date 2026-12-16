@@ -12,6 +12,7 @@ import { rng, hashSeed } from './noise.js';
 import { createLoop } from '../lge/index.js';
 import { createLife, RES_NAMES } from './life.js';
 import { createWorldLayer } from './creatures.js';
+import { createMinds } from './minds.js';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { createAudio } from './audio.js';
 
@@ -51,7 +52,7 @@ function toast(text) { const t = $('#toast'); t.textContent = text; t.hidden = f
 
 /* ---------- settings (kept in this browser) ---------- */
 const SET_KEY = 'ee.settings';
-const settings = Object.assign({ vol: 70, tips: true, feed: true, bubbles: true, q: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
+const settings = Object.assign({ vol: 70, tips: true, feed: true, bubbles: true, minds: 'off', q: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
 const saveSettings = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} };
 const audio = createAudio();
 // browsers only allow sound after the player does something
@@ -63,6 +64,7 @@ function openSettings(from) {
   settingsFrom = from;
   $('#setVol').value = settings.vol; $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off';
   $('#setTips').checked = settings.tips; $('#setFeed').checked = settings.feed; $('#setBubbles').checked = settings.bubbles;
+  for (const b of document.querySelectorAll('#setMinds [data-m]')) b.classList.toggle('on', b.dataset.m === (settings.minds === 'off' ? 'off' : 'local'));
   for (const b of document.querySelectorAll('#setQuality [data-q]')) b.classList.toggle('on', b.dataset.q === settings.q);
   show('settings');
 }
@@ -71,6 +73,7 @@ $('#setVol').addEventListener('input', (e) => { settings.vol = Number(e.target.v
 $('#setTips').addEventListener('change', (e) => { settings.tips = e.target.checked; saveSettings(); if (!settings.tips) $('#hudTip').hidden = true; });
 $('#setBubbles').addEventListener('change', (e) => { settings.bubbles = e.target.checked; saveSettings(); if (!settings.bubbles) clearBubbles(); });
 $('#setFeed').addEventListener('change', (e) => { settings.feed = e.target.checked; saveSettings(); $('#hudFeed').hidden = !settings.feed; });
+$('#setMinds').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (!b) return; settings.minds = b.dataset.m; saveSettings(); for (const x of document.querySelectorAll('#setMinds [data-m]')) x.classList.toggle('on', x === b); if (minds) minds.mode = mindsMode(); });
 $('#setQuality').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; settings.q = b.dataset.q; saveSettings(); for (const x of document.querySelectorAll('#setQuality [data-q]')) x.classList.toggle('on', x === b); });
 $('#setReset').addEventListener('click', () => { settings.tips = true; $('#setTips').checked = true; saveSettings(); try { localStorage.removeItem('ee.tips'); } catch {} tipDone = 0; toast('Tips will show again'); });
 
@@ -367,6 +370,9 @@ async function enterPlanet(id, fresh = false) {
 }
 
 /* The people: life.js runs them (habits, no AI), creatures.js draws them, their camp and the land around it. */
+// ?minds=cloud asks the game's Worker route for thoughts (admin testing); otherwise the local minds or none
+const mindsMode = () => (settings.minds === 'off' ? 'off' : new URLSearchParams(location.search).get('minds') === 'cloud' ? 'cloud' : 'local');
+let minds = null;
 let terrain = null, life = null, layer = null, follow = null, sel = null, offLog = null;
 function startLife(t) {
   stopLife();
@@ -375,6 +381,7 @@ function startLife(t) {
   const era = ERAS.find((e) => e.id === planet.era);
   life = createLife({ planet, terrain, light: view.lightAt, era });
   layer = createWorldLayer(view, terrain, life, planet.species);
+  minds = createMinds({ life, planet, mode: mindsMode() });
   $('#hudFeed').innerHTML = '';
   for (const e of life.log().slice(-4)) feedAdd(e, true);
   offLog = life.onLog((e) => feedAdd(e));
@@ -382,7 +389,7 @@ function startLife(t) {
 function stopLife() {
   if (offLog) offLog(); offLog = null;
   if (layer) layer.dispose();
-  clearBubbles(); layer = null; life = null; follow = null; sel = null;
+  clearBubbles(); minds = null; layer = null; life = null; follow = null; sel = null;
   $('#insp').hidden = true; closeTribe();
 }
 
@@ -403,7 +410,7 @@ const dirOf = (kind, id) => {
 };
 
 /* ---------- event feed (bottom left) ---------- */
-const FEED_TONE = { trade: 'good', discovery: 'hi', build: 'hi', fire: 'hi', teach: 'hi', hunt: 'hi', death: 'bad', sick: 'bad', fight: 'bad', end: 'bad', birth: 'good', bond: 'good', grow: 'good' };
+const FEED_TONE = { council: 'hi', trade: 'good', discovery: 'hi', build: 'hi', fire: 'hi', teach: 'hi', hunt: 'hi', death: 'bad', sick: 'bad', fight: 'bad', end: 'bad', birth: 'good', bond: 'good', grow: 'good' };
 function feedAdd(e, quiet) {
   const ol = $('#hudFeed'), li = document.createElement('li');
   const y = Math.floor(e.d / 360) + 1;
@@ -492,6 +499,7 @@ function renderInsp() {
     h = `<h3>${esc(k.name)}</h3><p class="who">${k.alive ? `${STAGE_WORD[k.stage] || k.stage}, ${k.age} ${k.age === 1 ? 'year' : 'years'} old` : `Died at ${k.age}`}${k.gen ? ` · generation ${k.gen + 1}` : ' · founder'}</p>`;
     if (k.alive) {
       h += `<div class="now">${esc(k.doing)}<br><span class="sub">${esc(k.mood)}</span></div>`;
+      if (k.mind) h += `<p class="thought">${esc(k.mind)}</p>`;
       h += meter('Health', k.health / 100, k.health < 40) + meter('Fed', 1 - Math.min(1, k.hunger / 10), k.hunger > 5) + meter('Unhurt', 1 - k.inj / 100, k.inj > 30) + meter('Fear', k.fear / 100, k.fear > 45);
     }
     const fam = [['Parents', k.parents], [k.mates.length > 1 ? 'Mates' : 'Mate', k.mates], ['Children', k.kids]].filter(([, v]) => v.length);
@@ -561,6 +569,8 @@ function renderTribe() {
   if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
   const [roadName, road] = t.road || ['The way to the Bronze Age', gate];
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
+  const cn = life.council();
+  if (cn && cn.focus) h += `<p class="small">This season the elders want effort put into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.</p>`;
   const tribes = life.tribes();
   if (tribes.length) h += `<h4>Neighbours</h4><ul>${tribes.map((x) => `<li><span>The ${esc(x.name)}, ${esc(life.dirWord(x.home))}</span><span>${x.met ? `${TRUST_WORD(x)} · ${x.trades} trades, ${x.raids} raids` : 'Not met yet'}</span></li>`).join('')}</ul>`;
   h += `<h4>People</h4><ul>${people.slice(0, 80).map((c) => `<li data-who="${c.id}" style="cursor:pointer"><span>${esc(c.name)}</span><span>${esc(life.doing(c).split(',')[0])}</span></li>`).join('')}</ul>${people.length > 80 ? `<p class="small">and ${people.length - 80} more</p>` : ''}`;
@@ -782,6 +792,7 @@ function draw(alpha) {
       for (const x of ev) { if (x.k === 'say') { sayBubble(x, eye, now); continue; } const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
       ev.length = 0;
       moveBubbles(now);
+      if (minds && !paused) minds.tick(dt, speed);
       const cd = life.campDir(), cg = terrain.groundAt(cd[0], cd[1], cd[2]);
       const el = eye.length() || 1;
       audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit, rain: { rain: 1, storm: 1.6, cloud: 0, clear: 0, snow: 0 }[life.weather()] || 0, storm: life.weather() === 'storm' });
@@ -791,7 +802,7 @@ function draw(alpha) {
       tips(now);
     }
     hud();
-    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}`; }
+    if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}${minds && minds.mode !== 'off' ? ` · minds ${minds.mode}: ${minds.stats.thoughts} thoughts, ${minds.stats.calls} calls, ${minds.stats.rejected} held back` : ''}`; }
     if (now > saveAt) { saveAt = now + 10000; persist(); }
   }
   view.frame(dt);

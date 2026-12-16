@@ -442,7 +442,10 @@ export function createLife({ planet, terrain, light, era }) {
     if (unknownSites && !night) opts.push([{ k: 'explore', t: 0 }, (1 - caution) * 0.9 + curious * 0.3]);
     // a quiet moment at the fire (spirituality: watching the sky, the first rituals)
     opts.push([{ k: 'idle', t: 5 + Math.random() * 5, ritual: spirit > 0.6 && Math.random() < spirit - 0.4 }, 0.15 + spirit * 0.2]);
-    return wpick(opts.map(([o, w]) => [o, sc(w)])) || { k: 'idle', t: 5 };
+    // what they set their mind on (Thought tier) and what the band agreed (Council tier) tip the habit weights
+    const mind = c.mind && c.mind.k && today() < c.mind.until ? MIND_KINDS[c.mind.k] : null, focus = S.council?.focus ? MIND_KINDS[S.council.focus] : null;
+    const tip = (o, w) => w * (mind && mind.includes(o.k) ? 1 + c.mind.w : 1) * (focus && focus.includes(o.k) ? 1.25 : 1);
+    return wpick(opts.map(([o, w]) => [o, sc(tip(o, w))])) || { k: 'idle', t: 5 };
   }
 
   /* ---------- running a task each tick ---------- */
@@ -1032,6 +1035,18 @@ export function createLife({ planet, terrain, light, era }) {
     r.next -= dt; r.anim = 'walk'; stepTo(a, r, r.target, 2.2 * dt, 2);
   }
 
+  const MIND_KINDS = { food: ['gather', 'hunt', 'tend'], build: ['build', 'startbuild'], craft: ['craft'], explore: ['explore'], kin: ['talk', 'teach', 'follow'], rest: ['idle', 'rest'] };
+  function setMind(id, m) {
+    const c = byId(id); if (!c || !c.alive) return;
+    c.mind = { t: m.thought, k: m.intent, w: 0.4 + (m.weight || 0.5) * 1.2, d: today(), until: today() + 15 };
+    if (m.remember && !c.mem.some((x) => x.t === m.thought)) remember(c, m.thought, 38);
+  }
+  function setCouncil(cn) {
+    const was = S.council;
+    S.council = { ...cn, d: today() };
+    if (cn.focus && (!was || was.focus !== cn.focus)) logEvent(today(), `Around the fire, the elders agreed to put their effort into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.`, 'council');
+    for (const [id, st] of Object.entries(cn.stance || {})) { const t = tribeOf(+id); if (t && (!was || was.stance?.[id] !== st) && st !== 'wary') logEvent(today(), st === 'avoid' ? `The band agreed to stay clear of the ${t.name}.` : `The band agreed to welcome the ${t.name}.`, 'council'); }
+  }
   /* ---------- neighbours: other bands of the same kind, with their own words, who come to trade or to raid ---------- */
   const TALK_MEAN = { firemaking: 'fire', greenstone: 'green stone', copperOre: 'green stone', tinOre: 'grey stone', ironOre: 'red stone', leanto: 'shelter', pithouse: 'house', longhouse: 'hall', flake: 'sharp stone', point: 'point', clothing: 'hide', pot: 'pot', marks: 'marks', glyphs: 'signs', writing: 'writing' };
   const meanOf = (k) => TALK_MEAN[k] || k.replace(/([A-Z])/g, ' $1').toLowerCase();
@@ -1067,6 +1082,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (!S.tribes) S.tribes = typeId === 'moon' ? [] : makeTribes(S.age === 'stone' ? 1 : 2);
     for (const t of S.tribes) {
       t.trust += (0 - t.trust) * 0.004;   // old quarrels and old favours both fade
+      const st = S.council?.stance?.[t.id]; if (st === 'welcome') t.trust += 0.12; else if (st === 'avoid') t.trust -= 0.05;
       if (today() >= t.next && !S.parties.some((p) => p.tribe === t.id) && living().length >= 4) startParty(t);
     }
   }
@@ -1120,7 +1136,7 @@ export function createLife({ planet, terrain, light, era }) {
       if (stepTo(a, r, spotAt, (r.anim === 'run' ? 3.6 : 2.2) * dt, 1.5) && a === lead) {
         p.phase = p.intent === 'raid' ? 'raid' : 'meet'; p.t0 = 0;
         if (p.phase === 'meet') {
-          const greeter = living().filter((c) => stageOf(c) !== 'child').sort((x, y) => (stageOf(y) === 'elder') - (stageOf(x) === 'elder') || y.words - x.words)[0];
+          const greeter = S.council?.stance?.[t.id] === 'avoid' ? null : living().filter((c) => stageOf(c) !== 'child').sort((x, y) => (stageOf(y) === 'elder') - (stageOf(x) === 'elder') || y.words - x.words)[0];
           if (greeter) { const gr = R_(greeter); gr.task = null; begin(greeter, gr, { k: 'greet', party: p.id, t: 8 }); }
           logEvent(today(), `Strangers of the ${t.name} came to the edge of the camp.`, 'trade');
         } else if (!p.seen) { p.seen = true; logEvent(today(), `The ${t.name} are raiding the camp!`, 'fight'); }
@@ -1231,6 +1247,7 @@ export function createLife({ planet, terrain, light, era }) {
     const age = Math.floor(ageOf(c));
     return {
       id: c.id, name: c.name, age, stage: STAGE[stageOf(c)], gen: c.gen, alive: c.alive, mood: moodWord(c), doing: doing(c),
+      mind: c.alive && c.mind && today() - c.mind.d < 40 ? c.mind.t : null,
       health: Math.round(c.health), hunger: c.hunger, inj: Math.round(c.inj), fear: Math.round(c.mood.fear), joy: Math.round(c.mood.joy), grief: Math.round(c.mood.grief),
       parents: c.parents.map((id) => byId(id)?.name || S.dead.find((d) => d.id === id)?.name).filter(Boolean),
       mates: c.mates.map((id) => byId(id)?.name).filter(Boolean),
@@ -1267,7 +1284,7 @@ export function createLife({ planet, terrain, light, era }) {
     log: () => S.log,
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
-    tribes: () => S.tribes || [], tribeOf, dirWord, parties: () => S.parties || [],
+    tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
     age: () => S.age, ageName: () => AGE_NAMES[S.age], weather: () => S.weather?.k || "clear", temp: () => S.temp,
   };
 }
