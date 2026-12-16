@@ -136,6 +136,10 @@ const SYS_PEOPLE = [
   'Each person speaks only of what they have seen, own and know: the lists "knows", "stores" and "memories" are all of it.',
   'Never mention anything their people do not have yet, and nothing from outside their world. No modern words.',
   'Plain first person, one or two short sentences, in the plain way a person of their age would think it. Vary the wording from person to person.',
+  'Let each thought run in order: what they notice, how it makes them feel, and what they will do about it.',
+  'Each person decides their own next act: pick exactly one from their list "can", the only things they are able to do right now.',
+  'If something else is on their mind (a worry, a memory, someone they love or fear), give it as "side", one short line; leave it empty if nothing is.',
+  'Each also says in one short line who they are now, from their own life ("life": partner, children, what they are good at, their place in camp). It should change as their life changes; never repeat "selfBefore" if their life has moved on.',
 ].join(' ');
 
 function personLine(p) {
@@ -144,6 +148,13 @@ function personLine(p) {
   x.mood = p.mood && typeof p.mood === 'object' ? Object.fromEntries(Object.entries(p.mood).slice(0, 4).map(([k, v]) => [clip(k, 10), Math.round(+v || 0)])) : undefined;
   for (const k of ['name', 'stage', 'mate', 'kid', 'lost', 'raidedBy', 'metWith', 'season', 'weather', 'wants', 'untried']) if (x[k] != null) x[k] = clip(x[k], 40);
   for (const k of ['memories', 'knows', 'stores']) x[k] = (Array.isArray(p[k]) ? p[k] : []).slice(0, k === 'knows' ? 40 : 8).map((s) => clip(s, 120));
+  x.can = (Array.isArray(p.can) ? p.can : []).slice(0, 16).map((s) => clip(s, 30));
+  if (p.life && typeof p.life === 'object') {
+    const L = p.life;
+    x.life = { mate: L.mate ? clip(L.mate, 30) : undefined, kids: +L.kids || 0, young: +L.young || 0, goodAt: (Array.isArray(L.best) ? L.best : []).slice(0, 3).map((s) => clip(s, 30)),
+      role: L.role ? clip(L.role, 20) : undefined, founder: !!L.founder || undefined, elder: !!L.elder || undefined };
+  }
+  if (p.self && !p.selfStale) x.selfBefore = clip(p.self, 120);
   if (p.fresh) x.memories = [];
   return x;
 }
@@ -157,8 +168,8 @@ function thoughtMessages(body) {
     system: SYS_PEOPLE,
     content: `World: the ${clip(w.species, 30) || 'people'}, ${clip(w.age, 30) || 'Stone Age'}, ${clip(w.season, 12) || ''}.\n` +
       `People (${items.length}):\n${items.map((x, i) => `${i + 1}. ${JSON.stringify(x)}`).join('\n')}\n\n` +
-      `For each person in order, what are they thinking right now, and what do they mean to do next? ` +
-      `Return {"results":[{"thought":"...","intent":"food|build|craft|explore|kin|rest","weight":0.0-1.0}, ...]} with exactly ${items.length} entries.`,
+      `For each person in order: what do they notice, how do they feel, and what do they choose to do next? ` +
+      `Return {"results":[{"thought":"...","act":"one entry from their can list","self":"I am ...","side":"" or a passing worry,"intent":"food|build|craft|explore|kin|rest","weight":0.0-1.0}, ...]} with exactly ${items.length} entries.`,
   };
 }
 
@@ -223,7 +234,7 @@ async function think(req, env) {
   if (!(await limit(env, 'EMBER_RL_IP', 't:' + ip(req)))) throw err(429, 'rate_limited', 'busy');
   const body = await req.json().catch(() => ({}));
   const m = body.kind === 'council' ? councilMessages(body) : body.kind === 'lore' ? loreMessages(body) : thoughtMessages(body);
-  const tokens = m.tokens || (body.kind === 'council' ? 300 : 120 * (m.n || 1) + 100);
+  const tokens = m.tokens || (body.kind === 'council' ? 300 : 200 * (m.n || 1) + 120);
   let out = null, via = null;
   if (await limit(env, 'EMBER_RL_CLOAK', 'cloak')) {
     try { out = await viaCloak(env, m, Math.min(tokens, 1400)); via = 'cloak'; } catch {}
@@ -233,7 +244,7 @@ async function think(req, env) {
   const h = { 'cache-control': 'no-store', 'x-ember-via': via };
   if (body.kind === 'council' || body.kind === 'lore') return send({ result: out.result || out }, 200, h);
   const results = Array.isArray(out.results) ? out.results : Array.isArray(out) ? out : [];
-  return send({ results: results.slice(0, m.n).map((x) => ({ thought: clip(x?.thought, 300), intent: clip(x?.intent, 10), weight: +x?.weight || 0.5 })) }, 200, h);
+  return send({ results: results.slice(0, m.n).map((x) => ({ thought: clip(x?.thought, 300), act: clip(x?.act, 30), self: clip(x?.self, 160), side: clip(x?.side, 160), intent: clip(x?.intent, 10), weight: +x?.weight || 0.5 })) }, 200, h);
 }
 
 export async function handleEmber(req, env, path) {
