@@ -935,7 +935,7 @@ export function createLife({ planet, terrain, light, era }) {
     S.dry = S.weather.k === 'clear' ? (S.dry || 0) + ld : 0;
     if (!S.fires) S.fires = [];
     for (const f of S.fires.slice()) {
-      if (S.weather.k === 'rain' || S.weather.k === 'storm' || S.weather.k === 'snow' || today() - f.d > 6) { S.fires.splice(S.fires.indexOf(f), 1); if (f.where !== 'far trees' || f.hitCamp) logEvent(today(), `The fire in the ${f.where} burned itself out${S.weather.k === 'rain' || S.weather.k === 'storm' ? ' in the rain' : ''}.`, 'world'); continue; }
+      if (S.weather.k === 'rain' || S.weather.k === 'storm' || S.weather.k === 'snow' || today() - f.d > 6) { S.fires.splice(S.fires.indexOf(f), 1); (S.burns ??= []).push({ dir: f.dir, r: f.r, d: f.d }); S.burns = S.burns.filter((b) => today() - b.d < 720).slice(-6); if (f.where !== 'far trees' || f.hitCamp) logEvent(today(), `The fire in the ${f.where} burned itself out${S.weather.k === 'rain' || S.weather.k === 'storm' ? ' in the rain' : ''}.`, 'world'); continue; }
       f.r = Math.min(220, f.r + 25 * ld);
       const site = S.sites[f.site]; if (site) for (const k of Object.keys(site.res)) site.res[k] = Math.max(0, site.res[k] - site.max[k] * 0.05 * ld);
       for (const g of S.animals) if (g.hp > 0 && metresBetween(g.dir, f.dir) < f.r + 40) { const h = S.herds[g.herd]; if (h && g.k === 'grazer' && metresBetween(h.center, f.dir) < f.r + 80) { let v = h.center; for (let i = 0; i < 3; i++) v = norm([v[0] * 2 - f.dir[0], v[1] * 2 - f.dir[1], v[2] * 2 - f.dir[2]]); h.center = v; } }
