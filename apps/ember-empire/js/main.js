@@ -539,7 +539,7 @@ function renderInsp() {
     }
     const fam = [['Parents', k.parents], [k.mates.length > 1 ? 'Mates' : 'Mate', k.mates], ['Children', k.kids]].filter(([, v]) => v.length);
     if (fam.length) h += `<h4>Family</h4><ul>${fam.map(([n, v]) => `<li><span>${n}</span><span>${v.map(esc).join(', ')}</span></li>`).join('')}</ul>`;
-    if (k.skills.length) h += `<h4>Knows how to</h4><div class="tags">${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
+    if (k.skills.length || k.reads || k.tactics?.length) h += `<h4>Knows how to</h4><div class="tags">${k.reads ? '<span>Read</span>' : ''}${(k.tactics || []).map((x) => `<span title="A way of fighting">${esc(x)}</span>`).join('')}${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
     if (k.mem.length) h += `<h4>Remembers</h4><ul class="mem">${k.mem.map((m) => `<li${m.core ? ' class="core" title="Will never forget this"' : ''}><em>yr ${Math.floor(m.d / 360) + 1}</em>${esc(m.t)}</li>`).join('')}</ul>`;
     h += `<h4>Instincts</h4><ul>${k.instincts.map((x) => `<li><span>${x.name}</span><span>${x.v}</span></li>`).join('')}</ul>`;
     h += `<div class="acts">${k.alive ? `<button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button>` : ''}<button class="btn" data-act="look">Look</button></div>`;
@@ -657,7 +657,8 @@ function renderTribe() {
   h += `<h4>They know how to</h4><div class="tags">${t.known.map((k) => `<span>${esc(k)}</span>`).join('')}${t.unknown ? `<span class="off">${t.unknown} more to find</span>` : ''}</div>`;
   if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
   const [roadName, road0] = t.road || ['The way to the Bronze Age', gate];
-  const road = t.ageWait ? [...road0, [`${t.ageWait.need} years in this age (${Math.min(t.ageWait.have, t.ageWait.need)} so far)`, t.ageWait.have >= t.ageWait.need]] : road0;
+  const road1 = t.readers ? [...road0, [`1 in 10 adults can read (${t.readers.have} of ${t.readers.need} needed)`, t.readers.have >= t.readers.need]] : road0;
+  const road = t.ageWait ? [...road1, [`${t.ageWait.need} years in this age (${Math.min(t.ageWait.have, t.ageWait.need)} so far)`, t.ageWait.have >= t.ageWait.need]] : road1;
   h += `<h4>${roadName}</h4><ul class="gate">${road.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
   const cn = life.council();
   if (cn && cn.focus) h += `<p class="small">This season the elders want effort put into ${{ food: 'food', build: 'building', craft: 'making things', explore: 'exploring', kin: 'the young and each other' }[cn.focus]}.</p>`;
