@@ -69,7 +69,7 @@ export function createAudio() {
   }
 
   // a sound at a distance (metres) from the camera
-  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700, thunder: 2500, meteor: 9000, quake: 4000 };
+  const RANGE = { talk: 22, snore: 10, chant: 60, knap: 35, chop: 50, rustle: 18, kill: 70, hit: 50, hurt: 70, death: 60, birth: 40, ignite: 30, discover: 30, howl: 700, thunder: 2500, meteor: 9000, quake: 4000, bell: 900 };
   function play(k, dist, extra = {}) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const range = RANGE[k] || 40; if (dist > range) return;
@@ -107,6 +107,11 @@ export function createAudio() {
         tone(hit, { f0: 55, f1: 32, type: 'sine', peak: 0.25 * v, a: 0.02, d: 2.5 });
         break;
       }
+      case 'bell': {
+        // a temple bell: a few slow strikes, each a cluster of out-of-tune partials that ring on
+        for (let i = 0; i < 3; i++) for (const [m, a] of [[1, 1], [2, 0.5], [2.4, 0.35], [3, 0.25], [4.2, 0.15]]) tone(t + i * 1.4, { f0: 220 * m, type: 'sine', peak: 0.05 * v * a, a: 0.005, d: 2.6 - m * 0.3 });
+        break;
+      }
       case 'quake': {
         burst(t, { freq: 60, q: 0.5, peak: 0.6 * v, a: 0.5, d: 2.6, type: 'lowpass' });
         tone(t, { f0: 38, f1: 30, type: 'sine', peak: 0.2 * v, a: 0.4, d: 2.4 });
@@ -125,7 +130,8 @@ export function createAudio() {
 
   // continuous beds: called every frame with what the camera hears
   let crackleT = 0;
-  function ambience(dt, { alt, night: isNight, fireDist, fireLit, rain: wet = 0, storm = false }) {
+  let birdT = 2, townT = 8, humNode = null, humGain = null;
+  function ambience(dt, { alt, night: isNight, fireDist, fireLit, rain: wet = 0, storm = false, town = 0 }) {
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
     const w = clamp(0.04 + Math.log10(Math.max(2, alt)) * 0.05, 0.03, 0.22);
@@ -138,6 +144,33 @@ export function createAudio() {
     fireGain.gain.setTargetAtTime(muted ? 0 : fv * 0.06, t, 0.3);
     crackleT -= dt;
     if (fv > 0.05 && crackleT <= 0) { crackleT = 0.05 + Math.random() * 0.35; burst(t + 0.01, { freq: 2000 + Math.random() * 3000, q: 2, peak: 0.25 * fv, d: 0.015 }); }
+    if (muted) return;
+    // birds by day, close to the ground and out of the rain
+    const near = clamp(1 - alt / 220, 0, 1);
+    birdT -= dt;
+    if (birdT <= 0) {
+      birdT = 1.5 + Math.random() * 4.5;
+      if (!isNight && wet < 0.5 && near > 0.05) {
+        const f = 2400 + Math.random() * 2200, n = 2 + Math.floor(Math.random() * 4), gap = 0.07 + Math.random() * 0.06;
+        for (let i = 0; i < n; i++) tone(t + i * gap, { f0: f * (1 + (Math.random() - 0.3) * 0.2), f1: f * (0.8 + Math.random() * 0.5), type: 'sine', peak: 0.012 * near, a: 0.005, d: 0.06 });
+      }
+    }
+    // a settled town: work sounds from Classical on, a steam whistle from the Industrial Age, a low hum of machines
+    const townNear = clamp(1 - fireDist / 500, 0, 1) * clamp(1 - alt / 500, 0, 1);
+    townT -= dt;
+    if (townT <= 0) {
+      townT = 4 + Math.random() * 9;
+      if (town >= 3 && townNear > 0.05 && !isNight) {
+        if (town >= 5 && Math.random() < 0.15) { tone(t, { f0: 740, f1: 720, type: 'triangle', peak: 0.03 * townNear, a: 0.15, d: 1.3 }); tone(t, { f0: 932, f1: 905, type: 'triangle', peak: 0.02 * townNear, a: 0.15, d: 1.3 }); }
+        else { const n = 2 + Math.floor(Math.random() * 4); for (let i = 0; i < n; i++) burst(t + i * 0.45, { freq: 1500 + Math.random() * 600, q: 6, peak: 0.07 * townNear, d: 0.05 }); }
+      }
+    }
+    if (town >= 5 && !humNode) {
+      humNode = ctx.createOscillator(); humNode.type = 'sawtooth'; humNode.frequency.value = 55;
+      const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 180;
+      humGain = ctx.createGain(); humGain.gain.value = 0; humNode.connect(lp).connect(humGain).connect(master); humNode.start();
+    }
+    if (humGain) humGain.gain.setTargetAtTime(town >= 5 ? 0.012 * townNear : 0, t, 1);
   }
 
   function setVolume(v) { volume = clamp(v, 0, 1); muted = volume === 0; if (master) master.gain.setTargetAtTime(muted ? 0 : volume, ctx.currentTime, 0.05); }

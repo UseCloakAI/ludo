@@ -415,13 +415,15 @@ function stopLife() {
 }
 
 // Frame a place on the ground: the camera looks ahead and down, so step back until the spot sits in view.
-function lookAt(dir, alt, back) {
-  view.focus(dir, alt);
+function lookAt(dir, alt, back, how) {
+  const c0 = view.cam, from = { lat: c0.lat, lon: c0.lon, alt: c0.alt };
+  view.focus(dir, how === 'keep' ? 0 : alt);
   const t = Math.max(0, Math.min(1, Math.log(alt / 4) / Math.log(2200 / 4)));
   const tilt = (12 + 72 * t) * Math.PI / 180;
   const b = (back ?? alt / Math.tan(tilt)) / PLANET.radius, c = view.cam;
   c.lat -= b * Math.cos(c.heading);
   c.lon -= b * Math.sin(c.heading) / Math.max(0.05, Math.cos(c.lat));
+  if (how === 'fly') { const to = { lat: c.lat, lon: c.lon, alt }; c.lat = from.lat; c.lon = from.lon; c.alt = from.alt; view.focus([Math.sin(from.lon) * Math.cos(from.lat), Math.sin(from.lat), Math.cos(from.lon) * Math.cos(from.lat)], from.alt); view.flyTo(to); }
 }
 const dirOf = (kind, id) => {
   if (kind === 'shelter') return layer.shelterDir(id);
@@ -449,8 +451,8 @@ function feedAdd(e, quiet) {
 $('#hudFeed').addEventListener('click', (e) => {
   const li = e.target.closest('li'); if (!li || !life) return;
   const id = li.dataset.who ?? null, c = id != null && life.byId(id);
-  if (c) { select({ kind: 'c', id }); lookAt(dirOf('c', id), 6); }
-  else lookAt(life.campDir(), 26);
+  if (c) { select({ kind: 'c', id }); lookAt(dirOf('c', id), 6, undefined, 'fly'); }
+  else lookAt(life.campDir(), 26, undefined, 'fly');
 });
 
 /* ---------- your progress: XP from what your people do, levels unlock planet types and slots ---------- */
@@ -559,9 +561,9 @@ $('#insp').addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]'); if (!b || !sel) return;
   const act = b.dataset.act, d = dirOf(sel.kind, sel.id);
   if (act === 'close') select(null);
-  else if (act === 'follow') { follow = follow && follow.id === sel.id ? null : { ...sel }; if (follow && view.cam.alt > 40) lookAt(d, 8); renderInsp(); }
-  else if (act === 'look' && d) lookAt(d, sel.kind === 'shelter' ? 14 : 5);
-  else if (act === 'inside' && d) { follow = null; lookAt(d, 1.5, 1.6); tipDo('inside'); }
+  else if (act === 'follow') { follow = follow && follow.id === sel.id ? null : { ...sel }; if (follow && view.cam.alt > 40) lookAt(d, 8, undefined, 'fly'); renderInsp(); }
+  else if (act === 'look' && d) lookAt(d, sel.kind === 'shelter' ? 14 : 5, undefined, 'fly');
+  else if (act === 'inside' && d) { follow = null; lookAt(d, 1.5, 1.6, 'fly'); tipDo('inside'); }
 });
 
 function hintDefault() { $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Click someone to see them · Drag to move · Scroll to zoom · Right-drag to turn · T people · G powers · H camp · Space pause'; }
@@ -626,7 +628,7 @@ const toggleTribe = () => ($('#tribe').hidden ? openTribe() : closeTribe());
 $('#hudTribe').addEventListener('click', toggleTribe);
 $('#tribe').addEventListener('click', (e) => {
   if (e.target.closest('[data-act="close"]')) return closeTribe();
-  const w = e.target.closest('[data-who]'); if (w && life) { const id = w.dataset.who; select({ kind: 'c', id }); lookAt(dirOf('c', id), 6); }
+  const w = e.target.closest('[data-who]'); if (w && life) { const id = w.dataset.who; select({ kind: 'c', id }); lookAt(dirOf('c', id), 6, undefined, 'fly'); }
 });
 function renderTribe() {
   if (!life || $('#tribe').hidden) return;
@@ -782,7 +784,7 @@ $('#hudMenu').addEventListener('click', openPause);
 function goHome() {
   follow = null;
   const d = life ? life.campDir() : planet.landing, l = Math.hypot(...d);
-  lookAt([d[0] / l, d[1] / l, d[2] / l], 26);
+  lookAt([d[0] / l, d[1] / l, d[2] / l], 26, undefined, 'fly');
 }
 // On-screen camera buttons: click for a step, hold to keep going
 const camHold = new Set();
@@ -914,7 +916,7 @@ function draw(alpha) {
     if (camHold.size && now > camHoldAt) for (const c of camHold) ({ in: () => view.zoom(Math.exp(-dt * 1.8)), out: () => view.zoom(Math.exp(dt * 1.8)), left: () => view.turn(dt * 1.5), right: () => view.turn(-dt * 1.5) })[c]();
     canvas.classList.toggle('grab', !paused);
     const altText = fmtAlt(view.cam.alt); if ($('#camAlt').textContent !== altText) $('#camAlt').textContent = altText;
-    if (follow && life && !paused) { const d = dirOf(follow.kind, follow.id); if (d) lookAt(d, view.cam.alt); else follow = null; }
+    if (follow && life && !paused && !view.flying) { const d = dirOf(follow.kind, follow.id); if (d) lookAt(d, view.cam.alt, undefined, 'keep'); else follow = null; }
     if (layer) {
       const eye = view.eye();
       layer.update(paused || !speed ? 1 : alpha, paused ? 0 : dt, eye, view.cam.alt);
@@ -927,7 +929,7 @@ function draw(alpha) {
       if (minds && !paused) minds.tick(dt, speed);
       const cd = life.campDir(), cg = terrain.groundAt(cd[0], cd[1], cd[2]);
       const el = eye.length() || 1;
-      audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit, rain: { rain: 1, storm: 1.6, cloud: 0, clear: 0, snow: 0 }[life.weather()] || 0, storm: life.weather() === 'storm' });
+      audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit, rain: { rain: 1, storm: 1.6, cloud: 0, clear: 0, snow: 0 }[life.weather()] || 0, storm: life.weather() === 'storm', town: life.settlement() === 'Camp' ? 0 : ERAS.findIndex((e) => e.id === life.age()) });
       if (sel && now > inspT) { inspT = now + 400; renderInsp(); }
       if (!$('#tribe').hidden && now > tribeT) { tribeT = now + 1000; renderTribe(); }
       for (const li of $('#hudFeed').children) if (!li.classList.contains('old') && now - li.dataset.at > 20000) li.classList.add('old');

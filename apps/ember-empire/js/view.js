@@ -200,7 +200,7 @@ export function createView(canvas, { lite }) {
     // dir is in planet-local space; turn into lat/lon
     cam.lat = Math.asin(Math.max(-1, Math.min(1, dir[1])));
     cam.lon = Math.atan2(dir[0], dir[2]);
-    if (alt) cam.alt = alt;
+    if (alt) { cam.alt = alt; goal = alt; lastAlt = alt; }
   }
 
   function placeCamera() {
@@ -242,7 +242,32 @@ export function createView(canvas, { lite }) {
     cam.lat = Math.max(-1.5, Math.min(1.5, cam.lat + dn));
     cam.lon += de / Math.max(0.05, Math.cos(cam.lat));
   }
-  const zoom = (f) => { cam.alt = Math.max(minAlt, Math.min(maxAlt, cam.alt * f)); };
+  // zoom eases toward a goal altitude in log space, so a scroll from orbit to the ground feels like a glide
+  let goal = cam.alt, lastAlt = cam.alt, fly = null;
+  const zoom = (f) => { if (fly) { goal = fly.b.alt; fly = null; } goal = Math.max(minAlt, Math.min(maxAlt, goal * f)); };
+  // a flight to a new spot: rises over long distances, then settles in, eased at both ends
+  function flyTo(to, sec = 1) {
+    const a = { lat: cam.lat, lon: cam.lon, alt: cam.alt };
+    let dl = to.lon - a.lon; while (dl > Math.PI) dl -= 2 * Math.PI; while (dl < -Math.PI) dl += 2 * Math.PI;
+    const b = { lat: to.lat, lon: a.lon + dl, alt: Math.max(minAlt, Math.min(maxAlt, to.alt)) };
+    const arc = Math.acos(Math.max(-1, Math.min(1, Math.sin(a.lat) * Math.sin(b.lat) + Math.cos(a.lat) * Math.cos(b.lat) * Math.cos(dl)))) * R;
+    const peak = Math.max(a.alt, b.alt, arc * 0.7);
+    fly = { a, b, t: 0, d: Math.max(0.35, Math.min(1.6, sec * (0.6 + Math.log10(2 + arc / 50) * 0.35))), peak };
+  }
+  function stepCam(dt) {
+    if (cam.alt !== lastAlt) { goal = cam.alt; fly = null; }   // moved from outside (a restore, a follow)
+    if (fly) {
+      fly.t += dt; const u = Math.min(1, fly.t / fly.d), e = u < 0.5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+      cam.lat = fly.a.lat + (fly.b.lat - fly.a.lat) * e; cam.lon = fly.a.lon + (fly.b.lon - fly.a.lon) * e;
+      // altitude: log-space blend, lifted toward the peak in the middle of the flight
+      const la = Math.log(fly.a.alt), lb = Math.log(fly.b.alt), lp = Math.log(fly.peak), lift = Math.sin(Math.PI * e);
+      const base = la + (lb - la) * e; cam.alt = Math.exp(base + Math.max(0, lp - Math.max(la, lb)) * lift);
+      if (u >= 1) { cam.alt = fly.b.alt; fly = null; }
+      goal = cam.alt;
+    } else if (Math.abs(Math.log(goal / cam.alt)) > 0.002) cam.alt *= Math.pow(goal / cam.alt, 1 - Math.exp(-dt * 11));
+    else cam.alt = goal;
+    lastAlt = cam.alt;
+  }
   const turn = (a) => { cam.heading += a; };
 
   // ---- time of day ----
@@ -281,6 +306,7 @@ export function createView(canvas, { lite }) {
     if (planet && cam.mode === 'preview') planet.group.rotation.y += dt * 0.12;
     world.visible = !!planet && cam.mode !== 'sky';
     if (planet && cam.mode !== 'sky') {
+      stepCam(Math.min(dt, 0.1));
       placeCamera();
       // horizon culling: skip chunks on the far side of the planet
       const d = camera.position.length();
@@ -335,7 +361,7 @@ export function createView(canvas, { lite }) {
   const stats = () => ({ fps: Math.round(1 / ema), scale: Math.round(scale * 100), calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
 
   return {
-    setPlanet, disposePlanet, setActors, frame, focus, move, zoom, turn, setSun, stats, daylight, lightAt, eye, camera,
+    setPlanet, disposePlanet, setActors, frame, focus, move, zoom, turn, flyTo, get flying() { return !!fly; }, setSun, stats, daylight, lightAt, eye, camera,
     get mode() { return cam.mode; }, set mode(m) { cam.mode = m; if (m === 'play' && planet) planet.group.rotation.y = 0; },
     get cam() { return cam; }, get planet() { return planet; }, get sunPhase() { return sunPhase; },
   };

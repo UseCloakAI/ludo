@@ -1104,7 +1104,7 @@ export function createLife({ planet, terrain, light, era }) {
     if (S.faith) {
       const pop = live.length || 1, n = live.filter((c) => c.faith).length, share = n / pop;
       if (!S.faith.religion) {
-        if (share >= 0.3) { S.faith.since ??= today(); if (today() - S.faith.since >= 360) { S.faith.religion = true; logEvent(today(), `Belief in ${S.faith.name} has become the faith of the ${sp.name}. There are rites now, and people who keep them.`, 'faith'); } }
+        if (share >= 0.3) { S.faith.since ??= today(); if (today() - S.faith.since >= 360) { S.faith.religion = true; emit(built('temple') ? 'bell' : 'discover', campDir()); logEvent(today(), `Belief in ${S.faith.name} has become the faith of the ${sp.name}. There are rites now, and people who keep them.`, 'faith'); } }
         else S.faith.since = null;
       }
       const m = planet.months % 12, season = Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3);
@@ -1115,6 +1115,7 @@ export function createLife({ planet, terrain, light, era }) {
           S.camp.stores.plant -= cost;
           for (const c of live) if (c.faith) { c.mood.joy += 15; c.mood.grief = Math.max(0, c.mood.grief - 15); if (Math.random() < 0.3) remember(c, `Feasted for ${S.faith.name}`, 35); }
           if (season === 0) logEvent(today(), `The year turned with a feast for ${S.faith.name}.`, 'faith');
+          if (built('temple')) emit('bell', campDir());
         }
       }
     }
