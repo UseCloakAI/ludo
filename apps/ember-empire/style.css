@@ -195,6 +195,12 @@ input[type=range] { width: 100%; accent-color: var(--ember); height: 22px; }
 .side .now { margin: 0 0 12px; padding: 7px 10px; border-left: 2px solid var(--ember); background: rgba(236,235,232,.04); }
 .side h4 { margin: 14px 0 6px; font: 600 11px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mute); }
 .side ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 3px; }
+.side details.chron { margin-top: 10px; }
+.side details.chron summary { cursor: pointer; font: 600 11px var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--mute); padding: 4px 0; }
+.side details.chron summary:hover { color: var(--paper); }
+.side details.chron li { display: block; color: var(--dim); }
+.side details.chron ol { margin: 6px 0 0; padding: 0; list-style: none; display: grid; gap: 8px; font-size: 13px; line-height: 1.4; }
+.side details.chron b { display: block; font: 600 11px var(--mono); color: var(--ember); }
 .side li { display: flex; justify-content: space-between; gap: 10px; }
 .side li > span:last-child { color: var(--dim); font-variant-numeric: tabular-nums; text-align: right; }
 .side .mem li { display: block; color: var(--dim); }

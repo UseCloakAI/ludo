@@ -38,6 +38,19 @@ prompt with no prior thoughts.
 Results are in the same order as `items`. Anything malformed is dropped and that person thinks locally.
 Return `429` when over the rate limit; the game rests the cloud for 20 s and keeps thinking locally.
 
+### Lore (one call per later-era planet)
+
+```json
+{ "kind": "lore", "lore": { "people": "Gehamani", "town": "Khelakhum", "myth": "…", "chronicle": ["line", "line", "…"] } }
+{ "result": { "myth": "reworded myth", "chronicle": ["reworded line", "…"] } }
+```
+
+The Lorekeeper only rewords. `js/lore.js` writes the whole past locally first (language, names, places,
+belief, chronicle) and keeps it if the call fails. A reworded line is kept only if it brings in no new
+capitalised names, stays near the original length and passes the out-of-world check; otherwise the local
+line stays. Prompt shape: "Rewrite each line as a chronicler of this people would tell it. Keep every name,
+number and fact. Plain words, one or two sentences each. Return JSON."
+
 ## Model and keys
 
 - Model: the free Nemotron model from the plan, via NVIDIA's OpenAI-compatible chat completions endpoint.

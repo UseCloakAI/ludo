@@ -10,6 +10,7 @@ import { PLANET, LIFE, TIME, SYLLABLES, REPRODUCTION, SLIDERS } from './data.js'
 import { surfaceFrameAt } from './planet.js';
 import { createRegistry, RECIPES, attempt, AGES, AGE_GATE, ageOfRecipe } from './matter.js';
 import { shapeSpecies, describeTraits } from './species.js';
+import { writeLore, makeLanguage, rng as loreRng, nameFromWords } from './lore.js';
 
 const R = PLANET.radius;
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -155,6 +156,10 @@ export function createLife({ planet, terrain, light, era }) {
 
   const nameOf = (r = Math.random, parts = 2) => { let s = ''; for (let i = 0; i < parts; i++) s += SYLLABLES[Math.floor(r() * SYLLABLES.length)]; return s[0].toUpperCase() + s.slice(1); };
   const word = () => { let s = ''; const n = 2 + Math.floor(Math.random() * 2); for (let i = 0; i < n; i++) s += pick(SYLLABLES); return s.slice(0, 9); };
+  // a people with a written past speaks its own tongue: names and new words come from it
+  let tongue = null;
+  const useLore = () => { tongue = S && S.lore ? makeLanguage(loreRng(S.lore.langSeed)) : null; };
+  const personName = (r = Math.random) => (tongue ? tongue.name(r) : nameOf(r));
 
   function newCreature({ name, born, parents = [], gen = 0, sliders, dir }) {
     const vary = (v) => v * (1 + (Math.random() - 0.5) * 0.1);
@@ -195,9 +200,11 @@ export function createLife({ planet, terrain, light, era }) {
     }
     { const f = attempt(reg, RECIPES[0], { known: S.known }); if (f.ok) S.known.flake = f.result.id; }
     if (era && era.id !== 'stone') seedEra(era, startDay);
-    logEvent(startDay, `${planet.founders.join(' and ')} made camp ${terrain.hasSea && waterDist(camp) < 150 ? 'near the water' : 'on open ground'}.`, 'camp');
+    if (S.lore) logEvent(startDay, `The ${S.lore.people} of ${S.lore.town}: ${S.lore.chronicle.length ? `${S.lore.chronicle[0].ago.toLocaleString('en-US')} years since their first fire` : 'a people with a long past'}. Their story is in the People panel.`, 'camp');
+    else logEvent(startDay, `${planet.founders.join(' and ')} made camp ${terrain.hasSea && waterDist(camp) < 150 ? 'near the water' : 'on open ground'}.`, 'camp');
   }
   S.reg = reg.state;
+  useLore();
   // saves from before metals and fields: fill in what's new
   for (const k of Object.keys(RES_NAMES)) if (S.camp.stores[k] == null) S.camp.stores[k] = 0;
   for (const st of S.sites) for (const [k, n] of Object.entries(SITE_RES[st.k] || {})) if (st.max[k] == null) { st.max[k] = n; st.res[k] = n; }
@@ -211,11 +218,13 @@ export function createLife({ planet, terrain, light, era }) {
   function seedEra(e, day) {
     const ei = Math.max(1, AGES.indexOf(e.id)), n = Math.min(110, e.pop || 40), adultAge = S.traits.adultAt * S.traits.lifespan;
     const r = Math.random;
+    S.lore = writeLore({ seed: planet.seed, era: e.id, species: sp.name, sliders: planet.sliders, typeId, sites: S.sites, neighbours: ei >= 5 ? 3 : 2 });
+    useLore();
     for (let i = S.creatures.length; i < n; i++) {
       const a = r() * 6.283, rad = 4 + r() * (18 + ei * 6);
       const age = i < n * 0.25 ? r() * adultAge : adultAge + r() * (S.traits.lifespan * 0.95 - adultAge);
       const sl = Object.fromEntries(SLIDERS.map((s) => [s.id, clamp(Math.round(planet.sliders[s.id] + (r() - 0.5) * 30), 0, 100)]));
-      const c = newCreature({ name: nameOf(r), born: day - age * 360, sliders: sl, dir: offset(S.camp.dir, Math.cos(a) * rad, Math.sin(a) * rad), gen: 4 + ei * 3 + Math.floor(r() * 3) });
+      const c = newCreature({ name: personName(r), born: day - age * 360, sliders: sl, dir: offset(S.camp.dir, Math.cos(a) * rad, Math.sin(a) * rad), gen: 4 + ei * 3 + Math.floor(r() * 3) });
       S.creatures.push(c);
     }
     // what a settled people of this age already knows: every recipe of its own age and the ones before
@@ -250,8 +259,12 @@ export function createLife({ planet, terrain, light, era }) {
     deepen();
     S.lastDiscovery = day;
     Object.assign(S.stats, { firstCopper: 1, firstBronze: 1, firstIron: ei >= 2 ? 1 : 0, firstHarvest: 1, firstFire: 1, firstKill: 1, firstTaught: 1 });
-    for (const k of ['fire', 'water', 'stone', 'tree', 'meat', 'pot', 'spear', 'house', 'wolf', 'deer', 'sun', 'night', 'child', 'friend']) S.words[k] = word();
+    for (const k of ['fire', 'water', 'stone', 'tree', 'meat', 'pot', 'spear', 'house', 'wolf', 'deer', 'sun', 'night', 'child', 'friend']) S.words[k] = tongue.word();
     for (const c of S.creatures) c.words = Object.keys(S.words).length;
+    // the elders know the old stories, and everyone knows the name of the place
+    const old = S.creatures.filter((c) => ageOf(c, day) > S.traits.lifespan * 0.55);
+    for (const c of old) { const hr = S.lore.heroes[Math.floor(r() * S.lore.heroes.length)]; if (hr) remember(c, `Knows the old story of ${hr.name}, who ${hr.deed}`, 55); }
+    for (const c of S.creatures) remember(c, `Grew up in ${S.lore.town}`, 40);
   }
 
   /* ---------- helpers ---------- */
@@ -260,6 +273,7 @@ export function createLife({ planet, terrain, light, era }) {
     const f = [1, 1, 1, 2, 2.5, 4, 5][ageIdx()] || 1;
     for (const st of S.sites) for (const k of Object.keys(st.max)) if (k !== 'plant' && (SITE_RES[st.k] || {})[k]) { const m = Math.round(SITE_RES[st.k][k] * f); if (m > st.max[k]) { st.res[k] += m - st.max[k]; st.max[k] = m; } }
   }
+  function an(w) { return (/^[aeiou]/.test(w) ? 'an ' : 'a ') + w; }
   function today() { return planet.months * 30; }
   function ageOf(c, d = today()) { return (d - c.born) / 360; }
   const stageOf = (c) => { const a = ageOf(c); return a < c.tr.adult ? 'child' : a > c.tr.dies * 0.8 ? 'elder' : 'adult'; };
@@ -773,14 +787,14 @@ export function createLife({ planet, terrain, light, era }) {
       return;
     }
     const res = attempt(reg, rc, { skill: 40, known: S.known });
-    if (!res.ok) { remember(c, `Tried to make a ${rc.name.toLowerCase()}, but ${res.reason}`, 35); return; }
+    if (!res.ok) { remember(c, `Tried to make ${an(rc.name.toLowerCase())}, but ${res.reason}`, 35); return; }
     S.known[rid] = res.result.id; S.lastDiscovery = today();
     c.skills[rid] = Math.round(45 + Math.random() * 15); c.made++;
     if ((rc.arch || rc.item || rid === 'copper') && !rc.idea && !rc.building && !['firemaking', 'cooking', 'leanto', 'pithouse', 'kiln'].includes(rid)) S.camp.items[rid] = (S.camp.items[rid] || 0) + 1;
     coin(rid); c.words++;
     c.mood.joy += 40;
     const IDEA = { masonry: 'how to cut stone square so it stacks into walls', steel: 'how to make steel: iron cooked longer with charcoal until it rings', printing: 'printing: carved letters pressed onto sheets, so one book becomes a hundred', steam: 'a steam engine: fire boils water and the water pushes iron', electricity: 'electricity: copper wire that carries power without fire', brick: 'how to fire clay and sand into bricks', concrete: 'concrete: stone, sand and water that dry into rock', firemaking: 'how to make fire', cooking: 'cooking', farming: 'that seeds pushed into wet ground come back as food', marks: 'cutting marks into bone to count', glyphs: 'painting signs that stand for things', writing: 'writing: signs strung together that say what a person said', charcoal: 'how to char wood so it burns hotter', bronze: 'that green and grey stone melted together make bronze', iron: 'how to get iron out of red stone' };
-    const idea = IDEA[rc.id] || 'how to make a ' + rc.name.toLowerCase();
+    const idea = IDEA[rc.id] || 'how to make ' + an(rc.name.toLowerCase());
     remember(c, `Found out ${idea}`, 90);
     logEvent(today(), `${c.name} worked out ${idea}.`, 'discovery', c.id);
     emit('discover', c.dir);
@@ -796,7 +810,7 @@ export function createLife({ planet, terrain, light, era }) {
       const before = l.skills[k] || 0;
       l.skills[k] = Math.round(Math.max(before, t.skills[k] * (0.6 + Math.random() * 0.2)));
       const rc = RECIPES.find((x) => x.id === k);
-      remember(l, `${t.name} showed me ${rc ? (rc.id === 'firemaking' ? 'how to make fire' : 'how to make a ' + rc.name.toLowerCase()) : k}`, 45);
+      remember(l, `${t.name} showed me ${rc ? (rc.id === 'firemaking' ? 'how to make fire' : 'how to make ' + an(rc.name.toLowerCase())) : k}`, 45);
       S.stats.taught = (S.stats.taught || 0) + 1;
       if (!before && !S.stats.firstTaught) { S.stats.firstTaught = 1; logEvent(today(), `${t.name} taught ${l.name} ${rc ? rc.name.toLowerCase() : k}. Knowledge is spreading.`, 'teach', t.id); }
     }
@@ -849,6 +863,7 @@ export function createLife({ planet, terrain, light, era }) {
     }
     if (!S.stats.firstHarvest && (S.stats.harvest || 0) > 60) { S.stats.firstHarvest = 1; logEvent(today(), 'The first field came up green. Food that stays in one place.', 'discovery'); }
     // a new age, when the metal that names it is first made
+    if (!S.lore && !S.placeName && settlement() !== 'Camp') { const nm = nameFromWords(S.words); if (nm) { S.placeName = nm; logEvent(today(), `People have started calling the camp ${nm}.`, 'camp'); } }
     const ageNew = ageNow();
     if (ageNew !== S.age) { S.age = ageNew; deepen(); logEvent(today(), `The ${AGE_NAMES[ageNew]} begins for the ${sp.name}.`, 'discovery'); emit('discover', campDir()); }
     // weather and cold at camp
@@ -982,7 +997,7 @@ export function createLife({ planet, terrain, light, era }) {
     const d = today(), varAmt = { budding: 3, pairs: 10, trios: 15 }[mode.id] || 10;
     const sl = {};
     for (const s of SLIDERS) { const avg = group.reduce((n, g) => n + g.sl[s.id], 0) / group.length; sl[s.id] = clamp(Math.round(avg + (Math.random() * 2 - 1) * varAmt), Math.max(0, avg - 15), Math.min(100, avg + 15)); }
-    const kid = newCreature({ name: nameOf(), born: d, parents: group.map((g) => g.id), gen: Math.max(...group.map((g) => g.gen)) + 1, sliders: sl, dir: offset(group[0].dir, 1, 0.5) });
+    const kid = newCreature({ name: personName(), born: d, parents: group.map((g) => g.id), gen: Math.max(...group.map((g) => g.gen)) + 1, sliders: sl, dir: offset(group[0].dir, 1, 0.5) });
     kid.mem.push({ d: Math.round(d), t: `Born to ${group.map((g) => g.name).join(' and ')}`, s: 80 });
     for (const g of group) { g.nextBirth = d + 200; kid.bonds[g.id] = 70; g.bonds[kid.id] = 70; g.mood.joy += 40; remember(g, `${kid.name} was born`, 85); }
     S.creatures.push(kid); S.stats.born++;
@@ -1104,7 +1119,7 @@ export function createLife({ planet, terrain, light, era }) {
       let home = null;
       for (let k = 0; k < 40 && !home; k++) { const a = Math.random() * 6.283, rr = 650 + Math.random() * 400; const d = offset(camp, Math.cos(a) * rr, Math.sin(a) * rr); if (walkable(d) && out.every((t) => metresBetween(t.home, d) > 300)) home = d; }
       if (!home) continue;
-      out.push({ id: i + 1, name: nameOf(), home, skin: STRANGER_SKINS[(i + Math.floor(Math.random() * 5)) % 5], paint: ['#9c3a24', '#d9d2c0', '#c8962e', '#1d1a18'][(i + Math.floor(Math.random() * 4)) % 4], dialect: {}, learned: [], trust: Math.round((Math.random() - 0.5) * 20), met: 0, raids: 0, trades: 0, next: today() + (S.age === 'stone' ? 140 : 50) + Math.random() * 60 + i * 40 });
+      out.push({ id: i + 1, name: S.lore?.neighbours?.[i]?.name || nameOf(), home, skin: STRANGER_SKINS[(i + Math.floor(Math.random() * 5)) % 5], paint: ['#9c3a24', '#d9d2c0', '#c8962e', '#1d1a18'][(i + Math.floor(Math.random() * 4)) % 4], dialect: {}, learned: [], trust: Math.round((Math.random() - 0.5) * 20), met: 0, raids: 0, trades: 0, next: today() + (S.age === 'stone' ? 140 : 50) + Math.random() * 60 + i * 40 });
     }
     return out;
   }
@@ -1335,6 +1350,6 @@ export function createLife({ planet, terrain, light, era }) {
     campDir,
     season: () => { const m = planet.months % 12; return Math.floor(((campDir()[1] >= 0 ? m : (m + 6) % 12)) / 3); },
     tribes: () => S.tribes || [], tribeOf, dirWord, setMind, setCouncil, today, council: () => S.council || null, parties: () => S.parties || [],
-    age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, weather: () => S.weather?.k || "clear", temp: () => S.temp,
+    age: () => S.age, ageName: () => AGE_NAMES[S.age], settlement, lore: () => S.lore || null, placeName: () => S.lore?.town || S.placeName || null, weather: () => S.weather?.k || "clear", temp: () => S.temp,
   };
 }
