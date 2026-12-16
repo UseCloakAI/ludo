@@ -139,7 +139,21 @@ export function createTerrain({ type, seed }) {
     return c;
   }
 
-  return { type: T, height, radiusAt, groundAt, metres, color, landing, hasSea };
+  // 0..1 tree cover, the same patches color() paints dark green
+  function forest(x, y, z, h = height(x, y, z)) {
+    if (!T.forests || h <= 0.03 || h >= 0.3) return 0;
+    return Math.max(0, Math.min(1, (n2(x * 9, y * 9, z * 9) + 0.5 * n4(x * 30, y * 30, z * 30) - 0.05) * 2.5)) * (1 - Math.max(0, (h - 0.2) * 10));
+  }
+  // ground steepness at a direction: 0 flat, ~1 a 45 degree slope (sampled 4 m apart)
+  const sf = { up: [0, 0, 0], east: [0, 0, 0], north: [0, 0, 0] };
+  function slope(x, y, z) {
+    surfaceFrameAt([x, y, z], sf); const e = 4 / PLANET.radius;
+    const at = (a, b) => { const d = [x + sf.east[0] * a + sf.north[0] * b, y + sf.east[1] * a + sf.north[1] * b, z + sf.east[2] * a + sf.north[2] * b]; const l = Math.hypot(...d); return radiusAt(d[0] / l, d[1] / l, d[2] / l); };
+    return Math.hypot(at(e, 0) - at(-e, 0), at(0, e) - at(0, -e)) / 8;
+  }
+  const isWater = (x, y, z, h = height(x, y, z)) => hasSea && h < 0.004;
+
+  return { type: T, height, radiusAt, groundAt, metres, color, landing, hasSea, forest, slope, isWater };
 }
 
 const cubeToSphere = (x, y, z, out) => {

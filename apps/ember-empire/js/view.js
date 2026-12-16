@@ -322,10 +322,20 @@ export function createView(canvas, { lite }) {
     return tmp.dot(sunDir);
   }
 
+  // how lit a planet-local direction is right now (> 0 day): the creatures' sense of day and night
+  const wq0 = new THREE.Quaternion(), ld = new THREE.Vector3();
+  function lightAt(d) {
+    if (!planet) return 1;
+    planet.group.getWorldQuaternion(wq0);
+    return ld.set(d[0], d[1], d[2]).applyQuaternion(wq0).dot(sunDir);
+  }
+  // the camera in planet-local space
+  const eye = () => (planet ? planet.group.worldToLocal(camera.position.clone()) : camera.position.clone());
+
   const stats = () => ({ fps: Math.round(1 / ema), scale: Math.round(scale * 100), calls: renderer.info.render.calls, tris: renderer.info.render.triangles });
 
   return {
-    setPlanet, disposePlanet, setActors, frame, focus, move, zoom, turn, setSun, stats, daylight,
+    setPlanet, disposePlanet, setActors, frame, focus, move, zoom, turn, setSun, stats, daylight, lightAt, eye, camera,
     get mode() { return cam.mode; }, set mode(m) { cam.mode = m; if (m === 'play' && planet) planet.group.rotation.y = 0; },
     get cam() { return cam; }, get planet() { return planet; }, get sunPhase() { return sunPhase; },
   };

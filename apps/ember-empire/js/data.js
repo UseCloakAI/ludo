@@ -1,7 +1,7 @@
 /* Ember & Empire: every tunable number and list in one place (design doc "Ember & Empire balance plan",
    Tuning knobs). Change values here, not in the screens or the renderer. */
 
-export const VERSION = '0.1.0-beta';
+export const VERSION = '0.3.0-beta';
 
 // Time. 1 real minute = 1 in-game month at 1x. The sun runs on its own clock so day and night don't strobe:
 // one visible day takes DAY_SECONDS real seconds at 1x.
@@ -97,3 +97,24 @@ export const slotsFor = (level) => PLAYER.planetSlots.reduce((n, [lv, s]) => (le
 
 // Founder name syllables (local, no AI)
 export const SYLLABLES = ['ka', 'ru', 'na', 'to', 'mi', 'sha', 'el', 'or', 'va', 'den', 'lu', 'ti', 'mo', 'rin', 'ash', 'eb', 'ya', 'ko', 'thu', 'ne'];
+
+// Life (roadmap phases 4 to 6, no AI). 1 in-game day = 2 real seconds at 1x, so daily needs are counted in
+// days while walks and work play out in real seconds (design doc "Body, health and the living world").
+export const LIFE = {
+  walk: 1.4, run: 3.6,                 // m/s at 1x, before species speed
+  workSeconds: [14, 24],               // real seconds spent at a site per trip
+  carry: 30,                           // units a creature brings back per trip
+  yieldPerDay: { plant: 3.2, wood: 2.4, branch: 3, fiber: 2.6, tinder: 3, flint: 1.4, granite: 1.2, clay: 2, copperOre: 0.5, fish: 2.2 },
+  spoil: { plant: 0.012, meat: 0.04, cooked: 0.012 },   // share lost per day
+  eatPerDay: 1,                        // food units per adult per day (children 0.6, large x1.5)
+  hungry: { weak: 5, starving: 10, dies: 30 },
+  fireFuelPerDay: 0.4,                 // wood per day to keep the camp fire going
+  experimentPerDay: 0.008,             // chance a curious adult tries something new on an idle day at camp
+  experimentBase: 0.18,                // design doc: 18% base, x0.5 to x2 by curiosity, +10% if related known
+  teachPerDay: 0.05,
+  birthEvery: { budding: 2, pairs: 2, trios: 3 },   // in-game years per birth for one parent group
+  sightDay: 50, sightDusk: 25, sightNight: 10, sightFire: 15, hearLoud: 80, hearTalk: 20,
+  outbreakCap: 0.3,
+  herdSize: [4, 7], packSize: [2, 3],
+  campRadius: 14,
+};

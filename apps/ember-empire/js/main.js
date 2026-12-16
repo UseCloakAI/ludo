@@ -1,6 +1,6 @@
 /* Ember & Empire, admin beta build: title, new game (blank sky), the planet maker (planet, species, founders,
-   era), loading, and the planet itself with day and night. No creatures or AI yet: those are later roadmap
-   phases. Screens are <section data-screen> in index.html; one is shown at a time. */
+   era), loading, and the planet with its people: the habit-tier life sim (life.js), their bodies and camp
+   (creatures.js) and sound (audio.js). No API calls yet. Screens are <section data-screen> in index.html. */
 import { VERSION, TIME, PLANET_TYPES, ERAS, PATHS, PATH_LEAN_MAX, BODY_PLANS, SIZES, MEMORY, REPRODUCTION, SKIN, EYES, PATTERNS,
   SLIDERS, SLIDER_POINTS, SEASONS, SYLLABLES, PLAYER, PLANET, xpToNext, slotsFor } from './data.js';
 import { createTerrain, typeOf } from './planet.js';
@@ -9,7 +9,10 @@ import { listGames, getGame, newGame, saveGame, deleteGame } from './save.js';
 import { navigate, focusables, readPad } from './input.js';
 import { isLite } from './quality.js';
 import { rng, hashSeed } from './noise.js';
-import { createLoop, SphereWorld } from '../lge/index.js';
+import { createLoop } from '../lge/index.js';
+import { createLife, RES_NAMES } from './life.js';
+import { createWorldLayer } from './creatures.js';
+import { createAudio } from './audio.js';
 
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -45,6 +48,30 @@ document.addEventListener('click', (e) => { const b = e.target.closest('[data-ba
 let toastT = 0;
 function toast(text) { const t = $('#toast'); t.textContent = text; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2600); }
 
+/* ---------- settings (kept in this browser) ---------- */
+const SET_KEY = 'ee.settings';
+const settings = Object.assign({ vol: 70, tips: true, feed: true, q: 'auto' }, (() => { try { return JSON.parse(localStorage.getItem(SET_KEY) || '{}'); } catch { return {}; } })());
+const saveSettings = () => { try { localStorage.setItem(SET_KEY, JSON.stringify(settings)); } catch {} };
+const audio = createAudio();
+// browsers only allow sound after the player does something
+const wake = () => { audio.start(); audio.setVolume(settings.vol / 100); };
+addEventListener('pointerdown', wake, { capture: true }); addEventListener('keydown', wake, { capture: true });
+addEventListener('visibilitychange', () => (document.hidden ? audio.suspend() : audio.resume()));
+let settingsFrom = 'title';
+function openSettings(from) {
+  settingsFrom = from;
+  $('#setVol').value = settings.vol; $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off';
+  $('#setTips').checked = settings.tips; $('#setFeed').checked = settings.feed;
+  for (const b of document.querySelectorAll('#setQuality [data-q]')) b.classList.toggle('on', b.dataset.q === settings.q);
+  show('settings');
+}
+backs.settings = () => { if (settingsFrom === 'play') { show('play'); requestAnimationFrame(() => $('#pResume').focus()); } else title(); };
+$('#setVol').addEventListener('input', (e) => { settings.vol = Number(e.target.value); $('#setVolOut').textContent = settings.vol ? `${settings.vol}%` : 'Off'; audio.setVolume(settings.vol / 100); saveSettings(); });
+$('#setTips').addEventListener('change', (e) => { settings.tips = e.target.checked; saveSettings(); if (!settings.tips) $('#hudTip').hidden = true; });
+$('#setFeed').addEventListener('change', (e) => { settings.feed = e.target.checked; saveSettings(); $('#hudFeed').hidden = !settings.feed; });
+$('#setQuality').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; settings.q = b.dataset.q; saveSettings(); for (const x of document.querySelectorAll('#setQuality [data-q]')) x.classList.toggle('on', x === b); });
+$('#setReset').addEventListener('click', () => { settings.tips = true; $('#setTips').checked = true; saveSettings(); try { localStorage.removeItem('ee.tips'); } catch {} tipDone = 0; toast('Tips will show again'); });
+
 const name = (r, parts = 2) => { let s = ''; for (let i = 0; i < parts; i++) s += SYLLABLES[Math.floor(r() * SYLLABLES.length)]; return s[0].toUpperCase() + s.slice(1); };
 
 /* ---------- title ---------- */
@@ -54,7 +81,7 @@ function title() {
   $('#btnContinue').hidden = !games.length;
   $('#btnLoad').disabled = !games.length;
   $('#btnQuit').hidden = !ludo.hosted;
-  $('#buildLine').textContent = `Admin beta ${VERSION} · ${lite ? 'Lite' : 'Full'} graphics · Creatures and AI arrive in later builds`;
+  $('#buildLine').textContent = `Admin beta ${VERSION} · ${lite ? 'Lite' : 'Full'} graphics · Creatures live on habit; their AI minds arrive in a later build`;
   show('title');
 }
 $('#titleMenu').addEventListener('click', (e) => {
@@ -62,6 +89,7 @@ $('#titleMenu').addEventListener('click', (e) => {
   if (go === 'continue') { const g = listGames()[0]; if (g) openSky(g.id); }
   else if (go === 'new') { $('#newName').value = `Sky of ${name(rng(Date.now()))}`; show('new'); setTimeout(() => $('#newName').select(), 30); }
   else if (go === 'load') loadList();
+  else if (go === 'settings') openSettings('title');
   else if (go === 'quit') ludo.quit();
 });
 backs.title = () => { if (ludo.hosted) ludo.quick(); };
@@ -240,7 +268,7 @@ function renderStep() {
         <dt>Path lean</dt><dd>${path ? `${path.name} +${mk.lean.weight}` : 'None'}</dd>
         <dt>Cost</dt><dd>${eraCost(era) ? eraCost(era) + ' Influence' : 'Free'}</dd>
       </dl>
-      ${era.id !== 'stone' ? '<p class="sub small">In this build a later-era planet loads empty. Its written history and peoples come with the Lorekeeper in a later build.</p>' : ''}`;
+      ${era.id !== 'stone' ? '<p class="sub small">In this build a later-era planet starts with a settled people and what they know. The Lorekeeper writes their full history in a later build.</p>' : ''}`;
   }
 }
 function sliderNote(id) {
@@ -316,43 +344,194 @@ async function enterPlanet(id, fresh = false) {
   await new Promise((r) => setTimeout(r, Math.max(0, 700 - (performance.now() - t0))));
   $('#loadBar').style.width = '100%';
   view.setSun(planet.sunPhase || 0);
-  view.focus(planet.landing, fresh ? PLANET.radius * 2.2 : planet.camAlt || PLANET.radius * 1.4);
+  startLife(terrain);
+  view.focus(life.campDir(), fresh ? PLANET.radius * 2.2 : PLANET.radius * 1.4);
   if (planet.cam) Object.assign(view.cam, planet.cam);
-  spawnFounders(terrain, fresh);
   view.mode = 'play';
   speed = planet.speed ?? 1; lastSpeed = speed || 1; paused = false;
   hud(true);
   show('play');
   const era = ERAS.find((e) => e.id === planet.era);
   $('#hudNotice').innerHTML = planet.era === 'stone'
-    ? `<b>${planet.founders.map(esc).join(' and ')}</b> ${planet.founders.length === 1 ? 'has' : 'have'} landed at the glowing light. Creatures come to life in a later build.`
-    : `<b>${era.name} start.</b> The Lorekeeper writes this planet's history and peoples in a later build.`;
+    ? `<b>${planet.founders.map(esc).join(' and ')}</b> ${planet.founders.length === 1 ? 'has' : 'have'} made camp at the glowing light. Zoom in to find ${planet.founders.length === 1 ? 'them' : 'them'}.`
+    : `<b>${era.name} start.</b> ${esc(planet.species.name)} have lived here a long time. Zoom in on the camp at the glowing light.`;
   $('#hudNotice').style.opacity = '1';
   clearTimeout(noticeT); noticeT = setTimeout(() => { $('#hudNotice').style.opacity = '0'; }, 9000);
-  $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Drag to move · Scroll or pinch to zoom · Right-drag to turn · Keys: WASD, Q/E, R/F, Space, Esc';
+  $('#hudHint').textContent = matchMedia('(pointer:coarse)').matches ? '' : 'Click someone to see them · Drag to move · Scroll to zoom · Right-drag to turn · T people · H camp · Space pause';
+  $('#hudFeed').hidden = !settings.feed;
+  tipAt = performance.now() + 2500;
   saveAt = performance.now() + 10000;
   saveGame(game);
 }
 
-/* Founders, on LGE's round-planet physics (lge/sphere.js). A new planet drops them from the sky as embers at
-   the landing; they fall toward the centre, land on the terrain and settle. No minds yet. */
-let world = null, actors = [];
-function spawnFounders(terrain, fresh) {
-  world = new SphereWorld({ groundAt: terrain.groundAt, gravity: 9.8 });
-  const [lx, ly, lz] = planet.landing, n = planet.founders.length;
-  const ex = lz, ez = -lx, el = Math.hypot(ex, ez) || 1;   // a sideways direction at the landing
-  for (let i = 0; i < n; i++) {
-    const a = (i / n) * Math.PI * 2, off = n > 1 ? 2.5 : 0;
-    const sx = lx + (ex / el) * Math.cos(a) * off / PLANET.radius, sy = ly + Math.sin(a) * off / PLANET.radius, sz = lz + (ez / el) * Math.cos(a) * off / PLANET.radius;
-    const l = Math.hypot(sx, sy, sz), g = terrain.groundAt(sx / l, sy / l, sz / l) + (fresh ? 320 + i * 40 : 2);
-    world.add({ x: sx / l * g, y: sy / l * g, z: sz / l * g, radius: 0.55, bounce: 0.35, drag: 0.15 });
-  }
-  actors = view.setActors(n);
-  placeActors(1);
+/* The people: life.js runs them (habits, no AI), creatures.js draws them, their camp and the land around it. */
+let terrain = null, life = null, layer = null, follow = null, sel = null, offLog = null;
+function startLife(t) {
+  stopLife();
+  terrain = t;
+  const era = ERAS.find((e) => e.id === planet.era);
+  life = createLife({ planet, terrain, light: view.lightAt, era });
+  layer = createWorldLayer(view, terrain, life, planet.species);
+  $('#hudFeed').innerHTML = '';
+  for (const e of life.log().slice(-4)) feedAdd(e, true);
+  offLog = life.onLog((e) => feedAdd(e));
 }
-function placeActors(alpha) {
-  if (!world) return;
-  world.bodies.forEach((b, i) => { const m = actors[i]; if (m) m.position.set(b.px + (b.x - b.px) * alpha, b.py + (b.y - b.py) * alpha, b.pz + (b.z - b.pz) * alpha); });
+function stopLife() {
+  if (offLog) offLog(); offLog = null;
+  if (layer) layer.dispose();
+  layer = null; life = null; follow = null; sel = null;
+  $('#insp').hidden = true; closeTribe();
+}
+
+// Frame a place on the ground: the camera looks ahead and down, so step back until the spot sits in view.
+function lookAt(dir, alt, back) {
+  view.focus(dir, alt);
+  const t = Math.max(0, Math.min(1, Math.log(alt / 4) / Math.log(2200 / 4)));
+  const tilt = (12 + 72 * t) * Math.PI / 180;
+  const b = (back ?? alt / Math.tan(tilt)) / PLANET.radius, c = view.cam;
+  c.lat -= b * Math.cos(c.heading);
+  c.lon -= b * Math.sin(c.heading) / Math.max(0.05, Math.cos(c.lat));
+}
+const dirOf = (kind, id) => {
+  if (kind === 'shelter') return layer.shelterDir(id);
+  const r = life.rt(id); if (r) return r.prev;
+  const o = kind === 'c' ? life.byId(id) : life.animals.find((a) => a.id === id);
+  return o && o.dir;
+};
+
+/* ---------- event feed (bottom left) ---------- */
+const FEED_TONE = { discovery: 'hi', build: 'hi', fire: 'hi', teach: 'hi', hunt: 'hi', death: 'bad', sick: 'bad', fight: 'bad', end: 'bad', birth: 'good', bond: 'good', grow: 'good' };
+function feedAdd(e, quiet) {
+  const ol = $('#hudFeed'), li = document.createElement('li');
+  const y = Math.floor(e.d / 360) + 1;
+  li.innerHTML = `<i class="${FEED_TONE[e.k] || ''}"></i>${esc(e.t)} <span class="sub">· year ${y}</span>`;
+  li.title = 'Click to look';
+  if (e.who != null) li.dataset.who = e.who;
+  li.dataset.at = performance.now();
+  ol.append(li);
+  while (ol.children.length > 6) ol.firstElementChild.remove();
+  if (!quiet && life) {
+    if (e.k === 'discovery' || e.k === 'end') toast(e.t);
+  }
+}
+$('#hudFeed').addEventListener('click', (e) => {
+  const li = e.target.closest('li'); if (!li || !life) return;
+  const id = li.dataset.who ?? null, c = id != null && life.byId(id);
+  if (c) { select({ kind: 'c', id }); lookAt(dirOf('c', id), 6); }
+  else lookAt(life.campDir(), 26);
+});
+
+/* ---------- inspector (right side) ---------- */
+const STAGE_WORD = { child: 'Child', adult: 'Adult', elder: 'Elder' };
+const SHELTER_NAME = { leanto: 'Lean-to', pithouse: 'Pit house', kiln: 'Kiln' };
+const ANIMAL = { grazer: ['Grazer', 'A shy plant-eater that moves in herds. The people hunt them for meat, hide and bone.'], wolf: ['Prowler', 'A night hunter that runs in a small pack. It stays away from fire and from groups with spears.'] };
+const ANIM_WORD = { graze: 'Grazing', rest: 'Resting', sleep: 'Sleeping', walk: 'Walking', run: 'Running', idle: 'Standing still', dead: 'Dead', strike: 'Attacking' };
+const meter = (label, v, bad) => `<div class="meter${bad ? ' bad' : ''}"><span>${label}</span><b><i style="width:${Math.round(Math.max(0, Math.min(1, v)) * 100)}%"></i></b></div>`;
+let inspKey = '', inspT = 0;
+function select(s) {
+  sel = s; layer && layer.select(s);
+  if (!s) { $('#insp').hidden = true; follow = null; return; }
+  if (follow && (follow.kind !== s.kind || follow.id !== s.id)) follow = null;
+  inspKey = ''; renderInsp(); $('#insp').hidden = false;
+  tipDo('select');
+}
+function renderInsp() {
+  if (!sel || !life) return;
+  let h = '';
+  const following = follow && follow.id === sel.id && follow.kind === sel.kind;
+  if (sel.kind === 'c') {
+    const c = life.byId(sel.id);
+    if (!c) {
+      const d = life.state.dead.find((x) => x.id === sel.id); if (!d) return select(null);
+      h = `<button class="x" data-act="close" title="Close" aria-label="Close">×</button><h3>${esc(d.name)}</h3><p class="who">Died at ${Math.floor((d.died - d.born) / 360)}, ${esc(d.cause)}</p>`;
+      if (h !== inspKey) { inspKey = h; $('#insp').innerHTML = h; }
+      return;
+    }
+    const k = life.card(c);
+    h = `<h3>${esc(k.name)}</h3><p class="who">${k.alive ? `${STAGE_WORD[k.stage] || k.stage}, ${k.age} ${k.age === 1 ? 'year' : 'years'} old` : `Died at ${k.age}`}${k.gen ? ` · generation ${k.gen + 1}` : ' · founder'}</p>`;
+    if (k.alive) {
+      h += `<div class="now">${esc(k.doing)}<br><span class="sub">${esc(k.mood)}</span></div>`;
+      h += meter('Health', k.health / 100, k.health < 40) + meter('Fed', 1 - Math.min(1, k.hunger / 10), k.hunger > 5) + meter('Unhurt', 1 - k.inj / 100, k.inj > 30) + meter('Fear', k.fear / 100, k.fear > 45);
+    }
+    const fam = [['Parents', k.parents], [k.mates.length > 1 ? 'Mates' : 'Mate', k.mates], ['Children', k.kids]].filter(([, v]) => v.length);
+    if (fam.length) h += `<h4>Family</h4><ul>${fam.map(([n, v]) => `<li><span>${n}</span><span>${v.map(esc).join(', ')}</span></li>`).join('')}</ul>`;
+    if (k.skills.length) h += `<h4>Knows how to</h4><div class="tags">${k.skills.map((x) => `<span title="Skill ${x.v}">${esc(x.name)}</span>`).join('')}</div>`;
+    if (k.mem.length) h += `<h4>Remembers</h4><ul class="mem">${k.mem.map((m) => `<li><em>yr ${Math.floor(m.d / 360) + 1}</em>${esc(m.t)}</li>`).join('')}</ul>`;
+    h += `<h4>Instincts</h4><ul>${k.instincts.map((x) => `<li><span>${x.name}</span><span>${x.v}</span></li>`).join('')}</ul>`;
+    h += `<div class="acts">${k.alive ? `<button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button>` : ''}<button class="btn" data-act="look">Look</button></div>`;
+  } else if (sel.kind === 'shelter') {
+    const s = life.camp.shelters[sel.id]; if (!s) return select(null);
+    const nm = SHELTER_NAME[s.kind] || s.kind;
+    h = `<h3>${nm}</h3><p class="who">${s.prog >= 1 ? (s.cap ? `Sleeps ${s.cap}` : 'For firing pots and metal') : `${Math.round(s.prog * 100)}% built`}</p>`;
+    h += `<p class="small">${s.kind === 'pithouse' ? 'Dug into the ground with a roof of poles and turf. Warm through the cold months.' : s.kind === 'leanto' ? 'Branches leaned against a frame. Keeps off rain and wind.' : 'A clay oven that gets hot enough to harden pots and melt green stone.'}</p>`;
+    h += `<div class="acts">${s.kind !== 'kiln' && s.prog >= 0.5 ? '<button class="btn primary" data-act="inside">Go inside</button>' : ''}<button class="btn" data-act="look">Look</button></div>`;
+  } else {
+    const a = life.animals.find((x) => x.id === sel.id); if (!a) return select(null);
+    const [nm, blurb] = ANIMAL[a.k] || [a.k, ''], r = life.rt(a.id);
+    h = `<h3>${nm}</h3><p class="who">${a.hp > 0 ? ANIM_WORD[r?.anim] || 'Wandering' : 'Dead'}</p><p class="small">${blurb}</p>`;
+    if (a.hp > 0) h += `<div class="acts"><button class="btn" data-act="follow">${following ? 'Stop following' : 'Follow'}</button></div>`;
+  }
+  h = `<button class="x" data-act="close" title="Close" aria-label="Close">×</button>` + h;
+  if (h !== inspKey) { inspKey = h; $('#insp').innerHTML = h; }
+}
+$('#insp').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-act]'); if (!b || !sel) return;
+  const act = b.dataset.act, d = dirOf(sel.kind, sel.id);
+  if (act === 'close') select(null);
+  else if (act === 'follow') { follow = follow && follow.id === sel.id ? null : { ...sel }; if (follow && view.cam.alt > 40) lookAt(d, 8); renderInsp(); }
+  else if (act === 'look' && d) lookAt(d, sel.kind === 'shelter' ? 14 : 5);
+  else if (act === 'inside' && d) { follow = null; lookAt(d, 1.5, 1.6); tipDo('inside'); }
+});
+
+/* ---------- tribe panel (left) ---------- */
+let tribeT = 0;
+function openTribe() { if (!life) return; $('#tribe').hidden = false; $('#s-play').classList.add('tribe-open'); $('#hudTribe').classList.add('on'); renderTribe(); tipDo('tribe'); }
+function closeTribe() { $('#tribe').hidden = true; $('#s-play').classList.remove('tribe-open'); $('#hudTribe').classList.remove('on'); }
+const toggleTribe = () => ($('#tribe').hidden ? openTribe() : closeTribe());
+$('#hudTribe').addEventListener('click', toggleTribe);
+$('#tribe').addEventListener('click', (e) => {
+  if (e.target.closest('[data-act="close"]')) return closeTribe();
+  const w = e.target.closest('[data-who]'); if (w && life) { const id = w.dataset.who; select({ kind: 'c', id }); lookAt(dirOf('c', id), 6); }
+});
+function renderTribe() {
+  if (!life || $('#tribe').hidden) return;
+  const t = life.tribe(), sp = planet.species;
+  const stores = Object.entries(t.stores).filter(([, v]) => v >= 1).sort((a, b) => b[1] - a[1]);
+  const items = Object.entries(t.items).filter(([, v]) => v > 0);
+  const G = t.gate, gate = [['Make fire', G.fire], ['Fire clay into pots', G.pot], ['Build a kiln', G.kiln], ['Melt the first metal', G.metal], ['Grow to 80 people', G.pop]];
+  const people = life.living().slice().sort((a, b) => a.id - b.id);
+  const ITEM = { flake: 'Stone flakes', point: 'Stone points', cord: 'Cord', spear: 'Spears', clothing: 'Hide clothing', pot: 'Pots', copper: 'Copper' };
+  let h = `<button class="x" data-act="close" title="Close (T)" aria-label="Close">×</button><h3>${esc(sp.name)}</h3><p class="who">${esc(t.traits || '')}</p>`;
+  h += `<div class="nums"><div><b>${t.pop}</b><span>alive</span></div><div><b>${t.born}</b><span>born</span></div><div><b>${t.died}</b><span>died</span></div></div>`;
+  h += `<ul><li><span>Food</span><span>${t.foodDays >= 60 ? 'Plenty' : `${t.foodDays} days`}</span></li><li><span>Fire</span><span>${t.fire ? 'Burning' : 'Out'}</span></li>`;
+  h += `<li><span>Shelter</span><span>${t.shelterCap ? `Room for ${t.shelterCap}` : 'None yet'}</span></li><li><span>Children / elders</span><span>${t.kids} / ${t.elders}</span></li>`;
+  h += `<li><span>Camp air</span><span>${t.temp}°</span></li><li><span>Places known</span><span>${t.sites} of ${t.sitesAll}</span></li></ul>`;
+  h += `<h4>They know how to</h4><div class="tags">${t.known.map((k) => `<span>${esc(k)}</span>`).join('')}${t.unknown ? `<span class="off">${t.unknown} more to find</span>` : ''}</div>`;
+  if (stores.length) h += `<h4>In the camp</h4><ul>${stores.map(([k, v]) => `<li><span>${RES_NAMES[k] || k}</span><span>${v}</span></li>`).join('')}${items.map(([k, v]) => `<li><span>${ITEM[k] || k}</span><span>${v}</span></li>`).join('')}</ul>`;
+  h += `<h4>The way to the Bronze Age</h4><ul class="gate">${gate.map(([n, ok]) => `<li class="${ok ? 'ok' : ''}"><span>${n}</span><span>${ok ? 'Done' : ''}</span></li>`).join('')}</ul>`;
+  h += `<h4>People</h4><ul>${people.slice(0, 80).map((c) => `<li data-who="${c.id}" style="cursor:pointer"><span>${esc(c.name)}</span><span>${esc(life.doing(c).split(',')[0])}</span></li>`).join('')}</ul>${people.length > 80 ? `<p class="small">and ${people.length - 80} more</p>` : ''}`;
+  if (t.words.length) h += `<h4>Words they share</h4><p class="words">${t.words.slice(0, 24).map(([w]) => esc(w)).join(' · ')}</p>`;
+  $('#tribe').innerHTML = h;
+}
+
+/* ---------- tips: one at a time, each clears when the player does it ---------- */
+const TIPS = [
+  { id: 'zoom', text: 'Scroll to zoom in on the camp. Drag to look around.', done: () => view.cam.alt < 300 },
+  { id: 'select', text: 'Click one of your people to see who they are and what they are doing.' },
+  { id: 'tribe', text: 'Press People, or T, to see how the whole tribe is doing.' },
+  { id: 'speed', text: 'Space pauses. The speed buttons, or 1, 2 and 3, make time run faster.', done: () => speed >= 2 },
+  { id: 'inside', text: 'Click a shelter, then Go inside to look around in it.', when: () => life && life.camp.shelters.some((s) => s.kind !== 'kiln' && s.prog >= 0.5) },
+];
+let tipDone = (() => { try { return Number(localStorage.getItem('ee.tips') || 0); } catch { return 0; } })(), tipAt = 0, tipShown = -1;
+function tipDo(id) { const i = TIPS.findIndex((t) => t.id === id); if (i === tipDone) tipNext(); }
+function tipNext() { tipDone++; try { localStorage.setItem('ee.tips', String(tipDone)); } catch {} $('#hudTip').hidden = true; tipShown = -1; tipAt = performance.now() + 4000; }
+$('#hudTipNext').addEventListener('click', tipNext);
+function tips(now) {
+  if (!settings.tips || tipDone >= TIPS.length || now < tipAt) { if (!settings.tips) $('#hudTip').hidden = true; return; }
+  const t = TIPS[tipDone];
+  if (t.done && t.done()) return tipNext();
+  if (t.when && !t.when()) { $('#hudTip').hidden = true; return; }
+  if (tipShown !== tipDone) { tipShown = tipDone; $('#hudTipText').textContent = t.text; $('#hudTip').hidden = false; }
 }
 
 function persist() {
@@ -361,7 +540,7 @@ function persist() {
   planet.cam = { lat: view.cam.lat, lon: view.cam.lon, heading: view.cam.heading, alt: view.cam.alt };
   saveGame(game);
 }
-function leavePlanet(to) { persist(); world = null; $('#pause').hidden = true; paused = false; to === 'title' ? title() : openSky(game.id); }
+function leavePlanet(to) { persist(); stopLife(); $('#pause').hidden = true; $('#hudTip').hidden = true; paused = false; to === 'title' ? title() : openSky(game.id); }
 
 function setSpeed(s) { if (s) lastSpeed = s; speed = s; hud(true); }
 $('#hudSpeeds').addEventListener('click', (e) => { const b = e.target.closest('[data-speed]'); if (b) setSpeed(Number(b.dataset.speed)); });
@@ -387,12 +566,11 @@ function openPause() { if (screen !== 'play') return; paused = true; $('#pause')
 function closePause() { paused = false; $('#pause').hidden = true; hud(true); }
 $('#hudMenu').addEventListener('click', openPause);
 
-// Close to the founders: low enough to see them, looking along the ground
+// Over the camp, low enough to see people around the fire
 function goHome() {
-  const b = world && world.bodies[0];
-  const d = b ? [b.x, b.y, b.z] : planet.landing, l = Math.hypot(...d);
-  view.focus([d[0] / l, d[1] / l, d[2] / l], 14); view.cam.heading = 0;
-  view.move(0, -20 / PLANET.radius / 0.9 / ((14 + 3) / PLANET.radius));   // step back a little so they're in front
+  follow = null;
+  const d = life ? life.campDir() : planet.landing, l = Math.hypot(...d);
+  lookAt([d[0] / l, d[1] / l, d[2] / l], 26);
 }
 // On-screen camera buttons: click for a step, hold to keep going
 const camHold = new Set();
@@ -403,6 +581,7 @@ addEventListener('pointerup', () => camHold.clear()); addEventListener('blur', (
 const fmtAlt = (m) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km up` : `${Math.round(m)} m up`);
 $('#pResume').addEventListener('click', closePause);
 $('#pHome').addEventListener('click', () => { goHome(); closePause(); });
+$('#pSettings').addEventListener('click', () => openSettings('play'));
 $('#pSky').addEventListener('click', () => leavePlanet('sky'));
 $('#pTitle').addEventListener('click', () => leavePlanet('title'));
 backs.play = () => ($('#pause').hidden ? openPause() : closePause());
@@ -416,7 +595,8 @@ const canvas = $('#view');
 const pointers = new Map();
 let pinch = 0;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-canvas.addEventListener('pointerdown', (e) => { if (screen !== 'play' || paused) return; canvas.classList.add('grabbing'); canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); pinch = 0; });
+let downAt = null;
+canvas.addEventListener('pointerdown', (e) => { if (screen !== 'play' || paused) return; canvas.classList.add('grabbing'); canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, b: e.button, shift: e.shiftKey }); pinch = 0; downAt = pointers.size === 1 ? { x: e.clientX, y: e.clientY, b: e.button, t: performance.now() } : null; });
 canvas.addEventListener('pointermove', (e) => {
   const p = pointers.get(e.pointerId); if (!p) return;
   const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
@@ -425,11 +605,21 @@ canvas.addEventListener('pointermove', (e) => {
     if (pinch) view.zoom(pinch / d); pinch = d; return;
   }
   const h = canvas.clientHeight || innerHeight;
+  if (downAt && Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) downAt = null;
+  if (downAt) return;   // still might be a click
   if (p.b === 2 || p.shift) view.turn(-dx * 0.006);
-  else view.move(-dx / h * 1.1, dy / h * 1.1);
+  else { view.move(-dx / h * 1.1, dy / h * 1.1); follow = null; }
 });
 const lift = (e) => { pointers.delete(e.pointerId); pinch = 0; if (!pointers.size) canvas.classList.remove('grabbing'); };
-canvas.addEventListener('pointerup', lift); canvas.addEventListener('pointercancel', lift);
+canvas.addEventListener('pointerup', (e) => {
+  const d = downAt; downAt = null; lift(e);
+  if (!d || d.b !== 0 || !layer || performance.now() - d.t > 600) return;
+  const r = canvas.getBoundingClientRect();
+  const hit = layer.pick(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  if (hit) select(hit.kind === 'shelter' ? { kind: 'shelter', id: hit.index } : { kind: hit.kind, id: hit.id });
+  else if (sel) select(null);
+});
+canvas.addEventListener('pointercancel', (e) => { downAt = null; lift(e); });
 canvas.addEventListener('wheel', (e) => { if (screen !== 'play' || paused) return; e.preventDefault(); const k = e.ctrlKey ? 0.012 : e.deltaMode === 1 ? 0.05 : 0.0018; view.zoom(Math.exp(Math.max(-1, Math.min(1, e.deltaY * k)))); }, { passive: false });
 
 const held = new Set();
@@ -442,6 +632,8 @@ addEventListener('keydown', (e) => {
     if (e.code === 'Space') { e.preventDefault(); setSpeed(speed ? 0 : lastSpeed); }
     else if (e.code === 'Digit1') setSpeed(1); else if (e.code === 'Digit2') setSpeed(2); else if (e.code === 'Digit3') setSpeed(4);
     else if (e.code === 'KeyH') goHome();
+    else if (e.code === 'KeyT') toggleTribe();
+    else if (e.code === 'KeyX' && sel) select(null);
     else if (e.code === 'KeyI') { showStats = !showStats; $('#hudStats').hidden = !showStats; }
     if (/^(Arrow|Key[WASDQERF]|Space)/.test(e.code)) e.preventDefault();
     return;
@@ -461,7 +653,7 @@ function tick(dt) {
     planet.months += (dt * speed) / TIME.monthSeconds;
     view.setSun((view.sunPhase + (dt * speed) / TIME.daySeconds) % 1);
   }
-  if (world) world.step(dt);   // physics runs even while time is paused, so falling founders still land
+  if (life) life.tick(dt, speed);
 }
 
 let last = performance.now();
@@ -497,7 +689,22 @@ function draw(alpha) {
     if (camHold.size && now > camHoldAt) for (const c of camHold) ({ in: () => view.zoom(Math.exp(-dt * 1.8)), out: () => view.zoom(Math.exp(dt * 1.8)), left: () => view.turn(dt * 1.5), right: () => view.turn(-dt * 1.5) })[c]();
     canvas.classList.toggle('grab', !paused);
     const altText = fmtAlt(view.cam.alt); if ($('#camAlt').textContent !== altText) $('#camAlt').textContent = altText;
-    placeActors(paused ? 1 : alpha);
+    if (follow && life && !paused) { const d = dirOf(follow.kind, follow.id); if (d) lookAt(d, view.cam.alt); else follow = null; }
+    if (layer) {
+      const eye = view.eye();
+      layer.update(paused || !speed ? 1 : alpha, paused ? 0 : dt, eye, view.cam.alt);
+      // sounds from the sim, quieter with distance from the camera
+      const ev = life.events;
+      for (const x of ev) { const g = terrain.groundAt(x.dir[0], x.dir[1], x.dir[2]); const dd = Math.hypot(eye.x - x.dir[0] * g, eye.y - x.dir[1] * g, eye.z - x.dir[2] * g); audio.play(x.k, dd, x); }
+      ev.length = 0;
+      const cd = life.campDir(), cg = terrain.groundAt(cd[0], cd[1], cd[2]);
+      const el = eye.length() || 1;
+      audio.ambience(dt, { alt: view.cam.alt, night: view.lightAt([eye.x / el, eye.y / el, eye.z / el]) < -0.06, fireDist: Math.hypot(eye.x - cd[0] * cg, eye.y - cd[1] * cg, eye.z - cd[2] * cg), fireLit: life.camp.fire.lit });
+      if (sel && now > inspT) { inspT = now + 400; renderInsp(); }
+      if (!$('#tribe').hidden && now > tribeT) { tribeT = now + 1000; renderTribe(); }
+      for (const li of $('#hudFeed').children) if (!li.classList.contains('old') && now - li.dataset.at > 20000) li.classList.add('old');
+      tips(now);
+    }
     hud();
     if (showStats) { const s = view.stats(); $('#hudStats').textContent = `${s.fps} fps · ${s.scale}% res · ${s.calls} draws · ${(s.tris / 1000).toFixed(0)}k tris · ${lite ? 'Lite' : 'Full'}`; }
     if (now > saveAt) { saveAt = now + 10000; persist(); }
