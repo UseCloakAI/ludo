@@ -1,3 +1,4 @@
+import { wheelSteer } from "./handling.js?v=dev";
 import { impactLoad, deformPanel } from "./carimpact.js?v=dev";
 /* Drawing the cars. Every car on the island (parked, in traffic, the police, yours) is drawn from here, once a
    frame, from its state: where it is, how its body sits on its springs, where its wheels are on the road.
@@ -18,6 +19,7 @@ let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
+const wheelEuler = new THREE.Euler(0,0,0,"YZX");
 const faceLeft = new THREE.Quaternion(0,1,0,0);
 const FINE = 0.3, NEAR = 32;   // NEAR: past this a car is drawn with its light model
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
@@ -575,13 +577,15 @@ export class Fleet {
       if (WS.n + 4 <= WS.im.instanceMatrix.count) {
         const sn = Math.sin(c.a), cs = Math.cos(c.a), Rw = m.wheelR * (c.flats ? 0.86 : 1);
         for (let i = 0; i < 4; i++) {
-          const [lx, lz] = G.wheels[i], front = i < 2, yaw = c.a + (front ? (c.steer || 0) : 0) + (c.bent && c.bent[i] ? c.bent[i] : 0);
+          const [lx, lz] = G.wheels[i], front = i < 2, yaw = c.a + (front ? wheelSteer(c.steer,lx,c.S?.L) : 0) + (c.bent && c.bent[i] ? c.bent[i] : 0);
           const gy = c.wy ? c.wy[i] : (c.y || 0);
           _p.set(c.x + lx * cs + lz * sn, gy + Rw + (c.lift || 0), c.z - lx * sn + lz * cs);
-          if (c.airT > 0.05) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
+          if (c.airT > 0) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
           if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
-          const spin = c.spinRot && (c.spinAx & (front ? 1 : 2)) ? c.spinRot : 0;   // wheelspin: only the driven wheels
-          _e.set((c.wheelRot || 0) + spin, yaw, (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
+          const angle = (c.wheelRot || 0) + (c.wheelPhase?.[i] || 0);
+          const camber = (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber?.[i] || 0);
+          // Camber inclines the axle. Spin around that axle last.
+          _q.setFromEuler(wheelEuler.set(angle,yaw,camber));
           if (lx<0) _q.multiply(faceLeft);
           _l.compose(_p, _q, _v.set(Rw, Rw, Rw)); WS.im.setMatrixAt(WS.n++, _l);
         }

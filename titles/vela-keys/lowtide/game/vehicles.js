@@ -30,7 +30,7 @@ import { Boom } from "./boom.js?v=dev";
 
 const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
-import { DriverSurface, steerToward } from "./handling.js?v=dev";
+import { tyreScrub, DriverSurface, steerToward } from "./handling.js?v=dev";
 const PAVED = ["road","road","road","road"];
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
@@ -407,6 +407,11 @@ export class Vehicles {
     for (const c of this.dyn) list.push(c);
     if (!list.length) return;
     const n = Math.min(8, Math.ceil(dt * HZ)), h = dt / n, near = this.nearCars(list);
+    // Sample the player's suspension at the tyre solver's rate. A narrow
+    // kerb can fall entirely between two 30 Hz frames. Keep landing damage
+    // and water effects once per frame, even if the driver is ejected.
+    const driven = this.act ? null : this.car;
+    let impact = 0;
     for (let k = 0; k < n; k++) {
       for (const c of list) {
         let ctl;
@@ -429,6 +434,7 @@ export class Vehicles {
       const before = driver ? fwdSpeed(driver) : 0;
       this.frontal = 0;
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
+      if (driven && k+1<n) impact=Math.max(impact,ride(driven,h,this.world.heightAt));
       if (driver && driver===this.car && this.frontal && !this.act && !this.life?.down) {
         const launch = windshieldLaunch(before,fwdSpeed(driver),this.frontal,driver.flip);
         if (launch) this.eject(driver,launch);
@@ -437,7 +443,7 @@ export class Vehicles {
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       this.water(c, dt);
-      const land = ride(c, dt, this.world.heightAt);
+      const land = c===driven ? Math.max(impact,ride(c,h,this.world.heightAt)) : ride(c,dt,this.world.heightAt);
       // tumbling: still rolling hard when it comes down, it bounces and goes over again
       if (land > 0.5 && Math.abs(c.flipV || 0) > 3 && Math.hypot(c.vx, c.vz) > 6) { c.vy = Math.min(4, Math.abs(c.flipV) * 0.5); c.airT = 0.01; c.flipV *= 0.6; c.vx *= 0.85; c.vz *= 0.85; }
       // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
@@ -934,6 +940,7 @@ export class Vehicles {
         c.sprayT=Math.max(this.fleet.veryLow ? .12 : .07,1.35/sp);
         const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[1];
         for(let i=2;i<4;i++){
+          if (c.lifted & (1 << i)) continue;
           const sand=patches[i]==="sand";
           if(!sand && (wet<.24 || sp<8)) continue;
           const lx=c.S.wx[i];
@@ -944,24 +951,24 @@ export class Vehicles {
         }
       }
     }
-    if (this.skid) {
-      // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
-      const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
-      const axle=ctl.burn && c.S.fwd ? 0 : 2;
-      const dry=1-.8*wet;
-      const paved=1-(Number(patches[axle]==="sand")+Number(patches[axle+1]==="sand"))*.42;
-      this.skid.set(Math.min(1, sk * 2.2)*dry*paved);
-      // smoke off the rear tyres (off the front ones in a front-driver's burnout)
-      if (sk>.25 && this.fx && !c.airT && !c.inWater && !c.flip) {
-        const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[axle>>1];
-        for(let i=axle;i<axle+2;i++){
-          if(patches[i]==="sand" || patches[i]==="grass" || Math.random()>=dt*9*dry*Math.min(2,sk*2)) continue;
-          const lx=c.S.wx[i];
-          _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.2,c.z-lx*sn+lz*cs);
-          _v.set(-c.vx*.08,.6,-c.vz*.08);
-          this.fx.puff(_p,_v,1.1+sk*.6,1.4+sk,0xb8b4ac,dry*(.22+.12*Math.min(1,sk)));
-        }
+    if (this.skid || this.fx) {
+      // Resolve each tyre separately so sliding on a shoulder doesn't
+      // leave smoke on both sides or make a free wheel squeal.
+      const dry=1-.8*wet, speedGain=Math.min(1,sp/6);
+      let loudest=0;
+      for(let i=0;i<4;i++){
+        const sk=tyreScrub(c,i);
+        if(!sk || patches[i]==="water") continue;
+        const loose=patches[i]==="sand" || patches[i]==="grass";
+        const strength=Math.min(1,sk*Math.max(speedGain,c.spin?.[i] || 0));
+        loudest=Math.max(loudest,strength*(loose?.14:1));
+        if(loose || strength<.3 || !this.fx || Math.random()>=dt*12*dry*strength) continue;
+        const sn=Math.sin(c.a), cs=Math.cos(c.a), lx=c.S.wx[i], lz=c.m.axle[i>>1];
+        _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.2,c.z-lx*sn+lz*cs);
+        _v.set(-c.vx*.08,.6,-c.vz*.08);
+        this.fx.puff(_p,_v,1.1+strength*.6,1.4+strength,0xb8b4ac,dry*(.22+.12*strength));
       }
+      this.skid?.set(loudest*dry);
     }
     return true;
   }

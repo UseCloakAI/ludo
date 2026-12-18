@@ -44,3 +44,9 @@ Use Story Mode with `?scene=menu&timing` and the [frame sampler](tools/frame-sam
 The frame sampler also reports `compactWalkers`, `detailedWalkers`, and `culledWalkers`. These count small single-mesh figures, nearby upgraded figures and characters outside the camera view in the main color pass. Other visible actors use the standard model. `sunCalls` and `sunTriangles` count the separate daylight shadow pass. `slowFramePercent` tracks the share of submitted frame intervals above 34.5 ms, allowing a little display timing jitter around the 30 FPS target.
 
 At Palm Square, compare the same camera angle on Very Low and High. Approach a walker, zoom in, then pan past them. Clothing colors, gait and facing should stay consistent. On High and Ultra, nearby walkers can gain a higher resolution face and more detailed geometry once the browser gets idle time. In a fight, check that impacts and wounds continue to follow the original skeleton.
+
+## Wheel and suspension checks
+
+Drive a Barracuda through a slow turn in Palm Square and hold Space while moving. Check that the rear wheels lock while the fronts keep rolling at different speeds. Try a burnout on the Skiff and the Barracuda. Smoke should follow the driven axle. Cross the shoulder with two wheels on sand, then check the marks and spray in rain. Outside turns, the car should remain grounded over a narrow curb. A drop off the quay should still let it fall into the water.
+
+The player samples suspension at the drivetrain substep rate on every graphics preset. Traffic keeps its cheaper ride update. The tests in `tools/wheels.test.mjs` compare a narrow bump and a landing at 30, 60 and 120 simulated frames per second. Those tests isolate the physics from rendering.

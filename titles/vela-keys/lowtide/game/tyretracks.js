@@ -1,3 +1,4 @@
+import { tyreScrub } from "./handling.js?v=dev";
 import * as THREE from "three";
 
 // One bounded ribbon buffer. Each quad owns its two ends, so overwriting
@@ -74,10 +75,9 @@ export class TyreTracks {
     const speed=grounded ? Math.hypot(c.vx,c.vz) : 0;
     for(let i=0;i<4;i++){
       const p=this.previous[i];
-      if(!grounded || speed<.6 || env.kinds[i]==="water"){ p.active=false; continue; }
+      if(!grounded || (c.lifted & (1 << i)) || speed<.6 || env.kinds[i]==="water"){ p.active=false; continue; }
       const loose=env.kinds[i]==="sand" || env.kinds[i]==="grass";
-      const slip=(i<2 ? c.slipF : c.slipR) || 0;
-      const scrub=Math.max((slip-.13)*2.3,c.spin?.[i] || 0);
+      const scrub=tyreScrub(c,i);
       const alpha=loose ? .24 : Math.min(1,scrub)*.61*(1-.68*env.wetness);
       if(alpha<.04){ p.active=false; continue; }
       const lx=c.S.wx[i], lz=c.m.axle[i>>1];

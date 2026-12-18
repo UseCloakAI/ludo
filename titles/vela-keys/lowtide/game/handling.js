@@ -34,23 +34,27 @@ export class DriverSurface {
       }
       this.lastX=c.x; this.lastZ=c.z; this.lastAngle=c.a;
     }
-    let grip=0, rolling=0, loudest=-1;
+    let grip=0, rolling=0, loudest=-1, diff=0, contacts=0;
     for(let i=0;i<4;i++){
       const kind=sample ? this.kinds[i] : ground;
+      if (c.lifted & (1 << i)) continue;
+      contacts++;
       const params=surfaces[kind] || surfaces.road;
       const target=params[0]-(kind==="wood" ? .12*this.wetness : 0);
       this.wheelGrip[i]+=(target-this.wheelGrip[i])*a;
       this.drag[i]+=(params[1]-this.drag[i])*a;
       grip+=this.wheelGrip[i];
       rolling+=this.drag[i];
+      const onlyOnSide=c.lifted & (1 << (i^2));
+      diff+=(i&1 ? -1 : 1)*this.drag[i]*(onlyOnSide ? 2 : 1);
       if(this.drag[i]>loudest){ loudest=this.drag[i]; this.kind=kind; }
     }
-    this.grip=grip*.25;
-    this.rolling=rolling*.25;
+    if (!contacts) return;
+    this.grip=grip/contacts;
+    this.rolling=rolling/contacts;
     if(c.airT>0)return;
     if(sample){
       // Resistance on one shoulder pulls the nose towards that side.
-      const diff=this.drag[0]+this.drag[2]-this.drag[1]-this.drag[3];
       const speed=c.vx*sn+c.vz*cs;
       c.om+=speed*diff*S.mass*S.track*h/(8*S.Iz);
     }
@@ -86,4 +90,19 @@ export function pursuitControl(c, target, steering, dt, wetness = 0) {
   c.steer = Math.max(-lock, Math.min(lock, eased));
   c.brake = accel < -.7 || desired < .5;
   c.ind = 0;
+}
+
+// Front wheels follow concentric paths. Match the steering geometry in LGE.
+export function wheelSteer(steer, x, wheelbase) {
+  if (!steer || !wheelbase) return steer || 0;
+  const tangent = Math.tan(steer);
+  return Math.atan2(tangent, 1-x*tangent/wheelbase);
+}
+
+// A wheel hanging over a ditch or rolling through water cannot smoke.
+// Return the local scrub amount for sound, skid marks and smoke.
+export function tyreScrub(c,i) {
+  if (c.airT || c.inWater || c.flip || (c.lifted & (1 << i))) return 0;
+  const slip=c.patchSlip?.[i] ?? (i<2 ? c.slipF : c.slipR) ?? 0;
+  return Math.max(0,(slip-.13)*2.3,c.spin?.[i] || 0);
 }
