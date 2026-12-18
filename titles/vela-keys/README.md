@@ -38,3 +38,9 @@ Use Story Mode with `?scene=menu&timing` and the [frame sampler](tools/frame-sam
 | Return to Tideline | Repeat after ten minutes | Compare frame times, texture and geometry counts against the first pass |
 
 `walkerLimit` counts available interactive pedestrian slots. `distantExtras` counts supplemental figures submitted around the camera, including those behind the player. Both are separate from the market NPCs. The frame sampler records these values alongside frame percentiles and pressure changes. Check median and 1% low on a physical Chromebook before reporting device performance.
+
+### Pedestrian rendering
+
+The frame sampler also reports `compactWalkers`, `detailedWalkers`, and `culledWalkers`. These count small single-mesh figures, nearby upgraded figures and characters outside the camera view in the main color pass. Other visible actors use the standard model. `sunCalls` and `sunTriangles` count the separate daylight shadow pass. `slowFramePercent` tracks the share of submitted frame intervals above 34.5 ms, allowing a little display timing jitter around the 30 FPS target.
+
+At Palm Square, compare the same camera angle on Very Low and High. Approach a walker, zoom in, then pan past them. Clothing colors, gait and facing should stay consistent. On High and Ultra, nearby walkers can gain a higher resolution face and more detailed geometry once the browser gets idle time. In a fight, check that impacts and wounds continue to follow the original skeleton.

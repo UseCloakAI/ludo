@@ -6,6 +6,7 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
   if(!game || !Number.isInteger(count) || count<1)throw new Error("Open Story Mode and specify a positive frame count");
   const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
   const frameTimes=[],gpuTimes=[],calls=[],triangles=[],extras=[],walkerLimits=[],pressure=[];
+  const compact=[],detailed=[],culled=[],shadowCalls=[],shadowTris=[];
   const mean=a=>a.reduce((sum,t)=>sum+t,0)/a.length;
   const round=n=>Math.round(n*100)/100;
   const summary=a=>{
@@ -26,7 +27,12 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
     if(now-last>10000)throw new Error("No frame for 10 seconds");
     if(info.frame===frame)continue;
     frameTimes.push(now-last); last=now;frame=info.frame;
+    // Keep world-only counters for comparison with previous samples.
     calls.push(info.calls);triangles.push(info.tris);
+    shadowCalls.push(info.sunCalls??0);shadowTris.push(info.sunTris??0);
+    compact.push(info.compactWalkers??0);
+    detailed.push(info.detailedWalkers??0);
+    culled.push(info.culledWalkers??0);
     extras.push(info.extras??0);walkerLimits.push(info.walkers??0);pressure.push(info.pressure);
     if(info.gpuMs!=null && info.gpuSerial!==serial) {
       gpuTimes.push(info.gpuMs);serial=info.gpuSerial;
@@ -37,6 +43,9 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
     fps:round(1000/mean(frameTimes)),onePercentLow:round(1000/mean(frameTimes.slice(-Math.ceil(count/100)))),
     frameMs:frames,workMs:round(work),gpuMs:gpuTimes.length?summary(gpuTimes):null,
     distantExtras:summary(extras),walkerLimit:summary(walkerLimits),pressureSamples:summary(pressure),
+    compactWalkers:summary(compact),detailedWalkers:summary(detailed),culledWalkers:summary(culled),
+    sunCalls:round(mean(shadowCalls)),sunTriangles:round(mean(shadowTris)),
+    slowFramePercent:round(100*frameTimes.filter(ms=>ms>34.5).length/count),
     calls:round(mean(calls)),triangles:round(mean(triangles)),stage:info.stage,pressure:info.pressure,
     ...renderer.info.memory,heapMiB:performance.memory ? round(performance.memory.usedJSHeapSize/1048576) : null};
 };

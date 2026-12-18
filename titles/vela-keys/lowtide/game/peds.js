@@ -12,8 +12,9 @@
    They flee or duck when something goes wrong nearby (alarm), choosing the way
    that takes them away from it; take hits and go down as ragdolls (bodies clear
    once out of sight); sidestep a player running at them, and stagger if barged.
-   They are recycled out of sight as the player moves. Animation only runs near
-   the camera, and the crowd shrinks if the machine is struggling. */
+   They are recycled out of sight as the player moves. Visible walkers keep
+   animating at a distance, with lighter geometry for small figures. */
+import { poseDue } from "./crowdview.js?v=dev";
 import { gait } from "./motion.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
@@ -653,7 +654,16 @@ export async function spawnPeds(scene, world, o = {}) {
     let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.4 : 4));
     g.visible = d < FAR;
-    if (d >= NEAR) return;
+    if (d >= NEAR) {
+      // A newly placed pair still needs its first idle pose beyond earshot.
+      if (!pd.mixed) {
+        pd.act.walk.setEffectiveWeight(0);
+        pd.act.idle.setEffectiveWeight(1);
+        pd.mixer.update(0);
+        pd.mixed=true;
+      }
+      return;
+    }
     // in conversation: whoever's talking nods or shakes their head; the other mostly listens
     pd.gT -= dt;
     if (pd.gT <= 0) {
@@ -1290,9 +1300,9 @@ export async function spawnPeds(scene, world, o = {}) {
         else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
         let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.6 : 6));
-        const drawLim = lod >= 2 ? 46 : lod ? 60 : FAR;
+        const drawLim = lod ? NEAR : FAR;
         g.visible = d < drawLim;
-        if (d < (lod >= 2 ? 36 : NEAR)) {
+        if (g.visible) {
           // the legs from how fast they're really going: walking, running, or standing
           const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
           pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
@@ -1302,8 +1312,14 @@ export async function spawnPeds(scene, world, o = {}) {
 
           if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
           pd.acc = (pd.acc || 0) + dt;
-          const stepAnim = !lod || (lod >= 2 ? (d < 12 || ((frameN + idx) % 3 === 0)) : (d < 16 || ((frameN + idx) & 1)));
-          pd.mixed = false; if (stepAnim) { gait(pd.act, vs, pd.rW, pd.h.height); pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
+          const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
+          pd.mixed = stepAnim;
+          if (stepAnim) {
+            gait(pd.act,vs,pd.rW,pd.h.height);
+            pd.mixer.update(pd.acc);
+            pd.acc=0;
+          }
+          if (d >= NEAR) continue;
           const facing = glance(pd, g, toPx, toPz, d, dt);
           poseExtras(pd, g, dt);
           if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
