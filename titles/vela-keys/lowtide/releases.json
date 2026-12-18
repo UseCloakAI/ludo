@@ -1,11 +1,17 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "The opening film plays in full from the very start every time the game loads."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.13.1",
+      "date": "2026-12-18",
+      "title": "From the Top",
+      "notes": [
+        "The opening film plays in full from the very start every time the game loads."
+      ]
+    },
     {
       "version": "0.13.0",
       "date": "2026-12-17",
