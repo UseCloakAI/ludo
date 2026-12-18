@@ -162,7 +162,6 @@ export async function start(o) {
       o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
     }
   };
-  player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
   player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
   player.onStroke = (v) => o.sfx && o.sfx.stroke && o.sfx.stroke(v);
@@ -207,6 +206,7 @@ export async function start(o) {
   customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
+  player.onLand = (v, surface) => life.land(v, surface, !interiors?.inside && streetWet > .32);
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;

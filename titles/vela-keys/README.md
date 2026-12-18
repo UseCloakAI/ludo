@@ -62,3 +62,9 @@ Low, Very Low, retro rendering and automatic performance fallback disable the ro
 At one star, watch the amber line under “Under suspicion” and “Officer reporting”. Break sight before the first meter fills to let suspicion fade. Once the officer starts a call, getting behind cover still lets the report go through with the last position, movement and description the officer saw. An officer who goes down during the call cannot complete it. A witness who saw only the scene can give dispatch its location. Nearby gunfire and explosions can also redirect an active search.
 
 Try switching vehicles out of sight and returning to the first one. The new car should draw less attention until identified. Changing clothes leaves known cars recognizable for the rest of that pursuit. At one star, stand near an officer with a wall between you and then step into the open. The surrender prompt and arrest should require a clear path. Repeat on Very Low and High. The six-star command drone still updates the search area while airborne.
+
+## Foot placement and falls
+
+Stand across the edge of a sidewalk with one foot on the road. Each ankle should follow its own surface. Try a running jump and tap Space shortly before landing. A buffered second jump should interrupt the landing pose. The same movement and impact rules apply on every graphics tier.
+
+The controller computes impact speed at ground contact. On pavement a normal jump lands at 5 m/s. Damage starts above 10.5 m/s, about a three-metre drop from rest. At 12 m/s the active ragdoll takes over. Grass and sand reduce effective impact speed by 14%. Armor stays intact. Water uses the existing splash and swimming response. Tests in `tools/footing.test.mjs` exercise both the production clips and the offline fallback rig.
