@@ -5,6 +5,21 @@
   },
   "releases": [
     {
+      "version": "0.13.0",
+      "date": "2026-12-17",
+      "title": "Right of Way",
+      "notes": [
+        "Take a Safety Cruiser or MKPD Tactical and press J or D-pad right to switch on the lights and siren. Drivers ahead look for room to pull over, and cross traffic waits for you to pass.",
+        "Sound the horn with H or the left stick. Pedestrians react to approaching cars and try to dodge out of their path.",
+        "Each tyre grips the surface beneath it. Brake with two wheels on sand and you’ll feel the car pull toward the pavement. Look back for individual tyre tracks.",
+        "Police drivers have to balance braking and steering through turns. Rain and flat tyres make it harder for them to keep up.",
+        "Hollis braces during falls and pushes back to standing. A second impact carries the first hit’s momentum through the tumble. Landing sounds change with speed and surface.",
+        "Blood pools spread on the ground and can leave a trail as a body moves.",
+        "High and Ultra add moving sunlight shadows for people, cars and buildings. Low and Very Low keep lighter shadows. All settings get sharper brickwork, steadier windows and worn street markings.",
+        "Updated the menus, footsteps and siren sounds. Auto quality can ease the graphics load during busy scenes."
+      ]
+    },
+    {
       "version": "0.12.7",
       "date": "2026-12-15",
       "title": "Hands Up",
