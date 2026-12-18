@@ -47,3 +47,28 @@ test("wet surface reduces launch grip and large time steps are rejected", () => 
   assert.ok(wet.speed < dry.speed);
   assert.throws(()=>updateVehicle(dry,1,0,.2),RangeError);
 });
+
+test("split grip braking yaws towards the high-grip tyres with mirrored stopping distances",()=>{
+  function brake(wheelGrip) {
+    const c=createVehicle();
+    c.a=0; c.vz=22;
+    run(c,60,-1,0,{wheelGrip,surface:()=>assert.fail("centre sample overrides wheel contacts")});
+    return c;
+  }
+  const left=brake([1,.4,1,.4]), right=brake([.4,1,.4,1]);
+  assert.ok(left.a>.01 && left.abs>.9);
+  assert.ok(Math.abs(left.a+right.a)<1e-8);
+  assert.ok(Math.abs(left.z-right.z)<1e-8);
+  assert.ok(brake([1,1,1,1]).z<left.z && brake([.4,.4,.4,.4]).z>left.z);
+});
+
+test("uniform wheel grip retains single-surface handling on wet roads and handbrake turns",()=>{
+  const a=createVehicle(), b=createVehicle();
+  const single={surface:()=>.78,wetness:.7}, wheels={wheelGrip:new Float64Array(4).fill(.78),wetness:.7};
+  for(let i=0;i<480;i++) {
+    const turn=i>300?.68:0, lock=i>340 && i<380;
+    updateVehicle(a,.85,turn,dt,single,lock);
+    updateVehicle(b,.85,turn,dt,wheels,lock);
+  }
+  for(const k of ["x","z","a","om","speed"]) assert.ok(Math.abs(a[k]-b[k])<1e-8,k);
+});

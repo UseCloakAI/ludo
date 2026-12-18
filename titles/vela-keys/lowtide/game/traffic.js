@@ -65,6 +65,52 @@ import { kin, ride, boxBox, tune } from "./carphys.js?v=dev";
 import { Nav } from "./nav.js?v=dev";
 import { difficulty, perfProfile } from "./dispatch.js?v=dev";
 
+import { pursuitControl } from "./handling.js?v=dev";
+
+// Use actual motion for a free-driving emergency vehicle. Its old lane
+// reference may be several blocks away after a pursuit or a theft.
+export function sirenApproaching(car, x, z, y, width, seconds) {
+  const dx = x-car.x, dz = z-car.z;
+  if (Math.abs(dx)>65 || Math.abs(dz)>65 || Math.abs(y-car.y)>3.5) return false;
+  const fx = Math.sin(car.a), fz = Math.cos(car.a);
+  const along = dx*fx + dz*fz;
+  return along > 0 && along < Math.min(65, 6 + seconds*car.speed) &&
+    Math.abs(dx*fz - dz*fx) < width;
+}
+
+export function yieldToSirens(c, sirens) {
+  if (c.w.turn || c.go || c.passing || c.rev>0 || c.panic>0) return;
+  for (const car of sirens) {
+    if (!sirenApproaching(car,c.x,c.z,c.y,3.6,2.6)) continue;
+    const alignment = Math.cos(c.a-car.a);
+    // Crossing vehicles use the intersection rules. Don't hold up traffic
+    // when the emergency vehicle is dropping back.
+    if (Math.abs(alignment)<.76 || (alignment>0 && car.speed<c.speed-1)) continue;
+    c.yieldT = 1.25;
+    return;
+  }
+}
+
+// Space to pull right, measured from the current lane centre. Include
+// pedestrians, parked cars and the rear quarter of an adjacent vehicle.
+export function shoulderOffset(c, obs) {
+  let room = Math.min(1.65,c.w.kerb ?? 1.3);
+  const fx = Math.sin(c.a), fz = Math.cos(c.a);
+  const reach = 5 + Math.max(0,c.speed)*.9;
+  for (const o of obs) {
+    if (o.key === c) continue;
+    const dx = o.x-c.x, dz = o.z-c.z, along = dx*fx+dz*fz;
+    if (along < -5 || along > reach) continue;
+    const side = dz*fx-dx*fz;
+    if (side <= 0 || side > 6) continue;
+    if (o.car && Math.abs(c.y-o.car.y)>3.5) continue;
+    const width = o.foot ? o.hw+.6 : o.hw + Math.abs(Math.sin(o.a-c.a))*o.hl;
+    room = Math.min(room, c.off+side-width-(c.S?.hw ?? .95)-.3);
+    if (room<=0) return 0;
+  }
+  return room;
+}
+
 const POOL = 44, NEAR_SPAWN = 80, FAR_SPAWN = 190, RECYCLE = 245, WB = 2.6, STEP = 2;
 const CRUISE = { avenue: 13.5, ring: 8.5, street: 10, port: 8.5 };
 const PHASE = [14, 9], CLEAR = 2, AMBER = 2.6;   // green for the through road and for the side road (its last seconds amber), all-red between
@@ -351,7 +397,14 @@ export class Traffic {
     }
     c.block = "siren";
     // a siren on its way through from another road: let it (one behind us: get on and out of its way)
-    for (const k of this.sirens) if (k !== c && k.w && k.w.e !== l.e && Math.abs(k.x - node.x) < 70 && Math.abs(k.z - node.z) < 70 && ((k.w.turn && k.w.node === node) || (!k.w.turn && k.w.to === node && k.w.L - k.s < 60))) return false;
+    for (const k of this.sirens) {
+      if (k === c) continue;
+      if (!k.ai || k.mode === "direct") {
+        if (Math.abs(Math.cos(k.a-c.a)) < .8 &&
+            sirenApproaching(k,node.x,node.z,c.y,node.r || 7,3.2)) return false;
+      } else if (k.w && k.w.e !== l.e && ((k.w.turn && k.w.node === node) ||
+          (!k.w.turn && k.w.to === node && k.w.L-k.s < 60))) return false;
+    }
     c.block = "box"; if (this.boxed(c, w)) return false;
     c.block = null; if (c.wait > 7) return true;   // waited long enough: edge out (the box is clear of anything crossing)
     for (const o of this.cars) {
@@ -383,7 +436,7 @@ export class Traffic {
     };
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      if (c.active && !c.hidden) put(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, c.speed, c.a, c, false, false, false, c);
+      if (c.active && !c.hidden && c !== vehicles?.car) put(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, c.speed, c.a, c, false, false, false, c);
     }
     if (vehicles) {
       const vc = vehicles.cars;
@@ -538,7 +591,12 @@ export class Traffic {
     }
     this.copBumps(dt);
     if (this.threat > 0) this.threat -= dt;
-    this.sirens.length = 0; for (const c of this.cars) if (c.active && c.cop && c.siren && c.speed > 3) this.sirens.push(c);
+    this.sirens.length = 0;
+    for (const c of this.cars) {
+      if (c.active && c.ai && c.cop && c.siren && !c.hidden && c.speed > 3) this.sirens.push(c);
+    }
+    const driver = vehicles?.car;
+    if (driver?.siren && driver.speed > 3) this.sirens.push(driver);
     for (const c of this.cars) {
       if (!c.active || !c.ai || c.held || (V && V.dyn.has(c))) continue;
       if (c.honk2 > 0) { c.honk2 -= dt; if (c.honk2 <= 0 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); }
@@ -566,7 +624,7 @@ export class Traffic {
       }
       if (c.panic > 0) c.panic -= dt;
       // a siren behind us: slow down and pull over to the right until it's gone by
-      if (!c.cop && this.sirens.length) { let y = false; for (const k of this.sirens) { const dx = c.x - k.x, dz = c.z - k.z; if (Math.abs(dx) < 40 && Math.abs(dz) < 40 && dx * Math.sin(k.a) + dz * Math.cos(k.a) > 0 && Math.hypot(dx, dz) < 38) { y = true; break; } } if (y) { c.yieldT = 2.5; } }
+      if (!c.cop && this.sirens.length) yieldToSirens(c,this.sirens);
       // backing out of a jam: a short reverse with the wheel turned, then try again
       if (c.rev > 0) {
         c.rev -= dt; c.speed += (-2.2 - c.speed) * Math.min(1, dt * 3); c.brake = false; c.ind = 0; c.ac = 0;
@@ -638,7 +696,7 @@ export class Traffic {
     const want = Math.max(-0.6, Math.min(0.6, Math.atan(2 * wb * Math.sin(alpha) / Ld)));
     c.steer += (want - c.steer) * Math.min(1, dt * (em ? 7 : 6));
     // the speed we'd like on an open road, and what the bends ahead allow
-    if (c.yieldT > 0) c.yieldT -= dt;
+    if (c.yieldT > 0) c.yieldT = c.w.turn || c.go || panic ? 0 : c.yieldT-dt;
     let v0 = em ? Math.min(c.swat ? 23 : 30, c.w.cruise * (c.swat ? 1.85 : 2.2)) : c.w.cruise * c.v0 * (panic ? 1.35 : 1) * (c.yieldT > 0 ? 0.35 : 1);
     if (em && c.roadCap > 0) v0 = Math.min(v0, c.roadCap);
     if (c.flats) v0 *= 0.35;
@@ -728,7 +786,7 @@ export class Traffic {
     if (c.passing) {
       const q = c.passing, behind = (q.x - c.x) * fx + (q.z - c.z) * fz;
       if (chasingLead || behind < -5 || roomLeft < (em ? 2 : 12)) { c.passing = null; c.offT = 0; }
-    } else if (lead && !chasingLead && (em ? lv < v0 * 0.6 && gap < 30 && roomLeft > 8 : !c.queued && Math.abs(lv) < 0.6 && gap < 16 && roomLeft > 35)) {
+    } else if (!(c.yieldT>0) && lead && !chasingLead && (em ? lv < v0 * 0.6 && gap < 30 && roomLeft > 8 : !c.queued && Math.abs(lv) < 0.6 && gap < 16 && roomLeft > 35)) {
       c.blocked += dt;
       if (c.blocked > c.patience) {
         const across = -2 * (c.w.off || 3);   // the oncoming lane's centre
@@ -737,7 +795,7 @@ export class Traffic {
       }
     } else { c.blocked = Math.max(0, c.blocked - dt * 2); }
     if (c.swerve > 0) c.swerve -= dt;
-    if (!c.passing && !(c.swerve > 0)) { const k = c.w.kerb ?? 1.3; c.nudge = edge ? 0.6 : Math.max(0, c.nudge - dt); c.offT = c.yieldT > 0 ? Math.min(1.3, k) : edge ? (edge > 0 ? Math.min(0.7, k) : -0.7) : (c.nudge > 0 ? c.offT : 0); }
+    if (!c.passing && !(c.swerve > 0)) { const k = c.w.kerb ?? 1.3; c.nudge = edge ? 0.6 : Math.max(0, c.nudge - dt); c.offT = c.yieldT > 0 ? shoulderOffset(c,obs) : edge ? (edge > 0 ? Math.min(0.7, k) : -0.7) : (c.nudge > 0 ? c.offT : 0); }
     // IDM+: the lesser of the open-road and the following accelerations; and the steady braking the bends ahead ask for
     const vf = Math.max(0.5, Math.min(v0, bend.vNow)), T0 = em ? 0.6 : c.T, s0 = em ? 1.8 : c.s0;
     const aF = Math.max(-bc, amax * (1 - Math.pow(v / vf, 4))); let a = aF;
@@ -763,7 +821,7 @@ export class Traffic {
     // boxed in (nose against something, nothing moving): back up and have another go (never reverse mid-intersection!)
     if (!c.w.turn && c.still > (em ? 2.5 : 7) && lead && gap < 3 && !panic && (em || !c.queued) && !(lc2 && lc2.speed > 0.5)) { c.rev = em ? 1.1 : 1.3 + this.R() * 0.6; c.revSteer = (alpha > 0 ? -1 : 1) * 0.55; c.still = 0; }
     // indicators: the way the next street turns, from 30 m out; left while pulling out to pass
-    c.ind = em ? 0 : c.passing ? -1 : this.turnSign(c);
+    c.ind = em ? 0 : c.passing ? -1 : c.yieldT > 0 && c.offT > .2 ? 1 : this.turnSign(c);
     this.move(c, dt, c.steer);
     // along the path: how far we went toward it, kept honest against where the car actually is
     c.s += Math.max(0, c.speed * dt * Math.cos(Math.min(1.2, Math.abs(alpha))));
@@ -861,6 +919,7 @@ export class Traffic {
     const L = this.life;
     if (L && !L.dead && !(vehicles && vehicles.driving) && inside(L.player.pos.x, L.player.pos.z) && L.iframes <= 0) {
       L.damage(c.speed * 7.5, { point: L.player.pos.clone().setY(L.player.pos.y + 1), dir: new THREE.Vector3(fx, 0.4, fz).normalize(), force: Math.min(10, c.speed * 0.8), cause: "car" });
+      L.rag?.carry(c);
       L.iframes = Math.max(L.iframes, 0.6); c.speed *= 0.85; if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
     }
   }
@@ -990,12 +1049,10 @@ export class Traffic {
       c.mode = "direct"; c.ac = 0; c.roadCap = 0;
       const ax = ix - c.x, az = iz - c.z, alpha = Math.atan2(ax * fz - az * fx, ax * fx + az * fz);
       const st = Math.max(-0.68, Math.min(0.68, Math.atan(2 * WB * Math.sin(alpha) / Math.max(3, id))));
-      c.steer += (st - c.steer) * Math.min(1, dt * 8);
+
       let want = id < 9 ? 0 : Math.min(11, Math.sqrt(2 * 10 * Math.max(0, id - 8)));
       if (Math.abs(alpha) > 0.9) want = Math.min(want, 4.5);
-      const acc = want > c.speed ? 6.5 : -13;
-      c.speed = Math.max(0, Math.min(want > c.speed ? want : c.speed, c.speed + acc * dt));
-      c.brake = acc < 0 || want < 0.5; c.ind = 0;
+      pursuitControl(c,want,st,dt,vehicles?.env?.wetness);
       this.move(c, dt, c.steer);
       return;
     }
@@ -1146,18 +1203,27 @@ export class Traffic {
     const ax = tx - c.x, az = tz - c.z;
     const alpha = Math.atan2(ax * fz - az * fx, ax * fx + az * fz);
     const Ld2 = Math.max(3, Math.hypot(ax, az));
-    let st = Math.max(-0.68, Math.min(0.68, Math.atan(2 * WB * Math.sin(alpha) / Ld2) + steerBias));
-    c.steer += (st - c.steer) * Math.min(1, dt * 8.5);
+    const st = Math.max(-0.68, Math.min(0.68, Math.atan(2 * WB * Math.sin(alpha) / Ld2) + steerBias));
 
-    // Yield / steer around other cars right in front (never for the player car we're chasing)
+
+    // Match a slower vehicle before reaching its bumper. The previous
+    // fixed 11 m cutoff was shorter than one second at pursuit speed.
     let blockedFront = false;
-    for (const o of this.cars) {
-      if (o === c || !o.active || o.hidden || (driving && o === driving)) continue;
-      const dx = o.x - c.x, dz = o.z - c.z, ah = dx * fx + dz * fz;
-      if (ah > 0 && ah < 11 && Math.abs(-dx * fz + dz * fx) < 2.0) {
-        want = Math.min(want, Math.max(2.2, ah - 3.5));
-        if (ah < 6) blockedFront = true;
-      }
+    const brake = (c.swat ? 6 : 7.5) * (1-.22*(vehicles?.env?.wetness || 0)) * (c.flats ? .55 : 1);
+    const horizon = Math.min(64, 9 + c.speed*.4 + c.speed*c.speed/(2*brake));
+    for (const o of this.obs) {
+      if (o.key === c || o.player || (o.car && Math.abs(o.car.y-c.y)>3.5)) continue;
+      const dx = o.x-c.x, dz = o.z-c.z, ahead = dx*fx+dz*fz;
+      if (ahead <= 0 || ahead > horizon) continue;
+      const side = -dx*fz + dz*fx;
+      if (Math.abs(side)>5) continue;
+      const rel = o.a-c.a, alignment = Math.cos(rel);
+      const width = o.foot ? o.hw+.5 : o.hw + Math.abs(Math.sin(rel))*o.hl;
+      if (Math.abs(side) > width + (c.S?.hw ?? 1) + .18) continue;
+      const gap = ahead - (c.S?.hl ?? 2.2) - o.hl - 1.1;
+      const leadSpeed = o.foot ? 0 : Math.max(0,o.v*alignment);
+      want = Math.min(want,Math.sqrt(leadSpeed*leadSpeed + 2*brake*Math.max(0,gap)));
+      if (gap < 1) blockedFront = true;
     }
     if (Math.abs(alpha) > 1.05) want = Math.min(want, 6.5);   // sharp turn: slow cleanly
     if (c.flats) want = Math.min(want, 11);
@@ -1167,9 +1233,7 @@ export class Traffic {
       c.rev = 0.72; c.revSteer = alpha > 0 ? -0.62 : 0.62; c.still = 0; return;
     }
 
-    const acc = want > c.speed ? (c.swat ? 6.8 : 9.2) : -14.5;
-    c.speed = Math.max(0, Math.min(want > c.speed ? want : c.speed, c.speed + acc * dt));
-    c.brake = acc < 0 || want < 0.5; c.ind = 0;
+    pursuitControl(c,want,st,dt,vehicles?.env?.wetness);
     c.still = (c.speed < 0.6 && (want > 1 || blockedFront)) ? (c.still || 0) + dt : 0;
 
     // If blocked/stuck close to an on-foot suspect, bail out and pursue on foot instead of endless reversing!

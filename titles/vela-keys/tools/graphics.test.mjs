@@ -154,3 +154,140 @@ test("on-foot control buffers one landing jump and stops pushing into a wall",()
   assert.equal(p.pos.z,-.5);
   assert.equal(p.speed,0);
 });
+
+import { WEATHER_DEF } from "../lowtide/game/sky.js";
+import { daylight, probe, puddleGLSL, surfaceSheen } from "../lowtide/game/city/surfaces.js";
+import { makeBlit } from "../lowtide/game/ps1.js";
+import { Boulevard } from "../lowtide/game/city/boulevard.js";
+
+test("dry weather states stay completely dry while rain and storm wet streets", () => {
+  for (const name of ["sunny", "overcast", "fog"]) {
+    assert.equal(WEATHER_DEF[name].rain, 0, name);
+    assert.equal(WEATHER_DEF[name].wet, 0, name);
+  }
+  assert.ok(WEATHER_DEF.rain.wet >= 0.8 && WEATHER_DEF.rain.rain > 0.5);
+  assert.equal(WEATHER_DEF.storm.wet, 1.0);
+});
+
+test("reflection probe, road puddles, and post SSR contain no striped band artifacts", () => {
+  assert.ok(!probe.includes("fract(ray.y*32"), "skyProbe must not draw striped horizontal tower bands");
+  assert.ok(!probe.includes("floor(sector)"), "skyProbe must not draw angular fake tower slices");
+  assert.ok(puddleGLSL.includes("streetPuddle"), "shared organic puddle helper is exported");
+
+  const roadMat = surfaceSheen(new T.MeshLambertMaterial());
+  const sh = { uniforms: {}, fragmentShader: "#include <opaque_fragment>" };
+  roadMat.onBeforeCompile(sh);
+  assert.equal(sh.uniforms.coastRain, daylight.coastRain);
+  assert.ok(sh.fragmentShader.includes("streetPuddle("));
+  assert.ok(sh.fragmentShader.includes("gl_FragColor.a = 1. - ssrPuddle;"));
+
+  const blit = makeBlit();
+  const frag = blit.mat.fragmentShader;
+  assert.ok(!frag.includes("sin(vUv.y*res.y*2.4)"), "wetStreet must not apply horizontal scanline ripples");
+  assert.ok(frag.includes("dot(surfN,uUp)"), "wetStreet validates flat upward-facing surfaces");
+  assert.ok(frag.includes("c.a<.97"), "wetStreet gates on road puddle alpha mask");
+});
+
+test("boulevard light reflections stay off on dry nights and enable smoothly in rain", () => {
+  const prevDoc = globalThis.document;
+  const ctxStub = new Proxy({}, { get: () => () => {} });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctxStub }) };
+  try {
+    const world = {
+      districtAt: () => "downtown",
+      heightAt: () => 0,
+      entrances: [{ x: 4, z: 0, yaw: 0, frame: true, face: "front", seed: 1 }],
+      props: { lamps: [{ x: 0, z: 6, dx: 0, dz: 1, i: 0, broken: false }] },
+      lanes: []
+    };
+    const b = new Boulevard(new T.Scene(), world);
+    assert.ok(!b.spill.material.fragmentShader.includes("fract(52."), "spill shader must not emit wavy moire stripes");
+    assert.ok(b.spill.material.fragmentShader.includes("streetPuddle("));
+    assert.equal(b.spill.material.blendSrcAlpha, T.ZeroFactor, "spill blending must preserve RT puddle alpha");
+
+    const cars = { all: () => [{ S: { hl: 2.1 }, lightsOn: true, x: 0, y: 0, z: 12, a: Math.PI, brake: true }] };
+    const eye = new T.Vector3(0, 2, 0);
+
+    // Dry night: zero light-spill reflection decals
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+
+    // Wet rainy night: puddle-masked reflections active
+    b.wet = null;
+    b.next = 0;
+    b.update(0.1, eye, { wetness: 0.85, rainLevel: 0.72, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.ok(b.spill.count > 0);
+    assert.equal(b.spill.visible, true);
+
+    // Clearing weather back to dry immediately turns off decals once moisture drops
+    b.wet = 0.04;
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    assert.equal(b.spill.count, 0);
+    assert.equal(b.spill.visible, false);
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
+test("manual limits detect missed frames without penalizing scheduled skips",()=>{
+  const b=new FrameBudget();
+  for(let i=0;i<60;i++)b.sample(i%3===0?1000/30:1000/60,false,45);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(i===8?750:1000/30,false,30);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(50,false,20);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(50,false,30);
+  assert.equal(b.pressure,1);
+  for(let i=0;i<240;i++)b.sample(1000/30,false,30);
+  assert.equal(b.pressure,0);
+  assert.ok(renderSize(3840,2160,2,3).h<renderSize(3840,2160,2,1).h);
+});
+
+test("contact patches follow wheel positions, cache stationary samples and pull towards sand",()=>{
+  const c={x:0,z:0,a:0,vx:0,vz:15,om:0,m:{axle:[1.35,-1.3]},
+    S:{wx:[.8,-.8,.8,-.8],mass:1500,track:1.6,Iz:2200}};
+  const env=new DriverSurface();
+  let reads=0;
+  const surface=(x,z)=>{reads++;return x>0?"sand":"road";};
+  for(let i=0;i<120;i++)env.apply(c,surface,0,1/120);
+  assert.equal(reads,4);
+  assert.ok(c.om>0 && c.vz<15 && c.vz>12);
+  assert.ok(Math.abs(env.grip-.82)<.001);
+  assert.equal(env.wheelGrip[1],1);
+  assert.ok(env.wheelGrip[2]<.641);
+  c.a=Math.PI/2;
+  env.apply(c,surface,0,1/120);
+  assert.deepEqual(env.kinds,["sand","sand","road","road"]);
+  c.x=-5;
+  env.apply(c,surface,0,1/120);
+  assert.deepEqual(env.kinds,["road","road","road","road"]);
+  assert.equal(reads,12);
+});
+
+test("tyre marks use wheel contacts, break across jumps, wrap and fade", async()=>{
+  const {TyreTracks}=await import("../lowtide/game/tyretracks.js");
+  const tracks=new TyreTracks(new T.Scene(),8);
+  const env={wetness:0,kinds:["road","road","road","road"]};
+  const c={x:0,z:0,a:0,vx:0,vz:10,wy:[.1,.1,.1,.1],slipR:1,
+    m:{axle:[1,-1]},S:{wx:[1,-1,1,-1],R:.3}};
+  const advance=()=>{c.z+=.6;tracks.update(c,env,1/30,false);};
+  advance(); advance();
+  assert.equal(tracks.count,2);
+  assert.ok(Math.abs(tracks.data.array[1]-.122)<.0001);
+  c.airT=.2; advance(); c.airT=0; advance();
+  assert.equal(tracks.count,2);
+  c.z=90; advance();
+  assert.equal(tracks.count,2);
+  for(let i=0;i<6;i++)advance();
+  assert.equal(tracks.mesh.geometry.drawRange.count,48);
+  assert.ok(tracks.data.array.every(Number.isFinite));
+  tracks.update(null,env,17,true);
+  assert.ok(!tracks.mesh.visible);
+  c.slipR=0;
+  env.kinds=["water","sand","water","road"];
+  advance(); advance();
+  assert.equal(tracks.count,15);
+  assert.ok(tracks.mesh.visible);
+});

@@ -11,8 +11,8 @@
      cart. They ask for change as you pass. Hurt, taunted or frightened, they get up and run, or square up and fight.
    - Cats: (the "Simple Cat" model by Drummyfish, CC0) on the pavements, wandering, sitting, washing; they bolt from
      you if you come too close or run at them, from gunfire and from cars, and a car that hits one sends it flying.
-   - Talking to people: hold G and the camera locks on whoever's in front of you; Q greets them, E taunts them.
-     They answer back: a nod and a word, a look, or (taunted) a mouthful, a fight, or a sprint the other way. */
+   - Talking to people: hold Q while unarmed and the camera locks on whoever's in front of you; E selects the positive
+     option (greet/defuse/help), R selects the negative option (taunt/heckle). They answer back: a nod and a word, a look, or (taunted) a mouthful, a fight, or a sprint the other way. */
 import * as THREE from "three";
 import { at, SIDEWALK } from "./city/roads.js?v=dev";
 import { Body } from "./body.js?v=dev";
@@ -289,7 +289,7 @@ export class StreetLife {
     this.petting = null; this.petTipped = false;
     // the prompt over whoever you've locked onto
     this.el = document.createElement("div"); this.el.className = "prompt talkp";
-    this.el.innerHTML = '<div class="tk"><kbd>Q</kbd><span>Greet</span><kbd>E</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
+    this.el.innerHTML = '<div class="tk"><kbd>E</kbd><span>Greet</span><kbd>R</kbd><span>Taunt</span></div>'; if (o.root) o.root.appendChild(this.el);
     // the prompt over a nearby friendly cat
     this.catEl = document.createElement("div"); this.catEl.className = "prompt talkp";
     this.catEl.innerHTML = '<div class="tk"><kbd>E</kbd><span>Pet cat</span></div>'; if (o.root) o.root.appendChild(this.catEl);
@@ -1012,11 +1012,12 @@ export class StreetLife {
     }
   }
 
-  /* ---- talking to people: hold G to lock on, Q greets/defuses/interacts, E taunts ---- */
-  // returns true while locked (Q and E are taken)
+  /* ---- talking to people: hold Q while unarmed to lock on, E is positive (greet/defuse/interact), R is negative (taunt/heckle) ---- */
+  // returns true while locked (E and R are taken)
   talk(dt, input, free) {
     this.cool = Math.max(0, this.cool - dt);
-    const held = free && input.down("KeyG");
+    const unarmed = this.unarmed ? this.unarmed() : !(this.armed && this.armed());
+    const held = free && unarmed && input.down("KeyQ");
     if (!held) { if (this.lock) this.unlock(); return false; }
     const P = this.player.pos;
     if (this.lock && (!this.valid(this.lock) || Math.hypot(this.lock.h.group.position.x - P.x, this.lock.h.group.position.z - P.z) > 13)) this.unlock();
@@ -1028,10 +1029,10 @@ export class StreetLife {
     this.player.talking = true;
     this.player.aimYaw = yaw;
     this.prompt(pd);
-    if (this.cool <= 0) { if (input.hit("KeyQ")) this.speak(pd, "greet"); else if (input.hit("KeyE")) this.speak(pd, "taunt"); }
+    if (this.cool <= 0) { if (input.hit("KeyE")) this.speak(pd, "greet"); else if (input.hit("KeyR")) this.speak(pd, "taunt"); }
     return true;
   }
-  valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors); }
+  valid(pd) { return pd && !pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && !pd.inCar && !pd.stowedIn && pd.h.group.visible && !pd.cop && (!pd.npc || pd.indoors || !!pd.vendor); }
   canDefuse(pd) {
     if (!pd || pd.npc) return false;
     // Block gunpoint -> defuse honor-farming exploit while actively holding up or right after a mugging
@@ -1044,6 +1045,11 @@ export class StreetLife {
     cam.getWorldDirection(_v); _v.y = 0;
     const fl = Math.hypot(_v.x, _v.z) || 1; const fx = _v.x / fl, fz = _v.z / fl;
     let best = null, bs = -Infinity;
+    const man = this.encounters?.fountain?.man;
+    if (man?.h.group.visible) {
+      const pos = man.h.group.position, dx = pos.x-P.x, dz = pos.z-P.z, d = Math.hypot(dx,dz);
+      if (d < 9 && (dx*fx+dz*fz)/d > .55) return man;
+    }
     for (const pd of this.peds.peds) {
       if (!this.valid(pd)) continue; const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz); if (d > 9 || d < 0.3) continue;
       const dot = (dx * fx + dz * fz) / d; if (dot < 0.55) continue; const sc = dot * 2 - d * 0.15; if (sc > bs) { bs = sc; best = pd; }
@@ -1055,11 +1061,12 @@ export class StreetLife {
     const el = this.el; if (!el) return;
     if (!pd) { if (this.pOn) { el.classList.remove("on"); this.pOn = false; } return; }
     const encLabel = pd.encounter && this.encounters && this.encounters.promptLabel ? this.encounters.promptLabel(pd) : null;
-    const label = encLabel || (this.canDefuse(pd) ? "Defuse" : "Greet");
+    const label = pd.vendor?.label || encLabel || (this.canDefuse(pd) ? "Defuse" : "Greet");
     if (this._pLabel !== label) {
       this._pLabel = label;
-      const sp = el.querySelector("span");
-      if (sp) sp.textContent = label;
+      const [primary, secondary] = el.querySelectorAll("span");
+      primary.textContent = label;
+      secondary.textContent = pd.vendor ? "Chat" : this.encounters?.alternateLabel(pd) || "Taunt";
     }
     _p.copy(pd.h.group.position); _p.y += 2.05; _p.project(this.rig.cam);
     el.style.transform = `translate(${((_p.x + 1) / 2 * innerWidth).toFixed(0)}px, ${((1 - _p.y) / 2 * innerHeight).toFixed(0)}px)`;
@@ -1101,6 +1108,17 @@ export class StreetLife {
   }
   // you say it; they answer (sim-time delayed, aware of encounters, mental aura, memory, and indoor safety)
   speak(pd, kind) {
+    if (pd.vendor) {
+      this.cool = 2.5;
+      this.market.reply(pd,kind);
+      return;
+    }
+    const scene = this.encounters?.cur;
+    if (scene?.pd === pd && (scene.E.choices || scene.guess || scene.kind === "clock") && !scene.reacted) {
+      this.cool = .35;
+      this.encounters.interact(pd, kind);
+      return;
+    }
     if (kind === "greet" && pd.encounter && this.encounters && this.encounters.promptLabel && this.encounters.promptLabel(pd)) {
       this.cool = 2.2; this.gest = { kind: "greet", t: 0 };
       this.after(0.35, () => { if (this.valid(pd)) this.encounters.interact(pd, "greet"); });

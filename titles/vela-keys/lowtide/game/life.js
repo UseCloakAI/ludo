@@ -8,6 +8,7 @@ import * as THREE from "three";
 import { findBones, Ragdoll } from "./rig.js?v=dev";
 import { lanePoint, HOSPITAL_POS } from "./world.js?v=dev";
 import { STATION } from "./police.js?v=dev";
+import { FLOAT, SWIM_DEPTH } from "./player.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";
 
 const LINES = ["DEAD"];
@@ -96,23 +97,78 @@ export class Life {
     P.B = P.B || findBones(P.model); if (!P.B) return false;
     P.model.updateMatrixWorld(true);
     const dir = hit.dir || _hitDir;
-    this.rag = new Ragdoll(P.B, this.world, new THREE.Vector3(P.vel.x, 0, P.vel.z), { point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5 });
+    this.rag = new Ragdoll(P.B, this.world, P.vel, { zone: hit.zone, point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5 });
     return true;
   }
-  fling(hit, secs) { if (this.ragdoll(hit)) { this.knock = secs; this.player.vel.set(0, 0, 0); } }
+  fling(hit, secs) {
+    if (this.dead || this.busted) return;
+    const P = this.player;
+    if (this.rag) {
+      // A second impact must preserve the first impact's pose and momentum.
+      this.rag.impulse(hit.point || this.rag.p[0], hit.dir || _hitDir, hit.force || 5, hit.zone);
+    } else if (!this.ragdoll(hit)) return;
+    P.blend = null;
+    this.knock = Math.max(this.knock, secs);
+    this.knockCause = hit.cause;
+    this.recoveryWait = 0;
+    P.vel.set(0, 0, 0);
+    P.speed = P.lean = 0;
+    const c = Pulse.drive(this, { state: "fall", hard: hit.force || 5, priority: 1 });
+    if (c) {
+      c.want = null;
+      c.risen = false;
+      c.go("fall");
+    }
+  }
+
+  recover(dt) {
+    const P = this.player, rag = this.rag, c = Pulse.ctl(this);
+    this.knock = Math.max(0, this.knock - dt);
+    // Start pushing up during the existing stun window. Keep the original
+    // control lock identical across tiers and in Classic mode.
+    if (c && this.knock <= 1.32 && !c.risen) c.rise();
+    if (this.knock > 0) return;
+
+    const gy = this.world.heightAt(P.pos.x, P.pos.z);
+    const water = this.world.waterAt?.(P.pos.x, P.pos.z);
+    const swimming = water && water.y - water.bed > SWIM_DEPTH && rag.p[0].y < water.y+.45;
+    // Allow a short extension in midair. Never freeze controls waiting for
+    // planted feet on a moving vehicle, a steep bank or deep water.
+    const airborne = !swimming && rag.p[0].y > gy+1.35;
+    if (airborne && this.recoveryWait < 1.25) {
+      this.recoveryWait += dt;
+      this.knock = .001;
+      return;
+    }
+    const y = swimming ? water.y - FLOAT : airborne ? P.pos.y : gy;
+    if (P.model && P.B) {
+      this.B = P.B;
+      Pulse.handback(this, P.model, y);
+      P.blend = this.blend;
+      P.yaw = P.model.rotation.y;
+    }
+    P.vel.set(0,0,0);
+    if (airborne && c) P.vel.copy(c.vcom).clampLength(0,18);
+    P.ground = !swimming && !airborne;
+    P.pos.y = y;
+    Pulse.reset(this);
+    this.rag = null;
+  }
+
   die(hit) {
     this.dead = true; this.t = 0;
+    Pulse.reset(this); this.player.blend = null;
     if (!this.rag) this.ragdoll(hit);
     if (this.gore) this.gore.pool(() => (this.rag ? this.rag.p[0] : null));
     if (this._rattleTimer) { clearTimeout(this._rattleTimer); this._rattleTimer = 0; }
     if (this.sfx.rattle) this._rattleTimer = setTimeout(() => { this._rattleTimer = 0; if (this.dead) this.sfx.rattle({ female: true, pitch: 1 }, 0); }, 500);
     this.line = LINES[0];
-    if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }
-    if (this.sfx.wasted) this.sfx.wasted();
+    if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }   // no death sting (Weston, Dec 15); ARRESTED keeps it
   }
   // arrested: the world slows and drains like a death, ARRESTED, then fast-travels from the arrest spot to the station
   bust() {
     if (this.dead || this.busted) return;
+    Pulse.reset(this); this.player.blend = null;
     this.busted = true; this.t = 0; this.player.vel.set(0, 0, 0);
     if (this.el) { this.el.querySelector("b").textContent = "ARRESTED"; this.el.classList.add("on", "busted"); }
     if (this.sfx.wasted) this.sfx.wasted();
@@ -124,19 +180,11 @@ export class Life {
     this.iframes = Math.max(0, this.iframes - dt);
     const P = this.player;
     if (this.rag) {
-      if (this.rag.step(sim)) this.rag.pose();
+      this.inj?.tick(sim);
+      if (Pulse.step(this.rag, sim, this.sfx)) this.rag.pose();
       const h = this.rag.p[0]; P.pos.set(h.x, Math.max(this.world.heightAt(h.x, h.z), h.y - 0.9), h.z);
     }
-    if (this.knock > 0 && !this.dead) {
-      this.knock -= dt;
-      if (this.knock <= 0) {
-        const gy = this.world.heightAt(P.pos.x, P.pos.z);
-        if (P.model && Pulse.handback) { P.h = P.h || { group: P.model }; P.rag = this.rag; Pulse.handback(P, P.model, gy); P.rag = null; }
-        this.rag = null; P.vel.set(0, 0, 0); P.pos.y = gy;
-      }
-    } else if (P.blend && P.model && Pulse.settle) {
-      Pulse.settle(P, P.model, dt);
-    }
+    if (this.knock > 0 && !this.dead && !this.busted && this.rag) this.recover(dt);
     // dying / arrested: slow time, drain the colour, then respawn / fast-travel to station
     const out = this.dead || this.busted;
     this.timeScale += ((out ? 0.3 : 1) - this.timeScale) * Math.min(1, dt * 4);
@@ -188,6 +236,7 @@ export class Life {
     this.busted = false; if (this.el) this.el.classList.remove("busted", "on");
     if (this.vehicles && this.vehicles.driving) this.vehicles.exit(true);
     if (this.onRespawn) this.onRespawn(jail);
+    Pulse.reset(this); P.blend = null;
     this.dead = false; this.rag = null; this.knock = 0; this.health = 100; this.iframes = 3; this.lowHp = 0; this.beat = 0; this.sync();
     if (P.model) P.model.visible = true;
 

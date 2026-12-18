@@ -20,6 +20,59 @@ function tooth(g, amount, seed) {
   return g.canvas;
 }
 
+// One shared worn paint tile. The gaps expose the asphalt underneath
+// instead of baking in a road color that would be wrong under rain.
+export function crossingPaint() {
+  const g=sheet(128,512), r=seeded(463), pixels=g.createImageData(128,512);
+  const data=pixels.data;
+  let left=1, right=1;
+  for (let y=0; y<512; y++) {
+    left=.87*left+1.1*r()-.32;
+    right=.87*right+1.1*r()-.32;
+    const wear=12*Math.sin(y*.028)+6*Math.cos(y*.013);
+    for (let x=0; x<128; x++) {
+      const i=(y*128+x)*4;
+      const edge=Math.min(x-left,127-x-right,y,511-y);
+      const grain=r()+r()-1;
+      const shade=195+grain*40-wear-Math.max(0,4-edge)*6;
+      data[i]=shade; data[i+1]=shade-6; data[i+2]=shade-19;
+      data[i+3]=edge<r()*1.4 || grain<-.88+Math.max(0,5-edge)*.08 ? 0 : 255;
+    }
+  }
+  g.putImageData(pixels,0,0);
+  g.globalCompositeOperation="destination-out";
+  for(let i=0;i<135;i++) {
+    const x=128*r(), y=512*r();
+    for(let j=0;j<9;j++) g.fillRect(x+r()*3,y+r()*8,1+r()*2,r()*3);
+  }
+  const map=new THREE.CanvasTexture(g.canvas);
+  map.colorSpace=THREE.SRGBColorSpace;
+  map.userData.paving=true;
+  return map;
+}
+
+function asphalt(g,w,h,rand) {
+  // Aggregate, old tar repairs and edges darkened by wheel traffic.
+  for(let k=0;k<180;k++) {
+    const x=w*rand(), y=h*rand(), radius=6+rand()*48;
+    const spot=g.createRadialGradient(x,y,0,x,y,radius);
+    spot.addColorStop(0,k%2 ? "#96877818" : "#16161a1c");
+    spot.addColorStop(1,"#413c3800");
+    g.fillStyle=spot; g.fillRect(x-radius,y-radius,radius*2,radius*2);
+  }
+  for(let k=0;k<w*8;k++) {
+    g.fillStyle=k%3 ? "#231f1b27" : "#d5cfba20";
+    g.fillRect(w*rand(),h*rand(),.7+1.1*rand(),.5+rand());
+  }
+  for(let i=0;i<w/128;i++) {
+    let x=rand()*w, y=rand()*h;
+    g.beginPath(); g.moveTo(x,y);
+    for(let k=0;k<18;k++) g.lineTo(x+=rand()*7-2.6,y+=rand()*6-1.6);
+    g.lineWidth=1.8; g.strokeStyle="#99988822"; g.stroke();
+    g.lineWidth=.85; g.strokeStyle="#100f146e"; g.stroke();
+  }
+}
+
 export function streetTile(kind) {
   const road=kind==="road", walk=kind==="walk", sand=kind==="sand";
   const w=road ? 768 : 256, h=256, g=sheet(w,h), rand=seeded(302);
@@ -70,11 +123,30 @@ export function streetTile(kind) {
       g.fillStyle="#fff5d490"; g.fillRect(x,y-1,2,1);
     }
   }
-  const t=new THREE.CanvasTexture(tooth(g,sand?20:walk?14:32,19));
+  if (road || kind==="junction") asphalt(g,w,h,seeded(715));
+  const t=new THREE.CanvasTexture(tooth(g,sand?20:walk?17:23,19));
   t.wrapS=t.wrapT=THREE.RepeatWrapping;
   t.userData.paving=true;
   t.colorSpace=THREE.SRGBColorSpace;
   return t;
+}
+
+function masonry(g,kind) {
+  const r=seeded(187), {width,height}=g.canvas;
+  // Running bond. Each course wraps at the tile boundary. Layers stay
+  // translucent so the original salt stains and painted trim show through.
+  for(let y=0;y<height;y+=3) {
+    g.fillStyle="#2c221c50"; g.fillRect(0,y,width,.8);
+    g.fillStyle="#f3e2c334"; g.fillRect(0,y+.8,width,.5);
+    const start=y%6===0 ? 0 : -4;
+    for(let x=start;x<width;x+=8) {
+      const tone=r();
+      g.fillStyle=tone<.25 ? "#3b2e281f" : tone<.6 ? "#debc9522" :
+        kind==="brick" ? "#8e422b28" : "#82715d19";
+      g.fillRect(x,y+.8,8,2.2);
+      g.fillStyle="#372c2759"; g.fillRect(x,y,.6,3);
+    }
+  }
 }
 
 // Paint each reveal, glazing bar and blind at the same coordinates in the
@@ -91,6 +163,8 @@ export function glaze(tile,kind) {
   const maskData=mask.getContext("2d").getImageData(0,0,w,h).data;
   const panes=tile.cells, rand=seeded(kind.length*17);
   const office=kind.startsWith("office") || kind==="shop";
+  const brick=kind==="brick" || kind==="tenement";
+  if(brick) masonry(g,kind);
   for(let row=0;row<panes[1];row++) for(let bay=0;bay<panes[0];bay++) {
     let x0=w,y0=h,x1=-1,y1=-1;
     for(let y=row*h/panes[1];y<(row+1)*h/panes[1];y++)
@@ -102,6 +176,15 @@ export function glaze(tile,kind) {
     const shade=g.createLinearGradient(0,y+b,0,y+b+10);
     shade.addColorStop(0,"#26222190"); shade.addColorStop(1,"#26222100");
     g.fillStyle=shade; g.fillRect(x-3,y+b,a+6,10);
+    if (brick || kind==="stucco" || kind==="deco") {
+      // Cast stone head and a projecting sill with a dark drip edge.
+      g.fillStyle="#3e352f"; g.fillRect(x-5,y-7,a+10,b+13);
+      g.fillStyle=brick ? "#b8ada0" : "#d9d5cb";
+      g.fillRect(x-5,y-7,a+10,4); g.fillRect(x-6,y+b+1,a+12,4);
+      g.fillStyle="#f8ecda"; g.fillRect(x-6,y+b+1,a+12,1);
+      g.fillStyle="#3c342fc9"; g.fillRect(x-5,y+b+5,a+10,2);
+      g.fillStyle="#6a6359"; g.fillRect(x-5,y-3,3,b+4);
+    }
     g.fillStyle="#27292e"; g.fillRect(x-2,y-3,a+4,b+4);
     const glass=g.createLinearGradient(x,y,x+a*.22,y+b);
     glass.addColorStop(0,"#283644"); glass.addColorStop(.42,"#668696");
@@ -155,40 +238,92 @@ export function timber(kind) {
 }
 
 // View-dependent response shared by road paint, asphalt, wet sand and vehicles.
-// The live sky supplies a two-band reflection probe without a cube render.
+// The live sky supplies a smooth reflection probe without fake geometry bands.
 export const daylight = {
   coastHorizon:{value:new THREE.Color(.55,.66,.76)},
   coastZenith:{value:new THREE.Color(.18,.37,.58)},
   coastSun:{value:new THREE.Vector3(0,1,0)},
   coastLight:{value:new THREE.Color()},
-  coastRain:{value:0}, coastNight:{value:0}
+  coastCity:{value:0}, coastRain:{value:0}, coastNight:{value:0}
 };
 export const probe = `
 uniform vec3 coastHorizon, coastZenith, coastSun, coastLight;
-uniform float coastRain, coastNight;
+uniform float coastRain, coastNight, coastCity;
 vec3 skyProbe(vec3 ray) {
-  float up = smoothstep(-.07,.12,ray.y);
-  return mix(coastHorizon*.13, mix(coastHorizon,coastZenith,clamp(ray.y*1.8,0.,1.)),up);
+  float y = clamp(ray.y, -1., 1.);
+  float up = smoothstep(-.12, .14, y);
+  vec3 ground = coastHorizon * (.12 + .06 * (1. - coastNight));
+  vec3 sky = mix(coastHorizon, coastZenith, smoothstep(0., .65, max(y, 0.)));
+  vec3 env = mix(ground, sky, up);
+  float hazeBand = exp(-pow((y - .04) * 5.5, 2.));
+  env += vec3(.22, .14, .08) * hazeBand * coastCity * coastNight * .32;
+  return env;
+}
+`;
+
+// Shared multi-scale organic puddle field (no repeating stripes or sine grids).
+// Returns 0 when dry, isolated drying pools after rain, and ~35-44% puddles in heavy rain.
+export const puddleGLSL = `
+float _pHash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * .1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float _pNoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  vec2 u = f * f * (3. - 2. * f);
+  return mix(
+    mix(_pHash(i), _pHash(i + vec2(1., 0.)), u.x),
+    mix(_pHash(i + vec2(0., 1.)), _pHash(i + vec2(1., 1.)), u.x),
+    u.y
+  );
+}
+float streetPuddle(vec2 p, float rain) {
+  float r = smoothstep(.05, .95, rain);
+  if (r <= .001) return 0.;
+  float n = _pNoise(p * .105) * .68 + _pNoise(p * .28 + vec2(17.3, 9.1)) * .32;
+  float thresh = mix(.76, .52, r);
+  return smoothstep(thresh, thresh + .11, n) * smoothstep(.05, .32, rain);
 }
 `;
 
 export function surfaceSheen(material,sand=false) {
   material.onBeforeCompile=sh=>{
     Object.assign(sh.uniforms,daylight);
-    sh.fragmentShader=probe+sh.fragmentShader.replace("#include <opaque_fragment>",`
-      float wet=${sand ? "1.-smoothstep(-.57,-.34,(vec4(-vViewPosition,0.)*viewMatrix).y+cameraPosition.y)" : "coastRain"};
-      if(wet>.003) {
+    sh.fragmentShader=probe+(sand?"":puddleGLSL)+sh.fragmentShader.replace("#include <opaque_fragment>",sand ? `
+      float wet=1.-smoothstep(-.57,-.34,(vec4(-vViewPosition,0.)*viewMatrix).y+cameraPosition.y);
+      if(wet>.01) {
         vec3 eye=normalize(vViewPosition);
         vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
-        float fres=1.-abs(dot(eye,normal));
-        float grit=clamp(diffuseColor.g*6.,.16,.96);
-        outgoingLight *= 1.-.32*wet;
-        outgoingLight += skyProbe(ray)*fres*fres*wet*.5*grit;
+        float f=pow(1.-max(dot(eye,normal),0.),3.5);
+        float fres=.03+.62*f;
+        outgoingLight *= 1.-.34*wet;
+        outgoingLight += skyProbe(ray)*fres*wet*.55;
         float hot=max(dot(ray,coastSun),0.);
-        outgoingLight += coastLight*wet*.38*pow(hot,60.)*grit;
+        outgoingLight += coastLight*wet*.3*pow(hot,72.);
       }
-      #include <opaque_fragment>`);
+      #include <opaque_fragment>` : `
+      float ssrPuddle=0.;
+      float wet=coastRain;
+      if(wet>.02) {
+        vec2 pavement=(vec4(-vViewPosition,0.)*viewMatrix).xz+cameraPosition.xz;
+        float damp=smoothstep(.04,.75,wet);
+        float puddle=streetPuddle(pavement,wet);
+        ssrPuddle=puddle;
+        outgoingLight *= 1.-.18*damp-.18*puddle;
+        if(puddle>.005) {
+          vec3 eye=normalize(vViewPosition);
+          vec3 ray=inverseTransformDirection(reflect(-eye,normal),viewMatrix);
+          float f=pow(1.-max(dot(eye,normal),0.),3.5);
+          float fres=.04+.7*f;
+          outgoingLight += skyProbe(ray)*fres*puddle*.58;
+          float hot=max(dot(ray,coastSun),0.);
+          outgoingLight += coastLight*puddle*.32*pow(hot,80.);
+        }
+      }
+      #include <opaque_fragment>
+      gl_FragColor.a = 1. - ssrPuddle;`);
   };
-  material.customProgramCacheKey=()=>sand ? "tidal-sand" : "street-sheen";
+  material.customProgramCacheKey=()=>sand ? "tidal-sand2" : "street-sheen2";
   return material;
 }

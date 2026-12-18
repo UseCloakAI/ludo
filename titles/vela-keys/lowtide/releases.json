@@ -11,6 +11,149 @@
   },
   "releases": [
     {
+      "version": "0.13.1",
+      "date": "2026-12-18",
+      "title": "From the Top",
+      "notes": [
+        "The opening film plays in full from the very start every time the game loads."
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "date": "2026-12-17",
+      "title": "Right of Way",
+      "notes": [
+        "Take a Safety Cruiser or MKPD Tactical and press J or D-pad right to switch on the lights and siren. Drivers ahead look for room to pull over, and cross traffic waits for you to pass.",
+        "Sound the horn with H or the left stick. Pedestrians react to approaching cars and try to dodge out of their path.",
+        "Each tyre grips the surface beneath it. Brake with two wheels on sand and you’ll feel the car pull toward the pavement. Look back for individual tyre tracks.",
+        "Police drivers have to balance braking and steering through turns. Rain and flat tyres make it harder for them to keep up.",
+        "Hollis braces during falls and pushes back to standing. A second impact carries the first hit’s momentum through the tumble. Landing sounds change with speed and surface.",
+        "Blood pools spread on the ground and can leave a trail as a body moves.",
+        "High and Ultra add moving sunlight shadows for people, cars and buildings. Low and Very Low keep lighter shadows. All settings get sharper brickwork, steadier windows and worn street markings.",
+        "Updated the menus, footsteps and siren sounds. Auto quality can ease the graphics load during busy scenes."
+      ]
+    },
+    {
+      "version": "0.12.7",
+      "date": "2026-12-15",
+      "title": "Hands Up",
+      "notes": [
+        "Fist fights are reworked. A punch rocks people back instead of knocking them flat, and they keep fighting.",
+        "Hold hit to kick someone to the ground. They get back up with a proper get-up, from their back or face down, and come back at you.",
+        "Grab with X (Square): from behind it's a chokehold, hold it until they go limp or let go; head-on it's a takedown; at a sprint it's a tackle. Tough people can elbow their way out.",
+        "Mental State changes now land a moment after what caused them, shown by an eye that cracks when you slip and blinks clear when you steady. Its sounds are louder.",
+        "No more sting when you die.",
+        "Fixed two crashes: grazing a car at an angle, and a body part cloning itself."
+      ]
+    },
+    {
+      "version": "0.12.6",
+      "date": "2026-12-15",
+      "title": "Quiet Stalkers",
+      "notes": [
+        "Horror chases are now much rarer, with a shared cooldown and most stalkers slipping back out of sight instead of rushing you.",
+        "Removed the older pre-update horror cues (distant watchers, whispers, phantom footsteps and random voices) so encounters stay focused on stalkers, flayed hallucinations and violin stings."
+      ]
+    },
+    {
+      "version": "0.12.5",
+      "date": "2026-12-15",
+      "title": "Heart Signal",
+      "notes": [
+        "A small heart briefly splits or mends when Mental State changes. See Stats for the full meter and score."
+      ]
+    },
+    {
+      "version": "0.12.4",
+      "date": "2026-12-15",
+      "title": "Composure",
+      "notes": [
+        "Mental State now spans −400 to +400. Your current standing carries over, and it takes more sustained effort to move in either direction.",
+        "A compass needle marks each change, with six new sounds for recovery and decline."
+      ]
+    },
+    {
+      "version": "0.12.3",
+      "date": "2026-12-15",
+      "title": "Clean Reflections",
+      "notes": [
+        "Clear, overcast and foggy weather now keep streets dry instead of constantly glossy and reflective.",
+        "Removed inaccurate striped reflection lines on roads, car paint and windows, and replaced flat headlight spill ovals with puddle-masked reflections in rain.",
+        "Wet streets now form localized organic puddles with cleaner reflections that stay off sidewalks, curbs and vehicles."
+      ]
+    },
+    {
+      "version": "0.12.2",
+      "date": "2026-12-15",
+      "title": "Gameplay Audio",
+      "notes": [
+        "Mental State changes have distinct sounds for recovery, decline and severe drops.",
+        "A deep bass drop marks the first wanted alert. The selection wheel has quieter opening, navigation and closing sounds.",
+        "These cues follow the sound effects volume and fade with the world when you pause."
+      ]
+    },
+    {
+      "version": "0.12.1",
+      "date": "2026-12-15",
+      "title": "Nightfall",
+      "notes": [
+        "Nightfall now plays on the loading screen and resolves with a final chord as the city appears.",
+        "The loading slideshow runs for at least 10 seconds before the transition into the city."
+      ]
+    },
+    {
+      "version": "0.12.0",
+      "date": "2026-12-15",
+      "title": "Beneath the Skin",
+      "notes": [
+        "The psychological horror system has been rebuilt from the ground up as your composure fractures.",
+        "Stalkers now follow you through the streets from behind building corners and parked cars, leaning out to watch, ducking back behind cover when spotted and breaking into relentless chases.",
+        "Vivid flayed body hallucinations now manifest under streetlamps, beside cars, right behind your neck after ragged breathing and in frantic pursuits.",
+        "New bowed violin horror screeches, escalating chase pulses, ragged breathing and crimson scare flashes intensify encounters, with all events testable from the debug menu."
+      ]
+    },
+    {
+      "version": "0.11.0",
+      "date": "2026-12-14",
+      "title": "Palm Square Market and Island Street Life",
+      "notes": [
+        "Street lighting, rain reflections, clothing, storefronts and landscaping have a new look. Ultra is available in Display settings.",
+        "Explore 30 new neighborhood conversations with two possible responses. Who you meet depends on the district and time of day.",
+        "Palm Square market opens from 6 AM to 10 PM. Hold G near a vendor to try a sample or chat.",
+        "Meet locals on the sidewalk for lunch deliveries, a timing challenge, a jelly bean contest, street music and an impromptu audition. Hold G to talk.",
+        "Palm Square has flowing fountain jets, ripples and an occasional visitor who brought his own shampoo."
+      ]
+    },
+    {
+      "version": "0.10.0",
+      "date": "2026-12-14",
+      "title": "Island Graphics and Driving Overhaul",
+      "notes": [
+        "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
+        "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
+        "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
+        "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
+        "A new save now receives the intended starting cash. Existing balances are preserved."
+      ]
+    },
+    {
+      "version": "0.9.3",
+      "date": "2026-12-14",
+      "title": "Vehicle Collision Fix",
+      "notes": [
+        "Fixed a freeze after vehicle collisions with thin obstacles. Tire and engine sounds now recover from invalid speed readings."
+      ]
+    },
+    {
+      "version": "0.9.2",
+      "date": "2026-12-14",
+      "title": "Frame Rate and Vehicle Stability",
+      "notes": [
+        "Choose Auto or set a limit from 20 to 360 FPS in Settings under Display. Type a number or use the arrows to adjust by one FPS.",
+        "Fixed a crash when a vehicle lost its driver between animation updates."
+      ]
+    },
+    {
       "version": "0.9.1",
       "date": "2026-12-14",
       "title": "Street Smarts",

@@ -17,7 +17,7 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
   const A = boxPts(ax, az, aa, ahw, ahl, _A), B = boxPts(bx, bz, ba, bhw, bhl, _B), X = _AX;
   const sa = Math.sin(aa), ca = Math.cos(aa), sb = Math.sin(ba), cb = Math.cos(ba);
   X[0] = ca; X[1] = -sa; X[2] = sa; X[3] = ca; X[4] = cb; X[5] = -sb; X[6] = sb; X[7] = cb;
-  let best = Infinity, n0 = 0, n1 = 0;
+  let best = Infinity, n0 = 0, n1 = 0, plane = 0;
   for (let k = 0; k < 8; k += 2) {
     const nx = X[k], nz = X[k + 1];
     let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
@@ -26,13 +26,15 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
       const e = B[i] * nx + B[i + 1] * nz; if (e < b0) b0 = e; if (e > b1) b1 = e;
     }
     const o = Math.min(a1 - b0, b1 - a0); if (o <= 0) return null;
-    if (o < best) { best = o; const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1; n0 = nx * s; n1 = nz * s; }
+    if (o < best) {
+      best = o;
+      const s = (ax - bx) * nx + (az - bz) * nz >= 0 ? 1 : -1;
+      n0 = nx * s; n1 = nz * s;
+      // Separation depth includes the distance out of a containing box.
+      // Slice inside the actual overlap so both footprints cross the plane.
+      plane = s * (Math.max(a0, b0) + Math.min(a1, b1)) * .5;
+    }
   }
-  // Intersect both footprints on the contact plane, halfway through the
-  // overlap. A flat wall loads the full bumper. A corner loads one rail.
-  let plane = Infinity;
-  for (let i=0;i<8;i+=2) plane=Math.min(plane,A[i]*n0+A[i+1]*n1);
-  plane += best*.5;
   let left=-Infinity, right=Infinity;
   for (let box=0;box<2;box++) {
     const pts=box ? B : A;
@@ -40,6 +42,11 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
     for (let i=0;i<8;i+=2) {
       const j=(i+2)&7, x=pts[i], z=pts[i+1];
       const d=x*n0+z*n1-plane, e=pts[j]*n0+pts[j+1]*n1-plane;
+      // A zero-thickness wall or sub-precision overlap can lie on the plane.
+      if (d === 0) {
+        const along = x*n1-z*n0;
+        lo = Math.min(lo, along); hi = Math.max(hi, along);
+      }
       if ((d<0)===(e<0)) continue;
       const t=d/(d-e);
       const along=(x+(pts[j]-x)*t)*n1-(z+(pts[j+1]-z)*t)*n0;
@@ -47,7 +54,15 @@ export function boxBox(ax, az, aa, ahw, ahl, bx, bz, ba, bhw, bhl) {
     }
     left=Math.max(left,lo); right=Math.min(right,hi);
   }
+  // A grazing touch (overlap near zero) can miss every edge in floating point: no span, so the
+  // midpoint was NaN and the NaN spread through both cars, the player and the camera. Use the
+  // deepest corner of a instead, as a point contact.
+  if (!(left<=right) || !Number.isFinite(left+right)) {
+    let k=0, m=Infinity; for (let i=0;i<8;i+=2) { const d=A[i]*n0+A[i+1]*n1; if (d<m) { m=d; k=i; } }
+    return { n:[n0,n1], depth:best, p:[A[k],A[k+1]], width:0 };
+  }
   const mid=(left+right)*.5;
+  if (!Number.isFinite(mid) || !Number.isFinite(plane)) return null;
   return { n:[n0,n1], depth:best, p:[plane*n0+mid*n1,plane*n1-mid*n0], width:Math.max(0,right-left) };
 }
 function boxPts(x, z, a, hw, hl, out) { const sn = Math.sin(a), cs = Math.cos(a); for (let i = 0; i < 4; i++) { const lx = SX[i] * hw, lz = SZ[i] * hl; out[i * 2] = x + lx * cs + lz * sn; out[i * 2 + 1] = z - lx * sn + lz * cs; } return out; }

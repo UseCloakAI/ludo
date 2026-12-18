@@ -408,7 +408,7 @@ export class Police {
         this.hotCar = this.vehicles.car || null; this.hotOutfit = this.outfit ? this.outfit() : ""; this.carKnown = true;
         if (this.hud.searching) this.hud.searching(false);
       }
-      if (this.sfx.wantedUp) this.sfx.wantedUp(n);
+      if (this.sfx.wantedUp) this.sfx.wantedUp(n, was === 0);
       this.mobilizePatrols();
       for (const pd of this.cops) if (pd.active === "foot" && pd.state === "return") pd.state = "chase";
       this.dispatchT = 0.25;
@@ -1343,13 +1343,19 @@ export class Police {
 
     for (let i = 0; i < this.units.length; i++) {
       const c = this.units[i].car;
-      if (c && c.sirenSfx) c.sirenSfx.set(Math.hypot(c.x - P.x, c.z - P.z), c.siren && c.active);
+      if (c?.sirenSfx) {
+        const dx = c.x-P.x, dz = c.z-P.z, distance = Math.hypot(dx,dz);
+        const right = this.camera?.matrixWorld.elements;
+        const pan = right ? (dx*right[0]+dz*right[2])/Math.max(5,distance) : 0;
+        c.sirenSfx.set(distance, c.siren && c.active, pan);
+      }
     }
     this.tickCops(dt); this.tickHeli(dt); this.tickWreck(dt);
     if (!this.heli && this.heliWaitNext > 0) this.heliWaitNext -= dt;
 
     // 1-star arrest / surrender logic & clear Rockstar-style HUD status hints
     let statusHint = "";
+    this.xNear = false;
     if (this.level === 1) {
       const car = this.vehicles.driving ? this.vehicles.car : null;
       let close = null, closeD = 9;
@@ -1360,9 +1366,10 @@ export class Police {
         if (dd < closeD) { closeD = dd; close = pd; }
       }
       const veryClose = close && closeD < (car ? 4.0 : 2.5);
-      const holdingX = !car && !!(this.input && this.input.down("KeyX"));
+      const holdingX = !car && !!(this.input && this.input.down("KeyX")) && !(this.arsenal && this.arsenal.grab);   // X in a chokehold isn't a surrender
+      this.xNear = !!close && !car;
       if (close && !car) {
-        statusHint = life.knock > 0 ? "Tased — being arrested!" : holdingX ? "Surrendering..." : veryClose && this.busted > 0.25 ? "Being arrested — move to break free!" : "Hold [X] to surrender";
+        statusHint = life.knock > 0 ? (life.knockCause === "taser" ? "Tased — being arrested!" : "Down — being arrested!") : holdingX ? "Surrendering..." : veryClose && this.busted > 0.25 ? "Being arrested — move to break free!" : "Hold [X] to surrender";
       } else if (veryClose && car && Math.abs(car.speed) < 1.8) {
         statusHint = "Police pulling you out!";
       }
@@ -1379,6 +1386,31 @@ export class Police {
       }
     }
     if (this.hud.policeStatus) this.hud.policeStatus(statusHint);
+  }
+
+  // An abandoned cruiser can change hands. Remove dispatch references
+  // before its pooled slot can be reused or the officers try to reboard.
+  loseCruiser(c) {
+    c.sirenSfx?.stop();
+    c.sirenSfx = null;
+    for (const u of this.units) {
+      if (u.car !== c) continue;
+      this.grid?.releaseOwner(u.id);
+      for (const pd of u.cops) {
+        if (pd.unit !== u) continue;
+        pd.unit = null;
+        pd.holdCar = null;
+        if (pd.state === "board") pd.state = "chase";
+      }
+    }
+    this.units = this.units.filter(u=>u.car!==c);
+    this.perim = this.perim.filter(u=>u.car!==c);
+    this.patrols = this.patrols.filter(car=>car!==c);
+    for (const strip of this.strips) {
+      if (strip.units) strip.units = strip.units.filter(u=>u.car!==c);
+    }
+    this.traffic.uncop(c);
+    this.traffic.take(c);
   }
 
   recall(u) {
@@ -1966,7 +1998,7 @@ export class Police {
               if (this.fx) this.fx.sparks(_vE.set(P.x, P.y + 1.1, P.z), 12, _vF.copy(tdir).negate(), 3.2, 0x70f0ff, 0.38);
               if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.52);
               if (this.life.health > 15) this.life.damage(Math.min(6, this.life.health - 15), { point: _vE.set(P.x, P.y + 1.1, P.z).clone(), dir: tdir.clone(), force: 0, cause: "taser" });
-              if (!this.life.dead && !this.life.busted) this.life.fling({ point: _vE.set(P.x, P.y + 1.1, P.z).clone(), dir: tdir.clone(), force: 3.5 }, 1.85);
+              if (!this.life.dead && !this.life.busted) this.life.fling({ point: _vE.set(P.x, P.y + 1.1, P.z).clone(), dir: tdir.clone(), force: 3.5, cause: "taser" }, 1.85);
               this.busted += 0.65;
             } else if (this.fx) {
               this.fx.sparks(_vE.set(P.x + (Math.random() - 0.5) * 1.4, P.y + 0.6, P.z + (Math.random() - 0.5) * 1.4), 6, _vU, 2.5, 0x66e8ff, 0.25);

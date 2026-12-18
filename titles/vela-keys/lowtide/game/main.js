@@ -1,4 +1,11 @@
+import { breeze } from "./city/garden.js?v=dev";
+import { updateMouths } from "./speechpose.js?v=dev";
 /* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
+import { LocalSun } from "./city/sunlight.js?v=dev";
+import { Market } from "./market.js?v=dev";
+import { Boulevard } from "./city/boulevard.js?v=dev";
+import { Fountain } from "./fountain.js?v=dev";
+import { FramePacer } from "./framepacer.js?v=dev";
 import { DrawTimer, FrameBudget, PropView, renderSize } from "./graphics.js?v=dev";
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
@@ -121,7 +128,17 @@ export async function start(o) {
     } catch (e) { renderer.setRenderTarget(null); return false; }
   })();
   const rt = new THREE.WebGLRenderTarget(rtW, rtH, { type: halfFloat ? THREE.HalfFloatType : THREE.UnsignedByteType, magFilter: THREE.LinearFilter, minFilter: THREE.LinearFilter, depthBuffer: true });
+  // Reuse scene depth for contact shading. Keep the renderbuffer fallback on
+  // GPUs that cannot attach the sampled depth format to this color target.
+  if (renderer.capabilities.isWebGL2) {
+    rt.depthTexture = new THREE.DepthTexture(rtW, rtH, THREE.UnsignedIntType);
+    renderer.setRenderTarget(rt);
+    const complete = gl0.checkFramebufferStatus(gl0.FRAMEBUFFER) === gl0.FRAMEBUFFER_COMPLETE;
+    renderer.setRenderTarget(null);
+    if (!complete) { rt.dispose(); rt.depthTexture = null; }
+  }
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
+  blit.mat.uniforms.tDepth.value = rt.depthTexture;
   const scene = new THREE.Scene();
   scene.matrixAutoUpdate = false;   // the scene root never moves: no forced re-walk of every object's matrix each frame
   const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.2, veryLowLoad ? 650 : lowLoad ? 900 : 2200);
@@ -136,13 +153,12 @@ export async function start(o) {
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
-  let leftFoot=false;
+  let leftFoot=false, streetWet=0;
   player.onStep = (n, surface) => {
-    if (surface !== "water" && mental) mental.onStep();   // something may be walking in step with you
     if(surface==="water") o.sfx?.splash?.(6-n*3);
     else {
       leftFoot=!leftFoot;
-      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && sky.wetness>.28);
+      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
     }
   };
   player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
@@ -166,7 +182,7 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 6 : lowLoad ? 10 : 18), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 20), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
@@ -180,7 +196,7 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: veryLowLoad ? 6 : lowLoad ? 10 : 16, sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: veryLowLoad ? 10 : lowLoad ? 14 : 18, sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
@@ -190,7 +206,7 @@ export async function start(o) {
   customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
-  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, canvas: renderer.domElement });
+  const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;
   const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene });   // the garage at home: one kept car, a chair
@@ -217,7 +233,15 @@ export async function start(o) {
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
   // what the street knows about you: every moving car (for people crossing) and whether you've a gun out (people and drivers react)
   const armedNow = () => { const w = arsenal.weapon; return !!(w && !w.melee); };
-  if (peds && peds.bind) peds.bind({ cars: () => vehicles.all().filter((c) => !c.hidden && (c.ai || c === vehicles.car || vehicles.dyn.has(c))), armed: armedNow, onDriverKilled: (c) => vehicles.driverKilled(c), mental, threats, life });
+  const movingCars = [];
+  function pedestrianTraffic() {
+    movingCars.length = 0;
+    for (const c of vehicles.all()) {
+      if (!c.hidden && (c.ai || c === vehicles.car || vehicles.dyn.has(c))) movingCars.push(c);
+    }
+    return movingCars;
+  }
+  if (peds && peds.bind) peds.bind({ cars: pedestrianTraffic, armed: armedNow, onDriverKilled: (c) => vehicles.driverKilled(c), mental, threats, life });
   // gunpoint: someone going for your gun (the struggle), throwing it, or turning it on you
   const holdup = new Holdup({ scene, world, player, peds, arsenal, hud, root: o.hud, sfx: o.sfx || {}, fx: arsenal.fx, life, rig, police, vehicles, mental, threats,
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
@@ -252,6 +276,7 @@ export async function start(o) {
   arsenal.onShot = (pos, hit) => {
     stats.shots++;
     shot0(pos, hit);
+    if (mental && mental.onPlayerShot) mental.onPlayerShot(pos, hit);
     if (interiors && interiors.inside) {
       interiors.startle(pos);
       interiors.reportCrime("shots");
@@ -335,9 +360,10 @@ export async function start(o) {
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime, mental, heist }); interiors.life = homeLife;
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; customs.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
+  arsenal.xBlocked = () => !!police.xNear;   // X is surrender while the police are on you, not a grab
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
-  { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) police.crime("copcar", c); else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
+  { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) { police.crime("copcar", c); police.loseCruiser(c); } else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
   wrap(vehicles, "explode", (c) => { if (performance.now() - (c.byPlayerT || -1e9) < 15000) police.crime("explosion", c); });
   { let ram = 0; const ic0 = vehicles.impactCar.bind(vehicles); vehicles.impactCar = (c, ...a) => { if (c.cop && vehicles.car && c !== vehicles.car && performance.now() - ram > 2000) { ram = performance.now(); police.crime("copassault", c); } return ic0(c, ...a); }; }
   // dynamic storm thunder audio hook
@@ -370,14 +396,14 @@ export async function start(o) {
     "stow:body": "Stowed in the trunk. Walk behind the trunk with empty hands and press {E} to unload.",
     "equip:machete": "Click or {F} to slash, right-click for an overhead cleave. Aim at limbs, neck, or waist to dismember.",
     wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
-    "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {E} gets out.",
-    "near-person": "Hold {G} to talk to someone: {Q} greets or defuses tense situations, {E} taunts."
+    "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {H} sounds the horn. {E} gets out.",
+    "near-person": "Hold {Q} while unarmed to talk to someone: {E} greets or defuses tense situations, {R} taunts."
   };
   vehicles.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
-  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
-    say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); } });
+  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, unarmed: () => !arsenal.weapon, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
+    say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   street.on = (e, arg) => {
     if (e === "defuse") { stats.defuses++; mental.recordDefuse(arg); return; }
     if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
@@ -385,8 +411,13 @@ export async function start(o) {
   try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   // odd little moments that turn up on their own near you (a voice from a drain, a pelican preacher...)
   const encounters = new Encounters({ scene, world, player, peds, hud, mental, getClock: () => clockMin / 60,
-    say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, onPlay: () => hud.subtitle(t) }); } });
+    say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   street.encounters = encounters;
+  const market = street.market = new Market(world, encounters.say);
+  if (peds) await market.load(peds);
+  const fountain = new Fountain(scene, o.sfx || {}, encounters.say, hud);
+  encounters.fountain = fountain;
+  hud.blips = () => police.blips().concat(drones.blips(), encounters.blips());
   wrap(vehicles, "blast", (x, y, z) => { street.blast(x, z); threats.emit(x, z, "explosion", 1.5, 65, threats.time); });
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
@@ -450,7 +481,9 @@ export async function start(o) {
   const seen = { calls: 0, tris: 0, frame: 0 };
   const timer = TIMING ? new DrawTimer(gl0) : null;
   const lightDir=new THREE.Vector3();
+  const localSun = new LocalSun();
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
+  const boulevard = new Boulevard(scene, world);
   const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
   const refreshView = () => {
     const detail = 1 - budget.pressure*.09;
@@ -462,6 +495,7 @@ export async function start(o) {
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
   const draw = () => {
     refreshView();
+    updateMouths(performance.now());
     if(contact){
       const p=player.pos, lift=interiors.inside ? 0 : Math.max(0,p.y-world.heightAt(p.x,p.z));
       contact.visible=!vehicles.driving && !player.swim && lift<1.85;
@@ -474,10 +508,31 @@ export async function start(o) {
     NIGHT.update(camera, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
+    const post=blit.mat.uniforms;
+    const clearDay = Math.max(0,1-night*1.5) * (1-.84*sky.rainLevel) * Math.min(1,sky.sun.intensity*.5);
+    const local = !tier && !ps1 && !!rt.depthTexture && budget.pressure===0 &&
+      !interiors.inside && !customs.inBay && !travel.active && clearDay>.03 &&
+      localSun.prepare(renderer, SET.get("quality")==="ultra" ? 2048 : 1024);
+    world.shade.local.value = local ? clearDay : 0;
+    post.uSunParams.value.w = 0;
+    if (!local && localSun.target) {
+      post.tSunDepth.value = null;
+      localSun.release();
+    }
     // All tiers use the same display transform.
     timer?.begin();
     renderer.setRenderTarget(rt); renderer.render(scene, camera);
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
+    if (local) localSun.draw(renderer,camera,lightDir,post,world,player,peds,vehicles);
+    seen.sunCalls = local ? localSun.calls : 0;
+    seen.sunTris = local ? localSun.triangles : 0;
+    post.uClip.value.set(camera.near,camera.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
+    const ssr=Math.max(0,Math.min(1,((boulevard.wet||0)-.35)/.5));
+    if (post.uClip.value.z && ssr>.01) {
+      const m=camera.projectionMatrix.elements;
+      post.uUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
+      post.uStreet.value.set(m[0],m[5],0,ssr);
+    } else post.uStreet.value.w=0;
     renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
     timer?.end(); seen.frame++;
   };
@@ -543,6 +598,7 @@ export async function start(o) {
       else if (!on && m.userData.hi) { if (m.color && m.userData.hi.color) m.userData.hi.color.copy(m.color); o.material = m.userData.hi; }
     });
   };
+  const pacer = new FramePacer();
   let fpsCap = 0;
   const visualBudget=()=>{
     ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
@@ -566,10 +622,12 @@ export async function start(o) {
     if (window.LT && LT.lowAudio) LT.lowAudio(isLow);
     if (document.body) document.body.classList.toggle("low-ui", isLow || isChromebook);
   };
-  const crowd = (stage) => { const f = [1, 0.75, 0.55, 0.4, 0.35][Math.min(4, stage)]; if (peds) peds.limit = Math.round(PEDS0 * f); traffic.limit = Math.round(CARS0 * f); };
+  const crowd = (stage) => { const f = [1,.93,.85,.75,.55][Math.min(4,stage)];
+    if (peds) peds.limit = Math.max(stage===4 ? 6 : 12,Math.round(PEDS0*f));
+    traffic.limit = Math.max(stage===4 ? 6 : 10,Math.round(CARS0*f)); };
   const applyQuality = () => {
     const q = SET.get("quality") || "auto";
-    if (q === "high") { perf.stage = 0; perf.cap30 = false; tier = 0; fpsCap = 0; crowd(0); try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* */ } }
+    if ((q === "high" || q === "ultra")) { perf.stage = 0; perf.cap30 = false; tier = 0; fpsCap = 0; crowd(0); try { localStorage.removeItem("lowtide_slow"); } catch (e) { /* */ } }
     else if (q === "low") { tier = 1; fpsCap = perf.cap30 ? 30 : 0; crowd(2); }
     else if (q === "verylow") { tier = 2; fpsCap = perf.cap30 ? 30 : 0; crowd(3); }
     else { tier = perf.stage >= 3 ? 2 : perf.stage >= 2 ? 1 : 0; fpsCap = perf.stage >= 4 ? 30 : 0; crowd(perf.stage); }
@@ -578,6 +636,13 @@ export async function start(o) {
     applyRes(); lowKit(tier);
   };
   SET.on((k, v, S) => {
+    if (k === "fpsLimit") {
+      pacer.reset();
+      budget.reset();
+      applyRes(); visualBudget();
+      perf.n = perf.sum = 0;
+      return;
+    }
     if (k && k !== "quality" && k !== "ps1" && k !== "ps1Grit") return;
     if (k === "ps1" || k === null) { const on = S.ps1 !== false; if (on !== ps1) { ps1 = on; crunch(scene, on,pavingSamples); } }
     if (k === "quality" || k === null) { budget.reset(); perf.n = 0; perf.sum = 0; perf.cap30 = false; }
@@ -585,10 +650,10 @@ export async function start(o) {
   });
   function adapt(dt) {   // target 60 FPS; step down quality in Auto, and drop to steady 30 FPS if even Low/Very Low can't hold 60
     const q = SET.get("quality") || "auto";
-    if (q === "high") return;
+    if ((q === "high" || q === "ultra")) return;
     if (q === "auto" && perf.stage >= 4) return;
     if ((q === "low" || q === "verylow") && perf.cap30) return;
-    perf.n++; if (perf.n < 60) return;
+    perf.n++; if (perf.n <= 60) return;
     perf.sum += dt; if (perf.n < 150) return;
     const avg = perf.sum / 90; perf.n = 0; perf.sum = 0;
     if (q === "auto") {
@@ -626,6 +691,13 @@ export async function start(o) {
     FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
+    breeze.value.set(t,.043+.115*sky.rainLevel);
+    const ultra = SET.get("quality")==="ultra";
+    boulevard.update(dt,camera.position,sky,clockMin/60,tier,budget.pressure,ultra,
+      indoors || travel.active || customs.inBay,vehicles);
+    streetWet = boulevard.wet ?? sky.wetness;
+    blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
+      veryLow || budget.pressure>1 ? 0 : ultra ? 2 : 1);
     const exposure = indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
     renderer.toneMappingExposure += (exposure-renderer.toneMappingExposure)*(dt ? 1-Math.exp(-3*dt) : 1);
     const baseVig = indoors ? .16 : Math.max(.13, sky.moodVig*.76);
@@ -651,7 +723,7 @@ export async function start(o) {
       blit.mat.uniforms.uMoodTint.value.lerp(interiors.inside.alarmTint, Math.min(0.65, interiors.inside.alarmFlash * 0.52));
     }
     if (travel.active && travel.alt > 0) { blit.mat.uniforms.uMoodTint.value.lerp(_white, travel.alt); blit.mat.uniforms.uMoodVig.value *= 1 - 0.6 * travel.alt; blit.mat.uniforms.uBlurRad.value = 0; }
-    vehicles.env.wetness = sky.wetness;
+    vehicles.env.wetness = streetWet;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
     if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
@@ -687,9 +759,11 @@ export async function start(o) {
   function loop(now) {
     if (!running) return;
     raf = requestAnimationFrame(loop);
-    if (fpsCap && last && now - last < 1000 / fpsCap - 3) return;   // On capped tiers, skip display ticks before the next frame is due.
+    const manual = SET.get("fpsLimit");
+    if (!last) pacer.reset();
+    if (!pacer.due(now, manual || fpsCap)) return;
     const elapsed = last ? now-last : 0;
-    const dt = Math.min(fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
+    const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -728,18 +802,21 @@ export async function start(o) {
     life.update(dt, input, dw); gore.update(dw);
     // E picks up a severed part or a body; a part is thrown with click or E, a body set down with E
     homeGarage.update(dw);
-    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), interiors);
+    carry.update(dw, input, input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0) && !street.lock, interiors);
     holdup.update(dw, input);
     const hands = carry.holding || holdup.busy;
-    // hold G to talk to someone (now works on indoor patrons & clerks too)
+    // hold Q while unarmed to talk to someone (now works on indoor patrons & clerks too)
+    market.update(dw,player.pos,clockMin/60,indoors);
     const talking = street.update(dw, input, { onFoot: input.locked && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !interiors.watching && !interiors.grabbing && !busyMenu && !(interiors.fadeT > 0), indoors });
-    encounters.update(dw, input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !(police && police.wanted));
+    const calmStreet = input.locked && !indoors && !life.down && !vehicles.driving && !vehicles.busy && !homeLife.active && !busyMenu && !hands && !(police && police.wanted);
+    fountain.update(dw, player.pos, indoors, calmStreet && !talking, street.veryLow);
+    encounters.update(dw, calmStreet && !talking && !fountain.man?.h.group.visible);
     const usedDoor = input.locked && !life.down && !vehicles.driving && !talking && interiors.update(dt, input, camera, dw, carry.offer);
     const down = life.down;
     const fading = interiors.fadeT > 0;
     const menuNow = !!interiors.shopMenu || (input.locked && !down && !indoors && customs.update(dt, input));
     if (input.locked && !down) {
-      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, hands ? NO_INPUT : input));
+      const used = usedDoor || fading || interiors.watching || interiors.grabbing || homeLife.active || menuNow || (indoors ? false : vehicles.update(dw, (hands || talking) ? NO_INPUT : input));
       inCar = vehicles.driving;
       if (!inCar && !used && !talking && !hands && !life.down && !vehicles.reach) arsenal.update(dt, input);
       else arsenal.suspend(inCar || vehicles.busy || homeLife.active || interiors.watching || menuNow || fading || hands);
@@ -756,8 +833,13 @@ export async function start(o) {
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
     else if (interiors.grabbing) { interiors.grabStep(dt); player.animate(dw); interiors.poseGrab(dt); }
     else if ((menuNow || interiors.doorAction) && !inCar) { player.animate(dw); }
-    else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
+    else if (input.locked && !inCar && !life.down && !vehicles.busy) { player.update(dw, holdup.busy || arsenal.grabbing ? NO_INPUT : input, rig.yaw); street.afterPlayer(dw); if (peds) peds.push(player.pos, 0.32, player.speed); traffic.push(player.pos, 0.32); }
     else if (!inCar && !life.down && !vehicles.busy) player.animate(dw);
+    // Blend after locomotion has written this frame's animation targets.
+    if (player.blend) {
+      if (inCar || vehicles.busy || life.down) player.blend = null;
+      else Pulse.settle(player, player.model, dw);
+    }
     if (vehicles.reach) vehicles.panelPose(dw);
     if (peds && !indoors) peds.update(dw, player);
     debug.update(dt);
@@ -776,9 +858,9 @@ export async function start(o) {
       if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
-    draw(); work.ms += performance.now() - w0; work.n++;
-    adapt(dt);
-    if (SET.get("quality") !== "high" && budget.sample(elapsed,!!fpsCap)) {
+    draw(); const workTime = performance.now() - w0; work.ms += workTime; work.n++;
+    if (!manual) adapt(dt);
+    if (!["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
       applyRes();
       visualBudget();
     }
@@ -789,12 +871,12 @@ export async function start(o) {
 
   const api = { interiors, sky,
     input, hud, player,
-    setWeather(w, inst = true) { sky.setWeather(w, inst); },
+    setWeather(w, inst = true) { sky.setWeather(w, inst); if(inst){ boulevard.wet=null; boulevard.next=0; syncAtmosphere(0, !!interiors.inside); } },
     setTime(m) { clockMin = ((m % 1440) + 1440) % 1440; syncAtmosphere(0, !!interiors.inside); },
     advanceTime,
     flashlight(on) { flashOverride = on === undefined ? null : !!on; },
     resume() { if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
-    pause() { running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
+    pause() { fountain.quiet(); running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
     lock() { input.lock(); },
     drawMap(ctx, w, h, opt = {}) { const I = interiors.inside; return hud.drawFull(ctx, w, h, I ? { pos: { x: I.e.x, y: 0, z: I.e.z }, yaw: I.e.yaw + Math.PI } : player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
     get police() { return police; }, get street() { return street; }, get __drones() { return drones; }, get debug() { return debug; },
@@ -845,7 +927,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { ...seen, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
+    info() { return { ...seen, extras:boulevard.extras, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
     __gfx: { renderer, scene, camera, THREE },   // for tests and map shots

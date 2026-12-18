@@ -146,6 +146,8 @@
 
     if (!given) timer = setInterval(function () { pump(ctx.currentTime + 0.25); }, 25);
     if (window.LT_SET && !given) LT_SET.on(function (k, v, S) { mix(S); });
+    if (!given) loadBaked({ mental: "media/sfx/mental.mp3?v=dev", feedback: "media/sfx/feedback.mp3?v=dev" })
+      .catch(function (err) { console.warn("Using synthesized feedback", err); });
     return ctx;
   }
 
@@ -525,6 +527,50 @@
     chain(noise("brown", t, 1.5), rumble, tail, bus);
   }
 
+  // Offsets and lengths in seconds. Keep UI cues at normal speed during slow motion.
+  var feedbackClips = {
+    violent: [0, 3], unstable: [3, 3], psycho: [6, 3],
+    professional: [9, 3], composed: [12, 3], lucid: [15, 3],
+    report: [0, 3.4], open: [3.6, 0.2], move: [4, 0.15], close: [4.4, 0.18]
+  };
+  var mentalVoice, reportUntil = 0;
+  function tuckMental(voice, t) {
+    var level = voice.gain.gain;
+    level.cancelScheduledValues(t);
+    level.setTargetAtTime(voice.volume * 0.45, t, 0.012);
+    level.setTargetAtTime(voice.volume, reportUntil, 0.2);
+  }
+  function feedback(name, volume, mental) {
+    var bank = mental ? BAKE.mental : BAKE.feedback;
+    if (!bank) return false;
+    var t = now(), clip = feedbackClips[name], src = ctx.createBufferSource(), gain = G(volume);
+    if (mental) {
+      if (mentalVoice) {
+        mentalVoice.gain.gain.cancelScheduledValues(t);
+        mentalVoice.gain.gain.setTargetAtTime(0, t, 0.012);
+        mentalVoice.src.stop(t + 0.06);
+      }
+      mentalVoice = { src: src, gain: gain, volume: volume };
+      if (t < reportUntil) tuckMental(mentalVoice, t);
+      src.onended = function () { if (mentalVoice && mentalVoice.src === src) mentalVoice = null; };
+    }
+    src.buffer = bank;
+    if (name === "report") {
+      reportUntil = t + 0.9;
+      if (mentalVoice) tuckMental(mentalVoice, t);
+    }
+    // Share the world fade and effects slider. Keep sub-bass out of the street reflections.
+    var tone = F("lowpass", mental || name === "report" ? 8600 : 6200, 0.65);
+    chain(src, gain, tone, B.sfx);
+    if (mental || name === "report") {
+      var reflections = F("highpass", 240, 0.65);
+      tone.connect(reflections);
+      send(reflections, street(), 0.09);
+    }
+    src.start(t, clip[0], clip[1]);
+    return true;
+  }
+
   var sfx = {
     /* ---- Cloak Studios: the cold open ----
        Built like a trailer logo: room tone in the black, a reversed swell that
@@ -711,6 +757,24 @@
       cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.075, t + 0.004); cg.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
       chain(cr, ch, cb, cg, cp, d); send(cp, hall, 0.3);
     },
+    // Torso landing: cloth, a low body resonance, then the surface scuff.
+    bodyFall: function (speed, surface, dist) {
+      if (!ctx) return;
+      if (surface === "water") { this.splash(dist, 0); return; }
+      var soft = surface === "grass" || surface === "sand", metal = surface === "metal";
+      var t = now(), k = Math.min(1, speed / 9);
+      var v = (.24 + .76*k) * (soft ? .77 : 1) / (1 + dist / 8);
+      var tone = O("sine", (surface === "wood" ? 164 : metal ? 205 : 115) + rnd()*14, t), g = G(0);
+      tone.frequency.exponentialRampToValueAtTime(metal ? 91 : 48, t+.095);
+      perc(g, t, .004, .35*v, metal ? .24 : .15);
+      chain(tone, g, B.sfx); tone.start(t); tone.stop(t+.35);
+      var cloth = noise("white", t, .16), cg = G(0);
+      perc(cg, t, .003, .35*v, .115);
+      chain(cloth, F("bandpass", soft ? 390 : 680, .65), cg, B.sfx);
+      var at = t+.018+rnd()*.018, scrape = noise("white", at, .26), sg = G(0);
+      perc(sg, at, .012, (soft ? .06 : .09)*v, .1+k*.11);
+      chain(scrape, F("bandpass", metal ? 3500 : soft ? 1350 : 2250, .87), sg, B.sfx);
+    },
     // footsteps: a soft heel knock, brighter on wood, hushed on sand
     step: function (vol, surface, side, wet) {
       if (!ctx) return; var t = now(), v = vol || 0.6;
@@ -761,10 +825,11 @@
     },
     // the weapon wheel: air in on open, a soft close; a dry tick per segment
     wheel: function (open) {
+      if (feedback(open ? "open" : "close", 0.18)) return;
       if (!ctx) return; var t = now(), n = noise("pink", t, 0.3), bp = F("bandpass", open ? 900 : 1400, 0.9), g = G(0);
       bp.frequency.exponentialRampToValueAtTime(open ? 1800 : 600, t + 0.25); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.06); g.gain.linearRampToValueAtTime(0, t + 0.28); chain(n, bp, g, B.ui);
     },
-    tick: function () { ui.move(); },
+    tick: function () { if (!feedback("move", 0.15)) ui.move(); },
     // an explosion: a sub drop you feel, a wide burst, a crack on top, the street throwing it back, then debris
     explosion: function (dist) {
       if (!ctx) return; var t = now(), d = dist || 0, v = 1.25 / (1 + d / 30), bus = G(v), lp = F("lowpass", 9000 / (1 + d / 40), 0.4); chain(bus, lp, B.sfx); send(lp, street(), 0.8); send(lp, hall, 0.25);
@@ -993,12 +1058,23 @@
       if (!ctx) return { set: function () {}, stop: function () {} };
       var t = now(), a = O("sawtooth", 700, t), b = O("square", 704, t), lfo = O("sine", 0.32, t), lg = G(380), bp = F("bandpass", 1100, 1.1), lp = F("lowpass", 6000), g = G(0), p = P(0);
       chain(lfo, lg); lg.connect(a.frequency); lg.connect(b.frequency); chain(a, bp); var bg = G(0.4); chain(b, bg, bp); chain(bp, lp, g, p, B.under); send(g, street(), 0.35);
-      [a, b, lfo].forEach(function (x) { x.start(t); }); var yelp = 0;
+      [a, b, lfo].forEach(function (x) { x.start(t); }); var nextYelp = t + 8 + Math.random()*5, last = t, previous = null;
       return {
-        set: function (dist, on) {
+        set: function (dist, on, pan) {
           var t2 = now(), v = on ? 0.09 / (1 + dist / 22) : 0;
           g.gain.setTargetAtTime(v, t2, 0.12); lp.frequency.setTargetAtTime(6000 / (1 + dist / 40), t2, 0.2);
-          if ((yelp += 1) % 700 === 0) { lfo.frequency.setTargetAtTime(4.5, t2, 0.05); lfo.frequency.setTargetAtTime(0.32, t2 + 2.5, 0.1); }
+          // Doppler shift from the relative motion of listener and source.
+          var dt = t2-last;
+          if (dt >= .03) {
+            var closing = previous === null || dt>.25 ? 0 : Math.max(-45,Math.min(45,(previous-dist)/dt));
+            var cents = 1200*Math.log2(343/(343-closing));
+            a.detune.setTargetAtTime(cents,t2,.075);
+            b.detune.setTargetAtTime(cents,t2,.075);
+            p.pan.setTargetAtTime(Math.max(-.9,Math.min(.9,pan || 0)),t2,.055);
+            previous = dist; last = t2;
+          }
+          if (t2 >= nextYelp && on) {
+            nextYelp = t2 + 10 + Math.random()*6; lfo.frequency.setTargetAtTime(4.5, t2, 0.05); lfo.frequency.setTargetAtTime(0.32, t2 + 2.5, 0.1); }
         },
         stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.2); [a, b, lfo].forEach(function (x) { x.stop(t2 + 1); }); }
       };
@@ -1016,7 +1092,8 @@
       };
     },
     // a star gained: a short, tense two-note sting
-    wantedUp: function (n) {
+    wantedUp: function (n, firstReport) {
+      if (firstReport && feedback("report", 0.22)) return;
       if (!ctx) return; var t = now();
       [[52, 0], [55 + Math.min(4, n), 0.11]].forEach(function (k) { var o = O("sawtooth", mtof(k[0]), t + k[1]), lp = F("lowpass", 1400, 2), g = G(0); perc(g, t + k[1], 0.005, 0.1, 0.35); chain(o, lp, g, B.ui); o.start(t + k[1]); o.stop(t + k[1] + 0.5); });
     },
@@ -1478,9 +1555,9 @@
       var n = noise("brown", t, 0.3), nl = F("lowpass", 300), ng = G(0); perc(ng, t, 0.003, 0.6, 0.25); chain(n, nl, ng, B.ui);
     },
     // a car horn: two detuned squares, quieter with distance
-    horn: function (dist) {
+    horn: function (dist, mass) {
       if (!ctx) return; var t = now(), v = 0.07 / (1 + (dist || 0) / 15), lp = F("lowpass", 1800, 1), g = G(0);
-      [415, 349].forEach(function (f) { var o = O("square", f, t); chain(o, lp); o.start(t); o.stop(t + 0.5); });
+      (mass > 1900 ? [311,247] : mass < 1200 ? [494,415] : [415,349]).forEach(function (f) { var o = O("square", f, t); chain(o, lp); o.start(t); o.stop(t + 0.5); });
       chain(lp, g, B.sfx); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.02); g.gain.setValueAtTime(v, t + 0.42); g.gain.linearRampToValueAtTime(0, t + 0.48);
     },
     // breaking glass: a shower of bright ticks
@@ -1518,7 +1595,12 @@
     // tyres letting go: a squeal (narrow noise, a little wobble), set by how much they're sliding
     skid: function () {
       if (!ctx) return null; var t = now(), n = noise("white", t, 0, true), bp = F("bandpass", 1300, 7), bp2 = F("bandpass", 1300, 3), g = G(0); chain(n, bp, bp2, g, B.loop);
-      return { set: function (s) { var t2 = now(); g.gain.setTargetAtTime(0.16 * s * s, t2, 0.06); bp.frequency.setTargetAtTime(1150 + 500 * s + Math.sin(t2 * 23) * 40, t2, 0.08); },
+      return { set: function (s) {
+          s = Number.isFinite(s) ? Math.max(0, Math.min(1, s)) : 0;
+          var t2 = now();
+          g.gain.setTargetAtTime(0.16 * s * s, t2, 0.06);
+          bp.frequency.setTargetAtTime(1150 + 500 * s + Math.sin(t2 * 23) * 40, t2, 0.08);
+        },
         stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.08); n.stop(t2 + 0.6); } };
     },
     // a car door: the latch and the thud
@@ -1541,6 +1623,9 @@
       chain(tyres,road,roll,B.loop);
       return {
         set: function (speed, thr, velocity, surface, wet) {
+          speed = Number.isFinite(speed) ? Math.max(0, Math.min(1, speed)) : 0;
+          velocity = Number.isFinite(velocity) ? Math.max(0, velocity) : 0;
+          wet = Number.isFinite(wet) ? Math.max(0, Math.min(1, wet)) : 0;
           var t2 = now(); rev += ((0.12 + speed * 0.75 + (thr > 0 ? 0.15 : 0)) - rev) * (1-Math.exp(-8*(t2-last)));
           last=t2;
           var loose=surface==="sand" || surface==="grass", rate=Math.min(1,(velocity||0)/31);
@@ -1638,6 +1723,11 @@
     mental: function (delta, severity, score) {
       if (!ctx) return;
       var t = now(), sev = Math.max(0, Math.min(4, severity || 0));
+      // Follow mental.js tier boundaries. Severe losses can jump to the strongest cue.
+      var cue = delta > 0
+        ? (score >= 60 ? "lucid" : score >= 20 ? "composed" : "professional")
+        : (sev >= 3 || score <= -80 ? "psycho" : score <= -50 ? "unstable" : "violent");
+      if (feedback(cue, cue === "psycho" ? 0.36 : 0.46, true)) return;   // the same cues, about 4.5 dB louder so they cut through
       var dread = Math.max(0, Math.min(1, -(score || 0) / 100)); // deeper insanity amplifies the horror
       if (delta > 0) {
         // subtle, warm, grounding harmonic fifth
@@ -1670,39 +1760,9 @@
         o.start(t); o.stop(t + d + 0.05);
       });
 
-      // 3. only the worst acts: a short bowed screech (kept rare so it still lands)
-      if (sev >= 4) {
-        var voices = [
-          { f0: 1397, f1: 1568, delay: 0.0, dur: 1.05, pan: -0.35, amp: 0.095 },
-          { f0: 1480, f1: 1319, delay: 0.04, dur: 1.15, pan: 0.35, amp: 0.085 }
-        ];
-        voices.forEach(function (vc) {
-          var t0 = t + vc.delay, d = vc.dur;
-          var o = O("sawtooth", vc.f0, t0);
-          // erratic pitch scrape + bow tremolo vibrato
-          o.frequency.setValueAtTime(vc.f0, t0);
-          o.frequency.exponentialRampToValueAtTime(vc.f1, t0 + d * 0.38);
-          o.frequency.exponentialRampToValueAtTime(vc.f0 * (vc.f1 > vc.f0 ? 1.06 : 0.92), t0 + d);
-          var vib = O("sine", 15 + rnd() * 8, t0), vg = G(22 + sev * 10);
-          vib.connect(vg); vg.connect(o.frequency);
-          // violin body formant bandpass + shrill edge
-          var bp = F("bandpass", 2300 + rnd() * 600, 3.6);
-          var hp = F("highpass", 900);
-          var g = G(0), p = P(vc.pan);
-          var peak = vc.amp * 0.7 * (1 + dread * 0.3);
-          g.gain.setValueAtTime(0.0001, t0);
-          g.gain.linearRampToValueAtTime(peak, t0 + 0.045);
-          g.gain.linearRampToValueAtTime(peak * 0.62, t0 + d * 0.42);
-          g.gain.exponentialRampToValueAtTime(0.0001, t0 + d);
-          chain(o, bp, hp, g, p, B.sfx); send(g, hall, 0.52);
-          o.start(t0); o.stop(t0 + d + 0.06); vib.start(t0); vib.stop(t0 + d + 0.06);
-        });
-        // rosin bow-scrape & metallic horror noise burst
-        var sc = noise("white", t, sev >= 4 ? 0.95 : 0.6), sbp = F("bandpass", 3400, 5.5), scg = G(0);
-        sbp.frequency.exponentialRampToValueAtTime(1600, t + (sev >= 4 ? 0.9 : 0.55));
-        scg.gain.setValueAtTime(0.0001, t); scg.gain.linearRampToValueAtTime(0.085 * (1 + dread * 0.3), t + 0.03);
-        scg.gain.exponentialRampToValueAtTime(0.0001, t + (sev >= 4 ? 0.92 : 0.58));
-        chain(sc, sbp, scg, B.sfx); send(scg, hall, 0.4);
+      // 3. severe & extreme acts: bowed violin horror screech
+      if (sev >= 3) {
+        sfx.violinScreech(sev >= 4 ? "shriek" : "stalk", (sev >= 4 ? 0.82 : 0.56) * (0.85 + dread * 0.35), (rnd() - 0.5) * 0.6);
       }
       // 4. extreme or deeply fractured mind: haunting heartbeat double-thud tail
       if (sev >= 4) {
@@ -1713,6 +1773,280 @@
           chain(hb, hbg, B.sfx); hb.start(t + off); hb.stop(t + off + 0.26);
         });
       }
+    },
+    // Cinema-grade horror violin screeches:
+    // style: "psycho" (staccato stabbing cluster), "shriek" (sustained Penderecki glissando),
+    //        "stalk" (sharp dissonant peek sting), "climax" (explosive catch/apparition scream)
+    violinScreech: function (style, intensity, pan) {
+      if (!ctx) return;
+      var t = now(), mode = style || "shriek";
+      var k = Math.max(0.2, Math.min(1.25, intensity === undefined ? 0.85 : intensity));
+      var basePan = Math.max(-0.92, Math.min(0.92, pan || 0));
+      var satCurve = SAT4 || (SAT4 = sat(3.2));
+
+      var bowVoice = function (t0, dur, f0, f1, amp, pv, opt) {
+        opt = opt || {};
+        var o1 = O("sawtooth", f0 * 0.986, t0);
+        var o2 = O("sawtooth", f0 * 1.0075, t0);
+        o1.frequency.linearRampToValueAtTime(f0, t0 + 0.018);
+        o2.frequency.linearRampToValueAtTime(f0 * 1.007, t0 + 0.018);
+        if (opt.midF) {
+          o1.frequency.exponentialRampToValueAtTime(opt.midF, t0 + dur * 0.42);
+          o2.frequency.exponentialRampToValueAtTime(opt.midF * 1.009, t0 + dur * 0.42);
+        }
+        o1.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t0 + dur);
+        o2.frequency.exponentialRampToValueAtTime(Math.max(80, f1 * 1.008), t0 + dur);
+
+        // Aggressive bow-pressure vibrato / microtonal scrape
+        var vib = O("sine", opt.vibRate || (15 + rnd() * 9), t0);
+        var vg = G(opt.vibDepth || (18 + k * 24));
+        vib.connect(vg); vg.connect(o1.frequency); vg.connect(o2.frequency);
+
+        var mix = G(0.55);
+        o1.connect(mix); o2.connect(mix);
+        var sh = ctx.createWaveShaper(); sh.curve = satCurve;
+        mix.connect(sh);
+
+        // Dual violin body + sul ponticello bridge screech formants
+        var bridgeF = opt.bridge || (2550 + rnd() * 650);
+        var hp = F("highpass", opt.hp || 760, 0.7);
+        var bridge = F("bandpass", bridgeF, opt.q || 4.0);
+        if (opt.bridgeEnd) bridge.frequency.exponentialRampToValueAtTime(opt.bridgeEnd, t0 + dur);
+        var body = F("bandpass", 540 + rnd() * 90, 2.0);
+        var bodyG = G(0.24), bridgeG = G(1.0);
+        var sum = G(1);
+
+        sh.connect(hp);
+        hp.connect(bridge); bridge.connect(bridgeG); bridgeG.connect(sum);
+        sh.connect(body); body.connect(bodyG); bodyG.connect(sum);
+
+        // Optional frantic bow tremolo modulation
+        var trem = null, tremG = null;
+        if (opt.tremRate) {
+          var am = G(0.76);
+          trem = O("sine", opt.tremRate, t0);
+          tremG = G(0.24);
+          trem.connect(tremG); tremG.connect(am.gain);
+          sum.connect(am);
+          sum = am;
+        }
+
+        var g = G(0), p = P(Math.max(-0.95, Math.min(0.95, pv)));
+        var atk = opt.atk || 0.022;
+        var peak = amp * k;
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(peak, t0 + atk);
+        if (opt.hold) g.gain.linearRampToValueAtTime(peak * opt.hold, t0 + dur * 0.55);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        chain(sum, g, p, B.sfx);
+        send(g, hall, opt.rev || 0.54);
+
+        // Horsehair rosin bow-bite transient at attack
+        var biteDur = Math.min(dur, opt.biteDur || 0.14);
+        var bn = noise("white", t0, biteDur + 0.02);
+        var bbp = F("bandpass", opt.biteF || (3400 + rnd() * 900), 4.8);
+        var bg = G(0);
+        bg.gain.setValueAtTime(0.0001, t0);
+        bg.gain.linearRampToValueAtTime(peak * (opt.biteAmp || 0.65), t0 + 0.008);
+        bg.gain.exponentialRampToValueAtTime(0.0001, t0 + biteDur);
+        chain(bn, bbp, bg, p);
+
+        o1.start(t0); o1.stop(t0 + dur + 0.05);
+        o2.start(t0); o2.stop(t0 + dur + 0.05);
+        vib.start(t0); vib.stop(t0 + dur + 0.05);
+        if (trem) { trem.start(t0); trem.stop(t0 + dur + 0.05); }
+      };
+
+      var subDrop = function (t0, f0, f1, dur, amp) {
+        var s = O("sine", f0, t0), sg = G(0);
+        s.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t0 + dur);
+        sg.gain.setValueAtTime(0.0001, t0);
+        sg.gain.linearRampToValueAtTime(amp * k, t0 + 0.014);
+        sg.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        chain(s, sg, B.sfx);
+        s.start(t0); s.stop(t0 + dur + 0.05);
+      };
+
+      if (mode === "psycho") {
+        // Bernard Herrmann razor-sharp staccato stabbing shrieks (4 violent down-bows)
+        duck(1.2, 0.42);
+        var stabs = [0.0, 0.135, 0.27, 0.415];
+        var baseNotes = [1244.5, 1318.5, 1396.9]; // Eb6 / E6 / F6 screaming minor-second cluster
+        stabs.forEach(function (off, si) {
+          var t0 = t + off;
+          var dur = si === stabs.length - 1 ? 0.56 : 0.125;
+          var rise = 1 + si * 0.025;
+          baseNotes.forEach(function (f, ni) {
+            bowVoice(t0, dur, f * rise, f * rise * (si === 3 ? 1.07 : 1.02), 0.082, basePan + (ni - 1) * 0.28, {
+              atk: 0.008, vibRate: 22, vibDepth: 26, bridge: 2750 + ni * 380, q: 4.4,
+              biteDur: 0.06, biteAmp: 0.85, rev: 0.58
+            });
+          });
+          // Piercing harmonic overtone knife edge
+          bowVoice(t0, dur * 0.9, 2489 * rise, 2637 * rise, 0.045, basePan, {
+            atk: 0.006, hp: 1500, bridge: 3600, q: 5.2, biteDur: 0.05, biteAmp: 0.7, rev: 0.5
+          });
+        });
+        subDrop(t, 64, 26, 0.55, 0.26);
+        subDrop(t + 0.415, 58, 22, 0.85, 0.28);
+        return;
+      }
+
+      if (mode === "stalk") {
+        // Sharp dry bow-scrape + eerie dissonant double-stop harmonic when spotting a stalker
+        var notes = [
+          { f0: 932.3, f1: 987.8, pan: basePan - 0.15, amp: 0.072 },
+          { f0: 987.8, f1: 910.0, pan: basePan + 0.15, amp: 0.068 },
+          { f0: 1975.5, f1: 2140.0, pan: basePan, amp: 0.038 }
+        ];
+        notes.forEach(function (n) {
+          bowVoice(t, 0.78, n.f0, n.f1, n.amp, n.pan, {
+            atk: 0.015, hold: 0.65, vibRate: 17, vibDepth: 16, bridge: 2400, bridgeEnd: 3500, q: 4.5,
+            biteDur: 0.12, biteAmp: 0.95, rev: 0.56
+          });
+        });
+        subDrop(t, 52, 28, 0.52, 0.17);
+        return;
+      }
+
+      if (mode === "climax") {
+        // Full-register horror violin scream on catch / close skinned-body reveal
+        duck(2.0, 0.24);
+        // Low jagged contrabass/cello grind underneath
+        [73.4, 77.8, 110.0].forEach(function (f, i) {
+          var o = O("sawtooth", f, t), lp = F("lowpass", 620, 2.2), g = G(0), p = P(basePan + (i - 1) * 0.25);
+          o.frequency.linearRampToValueAtTime(f * (i === 1 ? 0.92 : 1.05), t + 1.45);
+          g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(0.11 * k, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.5);
+          chain(o, lp, g, p, B.sfx); send(g, hall, 0.45);
+          o.start(t); o.stop(t + 1.56);
+        });
+        // Two violent opening Psycho stabs exploding into a sustained screaming cluster
+        [0, 0.11].forEach(function (off) {
+          bowVoice(t + off, 0.11, 1396.9, 1480.0, 0.10, basePan - 0.2, { atk: 0.006, bridge: 3100, q: 4.6, biteDur: 0.07, biteAmp: 1.0 });
+          bowVoice(t + off, 0.11, 1480.0, 1568.0, 0.095, basePan + 0.2, { atk: 0.006, bridge: 3400, q: 4.8, biteDur: 0.07, biteAmp: 1.0 });
+        });
+        var screamVoices = [
+          { f0: 1396.9, midF: 1864.7, f1: 2349.3, pan: basePan - 0.42, amp: 0.092, delay: 0.18 },
+          { f0: 1480.0, midF: 1760.0, f1: 1244.5, pan: basePan + 0.42, amp: 0.088, delay: 0.20 },
+          { f0: 2093.0, midF: 2489.0, f1: 2793.8, pan: basePan - 0.18, amp: 0.064, delay: 0.22 },
+          { f0: 2217.5, midF: 2093.0, f1: 1864.7, pan: basePan + 0.18, amp: 0.058, delay: 0.22 }
+        ];
+        screamVoices.forEach(function (sv) {
+          bowVoice(t + sv.delay, 1.55, sv.f0, sv.f1, sv.amp, sv.pan, {
+            atk: 0.018, hold: 0.72, midF: sv.midF, vibRate: 21 + rnd() * 6, vibDepth: 34,
+            tremRate: 23, bridge: 2600, bridgeEnd: 4300, q: 4.8, biteDur: 0.22, biteAmp: 0.9, rev: 0.65
+          });
+        });
+        // Metallic rosin screech rip
+        var rip = noise("white", t, 1.3), rbp = F("bandpass", 3900, 5.8), rg = G(0), rp = P(basePan);
+        rbp.frequency.exponentialRampToValueAtTime(1750, t + 0.55);
+        rbp.frequency.exponentialRampToValueAtTime(4400, t + 1.25);
+        rg.gain.setValueAtTime(0.0001, t); rg.gain.linearRampToValueAtTime(0.11 * k, t + 0.02); rg.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+        chain(rip, rbp, rg, rp, B.sfx); send(rg, hall, 0.55);
+        subDrop(t, 68, 22, 1.15, 0.34);
+        // Pounding panic heartbeat aftershock
+        [0.45, 0.72, 1.12].forEach(function (off, i) {
+          subDrop(t + off, i % 2 ? 48 : 58, 26, 0.24, (i === 2 ? 0.22 : 0.28));
+        });
+        return;
+      }
+
+      // Default "shriek": Penderecki / Insidious sustained microtonal bowed glissando screech
+      duck(1.5, 0.38);
+      var cluster = [
+        { f0: 1174.7, midF: 1568.0, f1: 2217.5, delay: 0.00, pan: basePan - 0.45, amp: 0.084 },
+        { f0: 1244.5, midF: 1480.0, f1: 2349.3, delay: 0.03, pan: basePan + 0.45, amp: 0.082 },
+        { f0: 1318.5, midF: 1108.7, f1: 880.0,  delay: 0.05, pan: basePan - 0.16, amp: 0.072 },
+        { f0: 1864.7, midF: 2093.0, f1: 2637.0, delay: 0.02, pan: basePan + 0.16, amp: 0.052 }
+      ];
+      cluster.forEach(function (vc) {
+        bowVoice(t + vc.delay, 1.48, vc.f0, vc.f1, vc.amp, vc.pan, {
+          atk: 0.03, hold: 0.68, midF: vc.midF, vibRate: 17 + rnd() * 8, vibDepth: 28,
+          tremRate: 19 + rnd() * 5, bridge: 2300, bridgeEnd: 4100, q: 4.5, biteDur: 0.24, biteAmp: 0.85, rev: 0.62
+        });
+      });
+      var sc = noise("white", t, 1.25), sbp = F("bandpass", 3600, 5.6), scg = G(0), scp = P(basePan);
+      sbp.frequency.exponentialRampToValueAtTime(1650, t + 0.6);
+      sbp.frequency.exponentialRampToValueAtTime(4200, t + 1.2);
+      scg.gain.setValueAtTime(0.0001, t); scg.gain.linearRampToValueAtTime(0.095 * k, t + 0.03);
+      scg.gain.exponentialRampToValueAtTime(0.0001, t + 1.25);
+      chain(sc, sbp, scg, scp, B.sfx); send(scg, hall, 0.5);
+      subDrop(t, 60, 24, 0.95, 0.26);
+    },
+    // Escalating violin tremolo scratch + racing heartbeat during an active stalker/hallucination chase
+    violinChasePulse: function (proximity, pan) {
+      if (!ctx) return;
+      var t = now(), pr = Math.max(0, Math.min(1, proximity || 0.5));
+      var pv = Math.max(-0.92, Math.min(0.92, pan || 0));
+      var fBase = 740 + pr * 980;
+      var dur = 0.26 + (1 - pr) * 0.16;
+      var satCurve = SAT2 || (SAT2 = sat(2.2));
+      [fBase, fBase * 1.0595].forEach(function (f, i) { // piercing minor second
+        var o = O("sawtooth", f, t);
+        o.frequency.exponentialRampToValueAtTime(f * (i ? 1.09 : 0.96), t + dur);
+        var vib = O("sine", 20 + pr * 10, t), vg = G(14 + pr * 22);
+        vib.connect(vg); vg.connect(o.frequency);
+        var sh = ctx.createWaveShaper(); sh.curve = satCurve;
+        var bp = F("bandpass", 2200 + pr * 1500, 4.2);
+        var g = G(0), p = P(pv + (i ? 0.18 : -0.18));
+        var peak = (0.042 + pr * 0.055);
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.linearRampToValueAtTime(peak, t + 0.014);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        chain(o, sh, bp, g, p, B.sfx); send(g, hall, 0.45);
+        o.start(t); o.stop(t + dur + 0.04); vib.start(t); vib.stop(t + dur + 0.04);
+      });
+      // Rosin bow scratch
+      var rn = noise("white", t, dur * 0.6), rbp = F("bandpass", 3100 + pr * 1200, 4.5), rg = G(0), rp = P(pv);
+      perc(rg, t, 0.006, 0.032 + pr * 0.048, dur * 0.55);
+      chain(rn, rbp, rg, rp, B.sfx);
+      // Panic heartbeat lub-dub underneath
+      var hb1 = O("sine", 58 + pr * 10, t), g1 = G(0);
+      hb1.frequency.exponentialRampToValueAtTime(28, t + 0.14);
+      perc(g1, t, 0.005, 0.16 + pr * 0.16, 0.12);
+      chain(hb1, g1, B.sfx); hb1.start(t); hb1.stop(t + 0.17);
+      var hb2 = O("sine", 48 + pr * 8, t + 0.16 - pr * 0.04), g2 = G(0);
+      hb2.frequency.exponentialRampToValueAtTime(24, t + 0.28);
+      perc(g2, t + 0.16 - pr * 0.04, 0.005, 0.12 + pr * 0.13, 0.11);
+      chain(hb2, g2, B.sfx); hb2.start(t + 0.16 - pr * 0.04); hb2.stop(t + 0.32);
+    },
+    // Close ragged wet breathing behind the player's shoulder
+    horrorBreath: function (pan, intensity) {
+      if (!ctx) return;
+      var t = now(), k = Math.max(0.25, Math.min(1.1, intensity || 0.75));
+      var p = P(Math.max(-0.95, Math.min(0.95, pan || 0)));
+      chain(p, B.sfx); send(p, hall, 0.24);
+      // Trembling sharp inhale then raspy wet exhale
+      var phase = function (t0, dur, f1, f2, amp) {
+        var n = noise("pink", t0, dur + 0.06);
+        var b1 = F("bandpass", f1, 3.4);
+        var b2 = F("bandpass", f2, 4.8);
+        var g = G(0), g2 = G(0.48);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(amp * k, t0 + dur * 0.35);
+        g.gain.linearRampToValueAtTime(amp * k * 0.72, t0 + dur * 0.72);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        n.connect(b1); b1.connect(g);
+        n.connect(b2); b2.connect(g2); g2.connect(g);
+        g.connect(p);
+      };
+      phase(t, 0.52, 640, 1850, 0.085);
+      phase(t + 0.62, 0.88, 520, 1480, 0.095);
+    },
+    // Wet arterial drip / flesh squelch near a skinned body hallucination
+    wetDrip: function (pan, vol) {
+      if (!ctx) return;
+      var t = now(), v = Math.max(0.15, Math.min(1, vol || 0.55));
+      var p = P(Math.max(-0.9, Math.min(0.9, pan || 0)));
+      chain(p, B.sfx); send(p, hall, 0.42);
+      var o = O("sine", 320 + rnd() * 140, t), g = G(0);
+      o.frequency.exponentialRampToValueAtTime(860 + rnd() * 260, t + 0.048);
+      perc(g, t, 0.002, 0.055 * v, 0.045);
+      chain(o, g, p); o.start(t); o.stop(t + 0.065);
+      var n = noise("white", t, 0.065), bp = F("bandpass", 1350 + rnd() * 500, 3.2), ng = G(0);
+      perc(ng, t, 0.003, 0.052 * v, 0.055);
+      chain(n, bp, ng, p);
     },
     // "pssst": someone right by one ear trying to get your attention. A lip pop, then a hiss, dry and close with a little room behind it
     psst: function (pan, vol, twice) {
@@ -1779,19 +2113,43 @@
     }
   };
 
-  /* Menu sounds: a dry tick for moves, soft two-note chimes for confirm/back. */
+  // A spring-loaded dial. The second contact lands as the switch seats.
+  var lastDetent = -1;
+  function detent(t, pitch, level) {
+    var click = noise("white", t, .025), g = G(0);
+    perc(g,t,.001,.18*level,.018);
+    chain(click,F("bandpass",pitch*6,1.6),g,B.ui);
+    var shell = O("triangle",pitch,t), body = G(0);
+    shell.frequency.exponentialRampToValueAtTime(pitch*.56,t+.032);
+    perc(body,t,.001,.085*level,.048);
+    chain(shell,body,B.ui);
+    shell.start(t); shell.stop(t+.07);
+  }
   var ui = {
     move: function () {
-      if (!ctx) return; var t = now();
-      var n = noise("white", t, 0.03), bp = F("bandpass", 4200, 2.5), g = G(0); perc(g, t, 0.0008, 0.15, 0.016); chain(n, bp, g, B.ui);
-      var o = O("sine", 1900, t), og = G(0); perc(og, t, 0.001, 0.022, 0.03); chain(o, og, B.ui); o.start(t); o.stop(t + 0.06);
+      if (!ctx || now()-lastDetent < .034) return;
+      lastDetent = now();
+      detent(lastDetent,530,1);
+      detent(lastDetent+.016,380,.42);
     },
     tab: function () {
-      if (!ctx) return; var t = now();
-      var n = noise("white", t, 0.03), bp = F("bandpass", 3000, 2), g = G(0); perc(g, t, 0.0008, 0.13, 0.02); chain(n, bp, g, B.ui);
+      if (!ctx) return;
+      var t = now();
+      detent(t,355,1); detent(t+.042,510,.68);
     },
-    select: function () { if (!ctx) return; var t = now(); rhodes(81, t, 0.42, 0.22, B.ui, -0.1); rhodes(86, t + 0.055, 0.38, 0.32, B.ui, 0.1); },
-    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); },
+    select: function () {
+      if (!ctx) return;
+      var t = now();
+      detent(t,285,1.2);
+      rhodes(62,t+.012,.35,.24,B.ui,-.08);
+      rhodes(69,t+.064,.27,.43,B.ui,.08);
+    },
+    back: function () {
+      if (!ctx) return;
+      var t = now();
+      detent(t,415,.8);
+      rhodes(57,t+.025,.31,.21,B.ui,0);
+    },
     error: function () {
       if (!ctx) return; var t = now();
       // descending two-tone low buzzer + sub thud

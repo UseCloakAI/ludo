@@ -10,8 +10,11 @@
    (sand or stone). Every shot alarms the street. */
 import * as THREE from "three";
 import { findBones, ik, point, turnWorld, wpos } from "./rig.js?v=dev";
+import { CHOKE_SECS } from "./brawl.js?v=dev";
 
 // hold: how it's carried and aimed. pellets > 1: a spread of shot; perShell: reloads one round at a time
+const KICK_HOLD = 0.24;   // fists: held this long, the punch becomes a kick
+const ss = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
 export const WEAPONS = {
   pistol: { id: "pistol", name: "Pistol", hold: "pistol", mag: 12, reserve: 60, damage: 34, rate: 0.16, reload: 1.4, spread: 0.004, range: 180, pellets: 1, recoil: 0.03 },
   melee: { id: "melee", name: "Bat", hold: "bat", melee: true, damage: 48, rate: 0.62 },
@@ -403,7 +406,7 @@ export class Arsenal {
     this.slots = [null, load(WEAPONS.pistol), load(WEAPONS.shotgun), load(WEAPONS.melee), load(WEAPONS.machete)];
     this.bat = batModel(); this.bat.visible = false; scene.add(this.bat);
     this.blade = macheteModel(); this.blade.visible = false; scene.add(this.blade); this.bloody = 0;
-    this.atk = null; this.combo = 0; this.lastEnd = -9; this.queued = false; this.guardT = 0; this.gw = 0; this.hitStop = 0; this.clock = 0;
+    this.atk = null; this.combo = 0; this.lastEnd = -9; this.queued = false; this.guardT = 0; this.grab = null; this.fh = { on: false, t: 0, kicked: false }; this.gw = 0; this.hitStop = 0; this.clock = 0;
     this.cur = 0; this.aim = 0; this.quick = 0; this.cool = 0; this.reloading = 0; this.bloom = 0; this.kick = 0; this.pending = false; this.held = 0;
     this.latch = false; this.press = {}; this.assist = null; this.lock = null; this.lockReleased = false;
     this.aimMode = "partial"; this.aimStrength = 0.8; this.aimZone = "chest";
@@ -501,6 +504,8 @@ export class Arsenal {
   suspend(hideMesh = false) {
     if (this.wheelOpen) { this.wheelOpen = false; if (this.hud.wheel) this.hud.wheel(false, this.wsel, this.slots.filter(Boolean)); }
     this.timeScale = 1; this.hitStop = 0; this.pending = false; this.latch = false; this.quick = 0; this.aim = 0; this.atk = null; this.queued = false;
+    if (this.grab) this.endGrab("free");
+    if (this.fh) this.fh.on = false;
     this.lock = null; this.assist = null; this.lockReleased = false;
     if (this.rig) { this.rig.aim = 0; this.rig.slow = 1; }
     if (this.hud.reticle) this.hud.reticle(0, 0, false);
@@ -524,7 +529,7 @@ export class Arsenal {
     if (this.hitStop > 0) { this.hitStop -= dt; this.timeScale = 0.12; }   // a beat of hit-stop on a landed blow
     if (input.wheel && !this.wheelOpen) { this.equip((this.cur + Math.sign(input.wheel) + this.slots.length) % this.slots.length); input.wheel = 0; }
     const w0 = this.weapon, melee = !w0 || !!w0.melee, w = melee ? null : w0, armed = !!w;
-    if (melee) this.meleeUpdate(dt, input); else if (this.atk) { this.atk = null; this.queued = false; this.player.aimYaw = null; }
+    if (melee) this.meleeUpdate(dt, input); else { if (this.atk) { this.atk = null; this.queued = false; this.player.aimYaw = null; } if (this.grab) this.endGrab("free"); }
     this.quick = Math.max(0, this.quick - dt); this.cool = Math.max(0, this.cool - dt);
     const holdR = this.tapHold(input, "Mouse2", dt), holdQ = this.tapHold(input, "KeyQ", dt);
     if (!armed || (input.down("ShiftLeft", "ShiftRight") && this.player.speed > 3)) this.latch = false;   // sprinting drops the aim
@@ -535,7 +540,7 @@ export class Arsenal {
     this.aim += ((wantAim ? 1 : 0) - this.aim) * Math.min(1, dt * (wantAim ? 12 : 8));
     if (this.aim < 0.002) this.aim = 0;
     this.rig.aim = this.aim;
-    if (!this.atk) this.player.aimYaw = wantAim ? this.rig.yaw + Math.PI : null;
+    if (!this.atk && !this.grab) this.player.aimYaw = wantAim ? this.rig.yaw + Math.PI : null;
 
     // Rockstar-style adjustable lock-on aim (full / partial / free_assist / free)
     this.updateLock(dt, input, wantAim, wasAim);
@@ -591,9 +596,28 @@ export class Arsenal {
   meleeUpdate(dt, input) {
     const bat = !!(this.weapon && this.weapon.melee), P = this.player;
     this.guardT = Math.max(0, this.guardT - dt);
-    const press = (input.hit("Mouse0") | input.hit("KeyF")) && !this.wheelOpen;
+    // a grab in progress (chokehold, takedown, tackle) owns the fists until it's done
+    if (this.grab) { this.grabStep(dt, input); return; }
+    let press, kick = false;
+    if (bat) press = (input.hit("Mouse0") | input.hit("KeyF")) && !this.wheelOpen;
+    else {
+      // fists: a tap throws a punch (on release), held past KICK_HOLD it's a kick
+      const h = this.fh, down = input.down("Mouse0", "KeyF");
+      press = false;
+      if (!h.on && (input.hit("Mouse0") | input.hit("KeyF"))) { h.on = true; h.t = 0; h.kicked = false; }
+      if (h.on) {
+        if (down) { h.t += dt; if (!h.kicked && h.t >= KICK_HOLD) { h.kicked = true; kick = true; } }
+        else { h.on = false; if (!h.kicked) press = true; }
+      }
+      if (this.wheelOpen) { press = kick = false; h.on = false; }
+      // X: grab whoever's in arm's reach (not while the police are close enough for X to mean surrender)
+      if (input.hit("KeyX") && !this.wheelOpen && !(this.xBlocked && this.xBlocked()) && (!this.atk || this.atk.t > this.atk.dur * 0.6) && this.tryGrab()) return;
+    }
     const heavy = input.hit("Mouse2") && !this.wheelOpen;
-    if (press || heavy) {
+    if (kick) {
+      if (!this.atk) this.kickAtk();
+      else this.queued = "kick";
+    } else if (press || heavy) {
       if (!this.atk) this.swing(bat, heavy);
       else if (this.atk.t > this.atk.dur * 0.36) this.queued = heavy ? "heavy" : "light";
     }
@@ -608,8 +632,93 @@ export class Arsenal {
     if (!a.done && a.t >= a.dur * a.at) { a.done = true; this.strike(a); }
     if (a.t >= a.dur) {
       this.atk = null; P.aimYaw = null; this.lastEnd = this.clock;
-      if (this.queued) { const q = this.queued; this.queued = false; this.swing(bat, q === "heavy"); }
+      if (this.queued) { const q = this.queued; this.queued = false; if (q === "kick") this.kickAtk(); else this.swing(bat, q === "heavy"); }
     }
+  }
+  // a front kick: a beat to chamber, the snap out, back down. Lands as a knockdown (they get back up: brawl.js)
+  kickAtk() {
+    this.combo = 0;
+    const target = this.meleeTarget(3.6);
+    this.atk = { t: 0, bat: false, blade: false, heavy: false, low: false, k: 1, kick: true, target, yaw: this.rig.yaw + Math.PI, done: false,
+      dur: 0.62, at: 0.44, reach: 1.8, hand: "kick" };
+    this.guardT = 3.2;
+    if (this.sfx.swing) setTimeout(() => { if (this.atk && this.atk.kick) this.sfx.swing("fist", 0); }, Math.round(0.62 * 0.44 * 900));
+    this.emit("swing:kick");
+  }
+  get grabbing() { return !!this.grab; }
+  // X, fists out: from behind, a chokehold (keep holding X); from the front, a takedown; flat out sprinting, a tackle
+  tryGrab() {
+    if (!this.peds) return false;
+    const P = this.player, sprint = P.sprinting && P.speed > 4.2;
+    const pd = this.grabTarget(sprint ? 2.4 : 1.7); if (!pd) return false;
+    const g = pd.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz) || 1;
+    const yaw = Math.atan2(dx, dz), ry = pd.h.group.rotation.y;
+    const behind = (Math.sin(ry) * dx + Math.cos(ry) * dz) / d > 0.3;   // they face away from you
+    this.atk = null; this.queued = false; this.fh.on = false;
+    P.aimYaw = yaw; P.yaw = yaw;
+    const kind = sprint ? "tackle" : behind ? "choke" : "sweep";
+    this.grab = { kind, pd, t: 0, yaw, done: false, dur: kind === "tackle" ? 0.8 : kind === "sweep" ? 0.62 : CHOKE_SECS, speed: P.speed };
+    if (kind === "choke") this.peds.hold(pd);
+    if (kind === "choke" && this.hud.tipOnce) this.hud.tipOnce("choke", "Chokehold. Keep holding {X} until they go limp. Let go and they're free.");
+    if (this.sfx.swing) this.sfx.swing("fist", 0);
+    this.peds.alarm(P.pos.x, P.pos.z, 16, true, "fight");
+    this.emit("grab:" + kind);
+    return true;
+  }
+  // who's in arm's reach to grab: standing, not police, not already someone's
+  grabTarget(range) {
+    const P = this.player.pos, yaw = this.rig.yaw + Math.PI, fx = Math.sin(yaw), fz = Math.cos(yaw);
+    let best = null, bs = Infinity;
+    for (const pd of this.peds.peds) {
+      if (pd.dead || pd.incap || pd.ko || pd.down > 0 || pd.getup || pd.held || pd.cop || pd.npc || pd.inCar || pd.carried || pd.stowedIn || pd.armed || !pd.h.group.visible) continue;
+      if (pd.extra && !pd.out) continue;   // camped on the ground (streetlife.js)
+      const g = pd.h.group.position, dx = g.x - P.x, dz = g.z - P.z, d = Math.hypot(dx, dz);
+      if (d > range || d < 1e-3 || Math.abs(g.y - this.player.pos.y) > 0.8) continue;
+      const c = (dx * fx + dz * fz) / d; if (c < 0.45) continue;
+      const sc = d + (1 - c) * 2; if (sc < bs) { bs = sc; best = pd; }
+    }
+    return best;
+  }
+  grabStep(dt, input) {
+    const G = this.grab, P = this.player, pd = G.pd;
+    G.t += dt; P.aimYaw = G.yaw;
+    if (G.kind === "choke") {
+      if (!pd.held || pd.dead) { this.endGrab("lost"); return; }   // they broke out, or something else hit them
+      if (!input.down("KeyX") && G.t > 0.2) { this.endGrab("free"); return; }
+      if (G.t >= CHOKE_SECS) {
+        this.peds.chokeOut(pd); this.grab = null; P.aimYaw = null; this.lastEnd = this.clock;
+        if (this.onMelee) this.onMelee(pd, "ko");
+        if (this.hud.hitmark) this.hud.hitmark(false, false, true);
+      }
+      return;
+    }
+    // a takedown or a tackle: the move plays out, the blow lands partway
+    const fx = Math.sin(G.yaw), fz = Math.cos(G.yaw);
+    if (G.kind === "tackle") {   // the run carries you on into them
+      const v = Math.max(2, G.speed) * (1 - Math.min(1, G.t / 0.45)), st = v * dt;
+      if (st > 0) { _t.set(P.pos.x + fx * st, P.pos.y, P.pos.z + fz * st); this.world.grid.resolve(_t, 0.32, P.pos.y + 0.35, 1.8); P.pos.x = _t.x; P.pos.z = _t.z; }
+      P.vel.x = P.vel.z = 0;
+    }
+    const hitAt = G.kind === "tackle" ? 0.16 : 0.26;
+    if (!G.done && G.t >= hitAt) {
+      G.done = true;
+      const g = pd.h.group.position, d = Math.hypot(g.x - P.pos.x, g.z - P.pos.z);
+      if (!pd.dead && !pd.ko && !pd.incap && !(pd.down > 0) && d < (G.kind === "tackle" ? 2.6 : 2.0)) {
+        const tackle = G.kind === "tackle";
+        const dir = new THREE.Vector3(fx, tackle ? 0.12 : -0.05, fz).normalize();
+        const r = this.peds.damage(pd, { point: new THREE.Vector3(g.x, g.y + (tackle ? 1.0 : 1.35), g.z), dir, damage: tackle ? 12 : 8, from: P.pos.clone(), byPlayer: true, melee: true, fist: true,
+          zone: "chest", blunt: 0.35, knock: true, brawl: true, force: tackle ? 9 : 6.5, sweep: tackle ? null : new THREE.Vector3(-fx, 0.25, -fz) });
+        if (this.sfx.punch) this.sfx.punch("fist", 0);
+        this.rig.shake = Math.max(this.rig.shake, tackle ? 0.45 : 0.3); this.hitStop = tackle ? 0.08 : 0.06;
+        if (this.onMelee) this.onMelee(pd, r);
+      }
+    }
+    if (G.t >= G.dur) { this.grab = null; P.aimYaw = null; this.lastEnd = this.clock; }
+  }
+  endGrab(how) {
+    const G = this.grab; if (!G) return;
+    this.grab = null; this.player.aimYaw = null; this.lastEnd = this.clock;
+    if (G.kind === "choke" && G.pd.held && this.peds) this.peds.letGo(G.pd, how === "lost" ? "broke" : "free");
   }
   swing(bat, heavy = false) {
     this.combo = !heavy && this.clock - this.lastEnd < 0.52 ? (this.combo % 3) + 1 : (heavy ? 3 : 1);
@@ -633,6 +742,7 @@ export class Arsenal {
     this.guardT = 3.2;
     if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, Math.round(dur * at * 520));
     if (k === 1) this.emit(bat ? "swing:bat" : "swing:fist");
+    if (!bat && this.hud.tipOnce) this.hud.tipOnce("brawl", "Hold {F} to kick them down. {X} grabs: from behind a chokehold, head-on a takedown, sprinting a tackle.");
   }
   // who you'd swing at: the nearest person roughly where you're looking
   meleeTarget(range) {
@@ -696,16 +806,19 @@ export class Arsenal {
     if (pd) {
       const g = pd.rag ? pd.rag.p[0] : pd.h.group.position, low = pd.down > 0 || !!pd.incap || !!pd.ko || pd.dead;
       const point = bz ? bz.point : new THREE.Vector3(g.x, g.y + (low ? 0.25 : a.k === 3 ? 1.5 : 1.35), g.z);
-      const dmg = a.bat ? (a.heavy ? 64 : a.k === 3 ? 54 : 38) : (a.heavy ? 36 : a.k === 3 ? 28 : 16);
-      const knock = a.heavy || (a.bat ? a.k === 3 || Math.random() < 0.7 : a.k === 3 && Math.random() < 0.85);
-      // heavy fist/bat hits or 3rd combo can knock out non-lethally instead of killing
-      const ko = !pd.ko && !pd.dead && (a.heavy || a.k === 3 || (a.bat && pd.hp - dmg <= 15));
-      const r = this.peds.damage(pd, { point, dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, heavy: a.heavy || a.k === 3,
-        zone: bz ? bz.zone : "chest", bone: bz ? bz.bone : null,
-        blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.35, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
+      const dmg = a.bat ? (a.heavy ? 64 : a.k === 3 ? 54 : 38) : a.kick ? 22 : (a.heavy ? 36 : a.k === 3 ? 28 : 16);
+      // fists: punches rock them and they keep their feet (brawl.js); a kick floors them, a haymaker now and then;
+      // they get back up and carry on. The bat is as it was.
+      const knock = a.bat ? a.heavy || a.k === 3 || Math.random() < 0.7 : a.kick || (a.heavy && Math.random() < 0.5);
+      // out cold: the bat's heavy blows and combo finisher; fists only once they're worn down
+      const ko = !pd.ko && !pd.dead && (a.bat ? (a.heavy || a.k === 3 || pd.hp - dmg <= 15) : pd.hp - dmg <= (a.kick || a.heavy ? 22 : 18));
+      if (a.kick) point.y = g.y + (low ? 0.25 : 1.05);
+      const r = this.peds.damage(pd, { point, dir: a.kick ? new THREE.Vector3(fx, 0.06, fz).normalize() : dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, heavy: a.heavy || a.k === 3 || a.kick,
+        zone: bz && !a.kick ? bz.zone : "chest", bone: bz && !a.kick ? bz.bone : null, fist: !a.bat, kick: !!a.kick, brawl: !a.bat,
+        blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.35, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.kick ? 7.4 : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
       if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0);
       this.rig.shake = Math.max(this.rig.shake, a.bat ? (a.heavy ? 0.58 : 0.45) : (a.heavy ? 0.36 : 0.22));
-      this.hitStop = a.bat ? (a.heavy ? 0.11 : 0.085) : a.heavy ? 0.085 : a.k === 3 ? 0.07 : 0.045;
+      this.hitStop = a.bat ? (a.heavy ? 0.11 : 0.085) : a.heavy || a.kick ? 0.085 : a.k === 3 ? 0.07 : 0.045;
       if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", false, r === "incap" || r === "ko");
       this.peds.alarm(P.pos.x, P.pos.z, 16, true, "fight");
       if (this.onMelee) this.onMelee(pd, r);
@@ -755,12 +868,20 @@ export class Arsenal {
   // the body for melee: fists up while fighting, or the bat/machete with 3-hit combos, overhead cleaves, and downward ground chops
   poseMelee(B, w, dt) {
     const a = this.atk, up = _up.set(0, 1, 0), yaw = this.player.yaw, fwd = _f.set(Math.sin(yaw), 0, Math.cos(yaw));
-    this.gw += ((a || this.guardT > 0 ? 1 : 0) - this.gw) * Math.min(1, dt * 10);
+    this.gw += ((a || this.guardT > 0 || this.grab ? 1 : 0) - this.gw) * Math.min(1, dt * 10);
     const chest = wpos(B.chest, _c), sL = wpos(B.armL[0], _sl), sR = wpos(B.armR[0], _sr), right = _r.copy(sR).sub(sL).normalize();
     const p = a ? a.t / a.dur : 0, ext = !a ? 0 : p < a.at ? Math.pow(p / a.at, 1.6) : Math.max(0, 1 - (p - a.at) / (1 - a.at));
+    if (!w && this.grab) return this.poseGrab(B, chest, right, fwd, up);
     if (!w) {   // fists
       if (this.gw < 0.01) return;
-      if (a) {
+      if (a && a.kick) {
+        // chamber the knee, snap the foot out at their middle, lean back off it, back down
+        const ch = ss(0, 0.34, p) * (1 - ss(0.74, 1, p)), ex = ss(0.3, 0.46, p) * (1 - ss(0.56, 0.86, p));
+        _q.setFromAxisAngle(right, -0.34 * ex - 0.08 * ch); turnWorld(B.chest, _q);
+        const hip = wpos(B.legR[0], _h);
+        const T = _t.copy(hip).addScaledVector(fwd, 0.22 * ch + 0.6 * ex).addScaledVector(up, -0.86 + 0.42 * ch + 0.2 * ex).addScaledVector(right, 0.04);
+        ik(B.legR, T, _p.copy(fwd).addScaledVector(up, 0.6), Math.max(ch, ex));
+      } else if (a) {
         if (a.low) { _q.setFromAxisAngle(right, 0.35 * ext); turnWorld(B.chest, _q); }
         _q.setFromAxisAngle(up, (a.hand === "L" ? 0.32 : a.heavy ? -0.48 : -0.32) * ext); turnWorld(B.chest, _q);
       }
@@ -806,6 +927,29 @@ export class Arsenal {
     gunQuat(bat.quaternion, batDir, up); bat.position.copy(grip).addScaledVector(batDir, -0.04);
     ik(B.armR, _tl.copy(grip).addScaledVector(batDir, 0.08), _p.set(0, -1, 0).addScaledVector(right, 0.8));
     ik(B.armL, _m.copy(grip).addScaledVector(batDir, -0.02), _p.set(0, -1, 0).addScaledVector(right, -0.6));
+  }
+  // the player's body in a grab: the arm round their neck; the shove and the leg through for a takedown; the dive for a tackle
+  poseGrab(B, chest, right, fwd, up) {
+    const G = this.grab, t = G.t;
+    if (G.kind === "choke") {
+      const w = ss(0, 0.22, t);
+      _q.setFromAxisAngle(right, -0.12 * w); turnWorld(B.chest, _q);   // leaning back, taking their weight
+      ik(B.armR, _t.copy(chest).addScaledVector(fwd, 0.34).addScaledVector(up, 0.16).addScaledVector(right, -0.13), _p.copy(right).addScaledVector(fwd, 0.35), w);
+      ik(B.armL, _m.copy(chest).addScaledVector(fwd, 0.21).addScaledVector(up, 0.3).addScaledVector(right, -0.05), _v.copy(right).negate().addScaledVector(up, -0.5), w);
+      return;
+    }
+    if (G.kind === "sweep") {
+      const e = Math.sin(Math.PI * Math.min(1, t / G.dur)), sw = ss(0.12, 0.4, t);
+      _q.setFromAxisAngle(right, 0.22 * e); turnWorld(B.chest, _q);
+      for (const [arm, sgn] of [[B.armR, 1], [B.armL, -1]]) ik(arm, _t.copy(chest).addScaledVector(fwd, 0.3 + 0.28 * e).addScaledVector(up, 0.08).addScaledVector(right, sgn * 0.17), _p.set(0, -1, 0).addScaledVector(right, sgn * 0.8), e);
+      const hip = wpos(B.legR[0], _h);
+      ik(B.legR, _t.copy(hip).addScaledVector(fwd, -0.12 + 0.6 * sw).addScaledVector(right, 0.16 - 0.42 * sw).addScaledVector(up, -0.84 + 0.06 * e), _p.copy(fwd).addScaledVector(up, 0.3), e);
+      return;
+    }
+    // tackle: head down, driving in low, arms wrapping round their middle
+    const e = ss(0, 0.12, t) * (1 - ss(0.5, 0.8, t));
+    _q.setFromAxisAngle(right, 0.75 * e); turnWorld(B.chest, _q);
+    for (const [arm, sgn] of [[B.armR, 1], [B.armL, -1]]) ik(arm, _t.copy(chest).addScaledVector(fwd, 0.5).addScaledVector(up, -0.38).addScaledVector(right, sgn * 0.16), _p.set(0, -0.3, 0).addScaledVector(right, sgn), e);
   }
   // effects keep running while you drive (smoke, sparks, brass)
   tickFx(dt) { this.fx.update(dt, this.world, () => {}); }

@@ -184,44 +184,49 @@ def _frame(P, a0, a1, b0, b1, fallback_f):
 
 
 @njit(inline="always")
-def _hinge(P, a, m, b, sign, fx, fy, fz):
+def _hinge(P, IMv, a, m, b, sign, fx, fy, fz):
     lx = P[b, 0] - P[a, 0]; ly = P[b, 1] - P[a, 1]; lz = P[b, 2] - P[a, 2]
     L2 = lx * lx + ly * ly + lz * lz
     if L2 == 0.0: L2 = 1e-6
     t = ((P[m, 0] - P[a, 0]) * lx + (P[m, 1] - P[a, 1]) * ly + (P[m, 2] - P[a, 2]) * lz) / L2
-    ox = P[m, 0] - (P[a, 0] + lx * t); oy = P[m, 1] - (P[a, 1] + ly * t); oz = P[m, 2] - (P[a, 2] + lz * t)
-    fd = (ox * fx + oy * fy + oz * fz) * sign
-    if fd < 0:
-        k = -fd * 0.65
-        P[m, 0] += fx * k * sign; P[m, 1] += fy * k * sign; P[m, 2] += fz * k * sign
-        q = -k * sign * 0.2
-        P[a, 0] += fx * q; P[a, 1] += fy * q; P[a, 2] += fz * q
-        P[b, 0] += fx * q; P[b, 1] += fy * q; P[b, 2] += fz * q
+    t = min(1.0, max(0.0, t))
+    u = 1.0 - t
+    ox = (P[m, 0] - P[a, 0]) - lx * t
+    oy = (P[m, 1] - P[a, 1]) - ly * t
+    oz = (P[m, 2] - P[a, 2]) - lz * t
+    d = ox * fx + oy * fy + oz * fz
+    if d * sign < 0:
+        k = -0.65 * d / (IMv[m] + u*u*IMv[a] + t*t*IMv[b])
+        for i, f in enumerate((fx, fy, fz)):
+            P[m, i] += f * (k * IMv[m])
+            P[a, i] -= f * (u * k * IMv[a])
+            P[b, i] -= f * (t * k * IMv[b])
 
 
 @njit(inline="always")
-def _joints(P, thigh, arm):
+def _limit_back(P, IMv, a, b, limit, stiffness, fx, fy, fz):
+    d = (P[b, 0] - P[a, 0]) * fx + (P[b, 1] - P[a, 1]) * fy + (P[b, 2] - P[a, 2]) * fz + limit
+    if d < 0:
+        k = -d * stiffness / (IMv[a] + IMv[b])
+        for i, f in enumerate((fx, fy, fz)):
+            P[b, i] += f * (k * IMv[b])
+            P[a, i] -= f * (k * IMv[a])
+
+
+@njit(inline="always")
+def _joints(P, IMv, thigh, arm):
     # rig.js joints(): r from thighs, up = chest - hips
     rx, ry, rz = _norm3(P[15, 0] - P[11, 0], P[15, 1] - P[11, 1], P[15, 2] - P[11, 2], 1.0, 0.0, 0.0)
     ux, uy, uz = _norm3(P[2, 0] - P[0, 0], P[2, 1] - P[0, 1], P[2, 2] - P[0, 2], 0.0, 1.0, 0.0)
     fx = uy * rz - uz * ry; fy = uz * rx - ux * rz; fz = ux * ry - uy * rx
     fx, fy, fz = _norm3(fx, fy, fz, 0.0, 0.0, 1.0)
-    _hinge(P, 11, 12, 13, 1.0, fx, fy, fz); _hinge(P, 15, 16, 17, 1.0, fx, fy, fz)
-    _hinge(P, 5, 6, 7, -1.0, fx, fy, fz); _hinge(P, 8, 9, 10, -1.0, fx, fy, fz)
+    _hinge(P, IMv, 11, 12, 13, 1.0, fx, fy, fz); _hinge(P, IMv, 15, 16, 17, 1.0, fx, fy, fz)
+    _hinge(P, IMv, 5, 6, 7, -1.0, fx, fy, fz); _hinge(P, IMv, 8, 9, 10, -1.0, fx, fy, fz)
     for th, kn in ((11, 12), (15, 16)):
-        back = (P[kn, 0] - P[th, 0]) * fx + (P[kn, 1] - P[th, 1]) * fy + (P[kn, 2] - P[th, 2]) * fz
-        if back < -0.42 * thigh:
-            k = (-0.42 * thigh - back) * 0.55
-            P[kn, 0] += fx * k; P[kn, 1] += fy * k; P[kn, 2] += fz * k
+        _limit_back(P, IMv, th, kn, 0.42 * thigh, 0.55, fx, fy, fz)
     for sh, el in ((5, 6), (8, 9)):
-        back = (P[el, 0] - P[sh, 0]) * fx + (P[el, 1] - P[sh, 1]) * fy + (P[el, 2] - P[sh, 2]) * fz
-        if back < -0.58 * arm:
-            k = (-0.58 * arm - back) * 0.45
-            P[el, 0] += fx * k; P[el, 1] += fy * k; P[el, 2] += fz * k
-    sp = (P[1, 0] - P[0, 0]) * fx + (P[1, 1] - P[0, 1]) * fy + (P[1, 2] - P[0, 2]) * fz
-    if sp < -0.14:
-        k = (-0.14 - sp) * 0.4
-        P[1, 0] += fx * k; P[1, 1] += fy * k; P[1, 2] += fz * k
+        _limit_back(P, IMv, sh, el, 0.58 * arm, 0.45, fx, fy, fz)
+    _limit_back(P, IMv, 0, 1, 0.14, 0.4, fx, fy, fz)
 
 
 @njit(inline="always")
@@ -313,7 +318,7 @@ def _substep(P, O, IMv, RADv, st_l, mn_l, thigh, arm, pen, act, strength, MUI, M
     for it in range(ITER):
         for s in range(ST.shape[0]): _fix(P, IMv, ST[s, 0], ST[s, 1], st_l[s], False)
         for s in range(MN.shape[0]): _fix(P, IMv, MN[s, 0], MN[s, 1], mn_l[s], True)
-        _joints(P, thigh, arm)
+        _joints(P, IMv, thigh, arm)
         if brain:
             _muscles(P, O, IMv, act, strength, MUI, MUF, eff, 1)
         for i in range(19):

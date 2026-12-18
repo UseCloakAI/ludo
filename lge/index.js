@@ -6,3 +6,4 @@ export {
   scoreCoverPoint, CoverRegistry, PerceptionMemory, ThreatBus,
   PathBudget, GridAStar, SpatialHash2D, Steering
 } from "./ai.js?v=dev";
+export { SceneCells, sceneBudget, activityPeriod, surfaceMoisture } from "./scene.js?v=dev";

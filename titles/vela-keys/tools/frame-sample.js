@@ -5,7 +5,7 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
   const game=window.__lowtide;
   if(!game || !Number.isInteger(count) || count<1)throw new Error("Open Story Mode and specify a positive frame count");
   const next=()=>new Promise(resolve=>requestAnimationFrame(resolve));
-  const frameTimes=[],gpuTimes=[],calls=[],triangles=[];
+  const frameTimes=[],gpuTimes=[],calls=[],triangles=[],extras=[],walkerLimits=[],pressure=[];
   const mean=a=>a.reduce((sum,t)=>sum+t,0)/a.length;
   const round=n=>Math.round(n*100)/100;
   const summary=a=>{
@@ -27,6 +27,7 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
     if(info.frame===frame)continue;
     frameTimes.push(now-last); last=now;frame=info.frame;
     calls.push(info.calls);triangles.push(info.tris);
+    extras.push(info.extras??0);walkerLimits.push(info.walkers??0);pressure.push(info.pressure);
     if(info.gpuMs!=null && info.gpuSerial!==serial) {
       gpuTimes.push(info.gpuMs);serial=info.gpuSerial;
     }
@@ -35,6 +36,7 @@ window.sampleVelaFrames=async function sampleVelaFrames(count=600) {
   return {gpu,viewport:[innerWidth,innerHeight],buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],
     fps:round(1000/mean(frameTimes)),onePercentLow:round(1000/mean(frameTimes.slice(-Math.ceil(count/100)))),
     frameMs:frames,workMs:round(work),gpuMs:gpuTimes.length?summary(gpuTimes):null,
+    distantExtras:summary(extras),walkerLimit:summary(walkerLimits),pressureSamples:summary(pressure),
     calls:round(mean(calls)),triangles:round(mean(triangles)),stage:info.stage,pressure:info.pressure,
     ...renderer.info.memory,heapMiB:performance.memory ? round(performance.memory.usedJSHeapSize/1048576) : null};
 };

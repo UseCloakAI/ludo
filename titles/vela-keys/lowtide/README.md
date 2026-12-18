@@ -12,7 +12,7 @@ The Vela Keys is an open-world crime game by Cloak Studios. It's built in HTML, 
 | `js/intro.js` | The choreography (Web Animations API) and the menus |
 | `css/offshore.css` | The game's UI styles and motion tokens (Chivo throughout) |
 | `assets/` | `cloak-o.svg` (the Cloak orb, from `cloak/blinks`) and `offshore-mark.svg` (app icon: the O with a coastline) |
-| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Offshore theme, title loop), `loading.mp3` (the loading theme, a seamless 64 s loop made by `tools/music`), `loading-end.mp3` (its four endings: the song stops on the beat when the city is ready), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
+| `media/` | Pre-rendered: `intro.mp4` (the film), `ocean.mp4` (title loop), `intro.flac`, `theme.mp3` (the Offshore theme, title loop), `loading.mp3` (Nightfall, a 24-bar loop at 92 BPM), `loading-end.mp3` (a five-second stinger with the city reveal 1.4 seconds in), `loading/` (loading-screen art, two layers per slide, made by `tools/loading`) |
 
 | `game/` | The game, loaded on demand from Story Mode: `main.js` (renderer, loop, adaptive quality), `world.js` (Vela Keys), `sky.js` (dusk sky, sea, light), `player.js` (controller, camera, input), `hud.js` (radar, area names, map) |
 | `vendor/three/` | three.js r180, pinned and served from this folder (MIT, see `LICENSE`) |
@@ -33,6 +33,12 @@ Story Mode shows a loading screen, then drops you on Tideline Beach. Click to ca
 | Ctrl or Alt | Walk |
 | Space | Jump |
 | Esc | Pause (the map tab shows where you are) |
+
+### Street lighting and graphics quality
+
+High uses a 1024 × 1024 depth map for sunlight near the camera. Ultra uses 2048 × 2048. The shadow pass follows animated people, building surfaces, vehicle silhouettes, lamp posts and hydrants. Its building index includes off-camera blocks and shares the main view's vertex buffers. The projected street map handles distance, foliage, night, Low and Very Low. Auto drops the local pass under frame pressure. The game also uses the projected map if the GPU rejects the depth attachment.
+
+For a quick check, stand at the Palm Square crosswalk on a sunny afternoon and rotate the camera. The shadow should stay attached to Hollis. Switch to Very Low and back to High, then advance to night. In the browser console, `__lowtide.info()` reports the extra pass separately in `sunCalls` and `sunTris`. Both values should be zero on the lower tiers and at night.
 
 ### Controllers
 
@@ -100,6 +106,14 @@ Six original models (the Marlin saloon, Skiff hatchback, Heron estate, Tarpon pi
 | W / S | Throttle / brake, reverse from a stop |
 | A / D | Steer (less lock at speed) |
 | Space | Handbrake |
+| H / press left stick | Sound the horn |
+| J / D-pad right | Toggle the lights and siren in a Safety Cruiser or MKPD Tactical |
+
+Stealing a cruiser leaves its officers on foot. With the siren running, drivers ahead slow and signal before moving right when the shoulder is clear. Cross traffic waits for an approaching emergency vehicle. Pursuing units share available grip between braking and steering, with less grip in rain and on flat tyres.
+
+The player car samples terrain under all four tyres. Braking on mixed surfaces pulls the car toward the higher-grip wheels. Sand adds rolling resistance and leaves tracks behind individual wheels. The controls and tyre simulation are shared across graphics presets.
+
+Hollis uses Pulse Reflex for knockdowns. A second hit adds momentum to the existing body. The get-up starts during the stun and blends into locomotion after the animation pass. The player gets first use of one of the existing 6 / 3 / 1 active body slots. Classic mode keeps passive falls and the same stun timer. Torso impacts trigger a sound based on vertical speed and the material under the body.
 
 `tools/carlab/index.html` renders every model side by side for checking them.
 
@@ -129,8 +143,8 @@ Pavement bins go over when you run into them, a car hits them or something blows
 
 | Key | On foot |
 |---|---|
-| G (hold) | Lock on to the person in front of you |
-| Q / E (while holding G) | Greet / taunt them |
+| Q (hold, unarmed) | Lock on to the person in front of you |
+| E / R (while holding Q) | Positive (greet/defuse/help) / negative (taunt/heckle) response |
 
 ## The intro
 

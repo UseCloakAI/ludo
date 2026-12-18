@@ -1,4 +1,6 @@
-import { crown, leaves } from "./city/garden.js?v=dev";
+import { stalls } from "./market.js?v=dev";
+import { fountainStone, parkBench, plazaStone } from "./city/square.js?v=dev";
+import { crown, leaves, palmBark } from "./city/garden.js?v=dev";
 import { StreetShade } from "./city/shade.js?v=dev";
 /* Vela Keys (~860 m x 896 m): expanded open-world island with real 3D elevation
    (Bellwether +10.5 m coastal bluff, Downtown rise, Central Park knoll), carved
@@ -13,7 +15,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
 import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
-import { streetTile, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
+import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat } from "./ps1.js?v=dev";
@@ -429,7 +431,7 @@ export async function buildWorld(scene, opts = {}) {
     const zx = z.x + Math.cos(z.ang) * k, zz = z.z - Math.sin(z.ang) * k;
     zeb.push({ x: zx, y: terrainY(zx, zz) + ZEBRA_Y, z: zz, a: z.ang });
   }
-  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ color: 0xc8c2b4, ...flat(-2) }), zeb);
+  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ map: crossingPaint(), alphaTest: .43, ...flat(-2) }), zeb);
   await breathe();
 
   /* ---- Reserve Marlowe Central Park footprint so buildings never intrude ---- */
@@ -939,21 +941,24 @@ export async function buildWorld(scene, opts = {}) {
 
   /* ---- Sculpted Palm Square Fountain & Plaza ---- */
   const round = (x, z, r) => new Frame(x + r, z - r, 0, 1, terrainY(x, z));
-  TY.tank(kit, round(10, 14, 4.8), 4.8, 0.72, new THREE.Color("#c4bcb0"));
-  TY.tank(kit, round(10, 14, 2.3), 2.3, 1.75, new THREE.Color("#cbc4b8"));
-  TY.tank(kit, round(10, 14, 0.85), 0.85, 3.1, new THREE.Color("#d8d2c6"));
+  add(fountainStone(),true,true);
   grid.circle(10, 14, 4.9, 1.4);
   {
-    const pave = ptex(canvas(64, 64, (g) => { g.fillStyle = "#b8b0a0"; g.fillRect(0, 0, 64, 64); speckle(g, 64, 64, 260, 0.12, R); g.fillStyle = "rgba(65,58,48,.38)"; for (let k = 0; k < 64; k += 16) { g.fillRect(k, 0, 1, 64); g.fillRect(0, k, 64, 1); } }));
-    const pg = new THREE.RingGeometry(4.8, 15.6, 48, 6).rotateX(-Math.PI / 2).translate(10, 0.008, 14);
-    { const q = pg.attributes.position, uv = pg.attributes.uv; for (let k = 0; k < q.count; k++) { const dx = q.getX(k) - 10, dz = q.getZ(k) - 14; uv.setXY(k, (Math.atan2(dz, dx) / (Math.PI * 2) + 0.5) * 24, Math.hypot(dx, dz) / 2.5); } }
-    add(new THREE.Mesh(pg, L({ map: pave, ...flat(1) })), false, true);
-    add(new THREE.Mesh(new THREE.CylinderGeometry(15.58, 15.58, KERB + 0.02, 48, 1, true).translate(10, KERB / 2 - 0.005, 14), L({ color: kerbCol, side: THREE.DoubleSide })), false, true);
+    const pave = ptex(plazaStone());
+    pave.userData.paving=true;
+    const pg = new THREE.RingGeometry(4.8,15.6,96,1).rotateX(-Math.PI/2).translate(10,.012,14);
+    const q=pg.attributes.position, uv=pg.attributes.uv;
+    for(let k=0;k<q.count;k++)uv.setXY(k,q.getX(k)/3.6,q.getZ(k)/3.6);
+    const floor=add(new THREE.Mesh(pg,L({map:pave,...flat(1)})),false,true);
+    floor.name="Palm Square paving";
+    for(const r of [5.2,5.43,10.9,14.95,15.21]){
+      const band=new THREE.RingGeometry(r,r+.105,96).rotateX(-Math.PI/2).translate(10,.021,14);
+      add(new THREE.Mesh(band,L({color:0x78634b})),false,true);
+    }
+    add(new THREE.Mesh(new THREE.CylinderGeometry(15.58,15.58,KERB+.02,96,1,true).translate(10,KERB/2-.005,14),L({color:kerbCol,side:THREE.DoubleSide})),false,true);
   }
-  add(new THREE.Mesh(new THREE.CircleGeometry(4.5, 18).rotateX(-Math.PI / 2).translate(10, 0.65, 14), kit.M.water));
-  add(new THREE.Mesh(new THREE.CircleGeometry(2.05, 14).rotateX(-Math.PI / 2).translate(10, 1.72, 14), kit.M.water));
-  // sculpted fountain spray plume
-  add(new THREE.Mesh(new THREE.ConeGeometry(0.65, 1.8, 8).translate(10, 4.0, 14), new THREE.MeshBasicMaterial({ color: 0xbce6ee, transparent: true, opacity: 0.65 })), false, false);
+  add(new THREE.Mesh(new THREE.CircleGeometry(4.5, 64).rotateX(-Math.PI / 2).translate(10, 0.65, 14), kit.M.water));
+  add(new THREE.Mesh(new THREE.CircleGeometry(2, 64).rotateX(-Math.PI / 2).translate(10, 1.72, 14), kit.M.water));
   for (let k = 0; k < 10; k++) {
     const a = k / 10 * Math.PI * 2, px = 10 + Math.cos(a) * 12.2, pz = 14 + Math.sin(a) * 12.2;
     const bx = 10 + Math.cos(a + 0.3) * 9.0, bz = 14 + Math.sin(a + 0.3) * 9.0, ba = Math.atan2(-Math.cos(a + 0.3), -Math.sin(a + 0.3)) + Math.PI;
@@ -961,9 +966,10 @@ export async function buildWorld(scene, opts = {}) {
     benches.push({ x: bx, z: bz, a: ba }); grid.obb(bx, bz, 0.9, 0.3, -ba, 0.5);
   }
 
+  for (const s of stalls) grid.obb(s.x,s.z,1.04,.46,-s.a,1.1);
   /* ---- props: instanced ---- */
   const dark = L({ color: 0x262930 });
-  instanced(scene, mergeGeometries([new THREE.BoxGeometry(1.8, 0.08, 0.45).translate(0, 0.45, 0), new THREE.BoxGeometry(1.8, 0.45, 0.06).translate(0, 0.72, 0.2), new THREE.BoxGeometry(0.08, 0.45, 0.4).translate(-0.8, 0.22, 0), new THREE.BoxGeometry(0.08, 0.45, 0.4).translate(0.8, 0.22, 0)]), L({ color: 0x5c422c }), benches);
+  instanced(scene, parkBench(), L({vertexColors:true}), benches);
   const hydrantMesh = instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.12, 0.15, 0.7, 6).translate(0, 0.35, 0), new THREE.SphereGeometry(0.13, 6, 4).translate(0, 0.72, 0), new THREE.BoxGeometry(0.4, 0.08, 0.08).translate(0, 0.5, 0)]), L({ color: 0xa43022 }), hydrants);
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.1, 0.14, 10, 6).translate(0, 5, 0), new THREE.BoxGeometry(1.8, 0.1, 0.1).translate(0, 9.2, 0)]), L({ color: 0x4e3c2a }), poles);
   // New sidewalk & alley props: dumpsters, bus shelters, street signs, utility boxes
@@ -1363,7 +1369,7 @@ export async function buildWorld(scene, opts = {}) {
     delete B[k];
   }
   const surfaces = new SurfaceView(chunks);
-  const shade = new StreetShade(chunks.filter(m=>!m.userData.batch.detail),occluders,trees,palms);
+  const shade = new StreetShade([...chunks.filter(m=>!m.userData.batch.detail),scene.getObjectByName("Palm Square paving")],occluders,trees,palms);
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
   const platformY = (x, z) => {
@@ -1477,7 +1483,7 @@ function buildPalms(scene, palms, R, add) {
     fronds.push(g);
   }
   const crown = mergeGeometries(fronds); crown.computeVertexNormals();
-  const tI = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ color: 0x6b5644 }), palms.length);
+  const tI = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ map:palmBark() }), palms.length);
   const cI = new THREE.InstancedMesh(crown, leaves(true), palms.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   palms.forEach(([x, z, maxS], n) => {

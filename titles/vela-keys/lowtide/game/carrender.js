@@ -362,6 +362,22 @@ class SafetyGlass {
   }
 }
 
+// A compact point-spread texture for lamps. Depth testing keeps the glow
+// behind walls. The whole street shares one batch, including light bars.
+function lampTexture() {
+  const size=48, data=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const u=(x+.5)/size*2-1, v=(y+.5)/size*2-1, r2=u*u+v*v;
+    const i=(y*size+x)*4;
+    data[i]=data[i+1]=data[i+2]=255;
+    data[i+3]=Math.round(255*Math.max(0,1-r2)**2/(1+16*r2));
+  }
+  const tex=new THREE.DataTexture(data,size,size);
+  tex.magFilter=tex.minFilter=THREE.LinearFilter;
+  tex.needsUpdate=true;
+  return tex;
+}
+
 /* ---------------- the fleet ---------------- */
 export class Fleet {
   constructor(scene, opts = {}) {
@@ -391,6 +407,12 @@ export class Fleet {
     const B = (o) => new THREE.MeshBasicMaterial(o), box = new THREE.BoxGeometry(1, 1, 1);
     this.brakes = inst(box, B({ color: 0xffffff }), 2 * 256); this.brakes.setColorAt(0, _c.set(0xffffff)); this.brakes.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.inds = inst(box, B({ color: 0xffa020 }), 4 * 96);
+    this.halos = inst(new THREE.PlaneGeometry(), B({
+      map:lampTexture(), transparent:true, blending:THREE.AdditiveBlending,
+      depthWrite:false, toneMapped:false
+    }),256,5);
+    this.halos.setColorAt(0,_c.set(0xffffff));
+    this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.barR = inst(box, B({ color: 0xff2030 }), 24); this.barB = inst(box, B({ color: 0x2060ff }), 24);
     // the people at the wheel of the cars too far for a real one
     const dmat = bodyMaterial(true); _seat = new THREE.Matrix4(); _seatM = new THREE.Matrix4();
@@ -412,7 +434,7 @@ export class Fleet {
     this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
     this.meshes = this.meshList();
   }
-  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
+  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.halos, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
   setNight(nf) {
     this.nf = nf || 0;
     const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
@@ -475,6 +497,15 @@ export class Fleet {
   // the garage changed the car: build its own body again (and with it the kit and the glass)
   refit(c) { this.drop(c); if (ownBody(c)) this.detail(c); }
   drop(c) { if (c.detail) { this.details.delete(c.detail); c.detail.dispose(this.scene); c.detail = null; } }
+  halo(cam, point, diameter, rgb, power) {
+    const n=this.haloCount;
+    if(n>=this.halos.instanceMatrix.count || power<.01) return;
+    _o.copy(point).lerp(cam.position, .12/Math.max(1,point.distanceTo(cam.position)));
+    _l.compose(_o,cam.quaternion,_s2.set(diameter,diameter,1));
+    this.halos.setMatrixAt(n,_l);
+    this.halos.setColorAt(n,_c.set(rgb).multiplyScalar(power));
+    this.haloCount++;
+  }
   /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
   render(cars, cam, dt) {
     this.t += dt;
@@ -482,10 +513,11 @@ export class Fleet {
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
     for (const b of this.batches) b.n = b.nF = b.nD = 0; for (const d of this.dummies) d.n = 0;
+    this.haloCount=0;
     let ns = 0, nb = 0, ni = 0, nbar = 0;
     for (const k in this.wheelSets) this.wheelSets[k].n = 0;
     const lit = Math.max(0, Math.min(1, (this.nf - 0.3) / 0.45));
-    const blink = (k) => ((this.t * 1.6 + k * 0.13) % 1) < 0.5, flash = (k) => ((this.t * 4.2 + k * 0.3) % 1);
+    const blink = (k) => ((this.t * 1.6 + k * 0.13) % 1) < 0.5, flash = (k) => ((this.t * 1.45 + k * 0.3) % 1);
     const lens = cam.projectionMatrix.elements[5] / 1.428;
     const far = (this.veryLow ? 31 : this.range<200 ? 46 : 65)*lens;
     const wheelRange = (this.veryLow ? 16 : 28)*lens;
@@ -494,6 +526,9 @@ export class Fleet {
       const dx = c.x - cx, dz = c.z - cz;
       const d2 = dx * dx + dz * dz;
       if (d2 > R2) { if (c.detail) c.detail.hide(); continue; }
+      if (c.siren && !c.wreck && lit>0 && d2<45*45 && !c.flip) {
+        NIGHT.beacon(c.x,(c.y || 0)+c.m.cab.roof+.24,c.z,d2,flash(c.i || 0));
+      }
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
@@ -554,6 +589,9 @@ export class Fleet {
       // brake lamps (dim tail lamps when not braking; dark if broken)
       const lamps = c.detail ? c.detail.lamps : null;
       const mounts=minor ? null : c.detail?.mounts;
+      const glowRange = vlow ? 18 : this.range<200 ? 35 : 65;
+      const glow = lit>0 && d2<glowRange*glowRange ? lit*(1-d2/(glowRange*glowRange)) : 0;
+      const facing = glow ? -(dx*Math.sin(c.a)+dz*Math.cos(c.a))/Math.max(1,Math.sqrt(d2)) : 0;
       // headlights: at night on a car with someone driving it (a dead engine leaves them weak and flickering); each
       // working lamp is handed to nightlights.js, which lights whatever's in front of it
       if (lit > 0 && c.lightsOn && !c.charred && d2 < (vlow ? 60 * 60 : 120 * 120)) {
@@ -566,6 +604,7 @@ export class Fleet {
           if (offset) _v.add(offset);
           _v.applyMatrix4(M);
           _p.set(0, 0, 1).applyQuaternion(_q).transformDirection(M);
+          if (facing>.15) this.halo(cam,_v,1.65,0xffedc6,glow*k*facing*facing*.82);
           NIGHT.cars.push({ x: _v.x, y: _v.y, z: _v.z, dx: _p.x, dy: _p.y, dz: _p.z, k, d2: d2 + (c === this.player ? -1e6 : 0) });
         }
       }
@@ -577,6 +616,8 @@ export class Fleet {
         const offset=mounts?.["tail"+k];
         if (offset) _v.add(offset);
         _l.compose(_v, _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
+        if (facing<-.15 && (c.lightsOn || c.brake))
+          this.halo(cam,_v.applyMatrix4(M),c.brake?1.35:.92,0xff2010,-facing*glow*(c.brake?.85:.36));
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
       }
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
@@ -593,12 +634,17 @@ export class Fleet {
         }
       }
       // the police: red and blue taking turns (off while on calm ambient patrol; steady while parked with siren off)
-      if (c.cop && (!c.patrol || c.siren) && nbar < 24) {
+      if ((c.siren || (c.cop && !c.patrol)) && !c.wreck && nbar < 24) {
         const f = flash(c.i || 0), y = m.cab.roof + 0.13, z = (m.cab.zrf + m.cab.zrr) / 2;
         _l.compose(_v.set(0.3, y, z), _q.identity(), _p.set(0.5, 0.12, 0.22)); _m.multiplyMatrices(M, _l);
         if (!c.siren || f < 0.5) this.barR.setMatrixAt(nbar, _m); else this.barR.setMatrixAt(nbar, _l.makeScale(0, 0, 0));
         _l.compose(_v.set(-0.3, y, z), _q.identity(), _p.set(0.5, 0.12, 0.22)); _m.multiplyMatrices(M, _l);
         if (!c.siren || f >= 0.5) this.barB.setMatrixAt(nbar, _m); else this.barB.setMatrixAt(nbar, _l.makeScale(0, 0, 0));
+        if (glow && c.siren) {
+          const red=f<.5;
+          _v.set(red?.3:-.3,y,z).applyMatrix4(M);
+          this.halo(cam,_v,2.1,red?0xff182a:0x286dff,glow*(.4+.6*Math.abs(Math.sin(f*2*Math.PI))));
+        }
         nbar++;
       }
     }
@@ -609,6 +655,7 @@ export class Fleet {
     }
     for (const d of this.dummies) finish(d.im,d.n);
     for (const k in this.wheelSets) finish(this.wheelSets[k].im, this.wheelSets[k].n); finish(this.shadows, ns); finish(this.brakes, nb); finish(this.inds, ni); finish(this.barR, nbar); finish(this.barB, nbar);
+    finish(this.halos,this.haloCount);
   }
 }
 

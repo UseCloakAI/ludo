@@ -77,13 +77,13 @@
     var st; try { st = JSON.parse(localStorage.getItem("lowtide_ludo") || "{}"); } catch (e) { st = {}; }
     if (st.later && Date.now() - st.later < 3 * 864e5) return;   // "Not Now": ask again in three days
     var moved = !!st.moved;
-    var css = "#ludo-move{position:fixed;right:28px;bottom:28px;z-index:99999;width:min(380px,calc(100vw - 40px));padding:20px 20px 18px;border-radius:16px;" +
+    var css = "#ludo-move{position:fixed;right:var(--gut,28px);bottom:max(78px,11vh);z-index:99999;width:min(380px,calc(100vw - 40px));padding:20px 20px 18px;border-radius:2px;" +
       "background:rgba(16,16,22,.92);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.1);box-shadow:0 18px 50px rgba(0,0,0,.5);color:#F7F2EA;" +
       "font:400 14px/1.45 Chivo,system-ui,sans-serif;opacity:0;transform:translateY(14px);transition:opacity .45s,transform .45s cubic-bezier(.22,.61,.36,1)}" +
       "#ludo-move.on{opacity:1;transform:none}#ludo-move .hd{display:flex;align-items:center;gap:12px;margin-bottom:8px}" +
       "#ludo-move .mk{width:36px;height:36px;border-radius:10px;background:#fff;color:#111;display:grid;place-items:center;flex:none}#ludo-move .mk svg{width:20px;height:20px}" +
       "#ludo-move b{font-weight:700;font-size:15px}#ludo-move p{margin:0;color:rgba(247,242,234,.72)}" +
-      "#ludo-move .bt{display:flex;gap:10px;margin-top:16px}#ludo-move button{font:600 13px Chivo,system-ui,sans-serif;border:0;border-radius:9px;padding:10px 16px;cursor:pointer;color:#F7F2EA;background:rgba(255,255,255,.1)}" +
+      "#ludo-move .bt{display:flex;gap:10px;margin-top:16px}#ludo-move button{font:600 13px Chivo,system-ui,sans-serif;border:0;border-radius:2px;padding:10px 16px;cursor:pointer;color:#F7F2EA;background:rgba(255,255,255,.1)}" +
       "#ludo-move button.go{background:#fff;color:#111}#ludo-move button:hover{filter:brightness(1.15)}#ludo-move button:disabled{opacity:.6;cursor:default}";
     var st2 = document.createElement("style"); st2.textContent = css; document.head.appendChild(st2);
     var c = document.createElement("div"); c.id = "ludo-move"; c.setAttribute("role", "dialog"); c.setAttribute("aria-label", "Move to Ludo");
