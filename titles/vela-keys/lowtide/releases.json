@@ -1,7 +1,9 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "The opening film plays in full from the very start every time the game loads."
+    ]
   },
   "releases": [
     {
