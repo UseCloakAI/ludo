@@ -1,15 +1,28 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": [
-      "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
-      "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
-      "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
-      "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
-      "A new save now receives the intended starting cash. Existing balances are preserved."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.14.0",
+      "date": "2026-12-18",
+      "title": "Out of Sight",
+      "notes": [
+        "Break sight while an officer is on the radio and the search starts where they last saw you. Watch the amber line to see when they’re about to call it in.",
+        "Switch cars out of sight to draw less attention. Officers remember vehicles they’ve identified, even if you change clothes. A witness who only saw the scene can still report its location.",
+        "At one star, officers need a clear path to arrest you. Walls, floors and fallen officers won’t trigger the surrender prompt.",
+        "Hollis plants each foot on curbs and braces for a landing. Severe falls can knock you down or injure you. Grass and sand soften the impact.",
+        "Each wheel responds to curbs and drops independently. Lock the rear wheels with the handbrake or spin the driven wheels to see where smoke and skid marks start.",
+        "People keep walking in the distance with lighter models. High and Ultra bring out more detail in nearby faces and clothing.",
+        "City windows light up in different patterns after dark. On High and Ultra, look for the surrounding skyline in the glass.",
+        "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
+        "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
+        "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
+        "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
+        "A new save now receives the intended starting cash. Existing balances are preserved."
+      ]
+    },
     {
       "version": "0.13.1",
       "date": "2026-12-18",
