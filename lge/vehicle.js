@@ -90,10 +90,11 @@ const mf = (a, B) => Math.sin(C_LAT * Math.atan(B * a - 0.6 * (B * a - Math.atan
 
 export function initPhys(c, m) {
   c.m = m; c.S = spec(m);
-  Object.assign(c, { vx: c.vx || 0, vz: c.vz || 0, om: c.om || 0, vy: 0, travel: new Float64Array(4), support: new Float64Array(4).fill(1), shiftTime: 0, gear: 1, rpm: IDLE, shift: 0, slipF: 0, slipR: 0, spinR: 0, airT: 0,
+  Object.assign(c, { vx: c.vx || 0, vz: c.vz || 0, om: c.om || 0, vy: 0, travel: new Float64Array(4), support: new Float64Array(4).fill(1), shiftTime: 0, gear: 1, rpm: IDLE, shift: 0, slipF: 0, slipR: 0, spinR: 0, riseT: 0, airT: 0,
     pitch: 0, pv: 0, roll: c.roll || 0, rv: 0, heave: 0, hv: 0, gp: 0, gr: 0, axF: 0, ayF: 0, wheelRot: 0, steer: c.steer || 0, rest: 0,
-    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, ayS: 0, tip: 0, tipV: 0, spinRot: 0, spinAx: 0, burnT: 0, launchT: 0, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
-  c.gy = c.y || 0; c.y = c.y || 0;
+    bp: 0, drift: 0, abs: 0, limiter: 0, psi: null, ayS: 0, tip: 0, tipV: 0, lifted: 0,
+    wheelPhase: new Float64Array(4), wheelOmega: new Float64Array(4), patchSlip: new Float64Array(4), burnT: 0, launchT: 0, spin: [0, 0, 0, 0], bump: [0, 0, 0, 0], load: [0, 0, 0, 0] });
+  c.wyP = null; c.gy = c.y || 0; c.y = c.y || 0;
 }
 // forward speed (signed) from the velocity
 export const fwdSpeed = (c) => c.vx * Math.sin(c.a) + c.vz * Math.cos(c.a);
@@ -105,15 +106,24 @@ const _Fz = [0, 0, 0, 0];
 export function step(c, ctl, h, env) {
   const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a);
   if (!c.spin) { c.spin = [0, 0, 0, 0]; c.bump = c.bump || [0, 0, 0, 0]; c.load = [0, 0, 0, 0]; c.bp = 0; c.drift = 0; }
+  if (!c.wheelPhase) {
+    c.wheelPhase = new Float64Array(4);
+    c.wheelOmega = new Float64Array(4);
+    c.patchSlip = new Float64Array(4);
+  }
   // velocity in the car's frame: u forward, v toward +x (left)
   let u = c.vx * sn + c.vz * cs, v = c.vx * cs - c.vz * sn;
-  const sp = Math.sqrt(u * u + v * v), air = c.airT > 0.05, wet = 1 - 0.22 * (env.wetness || 0);
+  const sp = Math.sqrt(u * u + v * v), air = c.airT > 0, wet = 1 - 0.22 * (env.wetness || 0);
   const baseMu = S.mu * wet * (c.flats ? 0.55 : 1) * (0.55 + 0.45 * Math.min(1, (c.health ?? 100) / 25));
   // Driver aids target the mean friction, but ABS, wheelspin and sliding
   // all act on the individual contact patch, including a locked rear axle.
-  const grip = env.wheelGrip;
-  const mu = baseMu * (grip ? (grip[0]+grip[1]+grip[2]+grip[3])*.25 :
-    env.surface ? env.surface(c.x,c.z) : 1);
+  const grip = env.wheelGrip, lifted = air ? 15 : c.lifted || 0;
+  const hanging = c.lifted ? 31-Math.clz32(c.lifted) : -1;
+  let mu = baseMu;
+  if (grip) {
+    const total = grip[0]+grip[1]+grip[2]+grip[3];
+    mu *= hanging < 0 ? total*.25 : (total-grip[hanging])/3;
+  } else if (env.surface) mu *= env.surface(c.x,c.z);
   // brake pressure builds (a fraction of a second to full) and lets go faster
   const brk = ctl.brk || 0;
   c.bp += clamp(brk - c.bp, -h * 14, h * 7);
@@ -127,8 +137,23 @@ export function step(c, ctl, h, env) {
   const axFr = Math.max(0.1 * W, W * S.br / S.L - dz + down * 0.45), axRe = Math.max(0.1 * W, W * S.af / S.L + dz + down * 0.55);
   const dl = clamp(S.mass * c.ayF * S.h / S.track, -0.9 * (axFr + axRe) / 2, 0.9 * (axFr + axRe) / 2);   // to the right (−x) when turning left
   _Fz[0] = axFr / 2 - dl * S.rd; _Fz[1] = axFr / 2 + dl * S.rd; _Fz[2] = axRe / 2 - dl * (1 - S.rd); _Fz[3] = axRe / 2 + dl * (1 - S.rd);
+  // A tyre out of reach rests on neither the road nor a virtual bump
+  // stop. Shift its share to the two adjacent corners, unloading the
+  // diagonal until the body is balancing on those two wheels.
+  if (c.lifted && !air) {
+    const i = hanging, missing = Math.max(0, _Fz[i]);
+    const transfer = Math.min(Math.max(0, _Fz[i^3]-.025*W), missing);
+    _Fz[i^3] -= transfer;
+    _Fz[i^1] += (missing+transfer)*.5;
+    _Fz[i^2] += (missing+transfer)*.5;
+  }
   let sumFz = 0;
-  for (let i = 0; i < 4; i++) { _Fz[i] = Math.max(0.025 * W, _Fz[i]) * (c.support ? c.support[i] : 1) * (1 - 0.20 * (c.bump[i] || 0)); sumFz += _Fz[i]; c.load[i] = _Fz[i] / (W / 4); }
+  for (let i = 0; i < 4; i++) {
+    _Fz[i] = lifted & (1 << i) ? 0 :
+      Math.max(0.025 * W, _Fz[i]) * (c.support ? c.support[i] : 1) * (1 - 0.20 * (c.bump[i] || 0));
+    sumFz += _Fz[i];
+    c.load[i] = _Fz[i] / (W / 4);
+  }
 
   /* ---- what the driver asks of the wheels ---- */
   const drive = engine(c, ctl, u, h);
@@ -146,7 +171,8 @@ export function step(c, ctl, h, env) {
 
   let Fx = 0, Fz = 0, tau = 0, absOn = 0, spinMax = 0, slipF = 0, slipR = 0;
   // rolling resistance and the air
-  Fz += -CRR * W * clamp(u / 0.6, -1, 1) - S.kd * u * Math.abs(u); Fx += -S.kd * v * Math.abs(v) * 2;
+  if (!air) Fz -= CRR * W * clamp(u / 0.6, -1, 1);
+  Fz -= S.kd * u * Math.abs(u); Fx += -S.kd * v * Math.abs(v) * 2;
   if (!air) {
     const d = ctl.steer, sd = Math.sin(d), cd = Math.cos(d);
     // Ackermann geometry. The inside wheel follows a smaller circle.
@@ -156,6 +182,7 @@ export function step(c, ctl, h, env) {
     const latMulR = 1 - 0.16 * c.drift * (ctl.thr || 0) * S.driftA;   // a held slide stays held on the throttle
     for (let i = 0; i < 4; i++) {
       const front = i < 2, x = S.wx[i], z = S.wz[i], bw = burn && front === S.fwd;
+      if (lifted & (1 << i)) continue;
       const longitudinal = cd - (i === 0 ? offset : -offset);
       const inv = front && sd ? 1 / Math.sqrt(longitudinal * longitudinal + sd * sd) : 1;
       const s_ = front ? sd * inv : 0, c_ = front ? longitudinal * inv : 1;
@@ -164,17 +191,20 @@ export function step(c, ctl, h, env) {
       // the contact patch's velocity, in the wheel's own frame
       const vl = v + c.om * z, vu = u - c.om * x, wl = vl * c_ - vu * s_, wf = vu * c_ + vl * s_;
       let fl, ff;
+      c.wheelOmega[i] = wf / S.R;
       if (!front && locked) {
         // locked: sliding rubber, against the way the patch is moving
         const ss = Math.sqrt(wl * wl + wf * wf), k = Math.min(patchMu * 0.82 * Fzi, mi * ss / h) / Math.max(ss, 0.05);
         fl = -wl * k; ff = -wf * k; slipR = 1; c.spin[i] = 0;
+        c.patchSlip[i] = 1;
+        c.wheelOmega[i] = 0;
       } else {
         const muI = patchMu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1.04 : 1.06);
         const cap = Math.max(1, muI * Fzi);
         // drive to this wheel (half the axle; the diff shifts some to the side with more grip)
         const ax = front ? dFront : dRear, other = _Fz[i ^ 1];
         let dr = ax / 2;
-        if (ax !== 0) { const bias = (Fzi - other) / (Fzi + other); dr *= 1 + bias * S.lsd; }
+        if (ax !== 0 && Fzi + other > 0) { const bias = (Fzi - other) / (Fzi + other); dr *= 1 + bias * S.lsd; }
         // traction control: keeps the driven wheel under the limit (and off it, once the car's sliding)
         if (dr > 0 && S.tcs > 0 && !bw && !(c.launchT > 0)) {
           let lim = cap * (1 - 0.22 * S.tcs);
@@ -186,17 +216,20 @@ export function step(c, ctl, h, env) {
         c.spin[i] = spinning ? Math.min(1, c.spin[i] + h * (bw ? 8 : 5)) : Math.max(0, c.spin[i] - h * 3);
         if (c.spin[i] > spinMax) spinMax = c.spin[i];
         // brakes: shared by load (EBD), ABS backs off front brake pressure when steered so the nose still turns
-        let bq = 0;
+        let bq = 0, cycling = false;
         const absK = front ? Math.max(0.35, 0.9 - 0.72 * Math.abs(sd)) : 0.78;
         if (Breq > 0 && Math.abs(wf) > 0.02 && !bw) {
           bq = Breq * Fzi / sumFz;
-          if (bq > cap * absK) { bq = cap * absK; absOn = 1; }
+          if (bq > cap * absK) { bq = cap * absK; absOn = 1; cycling = true; }
           bq = Math.min(bq, mi * Math.abs(wf) / h);
         }
         ff = clamp(dr - Math.sign(wf) * bq, -cap, cap);
         // keep engine braking from pushing a braking wheel past the ABS limit
-        if (bq > 0 && ff * wf < 0 && Math.abs(ff) > cap * absK) { ff = -Math.sign(wf) * cap * absK; absOn = 1; }
+        if (bq > 0 && ff * wf < 0 && Math.abs(ff) > cap * absK) { ff = -Math.sign(wf) * cap * absK; absOn = 1; cycling = true; }
         const a = Math.atan2(wl, Math.max(Math.abs(wf), 0.2));
+        c.patchSlip[i] = Math.max(Math.abs(a), cycling ? .25 : 0);
+        if (spinning) c.wheelOmega[i] += Math.sign(dr || 1) * 30 * c.spin[i];
+        else if (bq > 0) c.wheelOmega[i] *= 1 - .12 * bq / cap;
         const capLat = cap * 1.18;
         fl = -capLat * mf(a, front ? B_F : B_R) * (front ? 1 : latMulR);
         if (bw) { ff = cap * 0.18 * (ctl.thr || 0); fl *= 0.3; }   // burning rubber: little push, little side grip
@@ -285,10 +318,20 @@ export function step(c, ctl, h, env) {
   c.speed = u; c.steer = ctl.steer; c.abs += ((absOn && c.bp > 0.2 ? 1 : 0) - c.abs) * Math.min(1, h * 12);
   c.slipF = Math.max(slipF, c.abs * 0.3); c.slipR = slipR;
   c.spinR = spinMax;
-  c.wheelRot += u / S.R * h * (locked ? 0 : 1);
-  // wheelspin turns only the driven wheels (carrender.js adds spinRot to the axles in spinAx: 1 front, 2 rear)
-  if (burn || spinMax > 0.3) c.spinRot = (c.spinRot || 0) + h * 30 * Math.sign(drive || 1);
-  c.spinAx = burn ? (S.fwd ? 1 : 2) : (S.dF > 0 ? 1 : 0) | (S.dF < 1 ? 2 : 0);
+  // Keep the common angle for traffic, garage animations and network
+  // snapshots. A local offset integrates each patch's signed rolling speed.
+  const omega = u / S.R;
+  c.wheelRot += omega * h;
+  for (let i=0; i<4; i++) {
+    if (lifted & (1 << i)) {
+      c.spin[i] = c.patchSlip[i] = 0;
+      const driven = i < 2 ? S.dF : 1-S.dF;
+      const free = clamp(c.wheelOmega[i] + h*drive*driven*.035, -90, 260);
+      const braking = i >= 2 && ctl.hand ? Infinity : c.bp*260*h;
+      c.wheelOmega[i] = Math.sign(free)*Math.max(0, Math.abs(free)-braking);
+    }
+    c.wheelPhase[i] += (c.wheelOmega[i]-omega)*h;
+  }
 }
 
 // the engine through the gearbox: the drive force at the wheels, and the revs (for the sound)
@@ -340,6 +383,20 @@ export function ride(c, h, heightAt) {
   for (let i = 0; i < 4; i++) { const lx = S.wx ? S.wx[i] : (i % 2 ? -1 : 1) * S.track / 2, lz = i < 2 ? m.axle[0] : m.axle[1]; _gy[i] = heightAt(c.x + lx * cs + lz * sn, c.z - lx * sn + lz * cs); }
   if (!c.wy) c.wy = [0, 0, 0, 0];
   if (!c.bump) c.bump = [0, 0, 0, 0];
+  // One corner can hang over a dock or cross a pothole. Recover the
+  // support plane from the other three tyres before testing for a jump.
+  // Both adjacent wheels must be above the hole. A shared drop still
+  // sends the body airborne, and a planar incline keeps all four contacts.
+  c.lifted = 0;
+  for (let i=0; i<4; i++) {
+    const low=_gy[i], side=_gy[i^1], axle=_gy[i^2], opposite=_gy[i^3];
+    if (Math.min(side,axle) - low <= .14) continue;
+    const plane=side+axle-opposite;
+    if (plane-low <= .14 || Math.abs(side-opposite)>.45 || Math.abs(axle-opposite)>.6) continue;
+    _gy[i]=plane;
+    c.lifted=1 << i;
+    break;
+  }
   const front = (_gy[0] + _gy[1]) / 2, rear = (_gy[2] + _gy[3]) / 2, left = (_gy[0] + _gy[2]) / 2, right = (_gy[1] + _gy[3]) / 2;
   const gy = (front + rear) / 2, L = m.axle[0] - m.axle[1];
   const gp = Math.atan2(front - rear, L), gr = Math.atan2(left - right, S.track);
@@ -367,22 +424,44 @@ export function ride(c, h, heightAt) {
   }
   const decay = Math.exp(-h * 9);
   c.wyP = c.wyP || [0, 0, 0, 0]; for (let i = 0; i < 4; i++) { c.wyP[i] = _gy[i]; c.bump[i] *= decay; }
-  if (c.airT > 0) {   // in the air: ballistic until the ground comes back up to meet it
-    if (!c.wet) c.vy -= G * h; c.y += c.vy * h; c.airT += h;   // wet: in the water, vehicles.js sets the sink rate itself
-    if (c.y <= gy) { landed = -c.vy; c.y = gy; c.hv -= Math.min(4, Math.max(0, -c.vy)) * 0.5; c.pv += (c.gp - gp) * 3; c.vy = 0; c.airT = 0; for (let i = 0; i < 4; i++) c.bump[i] = Math.min(1, landed / 6); }
-    else { c.gp += (gp * 0.2 - c.gp) * h; for (let i = 0; i < 4; i++) c.wy[i] = c.y - 0.08; return 0; }
+  if (c.airT > 0) {
+    // In water the title owns buoyancy and the sink rate.
+    if (!c.wet) c.vy -= G*h;
+    c.y += c.vy*h;
+    c.airT += h;
+    if (c.y <= gy) {
+      landed = Math.max(0,-c.vy);
+      c.y = gy;
+      c.hv -= Math.min(4,landed)*.5;
+      c.pv += (c.gp-gp)*3;
+      c.vy = c.airT = 0;
+      for (let i=0;i<4;i++) c.bump[i]=Math.min(1,landed/6);
+    }
   } else {
-    const dy = gy - c.y;
-    // off a crest going up, or over a real drop: it flies
-    if ((dy < -0.01 && c.vy > 1.4) || dy < -0.55) { c.airT = h; c.vy = Math.max(c.vy, 0) * 0.95; c.y += c.vy * h; }
-    else {
-      // a kerb or a step: the springs take it (a jolt through the body); a slope carries it up and down
-      // judged against what the slope predicts, so a steep ramp at a low frame rate isn't read as a kerb every frame
-      const kick = dy - c.vy * h;
-      if (Math.abs(kick) > 0.07) c.hv -= clamp(kick, -0.3, 0.3) * 7;
-      else if (h > 1e-6) c.vy += (dy / h - c.vy) * Math.min(1, h * 32);   // keeps up with a ramp, so it carries off the top
+    const dy = gy-c.y;
+    // Require sustained uphill travel to launch from a crest. One quick
+    // rise then fall at a speed bump can otherwise look like a ramp.
+    const crest = c.riseT >= .04 && c.vy > 1.4 && dy < -.01;
+    if (crest || dy < -.55) {
+      c.airT = h;
+      c.vy = Math.max(c.vy,0)*.95;
+      c.y += c.vy*h;
+    } else {
+      c.riseT = dy > h*.5 ? (c.riseT || 0)+h : 0;
+      const kick = dy-c.vy*h;
+      if (Math.abs(kick) > .07) c.hv -= clamp(kick,-.3,.3)*7;
+      else if (h > 1e-6) c.vy += (dy/h-c.vy)*Math.min(1,h*32);
       c.y = gy;
     }
+  }
+  if (c.airT > 0) {
+    c.riseT = 0;
+    c.gp += (gp*.2-c.gp)*h;
+    for (let i=0;i<4;i++) {
+      c.wy[i] = c.y-.08;
+      if (c.load) c.load[i]=0;
+    }
+    return 0;
   }
   // the ground's own slope, eased (the wheels sit on it; the body follows)
   c.gp += (gp - c.gp) * Math.min(1, h * 16); c.gr += (gr - c.gr) * Math.min(1, h * 16);
@@ -430,6 +509,13 @@ export function ride(c, h, heightAt) {
   if (!c.travel) { c.travel = new Float64Array(4); c.support = new Float64Array(4).fill(1); }
   const response = 1 - Math.exp(-h * w0 * 2);
   for (let i = 0; i < 4; i++) {
+    if (c.lifted & (1 << i)) {
+      c.wy[i] = _gy[i] - .14;
+      if (c.load) c.load[i]=0;
+      c.travel[i] = -.14;
+      c.support[i] = 0;
+      continue;
+    }
     c.wy[i] = _gy[i];
     const z = i < 2 ? L / 2 : -L / 2, x = i % 2 ? -S.track / 2 : S.track / 2;
     const compression = _gy[i] - gy - c.heave + (c.pitch - c.gp) * z - (c.roll + c.gr) * x;

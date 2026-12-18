@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {createVehicle, updateVehicle, ride, fwdSpeed} from "./vehicle.js";
+import {createVehicle, updateVehicle, ride, fwdSpeed, step} from "./vehicle.js";
 const dt = 1/120;
 function run(c, frames, gas, wheel = 0, env) {
   for (let i=0; i<frames; i++) updateVehicle(c,gas,wheel,dt,env);
@@ -71,4 +71,103 @@ test("uniform wheel grip retains single-surface handling on wet roads and handbr
     updateVehicle(b,.85,turn,dt,wheels,lock);
   }
   for(const k of ["x","z","a","om","speed"]) assert.ok(Math.abs(a[k]-b[k])<1e-8,k);
+});
+
+const neutral = {thr:0,brk:0,steer:0};
+
+test("handbrake arrests only the rear wheels, then releases without a phase jump",()=>{
+  const c=createVehicle();
+  c.a=0; c.vz=19;
+  const angle=i=>c.wheelRot+c.wheelPhase[i];
+  const hand={...neutral,hand:true};
+  step(c,neutral,dt,{});
+  const initial=angle(2);
+  for(let i=0;i<30;i++) step(c,hand,dt,{});
+  assert.ok(angle(0)>10 && angle(1)>10);
+  for(const i of [2,3]) {
+    assert.equal(c.wheelOmega[i],0);
+    assert.ok(Math.abs(angle(i)-initial)<1e-9);
+    assert.equal(c.patchSlip[i],1);
+  }
+  step(c,neutral,dt,{});
+  assert.ok(angle(2)>initial && angle(2)-initial<.6);
+});
+
+test("turning, reversing and spinning tyres accumulate distinct signed angles",()=>{
+  const c=createVehicle();
+  c.a=0; c.vz=8; c.om=.7;
+  step(c,{...neutral,steer:.2},dt,{});
+  assert.ok(c.wheelOmega[0]<c.wheelOmega[1] && c.wheelOmega[2]<c.wheelOmega[3]);
+  const reverse=createVehicle();
+  run(reverse,90,-1);
+  assert.ok(reverse.wheelOmega.every(w=>w<0));
+  const burn=createVehicle();
+  const controls={...neutral,thr:1,brk:1,burn:true};
+  for(let j=0;j<40;j++) step(burn,controls,dt,{});
+  assert.ok(burn.wheelOmega[2]>25 && burn.wheelOmega[3]>25);
+  assert.ok(Math.abs(burn.wheelOmega[0])+Math.abs(burn.wheelOmega[1])<4);
+});
+
+test("a single missing corner has limited droop and transfers load to its neighbours",()=>{
+  for(let i=0;i<4;i++){
+    const c=createVehicle();
+    c.a=0;
+    const road=(x,z)=>((x<0?1:0)+(z<0?2:0))===i ? -3 : 0;
+    ride(c,dt,()=>0);
+    ride(c,dt,road);
+    step(c,neutral,dt,{});
+    assert.equal(c.airT,0);
+    assert.equal(c.lifted,1<<i);
+    assert.equal(c.wy[i],-.14);
+    assert.equal(c.load[i],0);
+    assert.ok(c.load[i^1]>1.5 && c.load[i^2]>1.5);
+    assert.ok(Math.abs(c.load.reduce((a,b)=>a+b)-4)<1e-6);
+    assert.equal(c.y,0);
+    run(c,150,0);
+    assert.equal(c.lifted,0);
+    assert.ok(c.support.every(x=>Math.abs(1-x)<.002));
+  }
+});
+
+test("a planar incline retains grip, a full drop loses it until touchdown",()=>{
+  const c=createVehicle();
+  c.a=0; c.vz=13;
+  ride(c,dt,(x,z)=>x*.15+z*.1);
+  assert.equal(c.lifted,0);
+  const drop=()=>-2;
+  ride(c,dt,drop);
+  assert.ok(c.airT>0);
+  const gas={...neutral,thr:1,steer:.35};
+  let impact=0;
+  for(let i=0;i<120 && !impact;i++){
+    step(c,gas,dt,{});
+    assert.ok(c.load.every(x=>x===0));
+    assert.equal(c.vx,0);
+    assert.ok(c.vz<=13);
+    assert.equal(c.om,0);
+    impact=ride(c,dt,drop);
+  }
+  assert.ok(impact>6 && impact<6.5);
+  assert.equal(c.airT,0);
+  step(c,gas,dt,{});
+  assert.ok(c.load.every(x=>x>0));
+});
+
+test("a speed bump excites the springs without a false jump, a rising crest launches",()=>{
+  const c=createVehicle();
+  c.a=0; c.vz=23;
+  let kick=0;
+  const bump=(x,z)=>z>2 && z<2.3 ? .12 : 0;
+  for(let i=0;i<60;i++){
+    step(c,neutral,dt,{});
+    ride(c,dt,bump);
+    kick=Math.max(kick,Math.abs(c.pv));
+    assert.equal(c.airT,0);
+  }
+  assert.ok(kick>.1);
+  const ramp=createVehicle();
+  for(let i=0;i<24;i++) ride(ramp,dt,()=>i*.03);
+  ride(ramp,dt,()=>.66);
+  assert.ok(ramp.airT && ramp.vy>3);
+  assert.ok(ramp.wy.every(y=>Math.abs(y-ramp.y+.08)<1e-8));
 });

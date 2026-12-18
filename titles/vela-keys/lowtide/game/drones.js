@@ -560,11 +560,11 @@ export class Drones {
   }
   dropHunter(h) { const i = this.hunters.indexOf(h); if (i >= 0) this.hunters.splice(i, 1); this.disposeObj(h.m); }
   // a hunter as police eyes: directional downward vision cone + close under-belly sweep + clear glass-aware LOS
-  sees(x, z, to) {
+  sees(x, z, to, only = null) {
     if (this.police.level < 6) return null;
     for (let i = 0; i < this.hunters.length; i++) {
       const h = this.hunters[i];
-      if (h.leave) continue; const p = h.m.position;
+      if (h.leave || (only && only!==h)) continue; const p = h.m.position;
       if (inVisionCone(p.x, p.z, h.m.rotation.y, x, z, 38, 0.22, 10) && this.world.grid.hitInto(p, to, true, _hitRes).t >= 1) return h;
     }
     return null;

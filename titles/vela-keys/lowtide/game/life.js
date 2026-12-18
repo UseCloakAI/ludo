@@ -61,18 +61,41 @@ export class Life {
     this.armor = Math.max(0, Math.min(100, this.armor + amt));
     this.sync();
   }
+  // A normal jump lands at 5 m/s. Only energy above a three-metre
+  // drop on pavement can hurt Hollis. Soft ground absorbs part of the load.
+  land(speed, surface, wet = false) {
+    if (this.down || this.vehicles?.driving) return;
+    if (surface === "water") {
+      this.sfx.splash?.(Math.max(0, 6 - speed*.6));
+      return;
+    }
+    const soft = surface === "sand" || surface === "grass";
+    const v = speed * (soft ? .86 : 1);
+    this.sfx.step?.(Math.min(1.4, .22 + speed*.115), surface, -.09, wet);
+    if (v >= 7) this.sfx.bodyFall?.(v*.52, surface, 2);
+    if (v <= 10.5 || this.iframes > 0) return;
+    const p = this.player;
+    const damage = Math.min(120, (v*v - 10.5*10.5)*.36);
+    const point = p.pos.clone();
+    point.y += .88;
+    // Preserve horizontal momentum. Collapse at the hips in the direction
+    // of travel without injecting the random sideways kick of a weapon hit.
+    const dir = new THREE.Vector3(p.vel.x*.08, -1, p.vel.z*.08).normalize();
+    const force = v >= 12 ? Math.min(9, v*.46) : 0;
+    this.damage(damage, { cause:"fall", point, dir, force });
+  }
   // amount: health to take. hit: { point, dir (THREE.Vector3), force, cause }
   damage(amount, hit = {}) {
     if (this.dead || this.busted || amount <= 0 || this.iframes > 0) return;
     let hpDmg = amount;
-    if (this.armor > 0) {
+    if (this.armor > 0 && hit.cause !== "fall") {
       const absorb = Math.min(this.armor, amount * 0.8);
       this.armor = Math.max(0, this.armor - absorb);
       hpDmg = Math.max(0, amount - absorb);
     }
     this.health = Math.max(0, this.health - hpDmg); this.sync();
     this.regen = 0;   // being hurt restarts the wait before health creeps back
-    if (this.gore && !(this.vehicles && this.vehicles.driving)) {
+    if (this.gore && (hit.cause !== "fall" || amount >= 35 || !this.health) && !(this.vehicles && this.vehicles.driving)) {
       const pt = hit.point || _hitPt.set(this.player.pos.x, this.player.pos.y + 1.1, this.player.pos.z);
       this.gore.hit(pt, hit.dir || _hitDir, Math.min(2.5, 0.6 + amount / 30));
     }
@@ -97,7 +120,7 @@ export class Life {
     P.B = P.B || findBones(P.model); if (!P.B) return false;
     P.model.updateMatrixWorld(true);
     const dir = hit.dir || _hitDir;
-    this.rag = new Ragdoll(P.B, this.world, P.vel, { zone: hit.zone, point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5 });
+    this.rag = new Ragdoll(P.B, this.world, P.vel, { zone: hit.zone, point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5, calm: hit.cause === "fall" });
     return true;
   }
   fling(hit, secs) {
@@ -108,6 +131,7 @@ export class Life {
       this.rag.impulse(hit.point || this.rag.p[0], hit.dir || _hitDir, hit.force || 5, hit.zone);
     } else if (!this.ragdoll(hit)) return;
     P.blend = null;
+    P.resetLanding?.();
     this.knock = Math.max(this.knock, secs);
     this.knockCause = hit.cause;
     this.recoveryWait = 0;
@@ -236,7 +260,7 @@ export class Life {
     this.busted = false; if (this.el) this.el.classList.remove("busted", "on");
     if (this.vehicles && this.vehicles.driving) this.vehicles.exit(true);
     if (this.onRespawn) this.onRespawn(jail);
-    Pulse.reset(this); P.blend = null;
+    Pulse.reset(this); P.blend = null; P.resetLanding?.();
     this.dead = false; this.rag = null; this.knock = 0; this.health = 100; this.iframes = 3; this.lowHp = 0; this.beat = 0; this.sync();
     if (P.model) P.model.visible = true;
 

@@ -84,6 +84,8 @@ Throttle and steering range from −1 to 1. Opposite throttle brakes before reve
 
 For mixed terrain, pass a reusable four-element `road.wheelGrip` array of nonnegative grip multipliers in front left, front right, rear left, rear right order. Update it before each physics step. It overrides `surface(x,z)` for that step. Wetness still affects all four wheels.
 
+Render each wheel at angle `car.wheelRot + car.wheelPhase[i]` in radians. The offset stays constant when a traffic controller advances only the shared angle. `wheelOmega[i]` is signed radians per second and `patchSlip[i]` is a visual slip signal that includes brake cycling and lockup. Check `car.airT > 0` for a jump or `car.lifted & (1 << i)` for a single hanging wheel. A hanging wheel loses its contact load and extends by 14 cm. The other three support the chassis. Call `ride` after each `step` for the most consistent response on narrow bumps. The standalone `updateVehicle` does this automatically.
+
 Use metres, seconds and radians. Pass a custom `model` to createVehicle using the standard model in vehicle.js as a template. Power is in kW, top speed in m/s and mass in kg. The optional `phys.handling` fields select drivetrain, differential lock, driver aids, ride frequency and damping. Inspect `gear`, `rpm`, `pitch`, `roll`, `heave`, and `travel` (front left, front right, rear left, rear right). Suspension estimates wheel compression from road and body motion. It does not simulate separate unsprung rigid bodies.
 
 ## Chromebook performance

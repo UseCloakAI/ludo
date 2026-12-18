@@ -38,3 +38,33 @@ Use Story Mode with `?scene=menu&timing` and the [frame sampler](tools/frame-sam
 | Return to Tideline | Repeat after ten minutes | Compare frame times, texture and geometry counts against the first pass |
 
 `walkerLimit` counts available interactive pedestrian slots. `distantExtras` counts supplemental figures submitted around the camera, including those behind the player. Both are separate from the market NPCs. The frame sampler records these values alongside frame percentiles and pressure changes. Check median and 1% low on a physical Chromebook before reporting device performance.
+
+### Pedestrian rendering
+
+The frame sampler also reports `compactWalkers`, `detailedWalkers`, and `culledWalkers`. These count small single-mesh figures, nearby upgraded figures and characters outside the camera view in the main color pass. Other visible actors use the standard model. `sunCalls` and `sunTriangles` count the separate daylight shadow pass. `slowFramePercent` tracks the share of submitted frame intervals above 34.5 ms, allowing a little display timing jitter around the 30 FPS target.
+
+At Palm Square, compare the same camera angle on Very Low and High. Approach a walker, zoom in, then pan past them. Clothing colors, gait and facing should stay consistent. On High and Ultra, nearby walkers can gain a higher resolution face and more detailed geometry once the browser gets idle time. In a fight, check that impacts and wounds continue to follow the original skeleton.
+
+## Wheel and suspension checks
+
+Drive a Barracuda through a slow turn in Palm Square and hold Space while moving. Check that the rear wheels lock while the fronts keep rolling at different speeds. Try a burnout on the Skiff and the Barracuda. Smoke should follow the driven axle. Cross the shoulder with two wheels on sand, then check the marks and spray in rain. Outside turns, the car should remain grounded over a narrow curb. A drop off the quay should still let it fall into the water.
+
+The player samples suspension at the drivetrain substep rate on every graphics preset. Traffic keeps its cheaper ride update. The tests in `tools/wheels.test.mjs` compare a narrow bump and a landing at 30, 60 and 120 simulated frames per second. Those tests isolate the physics from rendering.
+
+## Window lighting and reflections
+
+Day and night, each building uses its own pattern of lit rooms and glass tints. High and Ultra use the map footprints to estimate the roofline reflected in each pane. The view is approximated from each building's center. Moving traffic and individual pedestrians are excluded. A background worker builds the profile, with short main-thread slices as a fallback. The profile holds the nearest wall and highest apparent roof in each of 256 directions. It uses 1 KiB per building and shares the window draw call.
+
+Low, Very Low, retro rendering and automatic performance fallback disable the roofline effect. A cold start on Low skips the profile build. Switching down after High retains the texture for reuse. To check transitions, face downtown from Palm Square at sunset, switch to Very Low and back, and inspect the upper floors as the view changes. Office windows should vary between buildings. Blinds and sashes should stay opaque.
+
+## Police searches and witnesses
+
+At one star, watch the amber line under “Under suspicion” and “Officer reporting”. Break sight before the first meter fills to let suspicion fade. Once the officer starts a call, getting behind cover still lets the report go through with the last position, movement and description the officer saw. An officer who goes down during the call cannot complete it. A witness who saw only the scene can give dispatch its location. Nearby gunfire and explosions can also redirect an active search.
+
+Try switching vehicles out of sight and returning to the first one. The new car should draw less attention until identified. Changing clothes leaves known cars recognizable for the rest of that pursuit. At one star, stand near an officer with a wall between you and then step into the open. The surrender prompt and arrest should require a clear path. Repeat on Very Low and High. The six-star command drone still updates the search area while airborne.
+
+## Foot placement and falls
+
+Stand across the edge of a sidewalk with one foot on the road. Each ankle should follow its own surface. Try a running jump and tap Space shortly before landing. A buffered second jump should interrupt the landing pose. The same movement and impact rules apply on every graphics tier.
+
+The controller computes impact speed at ground contact. On pavement a normal jump lands at 5 m/s. Damage starts above 10.5 m/s, about a three-metre drop from rest. At 12 m/s the active ragdoll takes over. Grass and sand reduce effective impact speed by 14%. Armor stays intact. Water uses the existing splash and swimming response. Tests in `tools/footing.test.mjs` exercise both the production clips and the offline fallback rig.

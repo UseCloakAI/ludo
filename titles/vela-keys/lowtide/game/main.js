@@ -1,6 +1,7 @@
 import { breeze } from "./city/garden.js?v=dev";
 import { updateMouths } from "./speechpose.js?v=dev";
 /* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
+import { CrowdView } from "./crowdview.js?v=dev";
 import { LocalSun } from "./city/sunlight.js?v=dev";
 import { Market } from "./market.js?v=dev";
 import { Boulevard } from "./city/boulevard.js?v=dev";
@@ -161,7 +162,6 @@ export async function start(o) {
       o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
     }
   };
-  player.onLand = (v) => o.sfx && o.sfx.step && o.sfx.step(Math.min(1.4, v / 6), player.surface);
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
   player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
   player.onStroke = (v) => o.sfx && o.sfx.stroke && o.sfx.stroke(v);
@@ -206,6 +206,7 @@ export async function start(o) {
   customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
+  player.onLand = (v, surface) => life.land(v, surface, !interiors?.inside && streetWet > .32);
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;
@@ -482,6 +483,7 @@ export async function start(o) {
   const timer = TIMING ? new DrawTimer(gl0) : null;
   const lightDir=new THREE.Vector3();
   const localSun = new LocalSun();
+  const crowdView = new CrowdView(peds?.peds || []);
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
   const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
@@ -504,7 +506,10 @@ export async function start(o) {
     }
     const night = sky.nightFactor || 0;
     for (const mat of litMaterials) mat.emissiveIntensity = mat === world.materials.signs || mat === world.materials.blades ? .32+night : .07+.65*night;
-    vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
+    const now=performance.now(), drawTime=Math.max(0,(now-(draw.t || now))/1000);
+    draw.t=now;
+    world.skyline.update(Math.min(.1,drawTime));
+    vehicles.draw(drawTime);
     NIGHT.update(camera, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
@@ -521,7 +526,16 @@ export async function start(o) {
     }
     // All tiers use the same display transform.
     timer?.begin();
-    renderer.setRenderTarget(rt); renderer.render(scene, camera);
+    renderer.setRenderTarget(rt);
+    try {
+      if (peds) crowdView.begin(peds.peds,camera,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
+      renderer.render(scene, camera);
+    } finally {
+      crowdView.restore();
+    }
+    seen.detailedWalkers = crowdView.detailed;
+    seen.compactWalkers = crowdView.compact;
+    seen.culledWalkers = crowdView.culled;
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     if (local) localSun.draw(renderer,camera,lightDir,post,world,player,peds,vehicles);
     seen.sunCalls = local ? localSun.calls : 0;
@@ -601,6 +615,7 @@ export async function start(o) {
   const pacer = new FramePacer();
   let fpsCap = 0;
   const visualBudget=()=>{
+    world.skyline.enable(world.map.buildings,!low && !ps1 && !budget.pressure);
     ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
     NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : 16)-budget.pressure);
   };
@@ -930,7 +945,7 @@ export async function start(o) {
     info() { return { ...seen, extras:boulevard.extras, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
-    __gfx: { renderer, scene, camera, THREE },   // for tests and map shots
+    __gfx: { renderer, scene, camera, THREE, crowdView },   // for tests and map shots
   };
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };

@@ -12,8 +12,9 @@
    They flee or duck when something goes wrong nearby (alarm), choosing the way
    that takes them away from it; take hits and go down as ragdolls (bodies clear
    once out of sight); sidestep a player running at them, and stagger if barged.
-   They are recycled out of sight as the player moves. Animation only runs near
-   the camera, and the crowd shrinks if the machine is struggling. */
+   They are recycled out of sight as the player moves. Visible walkers keep
+   animating at a distance, with lighter geometry for small figures. */
+import { poseDue } from "./crowdview.js?v=dev";
 import { gait } from "./motion.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
@@ -196,6 +197,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const l = lanes[0]; return { l, s: 0, p: lanePoint(l, 0) };
   }
   function place(pd, near) {
+    pd.wit=null;
     pd.hornUntil = pd.hurryUntil = pd.dodgeUntil = 0;
     pd.side = 0; const { l, s } = spot(pd, near);
     pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0;
@@ -234,6 +236,8 @@ export async function spawnPeds(scene, world, o = {}) {
   }
   // a spot by the buildings for someone (and maybe a friend) to stand and talk
   function placeStand(pd, near) {
+    pd.wit=null;
+    if (pd.st?.mate) pd.st.mate.wit=null;
     const { l, s, p } = spot(pd, near);
     const cx = p.x + p.ox * 0.95, cz = p.z + p.oz * 0.95;   // toward the buildings
     const out = Math.atan2(-p.ox, -p.oz), t = 25 + R() * 70, m = pd.st && pd.st.mate;
@@ -653,7 +657,16 @@ export async function spawnPeds(scene, world, o = {}) {
     let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.4 : 4));
     g.visible = d < FAR;
-    if (d >= NEAR) return;
+    if (d >= NEAR) {
+      // A newly placed pair still needs its first idle pose beyond earshot.
+      if (!pd.mixed) {
+        pd.act.walk.setEffectiveWeight(0);
+        pd.act.idle.setEffectiveWeight(1);
+        pd.mixer.update(0);
+        pd.mixed=true;
+      }
+      return;
+    }
     // in conversation: whoever's talking nods or shakes their head; the other mostly listens
     pd.gT -= dt;
     if (pd.gT <= 0) {
@@ -1083,7 +1096,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (pd.homeless && pd.rise !== 0 && !(pd.dead || pd.incap || pd.ko || pd.rag || pd.down > 0)) continue;
           pd.out = true; if (!pd.w) lane(pd);
         }
-        if (idx >= limit && !pd.driver && !pd.extra && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
+        if (idx >= limit && !pd.driver && !pd.extra && !pd.calling && !pd.wit?.pending && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
@@ -1176,14 +1189,14 @@ export async function spawnPeds(scene, world, o = {}) {
         if (st) {
           if (st.lead) {
             st.t -= dt;
-            if (d > FAR) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
+            if (d > FAR && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
             else if (st.t <= 0 && d > 12) { breakUp(pd); continue; }   // never mid-glance with the player close by
           }
           if (!pd.st) continue;                                        // the lead just walked off with us
           standing(pd, g, x, z, d, px, pz, dt, aura, wounded);
           continue;
         }
-        if (d > (pd.localWalker ? 66 : FAR)) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d > (pd.localWalker ? 66 : FAR) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
         if (refs.cars && d < 42 && !pd.waiting && !(pd.dodgeUntil > clock) &&
@@ -1290,9 +1303,9 @@ export async function spawnPeds(scene, world, o = {}) {
         else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
         let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.6 : 6));
-        const drawLim = lod >= 2 ? 46 : lod ? 60 : FAR;
+        const drawLim = lod ? NEAR : FAR;
         g.visible = d < drawLim;
-        if (d < (lod >= 2 ? 36 : NEAR)) {
+        if (g.visible) {
           // the legs from how fast they're really going: walking, running, or standing
           const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
           pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
@@ -1302,8 +1315,14 @@ export async function spawnPeds(scene, world, o = {}) {
 
           if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
           pd.acc = (pd.acc || 0) + dt;
-          const stepAnim = !lod || (lod >= 2 ? (d < 12 || ((frameN + idx) % 3 === 0)) : (d < 16 || ((frameN + idx) & 1)));
-          pd.mixed = false; if (stepAnim) { gait(pd.act, vs, pd.rW, pd.h.height); pd.mixer.update(pd.acc); pd.acc = 0; pd.mixed = true; }   // low/verylow: far people animate at reduced rate
+          const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
+          pd.mixed = stepAnim;
+          if (stepAnim) {
+            gait(pd.act,vs,pd.rW,pd.h.height);
+            pd.mixer.update(pd.acc);
+            pd.acc=0;
+          }
+          if (d >= NEAR) continue;
           const facing = glance(pd, g, toPx, toPz, d, dt);
           poseExtras(pd, g, dt);
           if (pd.flinch > 0) flinch(pd, dt, pd.mixed);

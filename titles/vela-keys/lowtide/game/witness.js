@@ -24,6 +24,7 @@ const tidy = (s) => s.replace(/\s+/g, " ").replace(/\s+([,.!?])/g, "$1").replace
 // How clearly the witness could identify the suspect & getaway car (0..1)
 export function credibility(info) {
   if (!info) return 0.5;
+  if (info.sawSuspect === false) return 0;
   const dist = info.dist ?? 18;
   const night = info.night ?? 0;
   let c = 1 - Math.max(0, Math.min(1, (dist - 8) / 42)) * 0.55;

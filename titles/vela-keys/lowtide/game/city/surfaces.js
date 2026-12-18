@@ -255,7 +255,8 @@ vec3 skyProbe(vec3 ray) {
   vec3 ground = coastHorizon * (.12 + .06 * (1. - coastNight));
   vec3 sky = mix(coastHorizon, coastZenith, smoothstep(0., .65, max(y, 0.)));
   vec3 env = mix(ground, sky, up);
-  float hazeBand = exp(-pow((y - .04) * 5.5, 2.));
+  float band = (y - .04) * 5.5;
+  float hazeBand = exp(-band*band);
   env += vec3(.22, .14, .08) * hazeBand * coastCity * coastNight * .32;
   return env;
 }
