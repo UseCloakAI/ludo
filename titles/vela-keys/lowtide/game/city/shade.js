@@ -18,6 +18,7 @@ export class StreetShade {
     this.center=new THREE.Vector2(Infinity,Infinity);
     this.light=new THREE.Vector3();
     this.amount={value:0};
+    this.local={value:0};
     for(const m of new Set(floors.map(o=>o.material))) {
       const compile=m.onBeforeCompile, key=m.customProgramCacheKey();
       m.customProgramCacheKey=()=>key+"-streetshade";
@@ -26,11 +27,16 @@ export class StreetShade {
         s.uniforms.uGroundShadow={value:this.map};
         s.uniforms.uShadeCenter={value:this.center};
         s.uniforms.uShadeAmount=this.amount;
-        s.fragmentShader="uniform sampler2D uGroundShadow; uniform vec2 uShadeCenter; uniform float uShadeAmount;\n"+
+        s.uniforms.uLocalShade=this.local;
+        s.fragmentShader="uniform sampler2D uGroundShadow; uniform vec2 uShadeCenter; uniform float uShadeAmount, uLocalShade;\n"+
           s.fragmentShader.replace("#include <opaque_fragment>",`
           vec2 blockUV=((vec4(-vViewPosition,0.)*viewMatrix).xz+cameraPosition.xz-uShadeCenter)/128.;
           float border=1.-smoothstep(.36,.49,max(abs(blockUV.x),abs(blockUV.y)));
           vec2 shade=texture2D(uGroundShadow,blockUV+.5).rg;
+          // Red roofs give way to the depth pass nearby. Keep green contact
+          // shadows and the softer red signatures of trees on all tiers.
+          float replaceRoof=uLocalShade*(1.-smoothstep(14.,22.,length(vViewPosition)))*smoothstep(.85,.98,shade.r);
+          shade.r*=1.-replaceRoof;
           outgoingLight *= mix(vec3(1.),vec3(.43,.5,.6),border*max(shade.r*uShadeAmount,shade.g*.62));
           #include <opaque_fragment>`);
       };

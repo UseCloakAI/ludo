@@ -757,6 +757,24 @@
       cg.gain.setValueAtTime(0, t); cg.gain.linearRampToValueAtTime(0.075, t + 0.004); cg.gain.exponentialRampToValueAtTime(0.0001, t + 2.4);
       chain(cr, ch, cb, cg, cp, d); send(cp, hall, 0.3);
     },
+    // Torso landing: cloth, a low body resonance, then the surface scuff.
+    bodyFall: function (speed, surface, dist) {
+      if (!ctx) return;
+      if (surface === "water") { this.splash(dist, 0); return; }
+      var soft = surface === "grass" || surface === "sand", metal = surface === "metal";
+      var t = now(), k = Math.min(1, speed / 9);
+      var v = (.24 + .76*k) * (soft ? .77 : 1) / (1 + dist / 8);
+      var tone = O("sine", (surface === "wood" ? 164 : metal ? 205 : 115) + rnd()*14, t), g = G(0);
+      tone.frequency.exponentialRampToValueAtTime(metal ? 91 : 48, t+.095);
+      perc(g, t, .004, .35*v, metal ? .24 : .15);
+      chain(tone, g, B.sfx); tone.start(t); tone.stop(t+.35);
+      var cloth = noise("white", t, .16), cg = G(0);
+      perc(cg, t, .003, .35*v, .115);
+      chain(cloth, F("bandpass", soft ? 390 : 680, .65), cg, B.sfx);
+      var at = t+.018+rnd()*.018, scrape = noise("white", at, .26), sg = G(0);
+      perc(sg, at, .012, (soft ? .06 : .09)*v, .1+k*.11);
+      chain(scrape, F("bandpass", metal ? 3500 : soft ? 1350 : 2250, .87), sg, B.sfx);
+    },
     // footsteps: a soft heel knock, brighter on wood, hushed on sand
     step: function (vol, surface, side, wet) {
       if (!ctx) return; var t = now(), v = vol || 0.6;
@@ -1040,12 +1058,23 @@
       if (!ctx) return { set: function () {}, stop: function () {} };
       var t = now(), a = O("sawtooth", 700, t), b = O("square", 704, t), lfo = O("sine", 0.32, t), lg = G(380), bp = F("bandpass", 1100, 1.1), lp = F("lowpass", 6000), g = G(0), p = P(0);
       chain(lfo, lg); lg.connect(a.frequency); lg.connect(b.frequency); chain(a, bp); var bg = G(0.4); chain(b, bg, bp); chain(bp, lp, g, p, B.under); send(g, street(), 0.35);
-      [a, b, lfo].forEach(function (x) { x.start(t); }); var yelp = 0;
+      [a, b, lfo].forEach(function (x) { x.start(t); }); var nextYelp = t + 8 + Math.random()*5, last = t, previous = null;
       return {
-        set: function (dist, on) {
+        set: function (dist, on, pan) {
           var t2 = now(), v = on ? 0.09 / (1 + dist / 22) : 0;
           g.gain.setTargetAtTime(v, t2, 0.12); lp.frequency.setTargetAtTime(6000 / (1 + dist / 40), t2, 0.2);
-          if ((yelp += 1) % 700 === 0) { lfo.frequency.setTargetAtTime(4.5, t2, 0.05); lfo.frequency.setTargetAtTime(0.32, t2 + 2.5, 0.1); }
+          // Doppler shift from the relative motion of listener and source.
+          var dt = t2-last;
+          if (dt >= .03) {
+            var closing = previous === null || dt>.25 ? 0 : Math.max(-45,Math.min(45,(previous-dist)/dt));
+            var cents = 1200*Math.log2(343/(343-closing));
+            a.detune.setTargetAtTime(cents,t2,.075);
+            b.detune.setTargetAtTime(cents,t2,.075);
+            p.pan.setTargetAtTime(Math.max(-.9,Math.min(.9,pan || 0)),t2,.055);
+            previous = dist; last = t2;
+          }
+          if (t2 >= nextYelp && on) {
+            nextYelp = t2 + 10 + Math.random()*6; lfo.frequency.setTargetAtTime(4.5, t2, 0.05); lfo.frequency.setTargetAtTime(0.32, t2 + 2.5, 0.1); }
         },
         stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.2); [a, b, lfo].forEach(function (x) { x.stop(t2 + 1); }); }
       };
@@ -1526,9 +1555,9 @@
       var n = noise("brown", t, 0.3), nl = F("lowpass", 300), ng = G(0); perc(ng, t, 0.003, 0.6, 0.25); chain(n, nl, ng, B.ui);
     },
     // a car horn: two detuned squares, quieter with distance
-    horn: function (dist) {
+    horn: function (dist, mass) {
       if (!ctx) return; var t = now(), v = 0.07 / (1 + (dist || 0) / 15), lp = F("lowpass", 1800, 1), g = G(0);
-      [415, 349].forEach(function (f) { var o = O("square", f, t); chain(o, lp); o.start(t); o.stop(t + 0.5); });
+      (mass > 1900 ? [311,247] : mass < 1200 ? [494,415] : [415,349]).forEach(function (f) { var o = O("square", f, t); chain(o, lp); o.start(t); o.stop(t + 0.5); });
       chain(lp, g, B.sfx); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.02); g.gain.setValueAtTime(v, t + 0.42); g.gain.linearRampToValueAtTime(0, t + 0.48);
     },
     // breaking glass: a shower of bright ticks
@@ -2084,19 +2113,43 @@
     }
   };
 
-  /* Menu sounds: a dry tick for moves, soft two-note chimes for confirm/back. */
+  // A spring-loaded dial. The second contact lands as the switch seats.
+  var lastDetent = -1;
+  function detent(t, pitch, level) {
+    var click = noise("white", t, .025), g = G(0);
+    perc(g,t,.001,.18*level,.018);
+    chain(click,F("bandpass",pitch*6,1.6),g,B.ui);
+    var shell = O("triangle",pitch,t), body = G(0);
+    shell.frequency.exponentialRampToValueAtTime(pitch*.56,t+.032);
+    perc(body,t,.001,.085*level,.048);
+    chain(shell,body,B.ui);
+    shell.start(t); shell.stop(t+.07);
+  }
   var ui = {
     move: function () {
-      if (!ctx) return; var t = now();
-      var n = noise("white", t, 0.03), bp = F("bandpass", 4200, 2.5), g = G(0); perc(g, t, 0.0008, 0.15, 0.016); chain(n, bp, g, B.ui);
-      var o = O("sine", 1900, t), og = G(0); perc(og, t, 0.001, 0.022, 0.03); chain(o, og, B.ui); o.start(t); o.stop(t + 0.06);
+      if (!ctx || now()-lastDetent < .034) return;
+      lastDetent = now();
+      detent(lastDetent,530,1);
+      detent(lastDetent+.016,380,.42);
     },
     tab: function () {
-      if (!ctx) return; var t = now();
-      var n = noise("white", t, 0.03), bp = F("bandpass", 3000, 2), g = G(0); perc(g, t, 0.0008, 0.13, 0.02); chain(n, bp, g, B.ui);
+      if (!ctx) return;
+      var t = now();
+      detent(t,355,1); detent(t+.042,510,.68);
     },
-    select: function () { if (!ctx) return; var t = now(); rhodes(81, t, 0.42, 0.22, B.ui, -0.1); rhodes(86, t + 0.055, 0.38, 0.32, B.ui, 0.1); },
-    back: function () { if (!ctx) return; var t = now(); rhodes(86, t, 0.36, 0.2, B.ui, 0.1); rhodes(81, t + 0.055, 0.34, 0.3, B.ui, -0.1); },
+    select: function () {
+      if (!ctx) return;
+      var t = now();
+      detent(t,285,1.2);
+      rhodes(62,t+.012,.35,.24,B.ui,-.08);
+      rhodes(69,t+.064,.27,.43,B.ui,.08);
+    },
+    back: function () {
+      if (!ctx) return;
+      var t = now();
+      detent(t,415,.8);
+      rhodes(57,t+.025,.31,.21,B.ui,0);
+    },
     error: function () {
       if (!ctx) return; var t = now();
       // descending two-tone low buzzer + sub thud

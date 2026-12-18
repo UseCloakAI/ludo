@@ -42,12 +42,29 @@ if (nlP[0].w > 0.0) {
 }
 ` + THREE.ShaderChunk.lights_fragment_end;
 
+const RED = [1,.018,.012], BLUE = [.025,.14,1];
 const SODIUM = [1.0, 0.72, 0.42], HEAD = [1.0, 0.94, 0.82], SEARCH = [0.95, 0.97, 1.0];
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const _f = new THREE.Vector3(), _v = new THREE.Vector3(), _d = new THREE.Vector3();
 
 export const NIGHT = {
   night: 0, indoors: false, maxLights: 16, lamps: [], cars: [], searchlights: new Set(), _sel: [], _t: 0,
+  // Pooled light-bar samples, including sources just outside the view.
+  bars: [], barCount: 0,
+  beacon(x,y,z,d2,phase) {
+    const i = this.barCount++;
+    const b = this.bars[i] || (this.bars[i] = {});
+    b.x=x; b.y=y; b.z=z; b.d2=d2;
+    b.col = phase<.5 ? RED : BLUE;
+    b.power = Math.abs(Math.sin(phase*2*Math.PI));
+    // Keep the nearest sources first without sorting stale pool entries.
+    let j=i;
+    while (j>0 && this.bars[j-1].d2>d2) {
+      this.bars[j]=this.bars[j-1];
+      j--;
+    }
+    this.bars[j]=b;
+  },
   // the street lamps (world.js props.lamps): their heads, over the road on the arm; the old flat glow decals go
   setLamps(list, meshes) {
     this.lamps = (list || []).map((L) => { const l = Math.hypot(L.dx, L.dz) || 1, a = Math.atan2(L.dx / l, L.dz / l), y = L.obj && L.obj.top !== undefined ? L.obj.top - 0.3 : null; return { L, x: L.x + Math.sin(a) * 1.5, z: L.z + Math.cos(a) * 1.5, y }; });
@@ -82,6 +99,12 @@ export const NIGHT = {
         put(o.x, o.y, o.z, len + 14, (h.x - o.x) / len, (h.y - o.y) / len, (h.z - o.z) / len, Math.cos(Math.atan2(rig.radius * 1.3, Math.min(len, 38)) + 0.06), SEARCH, 5.5 * (0.35 + 0.65 * lit));
       }
       if (lit > 0) {
+        // Reserve room for the driver's headlights even on Very Low.
+        const bars = Math.min(this.barCount, cap-n-2, Math.max(1,Math.floor(cap/4)));
+        for (let i=0; i<bars; i++) {
+          const b=this.bars[i];
+          put(b.x,b.y,b.z,9,0,0,0,-2,b.col,lit*(.25+2.45*b.power));
+        }
         const cars = this.cars.sort((a, b) => a.d2 - b.d2);
         const maxCars = Math.min(8, Math.max(2, (cap * 0.4) | 0));
         for (let i = 0; i < cars.length && i < maxCars; i++) { const h = cars[i]; put(h.x, h.y, h.z, 28, h.dx, h.dy, h.dz, 0.84, HEAD, 3.4 * lit * h.k); }
@@ -101,6 +124,6 @@ export const NIGHT = {
       }
     }
     for (let i = n; i < NL; i++) P[i].w = 0;
-    this.cars.length = 0;
+    this.cars.length = this.barCount = 0;
   }
 };

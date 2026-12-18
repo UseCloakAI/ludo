@@ -68,7 +68,8 @@ function makeFigure() {
 
 const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
 // swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
-const SWIM = 1.6, SWIM_FAST = 2.8, FLOAT = 1.3, WADE = 0.45;
+export const FLOAT = 1.3, SWIM_DEPTH = FLOAT + 0.15;
+const SWIM = 1.6, SWIM_FAST = 2.8, WADE = 0.45;
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------- controller ---------- */
@@ -97,7 +98,7 @@ export class Player {
     // water here: the sea, the marina, a pool (null on dry land)
     const wt = this.w.waterAt ? this.w.waterAt(this.pos.x, this.pos.z) : null;
     const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
-    this.swim = !!wt && deep > FLOAT + 0.15 && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
+    this.swim = !!wt && deep > SWIM_DEPTH && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
     this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
     if (this.swim) this.sprinting = wl > 0 && input.down("ShiftLeft", "ShiftRight");
     let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);

@@ -13,7 +13,7 @@ Reflex.Ragdoll = Ragdoll; Reflex.roofAt = roofAt; Ragdoll.metrics = Reflex;
 Ragdoll.water = r => { if (enabled) buoy(r); else { r.wet = r._wq = 0; } };
 
 const setting = () => { const S = typeof window !== "undefined" && window.LT_SET; const v = S ? S.get("ragdoll") : null; return v !== "off"; };
-let enabled = setting();
+let enabled = setting(), nextCrowdThud = 0;
 const R = Math.random;
 
 export const Pulse = {
@@ -29,6 +29,20 @@ export const Pulse = {
     if (!enabled) for (const c of Reflex.live) c.demote();
     Reflex.ear = ear; Reflex.frame();
     for (let i = 0; i < peds.length; i++) { const pd = peds[i]; if (pd.inj && (!pd.dead || pd.inj.dieT < pd.inj.dying)) pd.inj.tick(dt); }
+  },
+  // Keep a pile-up from starting a voice per body. The player always
+  // gets a separate channel and does not use the crowd cooldown.
+  step(r, dt, sfx, ear) {
+    if (!r.step(dt)) return false;
+    if (r.landingSpeed && sfx?.bodyFall) {
+      const h = r.p[0], dist = ear ? Math.hypot(h.x-ear.x, h.z-ear.z) : 0;
+      if (dist < 32 && (!ear || performance.now() >= nextCrowdThud)) {
+        if (ear) nextCrowdThud = performance.now() + 75;
+        const surface = h.y > r.gY + .95 ? "metal" : r.w.surfaceAt?.(h.x,h.z);
+        sfx.bodyFall(r.landingSpeed, surface, dist);
+      }
+    }
+    return true;
   },
   injuries(pd) { return Injuries.of(pd); },
   // a hit lands: what it does to the body part (damage, a break, bleeding, pain), where the wound sits
@@ -69,7 +83,7 @@ export const Pulse = {
       if (o.hard) { c.hard = Math.max(c.hard, o.hard); if (o.hard > 4 && (c.state === "balance" || c.state === "stood")) c.go("fall"); }
       return c;
     }
-    const c = new Active(r, { inj: Injuries.of(pd), state: o.state, dying: o.dying, hard: o.hard, alive: o.alive, owner: pd });
+    const c = new Active(r, { inj: Injuries.of(pd), state: o.state, dying: o.dying, hard: o.hard, alive: o.alive, priority: o.priority, owner: pd });
     if (!c.on) { r.ctl = null; return null; }
     return c;
   },

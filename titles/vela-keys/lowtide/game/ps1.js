@@ -83,6 +83,9 @@ export function makeBlit() {
     uniforms: {
       tSrc: { value: null },
       tDepth: { value: null },
+      tSunDepth: { value: null },
+      uSunParams: { value: new THREE.Vector4(0,0,0,0) },
+      uSunMatrix: { value: new THREE.Matrix4() },
       uClip: { value: new THREE.Vector3() },
       uUp: { value: new THREE.Vector3() },
       uStreet: { value: new THREE.Vector4() },
@@ -114,7 +117,9 @@ export function makeBlit() {
     },
     vertexShader: "varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.,1.);}",
     fragmentShader: `
-      uniform sampler2D tDepth;
+      uniform sampler2D tDepth, tSunDepth;
+      uniform vec4 uSunParams;
+      uniform mat4 uSunMatrix;
       uniform vec3 uClip, uUp;
       uniform vec4 uStreet;
       uniform sampler2D tSrc; uniform vec2 res; uniform vec3 uCinema;
@@ -126,6 +131,24 @@ export function makeBlit() {
       float cameraZ(vec2 uv) {
         float d=texture2D(tDepth,uv).r;
         return uClip.x*uClip.y/(uClip.y-d*(uClip.y-uClip.x));
+      }
+      // Compare before filtering. A depth discontinuity should give a
+      // fractional penumbra, never a fictitious intermediate blocker.
+      float sunOcclusion(vec3 pos) {
+        float weight = 1.-smoothstep(14.,22.,length(pos));
+        vec3 q = (uSunMatrix*vec4(pos,1.)).xyz*.5+.5;
+        weight *= 1.-smoothstep(.45,.498,max(abs(q.x-.5),abs(q.y-.5)));
+        if(weight<.001 || q.z<=0. || q.z>=1.)return 0.;
+        float pitch = uSunParams.z;
+        vec2 cell = q.xy/pitch-.5, f = fract(cell);
+        vec2 uv = (floor(cell)+.5)*pitch;
+        float ref = q.z-.000092;
+        vec4 blocked = step(vec4(
+          texture2D(tSunDepth,uv).r,
+          texture2D(tSunDepth,uv+vec2(pitch,0.)).r,
+          texture2D(tSunDepth,uv+vec2(0.,pitch)).r,
+          texture2D(tSunDepth,uv+pitch).r),vec4(ref));
+        return weight * mix(mix(blocked.x,blocked.y,f.x),mix(blocked.z,blocked.w,f.x),f.y);
       }
       // Opposed taps cancel depth gradients on flat surfaces. Reject distant
       // silhouettes to keep the sky and edges of moving people clean.
@@ -346,6 +369,11 @@ export function makeBlit() {
             if(uClip.z>.5){
               float z=cameraZ(vUv);
               if(uStreet.w>.01 && c.a<.97)c.rgb=wetStreet(c.rgb,z,clamp(1.-c.a,0.,1.));
+              if(uSunParams.w>0. && z<22.) {
+                vec3 viewPos=vec3((vUv*2.-1.)*uSunParams.xy,-1.)*z;
+                float occlusion=sunOcclusion(viewPos);
+                c.rgb *= mix(vec3(1.),vec3(.46,.55,.68),occlusion*uSunParams.w);
+              }
               if(z<50.){
                 vec2 r=px*clamp(64./z,1.5,9.);
                 float occ=crease(vec2(r.x,0.),z)+crease(vec2(0.,r.y),z);

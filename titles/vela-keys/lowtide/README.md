@@ -34,6 +34,12 @@ Story Mode shows a loading screen, then drops you on Tideline Beach. Click to ca
 | Space | Jump |
 | Esc | Pause (the map tab shows where you are) |
 
+### Street lighting and graphics quality
+
+High uses a 1024 × 1024 depth map for sunlight near the camera. Ultra uses 2048 × 2048. The shadow pass follows animated people, building surfaces, vehicle silhouettes, lamp posts and hydrants. Its building index includes off-camera blocks and shares the main view's vertex buffers. The projected street map handles distance, foliage, night, Low and Very Low. Auto drops the local pass under frame pressure. The game also uses the projected map if the GPU rejects the depth attachment.
+
+For a quick check, stand at the Palm Square crosswalk on a sunny afternoon and rotate the camera. The shadow should stay attached to Hollis. Switch to Very Low and back to High, then advance to night. In the browser console, `__lowtide.info()` reports the extra pass separately in `sunCalls` and `sunTris`. Both values should be zero on the lower tiers and at night.
+
 ### Controllers
 
 Any pad the browser sees works (Xbox, PlayStation, generic), in the menus and in game, through `js/pad.js`. Sticks and triggers are analog: how far you push the left stick sets your pace, R2 and L2 squeeze the throttle and brake. On a DualSense the throttle is nearly free until a light wall near the end (push through it to floor it), the brake firms up steadily, and a gun only fires once its trigger breaks through the resistance. `game/feel.js` turns what's happening into haptics, trigger resistance and the light bar.
@@ -100,6 +106,14 @@ Six original models (the Marlin saloon, Skiff hatchback, Heron estate, Tarpon pi
 | W / S | Throttle / brake, reverse from a stop |
 | A / D | Steer (less lock at speed) |
 | Space | Handbrake |
+| H / press left stick | Sound the horn |
+| J / D-pad right | Toggle the lights and siren in a Safety Cruiser or MKPD Tactical |
+
+Stealing a cruiser leaves its officers on foot. With the siren running, drivers ahead slow and signal before moving right when the shoulder is clear. Cross traffic waits for an approaching emergency vehicle. Pursuing units share available grip between braking and steering, with less grip in rain and on flat tyres.
+
+The player car samples terrain under all four tyres. Braking on mixed surfaces pulls the car toward the higher-grip wheels. Sand adds rolling resistance and leaves tracks behind individual wheels. The controls and tyre simulation are shared across graphics presets.
+
+Hollis uses Pulse Reflex for knockdowns. A second hit adds momentum to the existing body. The get-up starts during the stun and blends into locomotion after the animation pass. The player gets first use of one of the existing 6 / 3 / 1 active body slots. Classic mode keeps passive falls and the same stun timer. Torso impacts trigger a sound based on vertical speed and the material under the body.
 
 `tools/carlab/index.html` renders every model side by side for checking them.
 

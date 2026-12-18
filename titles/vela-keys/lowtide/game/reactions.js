@@ -27,3 +27,45 @@ export function flinch(pd, dt, animate = true) {
     B.arm(side, ear, B.armPole(side, .5), k);
   }
 }
+
+// Project the approaching bumper onto the walker's path. Commit to a side
+// for the whole escape step so a steering correction can't flip it twice.
+export function evadeTraffic(pd, cars, hx, hz, now) {
+  if (pd.dodgeUntil > now || pd.calling || pd.hands > 0 || pd.stagger > 0 || pd.cower > 0) return false;
+  const p = pd.h.group.position;
+  let threat, soonest = 1.05, forward, lateral, distance;
+  for (const car of cars) {
+    const dx = p.x - car.x, dz = p.z - car.z;
+    if (Math.abs(dx) > 55 || Math.abs(dz) > 55 || Math.abs(p.y - (car.y ?? p.y)) > 2) continue;
+    const vx = car.vx ?? Math.sin(car.a) * car.speed;
+    const vz = car.vz ?? Math.cos(car.a) * car.speed;
+    const speed = Math.hypot(vx, vz);
+    if (!(speed > 5)) continue;
+    const along = (dx*vx + dz*vz)/speed;
+    const eta = (along - (car.m?.L ?? 4.5)/2)/speed;
+    if (eta < 0 || eta >= soonest) continue;
+    const offset = (dx*vz - dz*vx)/speed;
+    const stride = (hx*vz - hz*vx)/speed;
+    const predicted = offset + stride * (pd.pause > 0 ? 0 : pd.fear ? pd.run : pd.speed) * eta;
+    const width = (car.m?.W ?? 2)/2 + .42;
+    if (Math.abs(predicted) > width && predicted*offset >= 0) continue;
+    const side = Math.sign(offset) || Math.sign(stride) || 1;
+    forward = side * stride;
+    lateral = -side * (hz*vz + hx*vx)/speed;
+    threat = car;
+    soonest = eta;
+    distance = along;
+  }
+  if (!threat) return false;
+  startle(pd, Math.min(distance, 20));
+  pd.dodgeUntil = now + soonest + .55;
+  pd.pause = 0;
+  pd.stare = null;
+  if (!pd.fear) pd.fear = {x:threat.x, z:threat.z, t:2.6};
+  const turn = forward < -.35;
+  if (Math.abs(lateral) > .35) {
+    pd.nudge = (turn ? -1 : 1) * Math.sign(lateral) * .9;
+    pd.nudgeT = soonest + .45;
+  }
+  return turn;
+}

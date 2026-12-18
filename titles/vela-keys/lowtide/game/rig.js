@@ -146,6 +146,7 @@ export class Ragdoll {
     this.im = PTS.map((n) => 1 / MASS[n]);
     this.rad = PTS.map((n) => RAD[n] || 0.06);
     this.pen = new Float32Array(PTS.length);
+    this.landingSpeed = this.nextLanding = 0;
     this.o = this.p.map((p) => p.clone().addScaledVector(vel || _a.set(0, 0, 0), -H));
     this.sticks = STICKS.map(([a, b]) => [I[a], I[b], Math.max(0.04, this.p[I[a]].distanceTo(this.p[I[b]]))]);
     this.mins = MINS.map(([a, b, k]) => [I[a], I[b], Math.max(0.04, this.p[I[a]].distanceTo(this.p[I[b]]) * k)]);
@@ -395,6 +396,7 @@ export class Ragdoll {
     }
   }
   step(dt) {
+    this.landingSpeed = 0;
     const m = Ragdoll.metrics;
     if (!m) return this.advance(dt);
     const start = performance.now();
@@ -411,6 +413,10 @@ export class Ragdoll {
     let moved = 0, steps = 0;
     while (this.acc >= H) {
       this.acc -= H; steps++;
+      // Save downward speeds before the constraints cancel them. A render
+      // frame can contain several solver contacts with the same torso.
+      const hipDrop = this.o[0].y - this.p[0].y;
+      const chestDrop = this.o[2].y - this.p[2].y;
       for (let i = 0; i < this.p.length; i++) {
         const p = this.p[i], o = this.o[i], vx = (p.x - o.x) * 0.996, vy = (p.y - o.y) * 0.996, vz = (p.z - o.z) * 0.996;
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
@@ -430,6 +436,10 @@ export class Ragdoll {
         if (this.brain) this.brain.solve(this, NI);   // LGE: Pulse Instinct
         for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
       }
+      if (this.t >= this.nextLanding && !(this.wet >= 4) && this.ctl?.state !== "rise") {
+        const drop = Math.max(this.pen[0] ? hipDrop : 0, this.pen[2] ? chestDrop : 0);
+        if (drop > 2.05 * H) this.landingSpeed = Math.max(this.landingSpeed, drop / H);
+      }
       // severed points ride on the stump they came off
       for (const [g, pv] of this.pin) { this.p[g].copy(this.p[pv]); this.o[g].copy(this.o[pv]); }
       // friction where they touch the ground: kinetic while sliding, caught and held once slow enough
@@ -442,6 +452,7 @@ export class Ragdoll {
     }
     if (!this.sane()) { for (let i = 0; i < this.p.length; i++) { if (this.good && this.good[i]) this.p[i].copy(this.good[i]); this.o[i].copy(this.p[i]); } this.sleep = 2; return false; }
     if (!this.good) this.good = this.p.map((p) => p.clone()); else for (let i = 0; i < this.p.length; i++) this.good[i].copy(this.p[i]);
+    if (this.landingSpeed) this.nextLanding = this.t + .32;
     if (steps > 0) this.sleep = moved / steps < 2e-7 ? this.sleep + dt : 0;
     return true;
   }
@@ -463,29 +474,37 @@ export class Ragdoll {
     _up.copy(P[I.chest]).sub(P[I.hips]); if (_up.lengthSq() < 1e-6) _up.set(0, 1, 0); else _up.normalize();
     _f.crossVectors(_up, _r); if (_f.lengthSq() < 1e-6) _f.set(0, 0, 1); else _f.normalize();
 
-    const hinge = (a, m, b, sign) => {
-      const A = P[a], M = P[m], Bp = P[b]; _l.copy(Bp).sub(A); const L2 = _l.lengthSq() || 1e-6;
-      const t = _a.copy(M).sub(A).dot(_l) / L2; _w.copy(A).addScaledVector(_l, t);
-      const off = _b.copy(M).sub(_w), fd = off.dot(_f) * sign;
-      if (fd < 0) { const k = -fd * 0.65; M.addScaledVector(_f, k * sign); A.addScaledVector(_f, -k * sign * 0.2); Bp.addScaledVector(_f, -k * sign * 0.2); }
-    };
     const bk = this.broken;
-    if (!bk.legL) hinge(I.thL, I.knL, I.anL, 1); if (!bk.legR) hinge(I.thR, I.knR, I.anR, 1);
-    if (!bk.armL) hinge(I.shL, I.elL, I.haL, -1); if (!bk.armR) hinge(I.shR, I.elR, I.haR, -1);
-
-    // thighs don't swing far behind the hips
-    for (const [th, kn] of [[I.thL, I.knL], [I.thR, I.knR]]) {
-      const back = _a.copy(P[kn]).sub(P[th]).dot(_f);
-      if (back < -0.42 * this.thigh) P[kn].addScaledVector(_f, (-0.42 * this.thigh - back) * 0.55);
-    }
-    // elbows don't hyper-extend far behind the ribcage
-    for (const [sh, el] of [[I.shL, I.elL], [I.shR, I.elR]]) {
-      const back = _a.copy(P[el]).sub(P[sh]).dot(_f);
-      if (back < -0.58 * this.armLen) P[el].addScaledVector(_f, (-0.58 * this.armLen - back) * 0.45);
-    }
-    // spine doesn't snap backward unnaturally
-    const spBack = _a.copy(P[I.spine]).sub(P[I.hips]).dot(_f);
-    if (spBack < -0.14) P[I.spine].addScaledVector(_f, (-0.14 - spBack) * 0.4);
+    if (!bk.legL) this.hinge(I.thL, I.knL, I.anL, 1);
+    if (!bk.legR) this.hinge(I.thR, I.knR, I.anR, 1);
+    if (!bk.armL) this.hinge(I.shL, I.elL, I.haL, -1);
+    if (!bk.armR) this.hinge(I.shR, I.elR, I.haR, -1);
+    this.limitBack(I.thL, I.knL, .42 * this.thigh, .55);
+    this.limitBack(I.thR, I.knR, .42 * this.thigh, .55);
+    this.limitBack(I.shL, I.elL, .58 * this.armLen, .45);
+    this.limitBack(I.shR, I.elR, .58 * this.armLen, .45);
+    this.limitBack(I.hips, I.spine, .14, .4);
+  }
+  // Every internal correction has an equal and opposite reaction. Moving
+  // just the knee or elbow lets a folded body accelerate across the road.
+  hinge(a, m, b, sign) {
+    const A = this.p[a], M = this.p[m], B = this.p[b], w = this.im;
+    _l.copy(B).sub(A);
+    const t = Math.max(0, Math.min(1, _a.copy(M).sub(A).dot(_l) / (_l.lengthSq() || 1e-6)));
+    const d = _a.addScaledVector(_l, -t).dot(_f);
+    if (d * sign >= 0) return;
+    const u = 1 - t, k = -.65 * d / (w[m] + u*u*w[a] + t*t*w[b]);
+    M.addScaledVector(_f, k*w[m]);
+    A.addScaledVector(_f, -u*k*w[a]);
+    B.addScaledVector(_f, -t*k*w[b]);
+  }
+  limitBack(a, b, limit, stiffness) {
+    const A = this.p[a], B = this.p[b], w = this.im;
+    const d = _a.copy(B).sub(A).dot(_f) + limit;
+    if (d >= 0) return;
+    const k = -d * stiffness / (w[a] + w[b]);
+    B.addScaledVector(_f, k*w[b]);
+    A.addScaledVector(_f, -k*w[a]);
   }
   collide(i, last) {
     const p = this.p[i], r = this.rad[i], g = this.w.heightAt(p.x, p.z) + r;

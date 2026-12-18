@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
 import { advancePanels, nearestPanel, setPanel, windshieldLaunch } from "./carpanels.js?v=dev";
+import { TyreTracks } from "./tyretracks.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
 import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
@@ -30,6 +31,7 @@ import { Boom } from "./boom.js?v=dev";
 const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
 import { DriverSurface, steerToward } from "./handling.js?v=dev";
+const PAVED = ["road","road","road","road"];
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
@@ -53,6 +55,7 @@ export class Vehicles {
   constructor({ world, player, rig, camera, hud, peds, sfx, prompt, scene, fx, traffic, low }) {
     Object.assign(this, { world, player, rig, camera, hud, peds, sfx: sfx || {}, prompt, scene, fx, traffic });
     this.fleet = new Fleet(scene, { range: low ? 170 : 270 });
+    this.tracks = new TyreTracks(scene,low ? 256 : 640);
     this.seats = new Seats({ fleet: this.fleet, world });
     this.driverEnv=new DriverSurface();
     this.nextI = 0; this.env = { surface: (x, z) => (world.heightAt(x, z) < -0.05 ? 0.6 : 1) };
@@ -417,8 +420,7 @@ export class Vehicles {
         else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
         if (c.flood) ctl = FLOODED;   // water in the engine: nothing answers
         if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
-          const floor=this.world.surfaceAt(c.x,c.z);
-          this.driverEnv.apply(c,floor,this.env.wetness,h);
+          this.driverEnv.apply(c,this.world.surfaceAt,this.env.wetness,h);
           step(c,ctl,h,this.driverEnv);
         } else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
@@ -626,6 +628,7 @@ export class Vehicles {
     else if (this.car) used = this.drive(dt, input);
     else used = this.onFoot(dt, input);
     this.physics(dt);
+    this.tracks.update(this.car,this.driverEnv,dt,this.fleet.veryLow);
     if (this.car && !this.act) this.sitIn(dt);
     this.people(dt);
     if ((this.unparkT -= dt) <= 0) { this.unparkT = 5 + Math.random() * 6; this.unpark(); }
@@ -773,12 +776,15 @@ export class Vehicles {
     this.skid = this.sfx.skid ? this.sfx.skid() : null;
     if (this.rig) { this.rig.yaw = c.a + Math.PI; this.rig.pitch = 0.22; }
     if (this.on) this.on("in-car");
+    if (c.m.livery==="police" || c.m.livery==="swat")
+      this.hud?.tipOnce?.("siren", "{J} toggles the lights and siren. Traffic will give you room.");
   }
   // out: thrown (dying, or the car blowing up) puts you beside it at once; otherwise the animation
   exit(thrown) {
     this.leaving = false;
     const c = this.car; if (!c) return;
     if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
+    this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl.thr = this.ctl.brk = 0;
     if (thrown) {
       const d = this.door(c), P = this.player, x = d.x + d.lx * 0.6, z = d.z + d.lz * 0.6;
@@ -805,6 +811,7 @@ export class Vehicles {
     this.leaving = false;
     const c = this.car; if (!c || !this.you) return this.exit(true);
     if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
+    this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
     this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true;
     this.act = this.seats.start("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door(), onLaunch: () => this.launch(c) });
@@ -828,6 +835,7 @@ export class Vehicles {
     for (let i=0;i<rag.p.length;i++) rag.kick(i,lift);
     rag.skip=c; rag.skipT=.65; rag.spin(speed*.36);
     this.engine?.stop(); this.skid?.stop(); this.engine=this.skid=null;
+    this.stopSignals(c);
     this.car=null; this.lastCar=c; this.leaving=false; c.occ=null;
     this.ctl={thr:0,brk:0,steer:0,hand:false,rev:false};
     this.dyn.add(c); c.restT=c.dynT=0; c.coast=true;
@@ -854,10 +862,35 @@ export class Vehicles {
     if (a.c && a.c !== this.car && a.kind !== "bail") { a.c.vx = a.c.vz = a.c.om = 0; a.c.speed = 0; }
     if (a.kind === "bail" && this.dyn.has(a.c)) { /* the car carries on under its own physics */ }
   }
+  stopSignals(c) {
+    this.driverSiren?.stop();
+    this.driverSiren = null;
+    c.siren = false;
+    this.hornDelay = 0;
+  }
+  signals(c,input,dt) {
+    this.hornDelay = Math.max(0,(this.hornDelay || 0)-dt);
+    if (c.wreck || c.flood) { this.stopSignals(c); return; }
+    if (input.hit("KeyH") && !this.hornDelay) {
+      this.hornDelay = .38;
+      this.sfx.horn?.(0, c.m.phys?.mass);
+      this.peds?.horn?.(c);
+    }
+    if ((c.m.livery==="police" || c.m.livery==="swat") && input.hit("KeyJ")) {
+      if (c.siren) this.stopSignals(c);
+      else {
+        c.siren = true;
+        this.driverSiren = this.sfx.siren?.();
+      }
+      this.hud?.tip?.(c.siren ? "Siren on" : "Siren off", 900);
+    }
+    this.driverSiren?.set(6,true);
+  }
   // you at the wheel
   drive(dt, input) {
     const c = this.car, u = fwdSpeed(c), sp = Math.hypot(c.vx || 0, c.vz || 0);   // sp: a car sliding sideways is still moving
     if (input.hit("KeyE")) { if (this.leaving) this.leaving = false; else if (sp > 3.2) { this.bail(); return true; } else this.leaving = true; }   // E again cancels
+    this.signals(c,input,dt);
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
     const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
@@ -893,27 +926,41 @@ export class Vehicles {
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
     // the engine note: a stutter when it misfires, gone when it's dead
     if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr, sp, this.driverEnv.kind, this.env.wetness); }
-    if (this.fx && this.env.wetness>.24 && sp>8 && !c.inWater && !c.airT && !c.flip) {
+    const patches=this.driverEnv?.kinds || PAVED;
+    const wet=this.env?.wetness || 0;
+    if (this.fx && sp>5 && !c.inWater && !c.airT && !c.flip) {
       c.sprayT=(c.sprayT||0)-dt;
       if(c.sprayT<=0) {
-        c.sprayT=Math.max(.07,1.35/sp);
+        c.sprayT=Math.max(this.fleet.veryLow ? .12 : .07,1.35/sp);
         const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[1];
-        for(const side of [-1,1]){
-          const lx=side*c.S.track*.5;
-          const pos=new THREE.Vector3(c.x+lx*cs+lz*sn,c.y+.09,c.z-lx*sn+lz*cs);
-          const vel=new THREE.Vector3(lx*cs-c.vx*.13,.53,-lx*sn-c.vz*.13);
-          this.fx.puff(pos,vel,.52,.57,0xb7c9d1,.22*this.env.wetness);
+        for(let i=2;i<4;i++){
+          const sand=patches[i]==="sand";
+          if(!sand && (wet<.24 || sp<8)) continue;
+          const lx=c.S.wx[i];
+          _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.09,c.z-lx*sn+lz*cs);
+          _v.set(lx*cs-c.vx*.13,sand?.8:.53,-lx*sn-c.vz*.13);
+          if(sand) this.fx.puff(_p,_v,.95,.82,0xdeb77f,.3*(1-.75*wet));
+          else this.fx.puff(_p,_v,.52,.57,0xb7c9d1,.22*wet);
         }
       }
     }
     if (this.skid) {
       // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
       const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
-      this.skid.set(Math.min(1, sk * 2.2));
+      const axle=ctl.burn && c.S.fwd ? 0 : 2;
+      const dry=1-.8*wet;
+      const paved=1-(Number(patches[axle]==="sand")+Number(patches[axle+1]==="sand"))*.42;
+      this.skid.set(Math.min(1, sk * 2.2)*dry*paved);
       // smoke off the rear tyres (off the front ones in a front-driver's burnout)
-      if (sk > 0.25 && this.fx) for (const side of [1, -1]) if (Math.random() < dt * 9 * Math.min(2, sk * 2)) {
-        const sn = Math.sin(c.a), cs = Math.cos(c.a), lx = side * c.S.track / 2, lz = c.m.axle[ctl.burn && c.S.fwd ? 0 : 1];
-        this.fx.puff(new THREE.Vector3(c.x + lx * cs + lz * sn, c.y + 0.2, c.z - lx * sn + lz * cs), new THREE.Vector3(-c.vx * 0.08, 0.6, -c.vz * 0.08), 1.1 + sk * 0.6, 1.4 + sk, 0xb8b4ac, 0.22 + 0.12 * Math.min(1, sk));
+      if (sk>.25 && this.fx && !c.airT && !c.inWater && !c.flip) {
+        const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[axle>>1];
+        for(let i=axle;i<axle+2;i++){
+          if(patches[i]==="sand" || patches[i]==="grass" || Math.random()>=dt*9*dry*Math.min(2,sk*2)) continue;
+          const lx=c.S.wx[i];
+          _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.2,c.z-lx*sn+lz*cs);
+          _v.set(-c.vx*.08,.6,-c.vz*.08);
+          this.fx.puff(_p,_v,1.1+sk*.6,1.4+sk,0xb8b4ac,dry*(.22+.12*Math.min(1,sk)));
+        }
       }
     }
     return true;

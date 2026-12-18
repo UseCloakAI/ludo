@@ -15,7 +15,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
 import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
-import { streetTile, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
+import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat } from "./ps1.js?v=dev";
@@ -431,7 +431,7 @@ export async function buildWorld(scene, opts = {}) {
     const zx = z.x + Math.cos(z.ang) * k, zz = z.z - Math.sin(z.ang) * k;
     zeb.push({ x: zx, y: terrainY(zx, zz) + ZEBRA_Y, z: zz, a: z.ang });
   }
-  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ color: 0xc8c2b4, ...flat(-2) }), zeb);
+  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ map: crossingPaint(), alphaTest: .43, ...flat(-2) }), zeb);
   await breathe();
 
   /* ---- Reserve Marlowe Central Park footprint so buildings never intrude ---- */

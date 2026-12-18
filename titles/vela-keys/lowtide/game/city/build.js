@@ -33,13 +33,8 @@ function facadeTile(R, kind) {
       deco: "#dcd4c6", stucco: "#d8d1c4"
     }[kind] || "#d8d1c4";
     g.fillStyle = bg; g.fillRect(0, 0, W, H);
-    if (kind === "brick" || kind === "tenement") {
-      for (let y = 0; y < H; y += 3) {
-        g.fillStyle = kind === "tenement" ? "rgba(40,32,28,.22)" : "rgba(76,34,26,.22)";
-        g.fillRect(0, y, W, 1);
-        for (let x = ((y / 3) % 2) * 3; x < W; x += 6) g.fillRect(x, y, 1, 3);
-      }
-    } else if (kind === "concrete_wall") {
+    // Masonry is drawn after enlarging the wall in glaze().
+    if (kind === "concrete_wall") {
       for (let y = 0; y < H; y += 12) { g.fillStyle = "rgba(0,0,0,.18)"; g.fillRect(0, y, W, 1); }
       for (let x = 0; x < W; x += 16) { g.fillStyle = "rgba(0,0,0,.12)"; g.fillRect(x, 0, 1, H); }
     } else if (kind === "club_neon") {
@@ -126,7 +121,9 @@ const ROOM_GLSL = `
     vec3 p=vec3(f,0.);
     float tx=(step(0.,r.x)-p.x)/(abs(r.x)<1e-4?1e-4:r.x), ty=(step(0.,r.y)-p.y)/(abs(r.y)<1e-4?1e-4:r.y), tz=1./r.z;
     float t=min(min(tx,ty),tz); vec3 h=p+r*t;
-    float id=ih(cell+N.xz*3.7);
+    // Interpolated normals vary in the last bits across one flat pane.
+    // Keep all procedural furnishing and lighting choices constant per room.
+    float id=ih(cell+floor(N.xz*32.+.5));
     vec3 wallC=mix(vec3(.32,.26,.20),vec3(.58,.52,.42),ih(vec2(id,1.)));
     wallC*=mix(vec3(1.),vec3(.60,.74,.88),step(.62,ih(vec2(id,2.))));
     vec3 col;
@@ -147,7 +144,7 @@ const ROOM_GLSL = `
     float lit=max(litIn,step(.82,ih(vec2(id,7.))));
     vec3 L=mix(vec3(.04,.05,.09),vec3(1.02,.80,.56),lit);
     col*=L*(1.15-.6*clamp(h.z,0.,1.));
-    if(lit>.5&&t!=tx&&h.y>.99) col+=vec3(.52,.42,.28)*smoothstep(.3,0.,length(h.xz-vec2(.5,.5)));
+    if(lit>.5&&t!=tx&&h.y>.99) col+=vec3(.52,.42,.28)*(1.-smoothstep(0.,.3,length(h.xz-vec2(.5,.5))));
     return mix(col,vec3(.22,.28,.34),.16);
   }`;
 

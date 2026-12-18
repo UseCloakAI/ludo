@@ -229,3 +229,65 @@ test("boulevard light reflections stay off on dry nights and enable smoothly in 
     globalThis.document = prevDoc;
   }
 });
+
+test("manual limits detect missed frames without penalizing scheduled skips",()=>{
+  const b=new FrameBudget();
+  for(let i=0;i<60;i++)b.sample(i%3===0?1000/30:1000/60,false,45);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(i===8?750:1000/30,false,30);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(50,false,20);
+  assert.equal(b.pressure,0);
+  for(let i=0;i<60;i++)b.sample(50,false,30);
+  assert.equal(b.pressure,1);
+  for(let i=0;i<240;i++)b.sample(1000/30,false,30);
+  assert.equal(b.pressure,0);
+  assert.ok(renderSize(3840,2160,2,3).h<renderSize(3840,2160,2,1).h);
+});
+
+test("contact patches follow wheel positions, cache stationary samples and pull towards sand",()=>{
+  const c={x:0,z:0,a:0,vx:0,vz:15,om:0,m:{axle:[1.35,-1.3]},
+    S:{wx:[.8,-.8,.8,-.8],mass:1500,track:1.6,Iz:2200}};
+  const env=new DriverSurface();
+  let reads=0;
+  const surface=(x,z)=>{reads++;return x>0?"sand":"road";};
+  for(let i=0;i<120;i++)env.apply(c,surface,0,1/120);
+  assert.equal(reads,4);
+  assert.ok(c.om>0 && c.vz<15 && c.vz>12);
+  assert.ok(Math.abs(env.grip-.82)<.001);
+  assert.equal(env.wheelGrip[1],1);
+  assert.ok(env.wheelGrip[2]<.641);
+  c.a=Math.PI/2;
+  env.apply(c,surface,0,1/120);
+  assert.deepEqual(env.kinds,["sand","sand","road","road"]);
+  c.x=-5;
+  env.apply(c,surface,0,1/120);
+  assert.deepEqual(env.kinds,["road","road","road","road"]);
+  assert.equal(reads,12);
+});
+
+test("tyre marks use wheel contacts, break across jumps, wrap and fade", async()=>{
+  const {TyreTracks}=await import("../lowtide/game/tyretracks.js");
+  const tracks=new TyreTracks(new T.Scene(),8);
+  const env={wetness:0,kinds:["road","road","road","road"]};
+  const c={x:0,z:0,a:0,vx:0,vz:10,wy:[.1,.1,.1,.1],slipR:1,
+    m:{axle:[1,-1]},S:{wx:[1,-1,1,-1],R:.3}};
+  const advance=()=>{c.z+=.6;tracks.update(c,env,1/30,false);};
+  advance(); advance();
+  assert.equal(tracks.count,2);
+  assert.ok(Math.abs(tracks.data.array[1]-.122)<.0001);
+  c.airT=.2; advance(); c.airT=0; advance();
+  assert.equal(tracks.count,2);
+  c.z=90; advance();
+  assert.equal(tracks.count,2);
+  for(let i=0;i<6;i++)advance();
+  assert.equal(tracks.mesh.geometry.drawRange.count,48);
+  assert.ok(tracks.data.array.every(Number.isFinite));
+  tracks.update(null,env,17,true);
+  assert.ok(!tracks.mesh.visible);
+  c.slipR=0;
+  env.kinds=["water","sand","water","road"];
+  advance(); advance();
+  assert.equal(tracks.count,15);
+  assert.ok(tracks.mesh.visible);
+});

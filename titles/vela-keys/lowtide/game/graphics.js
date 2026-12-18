@@ -4,12 +4,24 @@ import * as THREE from "three";
 // an alt-tab cannot ratchet quality down. Recovery needs sustained headroom.
 export class FrameBudget {
   constructor() { this.reset(); }
-  reset() { this.pressure = this.samples = this.slow = this.fast = this.headroom = 0; }
-  sample(ms, capped) {
+  reset() { this.peak = this.elapsed = this.pressure = this.samples = this.slow = this.fast = this.headroom = 0; }
+  sample(ms, capped, limit = 0) {
     if (!(ms > 0) || ms > 1000) return false;
+    // A 45 Hz limit on a 60 Hz display alternates short and long frames.
+    // Judge manual limits by delivered cadence over the entire window.
+    this.elapsed += ms;
+    this.peak = Math.max(this.peak, ms);
     if (ms > 36) this.slow++;
     if (ms < (capped ? 34.5 : 26)) this.fast++;
     if (++this.samples < 60) return false;
+    if (limit) {
+      // Trim a single shader compilation stall from the cadence estimate.
+      const target = 1000 / Math.min(limit, 30);
+      const ratio = (this.elapsed - this.peak) / ((this.samples - 1) * target);
+      this.slow = ratio > 1.09 ? this.samples : 0;
+      this.fast = ratio < 1.025 ? this.samples : 0;
+    }
+    this.peak = this.elapsed = 0;
     const before = this.pressure;
     this.headroom = this.fast >= 56 ? this.headroom+1 : 0;
     if (this.slow >= 15) this.pressure = Math.min(3, before+1);
@@ -27,7 +39,7 @@ export function renderSize(width,height,tier,pressure,software=false) {
   const fallback=software && tier===2;
   const scale=(fallback ? .5 : [1,.78,.63][tier])-Math.max(0,pressure-1)*.05;
   const h = Math.min(height, Math.max(Math.min(fallback ? 360 : 432,height),
-    Math.round(Math.min(height*scale,[1440,800,600][tier]))));
+    Math.round(Math.min(height*scale,[1440,800,600][tier] * (1 - .08*Math.max(0,pressure-1))))));
   return { w: Math.round(h*width/height), h };
 }
 

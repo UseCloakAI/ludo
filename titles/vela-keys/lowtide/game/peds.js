@@ -15,7 +15,7 @@
    They are recycled out of sight as the player moves. Animation only runs near
    the camera, and the crowd shrinks if the machine is struggling. */
 import { gait } from "./motion.js?v=dev";
-import { startle, flinch } from "./reactions.js?v=dev";
+import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
@@ -196,6 +196,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const l = lanes[0]; return { l, s: 0, p: lanePoint(l, 0) };
   }
   function place(pd, near) {
+    pd.hornUntil = pd.hurryUntil = pd.dodgeUntil = 0;
     pd.side = 0; const { l, s } = spot(pd, near);
     pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0;
   }
@@ -897,9 +898,9 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.nudge = Math.max(-0.9, Math.min(0.9, pd.side + s * k)); pd.nudgeT = 1.6;
   }
   // how soon a car gets to the road they're about to cross (seconds; Infinity if nothing's coming)
-  function crossDanger(pd, x, z, hx, hz) {
+  function crossDanger(pd, x, z, hx, hz, cars) {
     const L = Math.max(4, pd.w.L), mx = x + hx * (L / 2 - pd.s), mz = z + hz * (L / 2 - pd.s); let best = Infinity;
-    for (const c of refs.cars()) {
+    for (const c of cars) {
       const vx = c.vx ?? Math.sin(c.a) * (c.speed || 0), vz = c.vz ?? Math.cos(c.a) * (c.speed || 0), sp = Math.hypot(vx, vz); if (sp < 1.2) continue;
       const dx = mx - c.x, dz = mz - c.z; if (Math.abs(dx) > 60 || Math.abs(dz) > 60) continue;
       const a = (dx * vx + dz * vz) / sp; if (a < -2) continue; const lat = Math.abs(dx * vz - dz * vx) / sp; if (lat > L / 2 + 2.5) continue;
@@ -1007,6 +1008,7 @@ export async function spawnPeds(scene, world, o = {}) {
       const px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
       Pulse.frame(dt, ear, peds);
       quiet -= dt; clock += dt; frameN++;
+      let nearbyCars;
       // Rebuild spatial hash once per frame for O(1) crowd separation & panic contagion, and index active fighters
       crowdHash.clear();
       let fighterCount = 0;
@@ -1039,15 +1041,15 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.inCar || pd.stowedIn) continue;   // at the wheel or stowed in a trunk
         if (pd.cop || pd.npc) {
           if ((pd.dead || pd.ko || pd.incap) && pd.carried) { /* carried */ }
-          else if (pd.dead && pd.rag && g.visible && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          else if (pd.dead && pd.rag && g.visible && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           else if (pd.ko && pd.rag && g.visible) {
-            if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+            if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
             if ((pd.ko.t -= dt) <= 0) wakeFromKo(pd);
           } else if (pd.incap && pd.rag && g.visible) {
             const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
             if (dd < NEAR) {
               if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);
-              if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+              if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
             }
             if ((pd.incap.groanT -= dt) <= 0) {
               pd.incap.groanT = 4.5 + R() * 3.5;
@@ -1086,14 +1088,14 @@ export async function spawnPeds(scene, world, o = {}) {
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;   // over someone's shoulder: carry.js poses them
-          if (dd < NEAR && pd.rag && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           continue;
         }
         if (pd.ko) {     // knocked out cold: alive, can be carried/stowed; wakes up calling bystanders for help (never police)
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;
-          if (dd < NEAR && pd.rag && pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           if ((pd.ko.t -= dt) <= 0) wakeFromKo(pd);
           continue;
         }
@@ -1103,7 +1105,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag) {
             if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);   // LGE: Pulse Reflex holds the wounds itself
-            if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+            if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           }
           pd.incap.t -= dt;
           if (pd.incap.t <= 0) { pd.dead = true; pd.incap = null; Pulse.kill(pd, 3 + R() * 3); continue; }
@@ -1149,7 +1151,7 @@ export async function spawnPeds(scene, world, o = {}) {
           continue;
         }
         if (pd.down > 0) {   // on the floor; then up again
-          pd.down -= dt; if (!pd.rag) { pd.down = 0; continue; } if (pd.rag.step(dt)) pd.rag.pose(!!pd.headless);
+          pd.down -= dt; if (!pd.rag) { pd.down = 0; continue; } if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           if (pd.brawl && pd.down <= 0 && !pd.rag.brain) { if (lying(pd, world)) { startGetup(pd, world); continue; } if (pd.downT > 6) pd.brawl = null; }
           const br = pd.rag.brain;   // LGE: Pulse Instinct: caught themselves and settled -> straight back to walking
           if (br) { if (br.settled) { getUp(pd); continue; } if (br.t > 4) { br.detach(); if (br.standing()) { getUp(pd); continue; } fell(pd); } else { pd.down = Math.max(pd.down, 0.001); continue; } }
@@ -1184,6 +1186,12 @@ export async function spawnPeds(scene, world, o = {}) {
         if (d > (pd.localWalker ? 66 : FAR)) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
+        if (refs.cars && d < 42 && !pd.waiting && !(pd.dodgeUntil > clock) &&
+            evadeTraffic(pd, nearbyCars ??= refs.cars(), hx, hz, clock)) {
+          reverse(pd);
+          hx = -hx; hz = -hz;
+          pd.side = -pd.side;
+        }
         // the player a step ahead: wait; sprinting / hostile memory / eerie mental aura: sidestep earlier
         const rx = -hz, rz = hx;                                       // our right-hand side
         const toPx = px - x, toPz = pz - z, ahead = toPx * hx + toPz * hz, lateral = toPx * rx + toPz * rz;
@@ -1245,9 +1253,9 @@ export async function spawnPeds(scene, world, o = {}) {
         // something happened: they stop and turn to take it in (the pause was set with it), then go on or run
         if (pd.stare && (pd.stare.t -= dt) <= 0) pd.stare = null;
         // crossing the road: wait at the kerb while a car's coming, look both ways; hurry if one turns up halfway
-        let hurry = 1; pd.waiting = false;
+        let hurry = pd.hurryUntil>clock && pd.w.kind==="cross" ? 1.95 : 1; pd.waiting = false;
         if (pd.w.kind === "cross" && !pd.fear && refs.cars) {
-          const eta = crossDanger(pd, x, z, hx, hz);
+          const eta = crossDanger(pd, x, z, hx, hz, nearbyCars ??= refs.cars());
           if (pd.s < 0.7 && eta < 5.5) { pd.pause = Math.max(pd.pause, 0.2); pd.waiting = true; }
           else if (eta < 2.5) hurry = 2.4;
         }
@@ -1734,6 +1742,26 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.calling) calling++;
       }
       return { visible, limit, fleeing, cowering, fighting, calling };
+    },
+    // A horn draws a glance on the sidewalk and quickens a crossing.
+    // Leave scripted scenes, emergencies and active calls alone.
+    horn(c) {
+      const fx=Math.sin(c.a), fz=Math.cos(c.a);
+      for (const pd of peds) {
+        if (!pd.w || pd.inCar || pd.st || pd.cop || pd.npc || pd.fear || pd.calling ||
+            pd.dead || pd.incap || pd.down>0 || pd.hands>0 || !pd.h.group.visible) continue;
+        const p=pd.h.group.position, dx=p.x-c.x, dz=p.z-c.z;
+        const along=dx*fx+dz*fz;
+        if (along<0 || along>14 || Math.abs(dx*fz-dz*fx)>5 || Math.abs(p.y-c.y)>2.5) continue;
+        if (pd.w.kind==="cross") {
+          if (!pd.waiting && pd.s>.7) pd.hurryUntil=clock+1.8;
+        } else if (!(pd.hornUntil>clock)) {
+          pd.hornUntil=clock+4;
+          pd.stare={x:c.x,z:c.z,t:.85};
+          pd.pause=Math.max(pd.pause || 0,.85);
+        }
+        if (along<7) startle(pd,along);
+      }
     },
     alarm(x, z, r = 40, shout = true, kind = "gun") {
       let nearest = null, nd = Infinity, responders = 0;

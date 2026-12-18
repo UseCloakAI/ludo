@@ -100,7 +100,7 @@ export const fwdSpeed = (c) => c.vx * Math.sin(c.a) + c.vz * Math.cos(c.a);
 
 /* one step of the full model. ctl: { thr 0..1, brk 0..1, steer (rad, + left), hand bool, rev bool (wants reverse),
    want -1..1 (the driver's raw steering intent, optional), park bool }
-   env: { surface(x, z) -> grip multiplier, wetness 0..1 } */
+   env: { surface(x, z) -> grip multiplier, wetness 0..1, wheelGrip?: [FL,FR,RL,RR] overrides surface } */
 const _Fz = [0, 0, 0, 0];
 export function step(c, ctl, h, env) {
   const S = c.S, sn = Math.sin(c.a), cs = Math.cos(c.a);
@@ -108,7 +108,12 @@ export function step(c, ctl, h, env) {
   // velocity in the car's frame: u forward, v toward +x (left)
   let u = c.vx * sn + c.vz * cs, v = c.vx * cs - c.vz * sn;
   const sp = Math.sqrt(u * u + v * v), air = c.airT > 0.05, wet = 1 - 0.22 * (env.wetness || 0);
-  const mu = S.mu * (env.surface ? env.surface(c.x, c.z) : 1) * wet * (c.flats ? 0.55 : 1) * (0.55 + 0.45 * Math.min(1, (c.health ?? 100) / 25));
+  const baseMu = S.mu * wet * (c.flats ? 0.55 : 1) * (0.55 + 0.45 * Math.min(1, (c.health ?? 100) / 25));
+  // Driver aids target the mean friction, but ABS, wheelspin and sliding
+  // all act on the individual contact patch, including a locked rear axle.
+  const grip = env.wheelGrip;
+  const mu = baseMu * (grip ? (grip[0]+grip[1]+grip[2]+grip[3])*.25 :
+    env.surface ? env.surface(c.x,c.z) : 1);
   // brake pressure builds (a fraction of a second to full) and lets go faster
   const brk = ctl.brk || 0;
   c.bp += clamp(brk - c.bp, -h * 14, h * 7);
@@ -154,16 +159,17 @@ export function step(c, ctl, h, env) {
       const longitudinal = cd - (i === 0 ? offset : -offset);
       const inv = front && sd ? 1 / Math.sqrt(longitudinal * longitudinal + sd * sd) : 1;
       const s_ = front ? sd * inv : 0, c_ = front ? longitudinal * inv : 1;
+      const patchMu = grip ? baseMu * grip[i] : mu;
       const Fzi = _Fz[i], mi = S.mass * Fzi / sumFz;
       // the contact patch's velocity, in the wheel's own frame
       const vl = v + c.om * z, vu = u - c.om * x, wl = vl * c_ - vu * s_, wf = vu * c_ + vl * s_;
       let fl, ff;
       if (!front && locked) {
         // locked: sliding rubber, against the way the patch is moving
-        const ss = Math.sqrt(wl * wl + wf * wf), k = Math.min(mu * 0.82 * Fzi, mi * ss / h) / Math.max(ss, 0.05);
+        const ss = Math.sqrt(wl * wl + wf * wf), k = Math.min(patchMu * 0.82 * Fzi, mi * ss / h) / Math.max(ss, 0.05);
         fl = -wl * k; ff = -wf * k; slipR = 1; c.spin[i] = 0;
       } else {
-        const muI = mu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1.04 : 1.06);
+        const muI = patchMu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1.04 : 1.06);
         const cap = Math.max(1, muI * Fzi);
         // drive to this wheel (half the axle; the diff shifts some to the side with more grip)
         const ax = front ? dFront : dRear, other = _Fz[i ^ 1];
