@@ -197,6 +197,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const l = lanes[0]; return { l, s: 0, p: lanePoint(l, 0) };
   }
   function place(pd, near) {
+    pd.wit=null;
     pd.hornUntil = pd.hurryUntil = pd.dodgeUntil = 0;
     pd.side = 0; const { l, s } = spot(pd, near);
     pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0;
@@ -235,6 +236,8 @@ export async function spawnPeds(scene, world, o = {}) {
   }
   // a spot by the buildings for someone (and maybe a friend) to stand and talk
   function placeStand(pd, near) {
+    pd.wit=null;
+    if (pd.st?.mate) pd.st.mate.wit=null;
     const { l, s, p } = spot(pd, near);
     const cx = p.x + p.ox * 0.95, cz = p.z + p.oz * 0.95;   // toward the buildings
     const out = Math.atan2(-p.ox, -p.oz), t = 25 + R() * 70, m = pd.st && pd.st.mate;
@@ -1093,7 +1096,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (pd.homeless && pd.rise !== 0 && !(pd.dead || pd.incap || pd.ko || pd.rag || pd.down > 0)) continue;
           pd.out = true; if (!pd.w) lane(pd);
         }
-        if (idx >= limit && !pd.driver && !pd.extra && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
+        if (idx >= limit && !pd.driver && !pd.extra && !pd.calling && !pd.wit?.pending && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
@@ -1186,14 +1189,14 @@ export async function spawnPeds(scene, world, o = {}) {
         if (st) {
           if (st.lead) {
             st.t -= dt;
-            if (d > FAR) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
+            if (d > FAR && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
             else if (st.t <= 0 && d > 12) { breakUp(pd); continue; }   // never mid-glance with the player close by
           }
           if (!pd.st) continue;                                        // the lead just walked off with us
           standing(pd, g, x, z, d, px, pz, dt, aura, wounded);
           continue;
         }
-        if (d > (pd.localWalker ? 66 : FAR)) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d > (pd.localWalker ? 66 : FAR) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
         if (refs.cars && d < 42 && !pd.waiting && !(pd.dodgeUntil > clock) &&
