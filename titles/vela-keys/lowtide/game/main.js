@@ -506,7 +506,10 @@ export async function start(o) {
     }
     const night = sky.nightFactor || 0;
     for (const mat of litMaterials) mat.emissiveIntensity = mat === world.materials.signs || mat === world.materials.blades ? .32+night : .07+.65*night;
-    vehicles.draw(Math.max(0, (performance.now() - (draw.t || performance.now())) / 1000)); draw.t = performance.now();
+    const now=performance.now(), drawTime=Math.max(0,(now-(draw.t || now))/1000);
+    draw.t=now;
+    world.skyline.update(Math.min(.1,drawTime));
+    vehicles.draw(drawTime);
     NIGHT.update(camera, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
@@ -612,6 +615,7 @@ export async function start(o) {
   const pacer = new FramePacer();
   let fpsCap = 0;
   const visualBudget=()=>{
+    world.skyline.enable(world.map.buildings,!low && !ps1 && !budget.pressure);
     ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
     NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : 16)-budget.pressure);
   };

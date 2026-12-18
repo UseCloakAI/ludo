@@ -50,3 +50,9 @@ At Palm Square, compare the same camera angle on Very Low and High. Approach a w
 Drive a Barracuda through a slow turn in Palm Square and hold Space while moving. Check that the rear wheels lock while the fronts keep rolling at different speeds. Try a burnout on the Skiff and the Barracuda. Smoke should follow the driven axle. Cross the shoulder with two wheels on sand, then check the marks and spray in rain. Outside turns, the car should remain grounded over a narrow curb. A drop off the quay should still let it fall into the water.
 
 The player samples suspension at the drivetrain substep rate on every graphics preset. Traffic keeps its cheaper ride update. The tests in `tools/wheels.test.mjs` compare a narrow bump and a landing at 30, 60 and 120 simulated frames per second. Those tests isolate the physics from rendering.
+
+## Window lighting and reflections
+
+Day and night, each building uses its own pattern of lit rooms and glass tints. High and Ultra use the map footprints to estimate the roofline reflected in each pane. The view is approximated from each building's center. Moving traffic and individual pedestrians are excluded. A background worker builds the profile, with short main-thread slices as a fallback. The profile holds the nearest wall and highest apparent roof in each of 256 directions. It uses 1 KiB per building and shares the window draw call.
+
+Low, Very Low, retro rendering and automatic performance fallback disable the roofline effect. A cold start on Low skips the profile build. Switching down after High retains the texture for reuse. To check transitions, face downtown from Palm Square at sunset, switch to Very Low and back, and inspect the upper floors as the view changes. Office windows should vary between buildings. Blinds and sashes should stay opaque.

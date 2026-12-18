@@ -1,5 +1,6 @@
 /* The building kit emits world-space surfaces by material. Paint facade masks
    at the base bay pitch before adding high-resolution trim and glazing. */
+import { WindowSkyline, skylineGLSL } from "./skyline.js?v=dev";
 import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
 import { glaze, timber, daylight, probe } from "./surfaces.js?v=dev";
@@ -113,17 +114,14 @@ function winMask(W, H, rects) { return ptex(canvas(W, H, (g) => { g.fillStyle = 
 
 const ROOM_GLSL = `
   float ih(vec2 p){return fract(sin(dot(p,vec2(41.3,289.1)))*43758.5453);}
-  vec3 interiorRoom(vec2 uv, vec3 wp, vec3 wn, float litIn){
-    vec2 cf=uv*uCells; vec2 cell=floor(cf); vec2 f=fract(cf);
+  vec3 interiorRoom(vec2 uv, vec3 wp, vec3 wn, float litIn, float id){
+    vec2 f=fract(uv*uCells);
     vec3 N=normalize(wn), U=vec3(0.,1.,0.), T=normalize(cross(U,N));
     vec3 V=normalize(wp-cameraPosition);
     vec3 r=vec3(dot(V,T)/uRoom.x, dot(V,U)/uRoom.y, max(dot(V,-N),1e-3)/uRoom.z);
     vec3 p=vec3(f,0.);
     float tx=(step(0.,r.x)-p.x)/(abs(r.x)<1e-4?1e-4:r.x), ty=(step(0.,r.y)-p.y)/(abs(r.y)<1e-4?1e-4:r.y), tz=1./r.z;
     float t=min(min(tx,ty),tz); vec3 h=p+r*t;
-    // Interpolated normals vary in the last bits across one flat pane.
-    // Keep all procedural furnishing and lighting choices constant per room.
-    float id=ih(cell+floor(N.xz*32.+.5));
     vec3 wallC=mix(vec3(.32,.26,.20),vec3(.58,.52,.42),ih(vec2(id,1.)));
     wallC*=mix(vec3(1.),vec3(.60,.74,.88),step(.62,ih(vec2(id,2.))));
     vec3 col;
@@ -141,7 +139,7 @@ const ROOM_GLSL = `
       col=mix(col,vec3(.68,.58,.38)*ih(vec2(id,5.)),pic);
     } else if(t==tx) col=wallC*.8;
     else col=h.y<.5?mix(vec3(.22,.15,.1),vec3(.18,.20,.24),step(.5,ih(vec2(id,4.)))):vec3(.55,.53,.50);
-    float lit=max(litIn,step(.82,ih(vec2(id,7.))));
+    float lit=litIn;
     vec3 L=mix(vec3(.04,.05,.09),vec3(1.02,.80,.56),lit);
     col*=L*(1.15-.6*clamp(h.z,0.,1.));
     if(lit>.5&&t!=tx&&h.y>.99) col+=vec3(.52,.42,.28)*(1.-smoothstep(0.,.3,length(h.xz-vec2(.5,.5))));
@@ -156,7 +154,7 @@ let ROOM_DETAIL = "full";
 export function setRoomDetail(mode) { ROOM_DETAIL = mode === "simple" || mode === "off" ? mode : "full"; }
 
 const SHOP_GLSL = `
-  uniform highp sampler2D uRooms; varying float vBld;
+  uniform highp sampler2D uRooms;
   vec4 rd4(int x,int r){return texelFetch(uRooms,ivec2(x,r),0);}
   float boxT(vec3 ro,vec3 rd,vec3 a,vec3 b){vec3 i=1./rd;vec3 t0=(a-ro)*i,t1=(b-ro)*i;vec3 lo=min(t0,t1),hi=max(t0,t1);float tn=max(max(lo.x,lo.y),lo.z),tf=min(min(hi.x,hi.y),hi.z);return tf>max(tn,0.)?tn:1e9;}
   float furn(float k,float w,float d,vec3 ro,vec3 rd,out vec3 col){
@@ -274,32 +272,43 @@ const SHOP_GLSL = `
     return false;
   }`;
 
-function interiorRooms(mat, t) {
+export function interiorRooms(mat, t, skyline) {
   if (ROOM_DETAIL === "off") return;
   const simple = ROOM_DETAIL === "simple";
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms,daylight);
+    Object.assign(sh.uniforms,daylight,skyline.uniforms);
     sh.uniforms.uWin = { value: t.win }; sh.uniforms.uCells = { value: new THREE.Vector2(...t.cells) }; sh.uniforms.uRoom = { value: new THREE.Vector3(...t.room) }; sh.uniforms.uRoomsOn = ROOMS_ON;
     if (!simple) sh.uniforms.uRooms = ROOMS;
-    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN;" + (simple ? "" : " attribute float aBld; varying float vBld;"))
-      .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal);" + (simple ? "" : " vBld=aBld;"));
-    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN;" + probe + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
+    sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vIWP; varying vec3 vIWN; attribute float aBld; varying float vBld;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvIWP=(modelMatrix*vec4(transformed,1.)).xyz; vIWN=normalize(mat3(modelMatrix)*objectNormal); vBld=aBld;");
+    sh.fragmentShader = sh.fragmentShader.replace("#include <common>", "#include <common>\nuniform sampler2D uWin; uniform vec2 uCells; uniform vec3 uRoom; uniform float uRoomsOn; varying vec3 vIWP; varying vec3 vIWN; varying float vBld;" + probe + skylineGLSL + ROOM_GLSL + (simple ? "" : SHOP_GLSL))
       .replace("#include <opaque_fragment>", `#include <opaque_fragment>
         #ifdef USE_MAP
         float nearPane=1.-smoothstep(.65*uRoomsOn,uRoomsOn,distance(vIWP,cameraPosition));
         float mask=texture2D(uWin,vMapUv).r;
         if(mask>.02){
-          vec3 ray=reflect(normalize(vIWP-cameraPosition),normalize(vIWN));
+          vec3 wn=normalize(vIWN);
+          vec3 ray=reflect(normalize(vIWP-cameraPosition),wn);
+          // Use stable room and building coordinates. Nearly identical
+          // interpolated normals must not produce speckle as the eye moves.
+          float building=floor(vBld+.5);
+          vec2 key=floor(vMapUv*uCells)+floor(wn.xz*32.+.5);
+          float id=ih(key+building*vec2(1.,7.));
+          float warmth=fract(id*17.3);
+          float light=step(.72,id);
           vec3 pane=gl_FragColor.rgb;
+          if(uCells.y>1.5) {
+            vec3 lamp=mix(vec3(.48,.68,.92),vec3(1.,.62,.26),smoothstep(.1,.42,warmth));
+            vec3 unlit=pane-totalEmissiveRadiance;
+            pane=unlit*(.61+.45*warmth)+lamp*light*coastNight*(.24+.39*warmth);
+          } else light=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
           if(nearPane>.0) {
-            float litIn=step(.15,texture2D(emissiveMap,vEmissiveMapUv).r);
             vec3 room;
             ${simple ? "" : "if(vBld>.5 && shopRoom(vIWP,room)) {} else"}
-            room=interiorRoom(vMapUv,vIWP,vIWN,litIn);
+            room=interiorRoom(vMapUv,vIWP,wn,light,id);
             pane=mix(pane,room*(.52+.55*coastNight),nearPane);
           }
-          float graze=1.-abs(dot(ray,vIWN));
-          vec3 sheen=skyProbe(ray)*(.12+.46*graze*graze);
+          vec3 sheen=windowLight(ray,vIWP,wn,building,warmth);
           gl_FragColor.rgb=mix(gl_FragColor.rgb,pane*.76+sheen,mask);
         }
         #endif`);
@@ -510,7 +519,7 @@ export function makeKit(R) {
   const signs = signAtlas(R); T.signs = signs;
   const blades = bladeAtlas(); T.blades = blades;
 
-  const M = {};
+  const M = {}, skyline=new WindowSkyline();
   for (const [k, t] of Object.entries(T)) {
     if (k === "signs" || k === "blades") continue;
     if (t.win) glaze(t,k);
@@ -522,7 +531,7 @@ export function makeKit(R) {
     });
   }
   for (const k of ["stucco", "deco", "office", "office_dark", "brick", "tenement", "concrete_wall", "club_neon", "shop", "motel", "siding"]) {
-    if (T[k].win) interiorRooms(M[k], T[k]);
+    if (T[k].win) interiorRooms(M[k], T[k], skyline);
   }
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });
@@ -535,7 +544,7 @@ export function makeKit(R) {
   const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [], ds: M[k].side === THREE.DoubleSide }]));
   for(const [key,t] of Object.entries(T)) if(t.cells) B[key].cells=t.cells;
   resetZf();
-  return { M, B, T, signs, blades };
+  return { M, B, T, signs, blades, skyline };
 }
 
 /* ---------- the builder ---------- */
