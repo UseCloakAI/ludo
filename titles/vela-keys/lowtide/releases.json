@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.15.0",
+      "date": "2026-12-18",
+      "title": "Cross Traffic",
+      "notes": [
+        "Drivers watch the sidewalk and slow down when someone is about to cross their path. A walker heading away can clear the lane without holding up the whole street.",
+        "Cars wait for people in the road and check for pedestrians and parked cars before passing. Drivers and police cruisers check behind them while reversing.",
+        "Rain gives traffic a longer stopping distance. Drivers leave more room behind the car ahead and take bends more slowly.",
+        "Watch for flashing hazard lights during emergency stops. You can hear which side the tyre squeal came from, with more spray on wet roads.",
+        "Fixed cars swerving around a stopped player as if they were driving head-on. Traffic can no longer hit someone on the other side of a bridge deck."
+      ]
+    },
+    {
       "version": "0.14.0",
       "date": "2026-12-18",
       "title": "Out of Sight",
