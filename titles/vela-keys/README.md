@@ -68,3 +68,9 @@ Try switching vehicles out of sight and returning to the first one. The new car 
 Stand across the edge of a sidewalk with one foot on the road. Each ankle should follow its own surface. Try a running jump and tap Space shortly before landing. A buffered second jump should interrupt the landing pose. The same movement and impact rules apply on every graphics tier.
 
 The controller computes impact speed at ground contact. On pavement a normal jump lands at 5 m/s. Damage starts above 10.5 m/s, about a three-metre drop from rest. At 12 m/s the active ragdoll takes over. Grass and sand reduce effective impact speed by 14%. Armor stays intact. Water uses the existing splash and swimming response. Tests in `tools/footing.test.mjs` exercise both the production clips and the offline fallback rig.
+
+## Traffic checks
+
+On a straight road, watch a driver approach a crossing from the curb. A walker headed into the lane should prompt earlier braking than one headed away. A person standing in front of the car should hold the queue. Once they clear the lane, the cars should move again. During a hard stop from speed, check both indicators and listen for a single short tyre sound. Rain increases the following distance.
+
+The game uses the same prediction on every tier. The tests in `tools/traffic.test.mjs` cover approaching pedestrians, emergency braking, passing, reversing and parking. Crossing tests use dry and wet roads at 30, 60 and 120 simulated frames per second.

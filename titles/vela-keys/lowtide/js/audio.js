@@ -1592,6 +1592,22 @@
       return { set: function (sp, dist) { var t2 = now(), f = 160 + sp * 22; o.frequency.setTargetAtTime(f, t2, 0.08); o2.frequency.setTargetAtTime(f * 2.01, t2, 0.08); bp.frequency.setTargetAtTime(600 + sp * 40, t2, 0.1); g.gain.setTargetAtTime(0.06 / (1 + dist / 18), t2, 0.1); },
         stop: function () { var t2 = now(); g.gain.setTargetAtTime(0, t2, 0.05); o.stop(t2 + 0.4); o2.stop(t2 + 0.4); } };
     },
+    // A passing driver's panic stop. A brief rubber chirp over a broader
+    // scrub, with more spray and less squeal as the road gets wetter.
+    brakeSkid: function (speed, distance, pan, wet) {
+      if (!ctx) return;
+      var t = now(), k = Math.min(1, speed / 19), dur = .18 + k*.28;
+      var bus = P(Math.max(-.95, Math.min(.95, pan)));
+      var gain = (.38 + k*.62) / (1 + distance/9);
+      var band = F("bandpass", 1060 + rnd()*180, 8), chirp = G(0), wash = G(0);
+      band.frequency.exponentialRampToValueAtTime(1740 + 180*k, t+.048);
+      band.frequency.exponentialRampToValueAtTime(730 + rnd()*90, t+dur);
+      perc(chirp,t,.035,gain*.39*(1-.72*wet),dur-.04);
+      perc(wash,t,.018,gain*(.09+.09*wet),dur+.05);
+      chain(noise("white",t,dur),band,chirp,bus);
+      chain(noise("white",t,dur+.09),F("bandpass",630+1450*wet,.75),wash,bus);
+      bus.connect(B.sfx);
+    },
     // tyres letting go: a squeal (narrow noise, a little wobble), set by how much they're sliding
     skid: function () {
       if (!ctx) return null; var t = now(), n = noise("white", t, 0, true), bp = F("bandpass", 1300, 7), bp2 = F("bandpass", 1300, 3), g = G(0); chain(n, bp, bp2, g, B.loop);
