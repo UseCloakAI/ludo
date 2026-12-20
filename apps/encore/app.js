@@ -3467,7 +3467,10 @@ function bindEvents() {
     if (!e.repeat) player.togglePlay();
   }, { capture: true });
   addEventListener('keyup', (e) => {
-    if (e.code === 'Space' && pointerFocus && !typing(document.activeElement)) e.preventDefault();
+    const a = document.activeElement;
+    if (e.code !== 'Space' || !pointerFocus || typing(a)) return;
+    if (a && a.closest?.('[role="menu"], #rowMenu, .version-menu')) return; // an open menu's item: let Space pick it
+    e.preventDefault();
   }, { capture: true });
 
   // Keyboard shortcuts
