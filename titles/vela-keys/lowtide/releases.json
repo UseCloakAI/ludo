@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.17.0",
+      "date": "2026-12-20",
+      "title": "Crush Zones",
+      "notes": [
+        "Hard impacts compress the body over several physics steps. A crushed corner has less room to give on the next hit.",
+        "Hoods buckle over the front wheels, doors cave in around narrow posts and bent pillars can break nearby glass.",
+        "Wide barriers catch the stronger sections around a dent. A post can push deeper into the same spot.",
+        "High uses a finer mesh for damaged cars. Low and Very Low use fewer samples while keeping the same collision response."
+      ]
+    },
+    {
       "version": "0.16.0",
       "date": "2026-12-20",
       "title": "Closing In",
