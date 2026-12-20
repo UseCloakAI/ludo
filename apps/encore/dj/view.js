@@ -1142,7 +1142,9 @@ export function createDJ(host) {
     setTimeout(() => { for (const d of engine.decks) d.stop(); engine.masterG.gain.setTargetAtTime(engine.masterVol ?? 0.9, ctx.currentTime, 0.01); }, 400);
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
-    animate(root, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.99)' }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' })?.finished.then(() => { if (!open) root.hidden = true; }).catch(() => { if (!open) root.hidden = true; });
+    const hide = () => { if (!open) root.hidden = true; };
+    animate(root, [{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'translate3d(0, 12px, 0) scale(0.99)' }], { duration: 160, easing: 'cubic-bezier(0.4, 0, 1, 1)' })?.finished.then(hide, hide);
+    setTimeout(hide, 260); // in case the animation never reports back (hidden tab, reduced effects)
     host.onOpenChange?.(false);
   }
 

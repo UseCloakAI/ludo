@@ -85,3 +85,11 @@ What made Encore read as generic or machine-made, from `app.css` (3,938 lines), 
 ### States
 Every control has designed hover, press, focus (one keyboard ring, `--focus-ring`), disabled
 (`--disabled-opacity`), loading (skeleton sweep), empty and error. None left to browser defaults.
+
+## DJ mode (0.7.0-alpha)
+
+`apps/encore/dj/` (plan: `DJ-PLAN.md`). Its own full-screen layer over Encore, loaded on first open. Same tokens:
+warm neutral surfaces with hairlines, amber only for the playhead, the playing deck's play button and the live beat
+dot. Knobs and faders are drawn by `dj/ui.js` (no browser range styling); dB-style meters stay neutral and turn
+`--danger-ink` only when clipping. Simple and Pro are one DOM: `[data-mode]` hides the `.pro` / `.simple-only`
+parts. Phones get one deck at a time (tabs or a swipe) and sheets from the bottom.
