@@ -19,6 +19,7 @@ import {
   applyAlbumVizConfig,
   albumVizKey,
   songVizKey,
+  resolveActivePalette,
 } from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
@@ -353,6 +354,7 @@ const player = new EncorePlayer({
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     el.npBarPlay.classList.toggle('is-loading', busy);
     el.npBarPlay.classList.toggle('is-playing', !!playing);
+    el.npBar.classList.toggle('is-playing', !!playing);
     el.npBarPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     renderLibraryPlayingState();
     syncPlaylistPlaying();
@@ -410,10 +412,21 @@ let activeArt = null;          // artInfo for currently selected entry
 let activeVizConfig = null;
 let vizRafId = null;
 
+/* The now playing bar wears the song's colours (custom ones if the song has them, else its album's), as a
+   small version of the moving background: see .np-bar in app.css. */
+function syncBarPalette() {
+  if (!el.npBar) return;
+  const cfg = activeVizConfig || vizBg.config;
+  if (!cfg) return;
+  const hexes = resolveActivePalette(cfg, vizBg.albumPalette);
+  hexes.forEach((h, i) => { if (/^#[0-9a-f]{6}$/i.test(h || '')) el.npBar.style.setProperty(`--npb-${i}`, h); });
+}
+
 function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
   activeVizConfig = cfg;
   lyrics.setConfig(cfg);
   vizBg.setConfig(cfg);
+  syncBarPalette();
   const entry = library.find((x) => x.id === activeEntryId);
   if (save && entry) saveSongVizConfig(entry, cfg);
   if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
@@ -1614,6 +1627,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   applyVisualizerConfig(initial.config, { save: false, scope: initial.scope });
   showHeaderArtwork(cached, song.title || entry.query);
   vizBg.setAlbumArt(cached, null);
+  syncBarPalette();
 
   let art = cached;
   if (!artCache.has(entryId)) {
@@ -1653,6 +1667,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   }
   if (activeEntryId !== entryId) return;
   vizBg.setAlbumArt(art, imgEl);
+  syncBarPalette();
 }
 
 function renderTrackHeader(entry, song) {
@@ -3438,17 +3453,18 @@ function bindEvents() {
   // keep focus (so no ring lingers on it and Space can't press it again); one you reached with Tab keeps its
   // ring and Space still presses it, so the keyboard works as it should.
   let pointerFocus = false;
-  addEventListener('pointerdown', () => { pointerFocus = true; }, { capture: true, passive: true });
-  // Any keyboard navigation (Tab, arrows, Home/End) means focus is now being moved by keyboard.
-  const NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
-  addEventListener('keydown', (e) => { if (NAV_KEYS.has(e.key)) pointerFocus = false; }, { capture: true });
+  // Focus rings only ever show after Tab: html.kbd-nav is set by Tab and cleared by any click or tap, and every
+  // ring in Encore's CSS is gated on it. Space, arrows and the rest never bring a ring up.
+  const root = document.documentElement;
+  addEventListener('pointerdown', () => { pointerFocus = true; root.classList.remove('kbd-nav'); }, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') { pointerFocus = false; root.classList.add('kbd-nav'); } }, { capture: true });
   const typing = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT'
     || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(n.type)));
   addEventListener('pointerup', () => {
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (!pointerFocus || !a || a === document.body || typing(a)) return;
-      if (a.matches('button, input[type="range"], [role="radio"], [role="button"]') && !a.closest('[role="menu"], #rowMenu')) a.blur();
+      if (a.matches('button, input[type="range"], [role="radio"], [role="button"], [role="slider"], [tabindex]') && !a.closest('[role="menu"], #rowMenu, .version-menu')) a.blur();
     });
   }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
@@ -3465,7 +3481,10 @@ function bindEvents() {
     if (!e.repeat) player.togglePlay();
   }, { capture: true });
   addEventListener('keyup', (e) => {
-    if (e.code === 'Space' && pointerFocus && !typing(document.activeElement)) e.preventDefault();
+    const a = document.activeElement;
+    if (e.code !== 'Space' || !pointerFocus || typing(a)) return;
+    if (a && a.closest?.('[role="menu"], #rowMenu, .version-menu')) return; // an open menu's item: let Space pick it
+    e.preventDefault();
   }, { capture: true });
 
   // Keyboard shortcuts
