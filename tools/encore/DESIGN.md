@@ -9,6 +9,13 @@ The system lives in two files that ship with the app:
 New screens and components take their values from these. Don't write a raw duration, curve, font size, radius or
 shadow in `app.css`; if a token is missing, add it to `system.css`.
 
+## Applied in 0.6.0-alpha
+
+Tokens replace raw values across `app.css` (durations, curves, font sizes, radii; lyrics motion left as tuned to
+the music). A "Design system pass" block at the end of `app.css` sets the type pairing, flat surfaces, Limelight,
+floating materials and exits. `app.js`: menus and Up next leave with motion, library / Up next / playlist lists
+use `flip`, every button and row gets press feedback. Spacing was left as it was, so no layout moved.
+
 ## Audit (0.4.0-alpha, Dec 2026)
 
 What made Encore read as generic or machine-made, from `app.css` (3,938 lines), `app.js` and `index.html`:
@@ -70,7 +77,8 @@ What made Encore read as generic or machine-made, from `app.css` (3,938 lines), 
 - Radii by role: 5 inner, 8 rows and buttons, 12 menus and cards, 16 panels, 6 / 10 album art, pill for chips.
 
 ### Colour and depth
-- Warm neutrals stay (they're good). One accent, Encore amber `#FFC27A`, meaning "playing" or "focus".
+- Warm neutrals stay (they're good). One accent, Limelight `#FFC27A` from the brand (tools/encore/brand.py):
+  the one lit thing per screen, the playhead and what's playing. Keyboard focus uses a pale version of it.
 - Shadows only on floating things, always two layers (contact + ambient): `--elev-1` to `--elev-3`, `--elev-art`.
 - Surfaces on the page get tone and a hairline, not a shadow.
 

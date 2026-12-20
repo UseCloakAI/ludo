@@ -114,7 +114,7 @@ button, input {
   transform: translateY(10px) scale(0.985);
   opacity: 0;
   transition:
-    transform 620ms var(--ease-out-expo),
+    transform var(--spring-smooth-dur) var(--spring-smooth),
     opacity 520ms var(--ease-out-expo);
 }
 
@@ -186,9 +186,9 @@ button, input {
   -webkit-backdrop-filter: blur(28px) saturate(140%);
   cursor: text;
   transition:
-    border-color 240ms ease,
-    box-shadow 260ms ease,
-    background 260ms ease;
+    border-color var(--dur-fade) var(--ease-out),
+    box-shadow var(--dur-enter) var(--ease-out),
+    background var(--dur-enter) var(--ease-out);
   will-change: transform;
 }
 
@@ -205,7 +205,7 @@ button, input {
     transparent 65%
   );
   opacity: 0.85;
-  transition: opacity 260ms ease;
+  transition: opacity var(--dur-enter) var(--ease-out);
 }
 
 .search-pill:hover {
@@ -256,7 +256,7 @@ button, input {
   color: var(--ink);
   font-family: var(--fb);
   font-weight: 500;
-  font-size: 0.96rem;
+  font-size: var(--t-lead);
   letter-spacing: -0.01em;
   line-height: 1.3;
   caret-color: transparent;
@@ -284,11 +284,11 @@ button, input {
   white-space: nowrap;
   font-family: var(--fb);
   font-weight: 500;
-  font-size: 0.96rem;
+  font-size: var(--t-lead);
   letter-spacing: -0.01em;
   color: var(--ink-3);
   opacity: 0.92;
-  transition: opacity 140ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out);
 }
 
 .search-placeholder.is-hidden {
@@ -330,8 +330,8 @@ button, input {
     0 0 11px 2.4px rgba(255, 214, 156, 0.62),
     0 0 22px 5px rgba(255, 190, 118, 0.26);
   transition:
-    transform 68ms cubic-bezier(0.2, 0.9, 0.3, 1),
-    opacity 150ms ease;
+    transform var(--dur-press) cubic-bezier(0.2, 0.9, 0.3, 1),
+    opacity var(--dur-hover) var(--ease-out);
   will-change: transform, opacity;
 }
 
@@ -362,7 +362,7 @@ button, input {
 }
 
 .siri-caret.is-instant {
-  transition: opacity 150ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out);
 }
 
 .siri-caret.is-visible {
@@ -390,16 +390,16 @@ button, input {
   right: 12px;
   top: 50%;
   transform: translateY(-50%);
-  font-size: 0.70rem;
+  font-size: var(--t-micro);
   font-weight: 500;
   letter-spacing: 0.03em;
   color: rgba(237, 232, 223, 0.36);
   padding: 2px 6px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid rgba(255, 250, 240, 0.09);
   background: rgba(255, 250, 240, 0.035);
   pointer-events: none;
-  transition: opacity 160ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out);
 }
 
 .search-pill:focus-within .search-kbd,
@@ -423,10 +423,10 @@ button, input {
   transform: scale(0.84);
   pointer-events: none;
   transition:
-    opacity 180ms var(--ease-out-expo),
-    transform 220ms var(--ease-out-expo),
-    background 160ms ease,
-    border-color 160ms ease;
+    opacity var(--dur-fade) var(--ease-out-expo),
+    transform var(--dur-fade) var(--ease-out-expo),
+    background var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out);
 }
 
 .encore[data-mode="onboarding"] .search-submit {
@@ -490,7 +490,7 @@ button, input {
   place-items: center;
   width: 30px;
   height: 30px;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: linear-gradient(180deg, rgba(255, 250, 242, 0.10) 0%, rgba(255, 250, 242, 0.03) 100%);
   border: 1px solid rgba(255, 250, 242, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
@@ -498,7 +498,7 @@ button, input {
 }
 
 .brand-name {
-  font-size: 1.02rem;
+  font-size: var(--t-lead);
   font-weight: 600;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -510,12 +510,12 @@ button, input {
   width: 32px;
   height: 32px;
   padding: 0;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   border: 1px solid transparent;
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 
 .icon-btn:hover {
@@ -536,7 +536,7 @@ button, input {
 }
 
 .sidebar-label {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -544,7 +544,7 @@ button, input {
 }
 
 .sidebar-count {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--ink-4);
@@ -564,22 +564,22 @@ button, input {
 
 .song-list-empty {
   padding: 18px 10px;
-  font-size: 0.84rem;
+  font-size: var(--t-body);
   color: var(--ink-4);
   line-height: 1.45;
 }
 
 .song-item {
   position: relative;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   border: 1px solid transparent;
   background: transparent;
   transition:
-    background 160ms ease,
-    border-color 160ms ease,
-    opacity 220ms ease,
-    transform 240ms var(--ease-out-expo),
-    max-height 240ms var(--ease-out-expo);
+    background var(--dur-hover) var(--ease-out),
+    border-color var(--dur-hover) var(--ease-out),
+    opacity var(--dur-fade) var(--ease-out),
+    transform var(--spring-smooth-dur) var(--spring-smooth),
+    max-height var(--dur-fade) var(--ease-out-expo);
   max-height: 80px;
   overflow: hidden;
 }
@@ -628,7 +628,7 @@ button, input {
   gap: 8px;
   width: 100%;
   padding: 10px 10px 10px 12px;
-  transition: opacity 180ms ease, transform 200ms var(--ease-out-expo);
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
 }
 
 .song-item.is-confirming .song-main {
@@ -658,13 +658,13 @@ button, input {
 }
 
 .song-title {
-  font-size: 0.89rem;
+  font-size: var(--t-body);
   font-weight: 500;
   color: var(--ink-2);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  transition: color 150ms ease;
+  transition: color var(--dur-hover) var(--ease-out);
 }
 
 .song-item.is-active .song-title,
@@ -673,7 +673,7 @@ button, input {
 }
 
 .song-sub {
-  font-size: 0.76rem;
+  font-size: var(--t-caption);
   color: var(--ink-4);
   white-space: nowrap;
   overflow: hidden;
@@ -715,7 +715,7 @@ button, input {
   background: rgba(255, 249, 238, 0.06);
   overflow: hidden;
   opacity: 0;
-  transition: opacity 200ms ease;
+  transition: opacity var(--dur-fade) var(--ease-out);
 }
 .song-item.has-progress .song-pull-bar { opacity: 1; }
 .song-pull-bar i {
@@ -723,7 +723,7 @@ button, input {
   height: 100%;
   width: 0;
   background: var(--ink-2);
-  transition: width 300ms ease;
+  transition: width var(--dur-enter) var(--ease-out);
 }
 .queue-toast {
   position: fixed;
@@ -732,16 +732,16 @@ button, input {
   z-index: 60;
   max-width: min(92vw, 420px);
   padding: 10px 16px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: rgba(24, 22, 20, 0.96);
   border: 1px solid rgba(255, 249, 238, 0.1);
   color: var(--ink);
-  font-size: 0.84rem;
+  font-size: var(--t-body);
   text-align: center;
   pointer-events: none;
   opacity: 0;
   transform: translate(-50%, 8px);
-  transition: opacity 200ms ease, transform 240ms var(--ease-out-expo);
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--spring-smooth-dur) var(--spring-smooth);
 }
 .queue-toast.is-on { opacity: 1; transform: translate(-50%, 0); }
 @media (prefers-reduced-motion: reduce) {
@@ -782,12 +782,12 @@ button, input {
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-4);
   cursor: pointer;
   opacity: 0.35;
-  transition: opacity 150ms ease, color 150ms ease, background 150ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), background var(--dur-hover) var(--ease-out);
 }
 
 .song-item:hover .song-del,
@@ -813,7 +813,7 @@ button, input {
   opacity: 0;
   transform: translateX(10px);
   pointer-events: none;
-  transition: opacity 180ms ease, transform 220ms var(--ease-out-expo);
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
 }
 
 .song-item.is-confirming .song-confirm {
@@ -823,7 +823,7 @@ button, input {
 }
 
 .confirm-prompt {
-  font-size: 0.82rem;
+  font-size: var(--t-small);
   font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
@@ -840,12 +840,12 @@ button, input {
 .confirm-yes {
   height: 27px;
   padding: 0 10px;
-  border-radius: 7px;
-  font-size: 0.76rem;
+  border-radius: var(--r-sm);
+  font-size: var(--t-caption);
   font-weight: 500;
   cursor: pointer;
   border: 1px solid transparent;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 
 .confirm-cancel {
@@ -923,10 +923,10 @@ button, input {
   border: 1px solid var(--line);
   background: rgba(255, 250, 242, 0.035);
   color: var(--ink-2);
-  font-size: 0.80rem;
+  font-size: var(--t-small);
   font-weight: 500;
   cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 
 .version-btn:hover {
@@ -941,7 +941,7 @@ button, input {
   top: calc(100% + 8px);
   width: 280px;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: rgba(20, 19, 17, 0.96);
   border: 1px solid var(--line-strong);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
@@ -964,11 +964,11 @@ button, input {
   width: 100%;
   padding: 9px 11px;
   border: 0;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: background 140ms ease;
+  transition: background var(--dur-hover) var(--ease-out);
 }
 
 .version-opt:hover {
@@ -984,13 +984,13 @@ button, input {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.83rem;
+  font-size: var(--t-small);
   font-weight: 500;
   color: var(--ink);
 }
 
 .version-opt-meta {
-  font-size: 0.74rem;
+  font-size: var(--t-caption);
   color: var(--ink-3);
   line-height: 1.35;
 }
@@ -1077,7 +1077,7 @@ button, input {
   height: 3px;
   border-radius: 2px;
   background: rgba(255, 249, 238, 0.1);
-  transition: background 260ms ease;
+  transition: background var(--dur-enter) var(--ease-out);
 }
 .pull-step-dots li.is-done { background: var(--ink-3); }
 .pull-step-dots li.is-now {
@@ -1086,7 +1086,7 @@ button, input {
 }
 @keyframes pull-step-now { 50% { opacity: 0.45; } }
 .pull-step-line {
-  font-size: 0.8rem;
+  font-size: var(--t-small);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
   text-align: center;
@@ -1104,7 +1104,7 @@ button, input {
   overflow: hidden;
   opacity: 0;
   transform: scaleX(0.92);
-  transition: opacity 280ms ease, transform 320ms var(--ease-out-expo);
+  transition: opacity var(--dur-enter) var(--ease-out), transform var(--spring-smooth-dur) var(--spring-smooth);
 }
 
 .pull-progress.is-active {
@@ -1117,7 +1117,7 @@ button, input {
   width: 0%;
   border-radius: inherit;
   background: linear-gradient(90deg, rgba(237, 232, 223, 0.45), var(--ink));
-  transition: width 300ms var(--ease-out-expo);
+  transition: width var(--dur-enter) var(--ease-out-expo);
 }
 
 .pull-actions {
@@ -1144,7 +1144,7 @@ button, input {
 }
 
 .choice-meta {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   color: var(--ink-3);
 }
 
@@ -1155,10 +1155,10 @@ button, input {
   border: 1px solid var(--line);
   background: transparent;
   color: var(--ink-3);
-  font-size: 0.80rem;
+  font-size: var(--t-small);
   font-weight: 500;
   cursor: pointer;
-  transition: color 150ms ease, border-color 150ms ease, background 150ms ease;
+  transition: color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), background var(--dur-hover) var(--ease-out);
 }
 
 .ghost-btn:hover {
@@ -1242,7 +1242,7 @@ button, input {
   flex: 0 0 auto;
   width: 52px;
   height: 52px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   object-fit: cover;
   border: 1px solid rgba(255, 250, 242, 0.12);
   box-shadow:
@@ -1250,7 +1250,7 @@ button, input {
     inset 0 1px 0 rgba(255, 255, 255, 0.14);
   opacity: 0;
   transform: scale(0.94);
-  transition: opacity 280ms var(--ease-out-expo), transform 320ms var(--ease-out-expo);
+  transition: opacity var(--dur-enter) var(--ease-out-expo), transform var(--spring-smooth-dur) var(--spring-smooth);
   user-select: none;
 }
 
@@ -1284,7 +1284,7 @@ button, input {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  font-size: 0.84rem;
+  font-size: var(--t-body);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
 }
@@ -1306,11 +1306,11 @@ button, input {
   border: 1px solid var(--line);
   background: rgba(255, 250, 242, 0.035);
   color: var(--ink-2);
-  font-size: 0.78rem;
+  font-size: var(--t-small);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 
 .subtle-pill:hover {
@@ -1371,7 +1371,7 @@ button, input {
   border-radius: 50%;
   background: var(--ink);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
-  transition: transform 140ms ease;
+  transition: transform var(--dur-hover) var(--ease-out);
 }
 
 .range-slider:hover::-webkit-slider-thumb {
@@ -1408,7 +1408,7 @@ button, input {
   align-items: center;
   gap: 18px;
   padding: 14px 18px;
-  border-radius: 16px;
+  border-radius: var(--r-lg);
   background: linear-gradient(
     180deg,
     rgba(24, 23, 21, 0.88) 0%,
@@ -1438,7 +1438,7 @@ button, input {
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
-  transition: background 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 
 .transport-btn:hover {
@@ -1465,7 +1465,7 @@ button, input {
   color: var(--bg);
   cursor: pointer;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
-  transition: transform 160ms var(--ease-out-expo), background 150ms ease, opacity 150ms ease;
+  transition: transform var(--dur-hover) var(--ease-out-expo), background var(--dur-hover) var(--ease-out), opacity var(--dur-hover) var(--ease-out);
 }
 
 .play-btn:hover {
@@ -1520,7 +1520,7 @@ button, input {
 .timecode {
   flex: 0 0 auto;
   min-width: 38px;
-  font-size: 0.78rem;
+  font-size: var(--t-small);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--ink-2);
@@ -1537,7 +1537,7 @@ button, input {
   flex: 1;
   min-width: 0;
   height: 46px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   cursor: pointer;
   touch-action: none;
   outline: none;
@@ -1582,7 +1582,7 @@ button, input {
   background: rgba(237, 232, 223, 0.32);
   pointer-events: none;
   opacity: 0;
-  transition: opacity 110ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out);
 }
 
 .scrubber-hover.is-visible {
@@ -1595,10 +1595,10 @@ button, input {
   left: 50%;
   transform: translateX(-50%);
   padding: 2px 7px;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   background: rgba(18, 17, 15, 0.96);
   border: 1px solid var(--line-strong);
-  font-size: 0.70rem;
+  font-size: var(--t-micro);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: var(--ink);
@@ -1631,14 +1631,14 @@ button, input {
 .stems-head-l { display: inline-flex; align-items: center; gap: 10px; }
 .stems-head .stems-hint { min-width: 0; margin-left: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .stems-head-l { flex: 0 0 auto; }
-.subtle-pill.reset-mix-btn { height: 24px; padding: 0 10px; font-size: 0.72rem; }
+.subtle-pill.reset-mix-btn { height: 24px; padding: 0 10px; font-size: var(--t-caption); }
 @media (pointer: coarse) {
   .stems-head { min-height: 30px; }
   .subtle-pill.reset-mix-btn { height: 30px; }
 }
 
 .stems-heading {
-  font-size: 0.74rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1646,7 +1646,7 @@ button, input {
 }
 
 .stems-hint {
-  font-size: 0.74rem;
+  font-size: var(--t-caption);
   color: var(--ink-4);
 }
 
@@ -1668,14 +1668,14 @@ button, input {
   grid-template-columns: 256px minmax(0, 1fr);
   align-items: stretch;
   height: 70px;
-  border-radius: 13px;
+  border-radius: var(--r-md);
   background: rgba(19, 18, 16, 0.78);
   border: 1px solid var(--line);
   overflow: hidden;
   transition:
-    opacity 200ms ease,
-    border-color 180ms ease,
-    background 180ms ease;
+    opacity var(--dur-fade) var(--ease-out),
+    border-color var(--dur-fade) var(--ease-out),
+    background var(--dur-fade) var(--ease-out);
 }
 
 .stem-row:hover {
@@ -1720,11 +1720,11 @@ button, input {
   border-radius: 50%;
   background: var(--stem-color, #EDE8DF);
   opacity: 0.78;
-  transition: transform 90ms ease, opacity 90ms ease, box-shadow 90ms ease;
+  transition: transform var(--dur-press) var(--ease-out), opacity var(--dur-press) var(--ease-out), box-shadow var(--dur-press) var(--ease-out);
 }
 
 .stem-name {
-  font-size: 0.86rem;
+  font-size: var(--t-body);
   font-weight: 500;
   color: var(--ink);
   white-space: nowrap;
@@ -1734,7 +1734,7 @@ button, input {
 
 .stem-status {
   flex: 0 0 auto;
-  font-size: 0.69rem;
+  font-size: var(--t-micro);
   color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
@@ -1756,14 +1756,14 @@ button, input {
   width: 24px;
   height: 22px;
   padding: 0;
-  border-radius: 6px;
+  border-radius: var(--r-sm);
   border: 1px solid rgba(255, 249, 238, 0.09);
   background: rgba(255, 250, 242, 0.03);
   color: var(--ink-3);
-  font-size: 0.70rem;
+  font-size: var(--t-micro);
   font-weight: 600;
   cursor: pointer;
-  transition: background 130ms ease, color 130ms ease, border-color 130ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 
 .ms-btn:hover {
@@ -1837,13 +1837,13 @@ button, input {
 
 .stage-empty-text {
   margin: 0;
-  font-size: 0.94rem;
+  font-size: var(--t-lead);
   color: var(--ink-4);
 }
 
 .stage-empty-inputs {
   margin: 0.6rem 0 0;
-  font-size: 0.8rem;
+  font-size: var(--t-small);
   color: var(--ink-4);
   opacity: 0.7;
 }
@@ -1866,7 +1866,7 @@ button, input {
     width: min(296px, 84vw);
     transform: translateX(-100%);
     /* closing leaves a little quicker than opening arrives (Apple's drawer curve) */
-    transition: transform 320ms var(--ease-smooth);
+    transition: transform var(--spring-smooth-dur) var(--spring-smooth);
     box-shadow: 24px 0 60px rgba(0, 0, 0, 0.75);
   }
 
@@ -1882,7 +1882,7 @@ button, input {
     background: rgba(0, 0, 0, 0.56);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 300ms var(--ease-smooth);
+    transition: opacity var(--dur-enter) var(--ease-smooth);
     z-index: 3;
   }
 
@@ -2034,7 +2034,7 @@ button, input {
   .song-select { min-height: 48px; }
   .transport-btn { width: 44px; height: 44px; }
   .play-btn { width: 52px; height: 52px; }
-  .ms-btn { width: 40px; height: 34px; font-size: 0.78rem; }
+  .ms-btn { width: 40px; height: 34px; font-size: var(--t-small); }
   .version-btn, .ghost-btn { height: 40px; }
   .ghost-btn.choice-btn { height: auto; min-height: 40px; }
   .subtle-pill, .master-vol { height: 36px; }
@@ -2093,7 +2093,7 @@ button, input {
     inset 0 -1px 0 rgba(255, 245, 232, 0.06),
     0 4px 12px -4px rgba(0, 0, 0, 0.65);
   transform: translateX(calc(var(--pos, 1) * 100%));
-  transition: transform 320ms cubic-bezier(0.22, 1.12, 0.36, 1), background 180ms ease;
+  transition: transform var(--spring-snappy-dur) var(--spring-snappy), background var(--dur-fade) var(--ease-out);
   pointer-events: none;
 }
 .view-switch.is-dragging { cursor: grabbing; }
@@ -2117,7 +2117,7 @@ button, input {
   color: rgba(242, 237, 228, 0.56);
   font: 500 0.78rem var(--fb);
   cursor: pointer;
-  transition: color 180ms ease;
+  transition: color var(--dur-fade) var(--ease-out);
 }
 .view-switch-opt:hover { color: rgba(242, 237, 228, 0.82); }
 .view-switch-opt[aria-checked="true"] { color: var(--ink); }
@@ -2137,7 +2137,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   gap: 14px;
   padding: 12px 14px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: var(--surface-row);
 }
 .separate-btn {
@@ -2153,14 +2153,14 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   color: #14120F;
   font: 600 0.84rem var(--fb);
   cursor: pointer;
-  transition: transform 160ms var(--ease-out-expo), opacity 160ms ease;
+  transition: transform var(--dur-hover) var(--ease-out-expo), opacity var(--dur-hover) var(--ease-out);
 }
 .separate-btn:hover { transform: translateY(-1px); }
 .separate-btn:active { transform: scale(0.97); }
 .separate-btn:disabled { opacity: 0.6; cursor: progress; transform: none; }
 .separate-btn:disabled svg { animation: sep-pulse 1.2s ease-in-out infinite; }
 @keyframes sep-pulse { 50% { opacity: 0.35; } }
-.separate-status { font-size: 0.8rem; color: var(--ink-3); line-height: 1.35; }
+.separate-status { font-size: var(--t-small); color: var(--ink-3); line-height: 1.35; }
 
 .stems-list.is-revealing .stem-row { animation: stem-in 520ms var(--ease-out-expo) both; }
 .stems-list.is-revealing .stem-row:nth-child(2) { animation-delay: 60ms; }
@@ -2177,7 +2177,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   min-height: 0;
   position: relative;
   overflow: hidden;
-  border-radius: 18px;
+  border-radius: var(--r-lg);
   border: 1px solid rgba(255, 249, 238, 0.085);
   background: #0F0D0B;
   box-shadow:
@@ -2352,7 +2352,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 
 .lyr-banner {
   font-family: var(--fb);
-  font-size: 0.82rem;
+  font-size: var(--t-small);
   text-transform: none;
   letter-spacing: 0.01em;
   color: rgba(242, 237, 228, 0.58);
@@ -2373,7 +2373,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 
 .lyr-msg {
   font-family: var(--fb);
-  font-size: 1.02rem;
+  font-size: var(--t-lead);
   text-transform: none;
   letter-spacing: 0;
   color: rgba(242, 237, 228, 0.72);
@@ -2382,7 +2382,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 .lyr-msg.is-busy { animation: sep-pulse 1.6s ease-in-out infinite; }
 .lyr-note {
   font-family: var(--fb);
-  font-size: 0.76rem;
+  font-size: var(--t-caption);
   text-transform: none;
   letter-spacing: 0;
   color: rgba(242, 237, 228, 0.42);
@@ -2670,11 +2670,11 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
     0 8px 22px -6px rgba(0, 0, 0, 0.55);
   cursor: pointer;
   transition:
-    background 180ms ease,
-    border-color 180ms ease,
-    color 180ms ease,
-    transform 220ms var(--ease-out-expo),
-    box-shadow 220ms ease;
+    background var(--dur-fade) var(--ease-out),
+    border-color var(--dur-fade) var(--ease-out),
+    color var(--dur-fade) var(--ease-out),
+    transform var(--dur-fade) var(--ease-out-expo),
+    box-shadow var(--dur-fade) var(--ease-out);
 }
 
 .viz-fs-btn:hover,
@@ -2702,7 +2702,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 .viz-fs-btn svg,
 .viz-edit-btn svg {
   grid-area: 1 / 1;
-  transition: opacity 180ms ease, transform 240ms var(--ease-out-expo);
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--spring-snappy-dur) var(--spring-snappy);
 }
 .viz-fs-btn .viz-ico-compress {
   opacity: 0;
@@ -2739,7 +2739,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   max-height: calc(100% - 72px);
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
+  border-radius: var(--r-lg);
   background: rgba(18, 17, 15, 0.78);
   -webkit-backdrop-filter: blur(40px) saturate(170%);
   backdrop-filter: blur(40px) saturate(170%);
@@ -2756,8 +2756,8 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   opacity: 0;
   transform: translate3d(0, -8px, 0) scale(0.95);
   transition:
-    opacity 220ms ease,
-    transform 340ms cubic-bezier(0.2, 1.08, 0.36, 1);
+    opacity var(--dur-fade) var(--ease-out),
+    transform var(--spring-smooth-dur) var(--spring-smooth);
 }
 
 .viz-menu[hidden] { display: none; }
@@ -2768,7 +2768,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 .viz-menu.is-closing {
   opacity: 0;
   transform: translate3d(0, -6px, 0) scale(0.96);
-  transition: opacity 180ms ease, transform 200ms ease;
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--dur-fade) var(--ease-out);
 }
 
 .viz-menu-head {
@@ -2803,7 +2803,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   color: rgba(242, 237, 228, 0.68);
   font: 500 0.72rem var(--fb);
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .viz-chip:hover {
   background: rgba(255, 250, 242, 0.09);
@@ -2821,7 +2821,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   padding: 3px;
-  border-radius: 11px;
+  border-radius: var(--r-md);
   background: rgba(0, 0, 0, 0.30);
   border: 1px solid rgba(255, 250, 242, 0.06);
 }
@@ -2831,12 +2831,12 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   bottom: 3px;
   left: 3px;
   width: calc((100% - 6px) / 3);
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: rgba(255, 250, 242, 0.13);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     0 2px 8px rgba(0, 0, 0, 0.3);
-  transition: transform 280ms cubic-bezier(0.22, 1.08, 0.36, 1);
+  transition: transform var(--spring-snappy-dur) var(--spring-snappy);
   pointer-events: none;
 }
 .viz-tab {
@@ -2848,7 +2848,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   color: rgba(242, 237, 228, 0.58);
   font: 500 0.76rem var(--fb);
   cursor: pointer;
-  transition: color 160ms ease;
+  transition: color var(--dur-hover) var(--ease-out);
 }
 .viz-tab.is-active { color: #FFFFFF; }
 
@@ -2895,20 +2895,20 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 }
 
 .viz-label {
-  font-size: 0.74rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   color: rgba(242, 237, 228, 0.72);
   letter-spacing: 0.01em;
 }
 .viz-val {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: rgba(242, 237, 228, 0.50);
 }
 .viz-hint {
   margin: 0;
-  font-size: 0.70rem;
+  font-size: var(--t-micro);
   line-height: 1.35;
   color: rgba(242, 237, 228, 0.44);
 }
@@ -2933,7 +2933,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   width: 100%;
   height: 34px;
   padding: 0 30px 0 11px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   border: 1px solid rgba(255, 250, 242, 0.10);
   background: rgba(255, 250, 242, 0.055);
   color: var(--ink);
@@ -2942,7 +2942,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   -webkit-appearance: none;
   cursor: pointer;
   outline: none;
-  transition: background 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .viz-select:hover {
   background: rgba(255, 250, 242, 0.085);
@@ -2961,7 +2961,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   display: flex;
   padding: 3px;
   gap: 3px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: rgba(0, 0, 0, 0.28);
   border: 1px solid rgba(255, 250, 242, 0.06);
 }
@@ -2970,12 +2970,12 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   height: 28px;
   padding: 0 6px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: rgba(242, 237, 228, 0.56);
   font: 500 0.74rem var(--fb);
   cursor: pointer;
-  transition: background 160ms ease, color 160ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 .viz-seg-btn:hover { color: rgba(242, 237, 228, 0.88); }
 .viz-seg-btn.is-active {
@@ -2990,12 +2990,12 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: rgba(255, 250, 242, 0.04);
   border: 1px solid rgba(255, 250, 242, 0.07);
 }
 .viz-album-note {
-  font-size: 0.73rem;
+  font-size: var(--t-caption);
   color: rgba(242, 237, 228, 0.62);
   white-space: nowrap;
   overflow: hidden;
@@ -3026,14 +3026,14 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   align-items: center;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   border: 1px solid rgba(255, 250, 242, 0.075);
   background: rgba(255, 250, 242, 0.035);
   color: rgba(242, 237, 228, 0.72);
   font: 500 0.73rem var(--fb);
   cursor: pointer;
   min-width: 0;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 .viz-pal-btn:hover {
   background: rgba(255, 250, 242, 0.075);
@@ -3062,11 +3062,11 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   align-items: center;
   gap: 8px;
   padding: 7px 9px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   border: 1px solid rgba(255, 250, 242, 0.09);
   background: rgba(255, 250, 242, 0.045);
   cursor: pointer;
-  transition: border-color 150ms ease, background 150ms ease;
+  transition: border-color var(--dur-hover) var(--ease-out), background var(--dur-hover) var(--ease-out);
 }
 .viz-color-well:hover {
   background: rgba(255, 250, 242, 0.08);
@@ -3088,7 +3088,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   flex: 0 0 auto;
 }
 .viz-color-cap {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   color: rgba(242, 237, 228, 0.72);
 }
 
@@ -3113,7 +3113,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 .viz-scale-ends {
   display: flex;
   justify-content: space-between;
-  font-size: 0.66rem;
+  font-size: var(--t-micro);
   color: rgba(242, 237, 228, 0.36);
   margin-top: -2px;
 }
@@ -3129,7 +3129,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 0.64rem;
+  font-size: var(--t-micro);
   color: rgba(242, 237, 228, 0.44);
   letter-spacing: 0.02em;
 }
@@ -3169,7 +3169,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   cursor: pointer;
   display: grid;
   place-items: center;
-  transition: transform 150ms var(--ease-out-expo), box-shadow 150ms ease, border-color 150ms ease;
+  transition: transform var(--dur-hover) var(--ease-out-expo), box-shadow var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .viz-dot-btn:hover,
 .viz-dot-picker:hover {
@@ -3180,7 +3180,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   box-shadow: 0 0 0 2px rgba(18, 17, 15, 0.9), 0 0 0 3.5px rgba(255, 255, 255, 0.75);
 }
 .viz-dot-plus {
-  font-size: 0.85rem;
+  font-size: var(--t-body);
   line-height: 1;
   color: rgba(242, 237, 228, 0.76);
   pointer-events: none;
@@ -3192,7 +3192,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   flex-direction: column;
   gap: 10px;
   padding: 10px 11px 11px;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: rgba(255, 250, 242, 0.032);
   border: 1px solid rgba(255, 250, 242, 0.07);
 }
@@ -3203,7 +3203,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   gap: 8px;
 }
 .viz-group-title {
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   font-weight: 600;
   color: rgba(242, 237, 228, 0.84);
   letter-spacing: 0.01em;
@@ -3223,7 +3223,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   border-radius: 50%;
   border: 1.5px solid rgba(255, 250, 242, 0.30);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-  transition: transform 150ms var(--ease-out-expo);
+  transition: transform var(--dur-hover) var(--ease-out-expo);
 }
 .viz-mini-color:hover .viz-mini-swatch {
   transform: scale(1.1);
@@ -3233,7 +3233,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   display: flex;
   flex-direction: column;
   gap: 10px;
-  transition: opacity 180ms ease;
+  transition: opacity var(--dur-fade) var(--ease-out);
 }
 .viz-shadow-details.is-muted,
 .viz-radial-details.is-muted {
@@ -3258,7 +3258,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   background: rgba(12, 11, 10, 0.45);
 }
 .viz-scope {
-  font-size: 0.69rem;
+  font-size: var(--t-micro);
   color: rgba(242, 237, 228, 0.46);
   white-space: nowrap;
   overflow: hidden;
@@ -3281,7 +3281,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   font: 500 0.72rem var(--fb);
   cursor: pointer;
   white-space: nowrap;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease, opacity 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), opacity var(--dur-hover) var(--ease-out);
 }
 .viz-foot-btn:hover:not(:disabled) {
   background: rgba(255, 250, 242, 0.11);
@@ -3359,7 +3359,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
   background: rgba(255, 250, 242, 0.06);
   color: var(--ink);
   cursor: pointer;
-  transition: background 140ms ease, transform 140ms var(--ease-out-expo), opacity 140ms ease;
+  transition: background var(--dur-hover) var(--ease-out), transform var(--dur-hover) var(--ease-out-expo), opacity var(--dur-hover) var(--ease-out);
 }
 .viz-step-btn:hover:not(:disabled) {
   background: rgba(255, 250, 242, 0.15);
@@ -3375,7 +3375,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 .viz-step-count {
   min-width: 82px;
   text-align: center;
-  font-size: 0.72rem;
+  font-size: var(--t-caption);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   color: rgba(242, 237, 228, 0.72);
@@ -3384,7 +3384,7 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 }
 
 @media (max-width: 860px) {
-  .track-art { width: 44px; height: 44px; border-radius: 9px; }
+  .track-art { width: 44px; height: 44px; border-radius: var(--r-sm); }
   .separate-cta { flex-direction: column; align-items: stretch; text-align: center; }
   .separate-btn { justify-content: center; height: 44px; }
   .lyrics-view { min-height: max(56vh, 390px); }
@@ -3451,12 +3451,12 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-4);
   cursor: pointer;
   opacity: 0.35;
-  transition: opacity 150ms ease, color 150ms ease, background 150ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), background var(--dur-hover) var(--ease-out);
 }
 .song-item:hover .song-more, .song-item.is-active .song-more, .song-item.is-menu-open .song-more, .song-more:focus-visible,
 .pl-song:hover .pl-song-more, .pl-song.is-menu-open .pl-song-more, .pl-song-more:focus-visible { opacity: 1; }
@@ -3475,7 +3475,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   max-height: min(420px, calc(100vh - 20px));
   overflow-y: auto;
   padding: 5px;
-  border-radius: 13px;
+  border-radius: var(--r-md);
   background: rgba(20, 19, 17, 0.97);
   border: 1px solid var(--line-strong);
   box-shadow: 0 18px 44px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -3483,7 +3483,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   backdrop-filter: blur(20px);
   opacity: 0;
   transform: scale(0.96) translateY(-3px);
-  transition: opacity 140ms ease, transform 200ms var(--ease-out-expo);
+  transition: opacity var(--dur-hover) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
 }
 .row-menu[hidden] { display: none; }
 .row-menu.is-open { opacity: 1; transform: none; }
@@ -3496,10 +3496,10 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   min-height: 34px;
   padding: 0 11px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-2);
-  font-size: 0.84rem;
+  font-size: var(--t-body);
   text-align: left;
   cursor: pointer;
 }
@@ -3511,7 +3511,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 .row-menu-sep { height: 1px; margin: 5px 6px; background: var(--line); }
 .row-menu-head {
   padding: 6px 11px 3px;
-  font-size: 0.68rem;
+  font-size: var(--t-micro);
   font-weight: 500;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -3528,11 +3528,11 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   margin: -4px -4px -4px 0;
   padding: 0;
   border: 1px solid transparent;
-  border-radius: 7px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-3);
   cursor: pointer;
-  transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .pl-new:hover { background: rgba(255, 250, 242, 0.06); border-color: rgba(255, 250, 242, 0.08); color: var(--ink); }
 .pl-list {
@@ -3547,7 +3547,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 249, 238, 0.10) transparent;
 }
-.pl-list-empty { margin: 0; padding: 4px 8px 6px; font-size: 0.8rem; color: var(--ink-4); }
+.pl-list-empty { margin: 0; padding: 4px 8px 6px; font-size: var(--t-small); color: var(--ink-4); }
 .pl-row {
   display: flex;
   align-items: center;
@@ -3555,11 +3555,11 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   width: 100%;
   padding: 6px 8px;
   border: 1px solid transparent;
-  border-radius: 11px;
+  border-radius: var(--r-md);
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: background 160ms ease, border-color 160ms ease;
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .pl-row:hover { background: var(--surface-row-hover); }
 .pl-row.is-active {
@@ -3569,16 +3569,16 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 }
 .pl-row.is-entering { animation: song-in 360ms var(--ease-out-expo) both; }
 .pl-row-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.pl-row-name { font-size: 0.86rem; font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-row-name { font-size: var(--t-body); font-weight: 500; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pl-row.is-active .pl-row-name, .pl-row:hover .pl-row-name { color: var(--ink); }
-.pl-row-sub { font-size: 0.72rem; color: var(--ink-4); }
+.pl-row-sub { font-size: var(--t-caption); color: var(--ink-4); }
 
 /* Covers: a 2x2 of song covers, one cover, or a note */
 .pl-cover {
   flex: 0 0 auto;
   display: grid;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: linear-gradient(145deg, rgba(255, 222, 176, 0.13), rgba(255, 250, 242, 0.03) 70%);
   border: 1px solid rgba(255, 250, 242, 0.09);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
@@ -3588,7 +3588,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 .pl-cover.is-grid { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
 .pl-cover.is-blank { place-items: center; }
 .pl-cover.is-blank svg { width: 42%; height: 42%; }
-.pl-cover-sm { width: 34px; height: 34px; border-radius: 8px; }
+.pl-cover-sm { width: 34px; height: 34px; border-radius: var(--r-sm); }
 
 /* ---------- Up next ---------- */
 .upnext-wrap { position: relative; }
@@ -3600,7 +3600,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   border-radius: 999px;
   background: var(--ink);
   color: #14120F;
-  font-size: 0.68rem;
+  font-size: var(--t-micro);
   font-weight: 600;
   line-height: 18px;
   text-align: center;
@@ -3618,7 +3618,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   display: flex;
   flex-direction: column;
   padding: 6px;
-  border-radius: 14px;
+  border-radius: var(--r-lg);
   background: rgba(20, 19, 17, 0.96);
   border: 1px solid var(--line-strong);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
@@ -3628,13 +3628,13 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   opacity: 0;
   transform: translateY(-4px) scale(0.98);
   transform-origin: top right;
-  transition: opacity 150ms ease, transform 220ms var(--ease-out-expo);
+  transition: opacity var(--dur-hover) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
 }
 .upnext-panel[hidden] { display: none; }
 .upnext-panel.is-open { opacity: 1; transform: none; }
 .upnext-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 8px 10px; }
-.upnext-title { font-size: 0.86rem; font-weight: 600; color: var(--ink); }
-.upnext-head .subtle-pill { height: 26px; font-size: 0.74rem; }
+.upnext-title { font-size: var(--t-body); font-weight: 600; color: var(--ink); }
+.upnext-head .subtle-pill { height: 26px; font-size: var(--t-caption); }
 .upnext-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
 .upnext-now {
   display: flex;
@@ -3642,18 +3642,18 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   gap: 2px;
   margin: 0 2px 6px;
   padding: 9px 10px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: rgba(255, 250, 242, 0.045);
 }
-.upnext-kicker { font-size: 0.66rem; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-4); }
-.upnext-empty { margin: 0; padding: 10px 10px 12px; font-size: 0.8rem; line-height: 1.45; color: var(--ink-4); }
+.upnext-kicker { font-size: var(--t-micro); letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-4); }
+.upnext-empty { margin: 0; padding: 10px 10px 12px; font-size: var(--t-small); line-height: 1.45; color: var(--ink-4); }
 .upnext-row {
   display: flex;
   align-items: center;
   gap: 4px;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: rgba(20, 19, 17, 0.98);
-  transition: background 150ms ease, opacity 180ms ease, transform 220ms var(--ease-out-expo);
+  transition: background var(--dur-hover) var(--ease-out), opacity var(--dur-fade) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
   animation: song-in 300ms var(--ease-out-expo) both;
 }
 .upnext-row:hover { background: rgba(255, 250, 242, 0.05); }
@@ -3670,8 +3670,8 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   text-align: left;
   cursor: pointer;
 }
-.upnext-song-title { font-size: 0.85rem; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.upnext-song-sub { font-size: 0.74rem; color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upnext-song-title { font-size: var(--t-body); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.upnext-song-sub { font-size: var(--t-caption); color: var(--ink-4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .upnext-x {
   display: grid;
   place-items: center;
@@ -3679,7 +3679,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   height: 28px;
   flex: 0 0 auto;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--r-sm);
   background: transparent;
   color: var(--ink-4);
   cursor: pointer;
@@ -3697,17 +3697,17 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   cursor: grab;
   touch-action: none;
   opacity: 0.55;
-  transition: opacity 150ms ease, color 150ms ease;
+  transition: opacity var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out);
 }
 .upnext-row:hover .upnext-grip, .pl-song:hover .pl-grip { opacity: 1; }
 .is-sorting, .is-sorting * { cursor: grabbing !important; user-select: none; }
-.is-sorting > :not(.is-dragging) { transition: transform 200ms var(--ease-out-expo) !important; }
+.is-sorting > :not(.is-dragging) { transition: transform var(--dur-fade) var(--ease-out-expo) !important; }
 .is-dragging {
   position: relative;
   z-index: 2;
   background: rgba(34, 32, 29, 0.98) !important;
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.07);
-  transition: box-shadow 160ms ease !important;
+  transition: box-shadow var(--dur-hover) var(--ease-out) !important;
 }
 .is-dragging .upnext-grip, .is-dragging .pl-grip { color: var(--ink); opacity: 1; }
 
@@ -3733,15 +3733,15 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 .stage-playlist.is-revealing .pl-songs { animation: rise-in 480ms var(--ease-out-expo) 60ms both; }
 .stage-playlist.is-revealing .similar { animation: rise-in 520ms var(--ease-out-expo) 120ms both; }
 .pl-head { display: flex; align-items: flex-end; gap: 22px; }
-.pl-head .pl-cover { width: 148px; height: 148px; border-radius: 18px; box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+.pl-head .pl-cover { width: 148px; height: 148px; border-radius: var(--r-lg); box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.07); }
 .pl-info { display: flex; flex-direction: column; gap: 6px; min-width: 0; flex: 1; }
-.pl-kicker { font-size: 0.7rem; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-4); }
+.pl-kicker { font-size: var(--t-micro); font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--ink-4); }
 .pl-name {
   width: 100%;
   margin: 0 0 0 -8px;
   padding: 2px 8px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--r-md);
   background: transparent;
   color: var(--ink);
   font-size: clamp(1.5rem, 3.4vw, 2.2rem);
@@ -3749,11 +3749,11 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   letter-spacing: -0.025em;
   outline: none;
   text-overflow: ellipsis;
-  transition: background 150ms ease, border-color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
 }
 .pl-name:hover { background: rgba(255, 250, 242, 0.035); }
 .pl-name:focus { background: rgba(255, 250, 242, 0.05); border-color: var(--line-strong); user-select: text; }
-.pl-meta { font-size: 0.82rem; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.pl-meta { font-size: var(--t-small); color: var(--ink-3); font-variant-numeric: tabular-nums; }
 .pl-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
 .pl-actions .ghost-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; }
 .pl-actions .ghost-btn:disabled { opacity: 0.4; pointer-events: none; }
@@ -3761,7 +3761,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 .pl-delete.is-armed { color: var(--danger-ink); border-color: var(--danger-line); background: var(--danger-bg); }
 
 .pl-songs { display: flex; flex-direction: column; gap: 2px; }
-.pl-empty { margin: 0; padding: 4px 2px; font-size: 0.86rem; color: var(--ink-4); line-height: 1.5; }
+.pl-empty { margin: 0; padding: 4px 2px; font-size: var(--t-body); color: var(--ink-4); line-height: 1.5; }
 .pl-empty[hidden] { display: none; }
 .pl-song {
   display: flex;
@@ -3769,10 +3769,10 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   gap: 2px;
   padding-right: 6px;
   border: 1px solid transparent;
-  border-radius: 12px;
+  border-radius: var(--r-md);
   background: var(--bg);
   max-height: 80px;
-  transition: background 150ms ease, border-color 150ms ease, opacity 200ms ease, max-height 220ms var(--ease-out-expo), transform 220ms var(--ease-out-expo);
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), opacity var(--dur-fade) var(--ease-out), max-height var(--dur-fade) var(--ease-out-expo), transform var(--dur-fade) var(--ease-out-expo);
 }
 .pl-song:hover { background: var(--surface-row-hover); }
 .pl-song.is-current { background: var(--surface-row-active); border-color: rgba(255, 249, 238, 0.08); }
@@ -3795,28 +3795,28 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   cursor: pointer;
 }
 .pl-idx { position: relative; flex: 0 0 auto; width: 20px; display: grid; place-items: center; }
-.pl-num { font-size: 0.8rem; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.pl-num { font-size: var(--t-small); color: var(--ink-4); font-variant-numeric: tabular-nums; }
 .pl-idx .eq-bars { display: none; }
 .pl-song.is-playing .pl-num { display: none; }
 .pl-song.is-playing .pl-idx .eq-bars { display: inline-flex; }
 .pl-song.is-current:not(.is-playing) .pl-num { color: var(--ink); }
-.pl-thumb { width: 40px; height: 40px; flex: 0 0 auto; border-radius: 8px; object-fit: cover; background: rgba(255, 250, 242, 0.05); animation: fade-soft 300ms ease both; }
+.pl-thumb { width: 40px; height: 40px; flex: 0 0 auto; border-radius: var(--r-sm); object-fit: cover; background: rgba(255, 250, 242, 0.05); animation: fade-soft 300ms ease both; }
 .pl-thumb[hidden] { display: block; visibility: hidden; }
 .pl-song-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
-.pl-song-title { font-size: 0.9rem; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-song-sub { font-size: 0.78rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pl-song-dur { flex: 0 0 auto; font-size: 0.78rem; color: var(--ink-4); font-variant-numeric: tabular-nums; }
+.pl-song-title { font-size: var(--t-body); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-song-sub { font-size: var(--t-small); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pl-song-dur { flex: 0 0 auto; font-size: var(--t-small); color: var(--ink-4); font-variant-numeric: tabular-nums; }
 
 /* ---------- Similar ---------- */
 .similar { margin-top: 14px; padding-top: 18px; border-top: 1px solid var(--line); }
 .similar-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.similar-title { font-size: 1.05rem; font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
+.similar-title { font-size: var(--t-lead); font-weight: 600; letter-spacing: -0.015em; color: var(--ink); }
 .similar-refresh[hidden] { display: none; }
 .similar-refresh.is-spinning svg { animation: sim-spin 620ms var(--ease-out-expo); }
 @keyframes sim-spin { to { transform: rotate(360deg); } }
 .similar.is-loading .similar-refresh { pointer-events: none; opacity: 0.4; }
 /* Ludo's status line (loader.css .now), smaller and left-aligned */
-.similar-now { width: 100%; min-height: 0; justify-content: flex-start; font-size: 0.9rem; }
+.similar-now { width: 100%; min-height: 0; justify-content: flex-start; font-size: var(--t-body); }
 .similar-now .now-t { justify-items: start; }
 .similar-now .now-t span { justify-self: start; }
 .similar-now .now-t:empty { display: none; }
@@ -3824,17 +3824,17 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 .similar-now .now-t span.is-problem { --spot: linear-gradient(90deg, var(--ink-3), var(--ink-3)); animation: now-in 420ms var(--sp-snap, var(--ease-out-expo)) 60ms both; }
 .similar-now .now-t span.is-problem::after { display: none; }
 .similar-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 6px; margin-top: 10px; }
-.similar-empty { grid-column: 1 / -1; margin: 0; font-size: 0.84rem; color: var(--ink-4); }
+.similar-empty { grid-column: 1 / -1; margin: 0; font-size: var(--t-body); color: var(--ink-4); }
 .sim-row {
   display: flex;
   align-items: center;
   gap: 12px;
   padding: 8px 8px 8px 8px;
-  border-radius: 13px;
+  border-radius: var(--r-md);
   border: 1px solid var(--line);
   background: rgba(255, 250, 242, 0.022);
   cursor: default;
-  transition: background 160ms ease, border-color 160ms ease, opacity 240ms ease, transform 260ms var(--ease-out-expo);
+  transition: background var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out), opacity var(--dur-fade) var(--ease-out), transform var(--spring-smooth-dur) var(--spring-smooth);
 }
 .sim-row:hover { background: rgba(255, 250, 242, 0.045); border-color: var(--line-strong); }
 .sim-row.is-entering { animation: sim-in 520ms var(--ease-out-expo) both; }
@@ -3850,15 +3850,15 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   display: grid;
   place-items: center;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: var(--r-sm);
   background: linear-gradient(145deg, rgba(255, 222, 176, 0.12), rgba(255, 250, 242, 0.03) 70%);
   color: var(--ink-4);
 }
 .sim-art svg { width: 46%; height: 46%; }
 .sim-art img { width: 100%; height: 100%; object-fit: cover; display: block; animation: fade-soft 320ms ease both; }
 .sim-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.sim-title { font-size: 0.88rem; font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sim-sub { font-size: 0.76rem; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color 160ms ease; }
+.sim-title { font-size: var(--t-body); font-weight: 500; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sim-sub { font-size: var(--t-caption); color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: color var(--dur-hover) var(--ease-out); }
 .sim-add {
   position: relative;
   flex: 0 0 auto;
@@ -3871,7 +3871,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
   background: rgba(255, 250, 242, 0.05);
   color: var(--ink);
   cursor: pointer;
-  transition: background 150ms ease, transform 160ms var(--ease-out-expo), color 150ms ease;
+  transition: background var(--dur-hover) var(--ease-out), transform var(--dur-hover) var(--ease-out-expo), color var(--dur-hover) var(--ease-out);
 }
 .sim-add:hover { background: var(--ink); color: #14120F; }
 .sim-add:active { transform: scale(0.92); }
@@ -3924,7 +3924,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 @media (pointer: coarse) {
   .song-more, .pl-song-more { width: 40px; height: 40px; opacity: 0.7; }
   .pl-new { width: 36px; height: 36px; }
-  .row-menu-item { min-height: 44px; font-size: 0.92rem; }
+  .row-menu-item { min-height: 44px; font-size: var(--t-body); }
   .upnext-x { width: 40px; height: 40px; }
   .upnext-grip, .pl-grip { width: 32px; height: 44px; opacity: 0.8; }
   .sim-add { width: 40px; height: 40px; }
@@ -4208,3 +4208,61 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 .version-ask .subtle-pill.is-yes:hover { background: var(--accent-ink, #FFD6A3); }
 #wrongVersionBtn:disabled { opacity: var(--disabled-opacity, 0.38); cursor: default; }
 @media (max-width: 480px) { #wrongVersionBtn { display: none; } }
+
+/* ==========================================================================
+   Design system pass (system.css, tools/encore/DESIGN.md)
+   Type pairing, flat surfaces instead of gradient fills, two-layer depth only on floating things, one lit
+   thing (Limelight) for what's playing, and motion that leaves as well as arrives.
+   ========================================================================== */
+:root { --fb: var(--font-text); }
+
+.encore, .row-menu { font-family: var(--font-text); }
+::selection { background: rgba(255, 194, 122, 0.26); color: var(--ink); }
+.encore * { scrollbar-width: thin; scrollbar-color: rgba(255, 250, 242, 0.14) transparent; }
+
+/* Display face: the brand's voice, only where a title carries the screen. */
+.track-title, .pl-name, .brand-name {
+  font-family: var(--font-display);
+  letter-spacing: var(--track-tight);
+  text-wrap: balance;
+}
+.track-title, .pl-name { font-weight: 600; line-height: var(--lh-tight); }
+.stage-empty-text, .pl-empty, .upnext-empty, .song-list-empty { text-wrap: pretty; line-height: var(--lh-text); }
+.pl-kicker, .upnext-kicker, .sidebar-label { letter-spacing: var(--track-caps); }
+
+/* Flat, toned surfaces in place of decorative gradients. */
+.brand-mark { background: rgba(255, 250, 242, 0.06); border-color: rgba(255, 250, 242, 0.10); box-shadow: var(--specular); }
+.view-switch-thumb {
+  background: rgba(255, 250, 242, 0.13);
+  border-color: rgba(255, 250, 242, 0.16);
+  box-shadow: var(--specular), 0 2px 6px -2px rgba(0, 0, 0, 0.5);
+}
+.view-switch.is-dragging .view-switch-thumb { background: rgba(255, 250, 242, 0.18); }
+.pl-cover, .sim-art { background: rgba(255, 250, 242, 0.045); }
+.pl-head .pl-cover { border-radius: var(--r-art-lg); box-shadow: var(--elev-art), var(--hairline); }
+
+/* The playhead is the one lit thing: Limelight, no glow. */
+.scrubber-head { background: var(--accent); box-shadow: 0 0 0 1px rgba(11, 10, 9, 0.35); }
+.eq-bars i { background: var(--accent); }
+
+/* Floating things: one material, two-layer shadow, spring in, quicker ease out. */
+.row-menu, .upnext-panel {
+  background: var(--surface-float);
+  -webkit-backdrop-filter: var(--blur-float);
+  backdrop-filter: var(--blur-float);
+  border-color: rgba(255, 249, 238, 0.10);
+  box-shadow: var(--elev-2), var(--specular);
+}
+.row-menu.is-open, .upnext-panel.is-open {
+  transition: opacity var(--dur-fade) var(--ease-out), transform var(--spring-snappy-dur) var(--spring-snappy);
+}
+.row-menu:not(.is-open), .upnext-panel:not(.is-open) {
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in);
+}
+.queue-toast { background: var(--surface-float); -webkit-backdrop-filter: var(--blur-float); backdrop-filter: var(--blur-float); box-shadow: var(--elev-1), var(--specular); }
+.queue-toast:not(.is-on) { transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in); }
+
+/* States: designed, not left to the browser. */
+:where(.encore) button:disabled { cursor: default; }
+.row-menu-item { transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out); }

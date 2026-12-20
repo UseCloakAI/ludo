@@ -27,6 +27,7 @@ import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { makeSortable } from './sortable.js';
 import { Spring } from './spring.js';
+import { flip, pressFeedback } from './motion.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -1303,6 +1304,7 @@ function renderPullRows() {
 function renderLibrary(newlyAddedId = null) {
   syncNowBar();
   el.libraryCount.textContent = String(library.length + pulls.length);
+  queueMicrotask(flip(el.songList, '.song-item[data-id]'));
   el.songList.innerHTML = '';
   renderPullRows();
 
@@ -2580,17 +2582,25 @@ function playFromPlaylist(pl, index) {
 /* ---------- Song menu (⋯ on any song row, or right-click) ---------- */
 
 let rowMenuFor = null;
-function closeRowMenu() {
-  if (el.rowMenu.hidden) return false;
-  el.rowMenu.hidden = true;
+// Floating things leave with motion (system.css --dur-exit), then hide. `open` flags say what the user sees.
+const EXIT_MS = 170;
+let rowMenuOpen = false, rowMenuHideT = 0, upNextHideT = 0;
+
+function closeRowMenu(instant = false) {
+  if (!rowMenuOpen) return false;
+  rowMenuOpen = false;
   el.rowMenu.classList.remove('is-open');
   rowMenuFor?.classList.remove('is-menu-open');
   rowMenuFor = null;
+  clearTimeout(rowMenuHideT);
+  if (instant) el.rowMenu.hidden = true;
+  else rowMenuHideT = setTimeout(() => { if (!rowMenuOpen) el.rowMenu.hidden = true; }, EXIT_MS);
   return true;
 }
 
 function openRowMenu(anchor, items, at = null) {
-  closeRowMenu();
+  closeRowMenu(true);
+  clearTimeout(rowMenuHideT);
   el.rowMenu.innerHTML = '';
   for (const it of items) {
     if (it.sep) { el.rowMenu.appendChild(Object.assign(document.createElement('div'), { className: 'row-menu-sep' })); continue; }
@@ -2608,6 +2618,7 @@ function openRowMenu(anchor, items, at = null) {
     el.rowMenu.appendChild(b);
   }
   el.rowMenu.hidden = false;
+  rowMenuOpen = true;
   rowMenuFor = anchor.closest('.song-item, .pl-song') || anchor;
   rowMenuFor.classList.add('is-menu-open');
   const mw = el.rowMenu.offsetWidth, mh = el.rowMenu.offsetHeight;
@@ -2664,14 +2675,21 @@ function removeFromPlaylist(plId, entryId) {
 /* ---------- Up Next panel ---------- */
 
 function setUpNextOpen(open) {
-  el.upNextPanel.hidden = !open;
+  clearTimeout(upNextHideT);
   el.upNextBtn.setAttribute('aria-expanded', String(open));
-  el.upNextPanel.classList.remove('is-open');
-  if (open) {
-    renderUpNext();
-    requestAnimationFrame(() => el.upNextPanel.classList.add('is-open'));
+  if (!open) {
+    if (el.upNextPanel.hidden) return;
+    el.upNextPanel.classList.remove('is-open');
+    upNextHideT = setTimeout(() => { el.upNextPanel.hidden = true; }, EXIT_MS);
+    return;
   }
+  const wasShown = !el.upNextPanel.hidden;
+  el.upNextPanel.hidden = false;
+  renderUpNext();
+  if (!wasShown) el.upNextPanel.classList.remove('is-open');
+  requestAnimationFrame(() => el.upNextPanel.classList.add('is-open'));
 }
+const upNextOpen = () => !el.upNextPanel.hidden && el.upNextPanel.classList.contains('is-open');
 
 function renderUpNext() {
   const ids = collections.queue.filter((id) => entryById(id));
@@ -2680,6 +2698,7 @@ function renderUpNext() {
   el.upNextClear.hidden = !ids.length;
   if (el.upNextPanel.hidden) return;
   const list = el.upNextList;
+  queueMicrotask(flip(list, '.upnext-row[data-id]'));
   list.innerHTML = '';
   const now = entryById(activeEntryId);
   if (now) {
@@ -2807,6 +2826,7 @@ function renderPlaylistPage() {
   syncPlaylistPlaying();
 
   if (el.plSongs.classList.contains('is-sorting')) return;
+  queueMicrotask(flip(el.plSongs, '.pl-song[data-id]'));
   el.plSongs.innerHTML = '';
   entries.forEach((e, i) => {
     const row = document.createElement('div');
@@ -3162,7 +3182,7 @@ function bindCollections() {
   el.upNextBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     closeRowMenu();
-    setUpNextOpen(el.upNextPanel.hidden);
+    setUpNextOpen(!upNextOpen());
   });
   el.upNextClear.addEventListener('click', (e) => {
     e.stopPropagation();
@@ -3170,8 +3190,8 @@ function bindCollections() {
   });
 
   document.addEventListener('pointerdown', (e) => {
-    if (!el.rowMenu.hidden && !e.target.closest('#rowMenu') && !e.target.closest('.song-more, .pl-song-more')) closeRowMenu();
-    if (!el.upNextPanel.hidden && !e.target.closest('.upnext-wrap') && !e.target.closest('#rowMenu')) setUpNextOpen(false);
+    if (rowMenuOpen && !e.target.closest('#rowMenu') && !e.target.closest('.song-more, .pl-song-more')) closeRowMenu();
+    if (upNextOpen() && !e.target.closest('.upnext-wrap') && !e.target.closest('#rowMenu')) setUpNextOpen(false);
   });
   el.rowMenu.addEventListener('keydown', (e) => {
     const items = [...el.rowMenu.querySelectorAll('button:not(:disabled)')];
@@ -3187,11 +3207,15 @@ function bindCollections() {
 // Escape closes the song menu, then the Up next panel.
 function closeCollectionOverlays() {
   if (closeRowMenu()) return true;
-  if (!el.upNextPanel.hidden) { setUpNextOpen(false); return true; }
+  if (upNextOpen()) { setUpNextOpen(false); return true; }
   return false;
 }
 
 function bindEvents() {
+  // Every button dips when pressed and springs back; rows dip a touch less (motion.js, system.css).
+  pressFeedback(document, 'button:not(:disabled), [role="button"]', {
+    rowSelector: '.song-item, .pl-song, .upnext-row, .sim-row, .pl-row',
+  });
   // Search form + Siri pill interactions
   el.searchForm.addEventListener('click', (e) => {
     if (e.target.closest('button')) return;
