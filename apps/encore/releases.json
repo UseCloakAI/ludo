@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.6.0-alpha",
+      "date": "2026-12-20",
+      "title": "A calmer, sharper Encore",
+      "notes": [
+        "New type: song and playlist titles keep Encore's own face, and everything you read and tap is set in a cleaner text face that's easier on the eyes at small sizes.",
+        "Motion that feels like one app: buttons dip when you press them and spring back, menus and Up next spring open from where you tapped and slip away when they close instead of vanishing.",
+        "Lists move instead of jumping: when you reorder Up next or a playlist, remove a song or add one, the other songs glide into place.",
+        "One light for what's playing: the playhead and the playing bars glow in Encore's amber, and nothing else does.",
+        "Quieter surfaces: flatter controls, softer shadows only on things that float, and a single focus ring when you use the keyboard.",
+        "With Reduce Motion on, things fade in place instead of moving."
+      ]
+    },
+    {
       "version": "0.5.0-alpha",
       "date": "2026-12-20",
       "title": "Now playing, a sidebar that tucks away, and the right version",
