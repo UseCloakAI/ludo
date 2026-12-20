@@ -78,7 +78,7 @@ export function flip(container, selector = '[data-id]') {
     const fresh = [];
     for (const el of container.querySelectorAll(selector)) {
       const was = before.get(el.dataset.id);
-      if (!was) { fresh.push(el); continue; }
+      if (!was) { if (!el.classList.contains('is-entering')) fresh.push(el); continue; }
       const now = el.getBoundingClientRect();
       const dx = was.left - now.left, dy = was.top - now.top;
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
@@ -118,4 +118,36 @@ export function pressable(el) {
   el.addEventListener('pointerup', up);
   el.addEventListener('pointerleave', up);
   el.addEventListener('pointercancel', up);
+}
+
+/**
+ * Press feedback for a whole subtree, by delegation: anything matching `selector` dips to `scale` on pointer
+ * down and springs back on release. Uses the individual `scale` property, so it never fights a component's own
+ * transform or transitions.
+ */
+export function pressFeedback(root, selector, { scale = 0.96, rowSelector = null, rowScale = 0.988 } = {}) {
+  if (!root || typeof Element === 'undefined' || !('animate' in Element.prototype)) return;
+  if (typeof CSS !== 'undefined' && !CSS.supports?.('scale', '1')) return;
+  let held = null; // { el, anim }
+  const release = () => {
+    if (!held) return;
+    const { el, anim } = held;
+    held = null;
+    const now = parseFloat(getComputedStyle(el).scale) || 1; // from wherever the dip got to
+    anim.cancel();
+    if (!el.isConnected || now === 1) return;
+    const s = spring('snappy');
+    el.animate([{ scale: String(now) }, { scale: '1' }], { duration: s.duration, easing: s.easing });
+  };
+  root.addEventListener('pointerdown', (e) => {
+    if (reduced() || (e.button !== undefined && e.button !== 0)) return;
+    let el = e.target.closest?.(selector);
+    let to = scale;
+    if (!el && rowSelector) { el = e.target.closest?.(rowSelector); to = rowScale; }
+    if (!el || el.disabled || e.target.closest('[data-grip]') || el.closest('.is-sorting')) return;
+    release();
+    const anim = el.animate([{ scale: '1' }, { scale: String(to) }], { duration: 90, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' });
+    held = { el, anim };
+  }, { passive: true });
+  for (const t of ['pointerup', 'pointercancel', 'dragstart']) addEventListener(t, release, { passive: true, capture: true });
 }
