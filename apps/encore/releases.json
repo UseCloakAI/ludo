@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.6.5-alpha",
+      "date": "2026-12-20",
+      "title": "Space in menus",
+      "notes": [
+        "In an open song menu, Space picks the highlighted item again instead of playing or pausing, and moving around with the arrow keys counts as using the keyboard."
+      ]
+    },
+    {
       "version": "0.6.4-alpha",
       "date": "2026-12-20",
       "title": "Space plays and pauses, everywhere",

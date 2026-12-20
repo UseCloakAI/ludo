@@ -3425,7 +3425,9 @@ function bindEvents() {
   // ring and Space still presses it, so the keyboard works as it should.
   let pointerFocus = false;
   addEventListener('pointerdown', () => { pointerFocus = true; }, { capture: true, passive: true });
-  addEventListener('keydown', (e) => { if (e.key === 'Tab') pointerFocus = false; }, { capture: true });
+  // Any keyboard navigation (Tab, arrows, Home/End) means focus is now being moved by keyboard.
+  const NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
+  addEventListener('keydown', (e) => { if (NAV_KEYS.has(e.key)) pointerFocus = false; }, { capture: true });
   const typing = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT'
     || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(n.type)));
   addEventListener('pointerup', () => {
@@ -3441,6 +3443,7 @@ function bindEvents() {
     if (typing(a) || e.metaKey || e.ctrlKey || e.altKey) return;
     const onControl = a && a !== document.body && a.matches('button, input, [role="radio"], [role="button"], [tabindex]');
     if (onControl && !pointerFocus) return;   // reached by keyboard: Space presses it, as usual
+    if (onControl && a.closest('[role="menu"], #rowMenu, .version-menu')) return; // an open menu's item: Space picks it
     if (!player.ready) return;
     e.preventDefault();
     e.stopImmediatePropagation();
