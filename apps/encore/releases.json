@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.6.2-alpha",
+      "date": "2026-12-20",
+      "title": "Smooth when the sidebar moves",
+      "notes": [
+        "Opening or closing the sidebar no longer makes the player jump. When the Lyrics, Stems, speed and volume controls move between beside the title and under it, they glide to their new place along with the player and stems below, and they turn around with you if you change your mind mid-way. The same goes for resizing the window or turning your phone.",
+        "Songs scrolling up under the Playlists and Your songs labels now fade out cleanly at the label's edge, so nothing shows through, and the labels still match the sidebar over album art. One label slides in as the other fades away."
+      ]
+    },
+    {
       "version": "0.6.1-alpha",
       "date": "2026-12-20",
       "title": "Covers in your library",
