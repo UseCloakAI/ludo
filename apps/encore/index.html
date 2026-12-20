@@ -100,6 +100,11 @@
       </div>
 
       <div class="stage-top-right" id="stageTopRight">
+        <!-- DJ mode (dj/view.js, loaded on first open) -->
+        <button type="button" class="version-btn dj-open-btn" id="djBtn" title="DJ mode: mix two songs, mashups, Auto DJ">
+          <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="6.5" cy="10" r="4.5"/><circle cx="6.5" cy="10" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="10" r="3"/><path d="M11 10h0.5"/></svg>
+          <span class="upnext-label">DJ</span>
+        </button>
         <!-- Up Next queue (app.js "Up Next") -->
         <div class="upnext-wrap" id="upNextWrap">
           <button type="button" class="version-btn upnext-btn" id="upNextBtn" aria-haspopup="dialog" aria-expanded="false" title="Up next">
@@ -276,6 +281,7 @@
                 <span id="plPlayLabel">Play</span>
               </button>
               <button type="button" class="ghost-btn" id="plQueueBtn">Add to queue</button>
+              <button type="button" class="ghost-btn" id="plMixBtn" title="Play this playlist as one continuous mix in DJ mode">Mix it</button>
               <button type="button" class="ghost-btn pl-delete" id="plDeleteBtn">Delete</button>
             </div>
           </div>

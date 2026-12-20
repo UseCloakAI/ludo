@@ -192,3 +192,59 @@ export function drawOverview(cv, deck, pos) {
   if (deck.loop) { g.fillStyle = C.loop; g.fillRect((deck.loop.start / t.duration) * w, 0, ((deck.loop.end - deck.loop.start) / t.duration) * w, h); }
   mark(pos, C.head, 1.5);
 }
+
+/* ---------- Fader ----------
+   A DJ fader: drag the cap (or anywhere on the track), wheel, arrows, double-click resets. Same interface as Knob
+   (min, max, value, set) so MIDI and automation treat them alike. */
+export class Fader {
+  constructor(el, { min = 0, max = 1, value = 1, def = 1, vertical = true, label = '', onInput }) {
+    Object.assign(this, { el, min, max, value, def, vertical, onInput });
+    el.classList.add('dj-fader', vertical ? 'is-v' : 'is-h');
+    el.tabIndex = 0;
+    el.setAttribute('role', 'slider');
+    el.setAttribute('aria-label', label);
+    el.setAttribute('aria-orientation', vertical ? 'vertical' : 'horizontal');
+    el.innerHTML = '<span class="f-track"><span class="f-fill"></span></span><span class="f-cap"></span>';
+    this.cap = el.querySelector('.f-cap');
+    this.fill = el.querySelector('.f-fill');
+    let drag = null;
+    const valAt = (e) => {
+      const r = el.getBoundingClientRect();
+      const f = vertical ? 1 - (e.clientY - r.top - 9) / Math.max(1, r.height - 18) : (e.clientX - r.left - 9) / Math.max(1, r.width - 18);
+      return this.min + Math.max(0, Math.min(1, f)) * (this.max - this.min);
+    };
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      el.setPointerCapture(e.pointerId);
+      drag = e.pointerId;
+      el.classList.add('is-active');
+      this.set(valAt(e), true);
+      e.preventDefault();
+    });
+    el.addEventListener('pointermove', (e) => { if (drag === e.pointerId) this.set(valAt(e), true); });
+    const end = (e) => { if (drag === e.pointerId) { drag = null; el.classList.remove('is-active'); } };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    el.addEventListener('dblclick', () => this.set(this.def, true));
+    el.addEventListener('wheel', (e) => { e.preventDefault(); this.set(this.value - Math.sign(e.deltaY) * (this.max - this.min) * 0.04, true); }, { passive: false });
+    el.addEventListener('keydown', (e) => {
+      const s = (this.max - this.min) * (e.shiftKey ? 0.2 : 0.05);
+      const up = vertical ? 'ArrowUp' : 'ArrowRight', down = vertical ? 'ArrowDown' : 'ArrowLeft';
+      if (e.key === up) { e.preventDefault(); e.stopPropagation(); this.set(this.value + s, true); }
+      else if (e.key === down) { e.preventDefault(); e.stopPropagation(); this.set(this.value - s, true); }
+    });
+    this.draw();
+  }
+  set(v, fromUser = false) {
+    v = Math.max(this.min, Math.min(this.max, v));
+    if (v === this.value && !fromUser) return;
+    this.value = v;
+    this.draw();
+    if (fromUser) this.onInput?.(v);
+  }
+  draw() {
+    const f = (this.value - this.min) / (this.max - this.min);
+    this.el.style.setProperty('--f', f.toFixed(4));
+    this.el.setAttribute('aria-valuenow', this.value.toFixed(2));
+  }
+}

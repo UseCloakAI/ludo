@@ -192,10 +192,11 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     analysis = await analyzeInWorker({ full, rhythm, tonal: tonal.length ? tonal : null }, rate, { bpm: entry.target?.bpm || null });
     idbPut(cacheKey, analysis);
   }
-  // The measured key, unless it's low-confidence and the song's listed key is its close neighbour.
+  /* The measured key. When the song's listed key is a close neighbour of it (relative, or a fifth either way),
+     the listing wins: that's the measurement's usual mistake, and listings for known songs are usually right. */
   let keyUse = analysis.key;
   const listed = parseKey(entry.target?.key);
-  if (listed && analysis.key.confidence < 0.45 && relativeOrFifth(analysis.key, listed)) keyUse = { ...listed, name: entry.target.key, listed: true };
+  if (listed && analysis.key.confidence < 0.85 && relativeOrFifth(analysis.key, listed)) keyUse = { ...listed, name: entry.target.key, listed: true };
   const vocals = stems.find((s) => s.role === 'vocals')?.buffer;
   const saved = loadTrackState(key) || {};
   return {

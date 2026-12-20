@@ -71,7 +71,7 @@ export class Deck {
     this.faderG = ctx.createGain();
     this.xG = ctx.createGain();
     chain(this.eqOut, this.lp, this.hp, this.fx.input);
-    chain(this.fx.output, this.faderG, this.xG, engine.bus);
+    chain(this.fx.output, this.faderG, this.xG, engine.deckOut(id));
     this.cueG = ctx.createGain(); this.cueG.gain.value = 0;
     this.fx.output.connect(this.cueG).connect(engine.cueBus);
     this.stemGains = new Map();
@@ -588,10 +588,12 @@ function laneValue(pts, t) {
 /* ---------------- Engine ---------------- */
 
 export class DJEngine extends EventTarget {
-  constructor(ctx, { small = false } = {}) {
+  /* split: each deck to its own pair of output channels (A = 0-1, B = 2-3) with no limiter, for rendering. */
+  constructor(ctx, { small = false, split = false } = {}) {
     super();
     this.ctx = ctx;
     this.small = small;
+    this.split = split;
     this.bus = ctx.createGain();
     this.masterG = ctx.createGain();
     this.masterG.gain.value = 0.9;
@@ -601,7 +603,16 @@ export class DJEngine extends EventTarget {
     this.limiter.ratio.value = 20;
     this.limiter.attack.value = 0.002;
     this.limiter.release.value = 0.12;
-    this.bus.connect(this.masterG).connect(this.limiter).connect(ctx.destination);
+    if (split) {
+      this.merger = ctx.createChannelMerger(4);
+      this.merger.connect(ctx.destination);
+      this.outs = [0, 1].map((i) => {
+        const g = ctx.createGain(), sp = ctx.createChannelSplitter(2);
+        g.channelCount = 2; g.channelCountMode = 'explicit';
+        g.connect(sp); sp.connect(this.merger, 0, i * 2); sp.connect(this.merger, 1, i * 2 + 1);
+        return g;
+      });
+    } else this.bus.connect(this.masterG).connect(this.limiter).connect(ctx.destination);
     this.cueBus = ctx.createGain();
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
@@ -618,6 +629,8 @@ export class DJEngine extends EventTarget {
     this.lead = 0.05;
     this.applyXfade();
   }
+
+  deckOut(id) { return this.split ? this.outs[id === 'A' ? 0 : 1] : this.bus; }
 
   emit(type, deck) { this.dispatchEvent(new CustomEvent(type, { detail: deck })); }
   deck(id) { return this.decks.find((d) => d.id === id); }
