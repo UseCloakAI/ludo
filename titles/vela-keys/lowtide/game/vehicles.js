@@ -1,3 +1,4 @@
+import { compress, advanceCrush, spreadImpact, recess } from "./structure.js?v=dev";
 import { impactLoad, acceptImpact, suspensionHit, yieldSpeed } from "./carimpact.js?v=dev";
 /* Stage 5: the cars of Vela Keys and you in them.
 
@@ -88,7 +89,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.panels = null; c.door2 = 0; c.lastImpact=null; c.airPitchV=0; c.righting=false; c.rockT=0;
+    c.panels = null; c.door2 = 0; c.lastImpact=null; c.structure=null; c.airPitchV=0; c.righting=false; c.rockT=0;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
@@ -137,7 +138,7 @@ export class Vehicles {
     this.hit(c, [x, z], [dx / l, dz / l], v, null, y);
   }
   /* a hit on car c at world point p ([x, z]), normal n ([x, z], into the car), closing speed v, from `other` (a car) */
-  hit(c, p, n, v, other, y, width=0) {
+  hit(c, p, n, v, other, y, width=0, structural=false) {
     if (!c.m || c.hidden || c.charred) return;
     const share=other?.S ? other.S.mass/(other.S.mass+c.S.mass) : 1;
     // Do this before promoting an instance to a private dentable mesh.
@@ -149,6 +150,7 @@ export class Vehicles {
     const ln=_u.set(n[0],0,n[1]).transformDirection(_mi);
     const load=impactLoad(c.m,lp,ln,v,share,width);
     if (!load || !acceptImpact(c,load,this.crashClock||0)) return;
+    if (structural) compress(c,load);
     const d=this.fleet.detail(c);
     if (this.damage) this.damage.crash(c,load,p[0],p[1]);
     else this.hurt(c,load.depth*32);
@@ -410,6 +412,8 @@ export class Vehicles {
     // All loose cars use the same suspension and roll timestep. Keep
     // destructive landing effects once per frame, including after ejection.
     for (const c of list) c.landing=0;
+    this.crushPulses ||= [];
+    this.crushStep=h;
     for (let k = 0; k < n; k++) {
       for (const c of list) {
         let ctl;
@@ -428,17 +432,22 @@ export class Vehicles {
         } else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
+      if (this.crushPulses.length) advanceCrush(this.crushPulses,h);
       const driver = this.car;
       const before = driver ? fwdSpeed(driver) : 0;
-      this.frontal = 0;
+      this.frontal = 0; this.crashLoss=0;
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
+      // Both bodies must integrate active crush pulses together. Ordinary
+      // traffic already took its full bicycle step before light contact.
+      if (this.crushPulses.length && this.dyn.size+(driver && !this.act ? 1 : 0)>list.length)
+        for (const c of this.dyn) if (!list.includes(c)) { c.landing=0; list.push(c); }
       for (const c of list) {
         const land=ride(c,h,this.world.heightAt);
         c.landing=Math.max(c.landing,land);
         tumble(c,h,land);
       }
       if (driver && driver===this.car && this.frontal && !this.act && !this.life?.down) {
-        const launch = windshieldLaunch(before,fwdSpeed(driver),this.frontal,driver.flip);
+        const launch = windshieldLaunch(before,Math.min(fwdSpeed(driver),before-this.crashLoss),this.frontal,driver.flip);
         if (launch) this.eject(driver,launch);
       }
     }
@@ -547,12 +556,17 @@ export class Vehicles {
       if (o.car) continue;
       if ((o.h ?? 50) < (c.y || 0) + 0.3 || (o.y0 || -10) > top) continue;   // under the bumper, or overhead
       const ct = o.r ? circleBox(c, o.x, o.z, o.r) : gridBox(c, o); if (!ct) continue;
+      ct.depth-=recess(c,ct);
+      if (ct.depth<=0) continue;
       const sp = Math.max(0,-c.vx*ct.n[0]-c.vz*ct.n[1]);
       if (o.lamp && !o.lamp.broken && sp > 4) { this.breakLamp(o.lamp, c.vx, c.vz, sp); c.vx *= 0.8; c.vz *= 0.8; this.hit(c, ct.p, ct.n, sp * 0.45, null); continue; }
       if (o.hydrant && !o.hydrant.broken && sp > 1.5) { this.breakHydrant(o.hydrant); c.vx *= 0.9; c.vz *= 0.9; this.hit(c, ct.p, ct.n, Math.min(sp, 5), null, (c.y || 0) + 0.3); continue; }
       c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
-      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5, ct.width);
-      if (v > 1.5) this.contact(c, null, ct, v);
+      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5, ct.width,ct);
+      if (v > 1.5) {
+        const travel=this.contact(c,null,ct,v);
+        if (travel) spreadImpact(this.crushPulses,c,null,ct,v,travel,this.crushStep);
+      }
     }
   }
   collideCars(c, near) {
@@ -562,6 +576,8 @@ export class Vehicles {
       const dy=(o.y||0)-(c.y||0);
       if (dy>(c.m?.cab?.roof ?? 1.5) || -dy>(o.m?.cab?.roof ?? 1.5)) continue;
       const ct = boxBox(c.x, c.z, c.a, c.S.hw, c.S.hl, o.x, o.z, o.a, o.S.hw, o.S.hl); if (!ct) continue;
+      ct.depth-=recess(c,ct)+recess(o,ct,-1);
+      if (ct.depth<=0) continue;
       const free = this.dyn.has(o) || o === this.car;
       // closing speed at the contact
       const rv = (c.vx + c.om * (ct.p[1] - c.z) - (free || o.ai ? o.vx + o.om * (ct.p[1] - o.z) : 0)) * ct.n[0] + (c.vz - c.om * (ct.p[0] - c.x) - (free || o.ai ? o.vz - o.om * (ct.p[0] - o.x) : 0)) * ct.n[1];
@@ -570,8 +586,12 @@ export class Vehicles {
       if (this.dyn.has(o) || o === this.car) {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
-        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35, ct.width);
-        if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p, width:ct.width }, v); }
+        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35, ct.width,ct);
+        if (v>1.5) {
+          const first=this.contact(c,o,ct,v);
+          const second=this.contact(o,c,{n:[-ct.n[0],-ct.n[1]],p:ct.p,width:ct.width,jx:-ct.jx,jz:-ct.jz},v);
+          if (first || second) spreadImpact(this.crushPulses,c,o,ct,v,(first||0)+(second||0),this.crushStep);
+        }
       } else {
         c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
         const v = impulse(c, null, ct.n, ct.p, 0.15, 0.4);
@@ -582,16 +602,19 @@ export class Vehicles {
   contact(c, o, ct, v) {
     if (c===this.car && v>12) {
       const sn=Math.sin(c.a), cs=Math.cos(c.a);
-      if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22)
+      if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22) {
         this.frontal=Math.max(this.frontal,-ct.n[0]*sn-ct.n[1]*cs);
+        if (ct.jx!=null) this.crashLoss=Math.max(this.crashLoss,-(ct.jx*sn+ct.jz*cs)/c.S.mass);
+      }
     }
-    this.hit(c,ct.p,ct.n,v,o,undefined,ct.width);
+    const load=this.hit(c,ct.p,ct.n,v,o,undefined,ct.width,true);
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
     if (o && o.ai && v > 3) { o.stun = o.pursue ? .4 : 3; o.panic = Math.max(o.panic || 0, 0); }
     // the sound, once a hit (not every substep)
     const now = performance.now();
     if (now - (c.crashT || 0) > 180 && v > 2) { c.crashT = now; const d = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 22) / (1 + d / 25)); }
+    return load?.travel;
   }
   // boxes for ragdolls to land on: near (x, z), each car as a box with its roofline
   boxesNear(x, z, rag) {

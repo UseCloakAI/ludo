@@ -1,3 +1,4 @@
+import { sections } from "./structure.js?v=dev";
 import { wheelSteer } from "./handling.js?v=dev";
 import { impactLoad, deformPanel } from "./carimpact.js?v=dev";
 /* Drawing the cars. Every car on the island (parked, in traffic, the police, yours) is drawn from here, once a
@@ -21,7 +22,7 @@ import { NIGHT } from "./nightlights.js?v=dev";
 
 const wheelEuler = new THREE.Euler(0,0,0,"YZX");
 const faceLeft = new THREE.Quaternion(0,1,0,0);
-const FINE = 0.3, NEAR = 32;   // NEAR: past this a car is drawn with its light model
+const FINE = [.18,.32,.48], NEAR = 32;   // NEAR: past this a car is drawn with its light model
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
 const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
 
@@ -52,7 +53,8 @@ const _triangle = new THREE.Triangle(), _closest = new THREE.Vector3();
 const _panePoint = new THREE.Vector3(), _inverse = new THREE.Quaternion();
 class Detail {
   constructor(fleet, c) {
-    const m = c.m, G = buildModel(m, FINE);
+    this.tier=fleet.crashTier;
+    const m = c.m, G = buildModel(m, FINE[this.tier]);
     this.c = c; this.G = G; this.fleet = fleet;
     this.mat = bodyMaterial(false); this.mat.userData.u.uPaint.value.set(c.paint ?? 0xffffff);
     this.glassMat = fleet.glassMat;
@@ -153,14 +155,39 @@ class Detail {
   }
   hide() { this.group.visible = false; }
   dispose(scene) { scene.remove(this.group); for (const g of this.shells) g.dispose(); for (const [,g] of this.windows) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
+  // Blend only changed vertices. Resolve the previous stroke before
+  // computing a second hit so no permanent deformation is lost.
+  advanceDent(dt) {
+    const pulse=this.pulse;
+    if (!pulse) return;
+    pulse.age=Math.min(1,pulse.age+dt/pulse.duration);
+    const remaining=(1-pulse.age)**2;
+    for (const {attr,delta} of pulse.changes) {
+      const pos=attr.array;
+      for (let i=0;i<delta.length;i+=7) {
+        const j=delta[i];
+        pos[j]=delta[i+1]-remaining*delta[i+4];
+        pos[j+1]=delta[i+2]-remaining*delta[i+5];
+        pos[j+2]=delta[i+3]-remaining*delta[i+6];
+      }
+      attr.needsUpdate=true;
+    }
+    if (pulse.age===1) this.pulse=null;
+  }
   // Break components by load at their mounts, independently of the shell.
   hit(p, dir, v, share=1, load=impactLoad(this.c.m,p,dir,v,share)) {
     const out = { glass:0, lamps:[], pops:[], parts:[] };
     if (!load) return out;
+    this.advanceDent(1);
     this.dirty=true;
     const m=this.c.m, h=load;
+    if (h.animate && h.duration>.032 && this.tier<2) {
+      this.pulse={duration:h.duration,age:0,changes:[]};
+      h.changes=this.pulse.changes;
+    }
     const {side,vertical,depth,face,sign,half,spread}=h;
     this.crush=(this.crush||0)+depth;
+    if (!vertical) h.sections=sections(m,h,this.tier);
     deformPanel(this.body,"body",m,h);
     if (side || vertical) {
       if (!this.c.door && (vertical || sign>0)) deformPanel(this.door,"door",m,h);
@@ -211,8 +238,8 @@ class Detail {
           for (const part of this.body.userData.ranges) if (part.tag===tag) this.dark(part);
           out.lamps.push(tag);
         }
-        if (this.knock[tag]>.135 && !r.removed) release(tag,true);
-        if (this.knock[tag]>.26 && !tag.startsWith("sig")) release(tag.replace(/^(head|tail)/,"$1B"));
+        if (this.knock[tag]>.29 && !r.removed) release(tag,true);
+        if (this.knock[tag]>.39 && !tag.startsWith("sig")) release(tag.replace(/^(head|tail)/,"$1B"));
       }
       if (!side) {
         const tag=face==="front"?"bumperF":"bumperR";
@@ -230,10 +257,27 @@ class Detail {
           pivot===this.panels.trunk.pivot;
         const flex=front && face==="front" || rear && face==="rear";
         const near=distance<.16+depth*2.45 && (side || vertical || distance<.72);
-        if (near || (flex && depth*(.63+.37*h.center)>.355)) {
+        // A displaced pillar can break the adjoining window even
+        // when the striking object is below the window itself.
+        const rack=side && depth>.14 && sign*pn.c[0]>m.W*.23 &&
+          Math.abs(pn.c[2]-h.z)<half+.68 && distance<1;
+        if (rack || near || (flex && depth*(.63+.37*h.center)>.355)) {
           this.smash(g,pn); out.glass++;
         }
       }
+    }
+    if (this.pulse) {
+      // Removed parts have collapsed triangles now. Never restore them.
+      for (const {attr,delta} of this.pulse.changes) {
+        let n=0;
+        for (let i=0;i<delta.length;i+=7) {
+          const j=delta[i];
+          if (attr.array[j]!==delta[i+1] || attr.array[j+1]!==delta[i+2] || attr.array[j+2]!==delta[i+3]) continue;
+          for (let k=0;k<7;k++) delta[n++]=delta[i+k];
+        }
+        delta.length=n;
+      }
+      delete h.changes;
     }
     return out;
   }
@@ -485,7 +529,8 @@ export class Fleet {
     if (!c.detail) { c.detail = new Detail(this, c); this.details.add(c.detail); if (c.charred) c.detail.char(); }
     return c.detail;
   }
-  warm(m) { buildModel(m, FINE); }
+  get crashTier() { return this.veryLow ? 2 : this.range<200 ? 1 : 0; }
+  warm(m) { buildModel(m, FINE[this.crashTier]); }
   // tinted glass for the garage: 1 light, 2 limo
   tint(k) { this.tints = this.tints || {}; if (!this.tints[k]) { const g = glassMaterial(); g.color.set(k > 1 ? 0x05080b : 0x0c1218); g.opacity = k > 1 ? 0.95 : 0.86; this.tints[k] = g; } return this.tints[k]; }
   // the underglow's soft round falloff (made once)
@@ -526,6 +571,7 @@ export class Fleet {
     const far = (this.veryLow ? 31 : this.range<200 ? 46 : 65)*lens;
     const wheelRange = (this.veryLow ? 16 : 28)*lens;
     for (const c of cars) {
+      if (c.detail?.pulse) c.detail.advanceDent(dt);
       if (c.hidden || !c.m) { if (c.detail) c.detail.hide(); continue; }
       const dx = c.x - cx, dz = c.z - cz;
       const d2 = dx * dx + dz * dz;

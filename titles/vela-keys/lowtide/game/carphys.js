@@ -86,13 +86,16 @@ export function gridBox(c, o) {
 
 /* an impulse between car a and b (b null: the world) at contact p along n (pointing toward a).
    Returns the closing speed. e: restitution, f: friction (scrape) */
-export function impulse(a, b, n, p, e = 0.18, f = 0.35, width) {
+export function impulse(a, b, n, p, e = 0.18, f = 0.35, width, result) {
   const [nx, nz] = n, rax = p[0] - a.x, raz = p[1] - a.z;
   // velocity of the contact point on each body: v + w x r (w about y: (w*rz, -w*rx))
   let vax = a.vx + a.om * raz, vaz = a.vz - a.om * rax, vbx = 0, vbz = 0, rbx = 0, rbz = 0;
   if (b) { rbx = p[0] - b.x; rbz = p[1] - b.z; vbx = b.vx + b.om * rbz; vbz = b.vz - b.om * rbx; }
   const rvx = vax - vbx, rvz = vaz - vbz, vn = rvx * nx + rvz * nz;
   if (vn >= 0) return 0;
+  // Plastic crushing absorbs rebound as closing speed increases. Retain
+  // the original response for low-speed nudges and narrow grazing hits.
+  if (width!=null) e*=1-(b ? .25 : .63)*clamp((-vn-7)/10,0,1)*clamp(width/.65,.45,1);
   const ia = 1 / a.S.mass, Ia = 1 / a.S.Iz, ib = b ? 1 / b.S.mass : 0, Ib = b ? 1 / b.S.Iz : 0;
   // r x n (scalar, about y, with this frame's sign): rz*nx - rx*nz
   const ran = raz * nx - rax * nz, rbn = rbz * nx - rbx * nz;
@@ -106,6 +109,10 @@ export function impulse(a, b, n, p, e = 0.18, f = 0.35, width) {
   const kt = ia + rat * rat * Ia + ib + rbt * rbt * Ib; let jt = -vt / kt; jt = clamp(jt, -f * j, f * j);
   apply(a, jt * tx, jt * tz, raz, rax, ia, Ia, 1);
   if (b) apply(b, jt * tx, jt * tz, rbz, rbx, ib, Ib, -1);
+  if (result) {
+    result.jx=j*nx+jt*tx; result.jz=j*nz+jt*tz;
+    result.ta=ran*j+rat*jt; result.tb=rbn*j+rbt*jt;
+  }
   if (width!=null && -vn>3) {
     // Split the energy lost along the normal by inverse mass. Off-centre
     // hits already spent some of their momentum spinning the vehicles.
@@ -151,7 +158,7 @@ export function crash(c,n,dv,p,width=2,other=null,loss=.5*dv*dv) {
   const trip=Math.max(0,Math.abs(lateral)-6.5)*engaged*leverage*(1+.22*nearAxle);
   const climb=Math.max(0,Math.abs(axial)-9)*engaged*override;
   const roll=-Math.sign(lateral)*trip*S.h/(I+.25*S.track*S.track);
-  const lift=trip*.29+climb*.42;
+  const lift=trip*.315+climb*.42;
   const pitch=-Math.sign(z)*climb*S.hl/((4*S.hl*S.hl+roof*roof)/12)*.21;
   c.rv=clamp((c.rv||0)-lateral*.08,-2,2);
   c.pv=clamp((c.pv||0)-axial*.065,-1.8,1.8);
