@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.6.4-alpha",
+      "date": "2026-12-20",
+      "title": "Space plays and pauses, everywhere",
+      "notes": [
+        "Space now plays and pauses from anywhere in Encore, not just the player, unless you're typing. It no longer presses the last button you clicked, and clicked buttons don't stay highlighted. If you move around with Tab, Space still presses the button you're on.",
+        "The now playing page starts higher: the close arrow and drag handle sit in the space above the song instead of taking a row of their own."
+      ]
+    },
+    {
       "version": "0.6.3-alpha",
       "date": "2026-12-20",
       "title": "The player moves with the sidebar",
