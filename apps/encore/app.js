@@ -19,6 +19,7 @@ import {
   applyAlbumVizConfig,
   albumVizKey,
   songVizKey,
+  resolveActivePalette,
 } from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
@@ -351,6 +352,7 @@ const player = new EncorePlayer({
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     el.npBarPlay.classList.toggle('is-loading', busy);
     el.npBarPlay.classList.toggle('is-playing', !!playing);
+    el.npBar.classList.toggle('is-playing', !!playing);
     el.npBarPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     renderLibraryPlayingState();
     syncPlaylistPlaying();
@@ -408,10 +410,21 @@ let activeArt = null;          // artInfo for currently selected entry
 let activeVizConfig = null;
 let vizRafId = null;
 
+/* The now playing bar wears the song's colours (custom ones if the song has them, else its album's), as a
+   small version of the moving background: see .np-bar in app.css. */
+function syncBarPalette() {
+  if (!el.npBar) return;
+  const cfg = activeVizConfig || vizBg.config;
+  if (!cfg) return;
+  const hexes = resolveActivePalette(cfg, vizBg.albumPalette);
+  hexes.forEach((h, i) => { if (/^#[0-9a-f]{6}$/i.test(h || '')) el.npBar.style.setProperty(`--npb-${i}`, h); });
+}
+
 function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
   activeVizConfig = cfg;
   lyrics.setConfig(cfg);
   vizBg.setConfig(cfg);
+  syncBarPalette();
   const entry = library.find((x) => x.id === activeEntryId);
   if (save && entry) saveSongVizConfig(entry, cfg);
   if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
@@ -1606,6 +1619,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   applyVisualizerConfig(initial.config, { save: false, scope: initial.scope });
   showHeaderArtwork(cached, song.title || entry.query);
   vizBg.setAlbumArt(cached, null);
+  syncBarPalette();
 
   let art = cached;
   if (!artCache.has(entryId)) {
@@ -1645,6 +1659,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   }
   if (activeEntryId !== entryId) return;
   vizBg.setAlbumArt(art, imgEl);
+  syncBarPalette();
 }
 
 function renderTrackHeader(entry, song) {

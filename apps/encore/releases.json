@@ -1,17 +1,12 @@
 {
   "name": "Encore",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab.",
+      "A new now playing bar, made like Apple's mini player: bigger cover, title over artist, larger play and next buttons. Inside it, the song's own colours (your custom colours if you set them) drift slowly like a small version of the now playing background, and hold still when the song is paused."
+    ]
   },
   "releases": [
-    {
-      "version": "0.6.6-alpha",
-      "date": "2026-12-20",
-      "title": "No more highlight after a click",
-      "notes": [
-        "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab."
-      ]
-    },
     {
       "version": "0.6.5-alpha",
       "date": "2026-12-20",
