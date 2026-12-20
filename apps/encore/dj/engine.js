@@ -142,8 +142,10 @@ export class Deck {
     if (this.segs.length > 400) this.segs = this.segs.slice(-200);
     if (this.node) {
       const L = seg.loop;
+      // The stretcher reads `outputTime` (not `output`): with the wrong key every change landed "now" and
+      // dropped whatever was scheduled after it (glides, brakes, delayed starts).
       this.node.schedule({
-        output: at,
+        outputTime: at,
         input: seg.input,
         rate: seg.rate,
         semitones: seg.semis,
@@ -204,9 +206,8 @@ export class Deck {
     }
     const node = await SignalsmithStretch(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [laid.length] });
     if (this.track !== track) { node.disconnect(); return; }
-    // Long buffers go across in slices, so the audio thread never stalls on one huge copy.
-    const len = laid[0].length, slice = ctx.sampleRate * 20;
-    for (let o = 0; o < len; o += slice) await node.addBuffers(laid.map((c) => c.slice(o, Math.min(len, o + slice))));
+    // One addBuffers call: the stretcher plays silence when the song arrives in several pieces.
+    await node.addBuffers(laid);
     if (this.track !== track) { node.disconnect(); return; }
     const split = ctx.createChannelSplitter(laid.length);
     node.connect(split);
@@ -266,7 +267,7 @@ export class Deck {
   stop(silent = false) {
     const t = this.now();
     this.segs = [{ t, input: this.posAt(t), rate: this.rate(), semis: this.semis(), playing: false, loop: this.loop }];
-    this.node?.schedule({ output: t, active: false, input: this.segs[0].input });
+    this.node?.schedule({ outputTime: t, active: false, input: this.segs[0].input });
     if (!silent) this.engine.emit('deck', this);
   }
 

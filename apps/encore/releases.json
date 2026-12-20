@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.7.1-alpha",
+      "date": "2026-12-20",
+      "title": "DJ mode makes sound",
+      "notes": [
+        "DJ mode now plays audio. In 0.7.0 the decks moved and the waveforms scrolled, but nothing came out of the speakers. Tempo glides, the brake transition and delayed starts in mashups now happen when they should, too."
+      ]
+    },
+    {
       "version": "0.7.0-alpha",
       "date": "2026-12-20",
       "title": "DJ mode",
