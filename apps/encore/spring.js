@@ -44,6 +44,15 @@ export class Spring {
     this.onRest(value);
   }
 
+  /* Sit at `value` with no motion and no rest call (a finger is holding it). The next set() moves on from here. */
+  hold(value) {
+    if (this.raf) cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    this.value = this.target = value;
+    this.velocity = 0;
+    this.onUpdate(value);
+  }
+
   _tick(now) {
     const dt = Math.min((now - this.last) / 1000, 1 / 20);
     this.last = now;
