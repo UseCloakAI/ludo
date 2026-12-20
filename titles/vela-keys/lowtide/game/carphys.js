@@ -86,7 +86,7 @@ export function gridBox(c, o) {
 
 /* an impulse between car a and b (b null: the world) at contact p along n (pointing toward a).
    Returns the closing speed. e: restitution, f: friction (scrape) */
-export function impulse(a, b, n, p, e = 0.18, f = 0.35) {
+export function impulse(a, b, n, p, e = 0.18, f = 0.35, width) {
   const [nx, nz] = n, rax = p[0] - a.x, raz = p[1] - a.z;
   // velocity of the contact point on each body: v + w x r (w about y: (w*rz, -w*rx))
   let vax = a.vx + a.om * raz, vaz = a.vz - a.om * rax, vbx = 0, vbz = 0, rbx = 0, rbz = 0;
@@ -100,10 +100,19 @@ export function impulse(a, b, n, p, e = 0.18, f = 0.35) {
   apply(a, j * nx, j * nz, raz, rax, ia, Ia, 1);
   if (b) apply(b, j * nx, j * nz, rbz, rbx, ib, Ib, -1);
   // friction along the contact
-  const tx = -nz, tz = nx, vt = rvx * tx + rvz * tz, rat = raz * tx - rax * tz, rbt = rbz * tx - rbx * tz;
+  const tx = -nz, tz = nx, rat = raz * tx - rax * tz, rbt = rbz * tx - rbx * tz;
+  // Evaluate slip *after* the off-centre normal impulse changed yaw.
+  const vt=rvx*tx+rvz*tz+j*(ran*rat*Ia+rbn*rbt*Ib);
   const kt = ia + rat * rat * Ia + ib + rbt * rbt * Ib; let jt = -vt / kt; jt = clamp(jt, -f * j, f * j);
   apply(a, jt * tx, jt * tz, raz, rax, ia, Ia, 1);
   if (b) apply(b, jt * tx, jt * tz, rbz, rbx, ib, Ib, -1);
+  if (width!=null && -vn>3) {
+    // Split the energy lost along the normal by inverse mass. Off-centre
+    // hits already spent some of their momentum spinning the vehicles.
+    const loss=.5*j*(-vn)*(1-e)/(ia+ib);
+    crash(a,n,j*ia,p,width,b,loss*ia*ia);
+    if (b) crash(b,n,-j*ib,p,width,a,loss*ib*ib);
+  }
   return -vn;
 }
 function apply(c, jx, jz, rz, rx, im, Ii, s) { c.vx += s * jx * im; c.vz += s * jz * im; c.om += s * (rz * jx - rx * jz) * Ii; }
@@ -119,14 +128,75 @@ export function kin(c, h) {
   c._u = c.speed; c.wheelRot += c.speed / S.R * h;
 }
 
-// A broadside can tip a car. Use the load after accounting for mass and
-// yaw, so a glancing hit or a straight head-on doesn't launch both cars.
-export function crash(c, n, speed) {
-  if (speed<12 || c.airT>0 || !c.S || c.flip) return;
-  const side=n[0]*Math.cos(c.a)-n[1]*Math.sin(c.a);
-  const k=clamp((Math.abs(side)*speed-12)/11,0,1);
-  if (!k) return;
-  c.vy=Math.max(c.vy||0,3.4*k);
-  c.airT=.01;
-  c.flipV=(c.flipV||0)-Math.sign(side)*5.6*k;
+// Specific roll inertia of the body about the longitudinal axis.
+const rollInertia=(S,roof)=>(4*S.hw*S.hw+roof*roof)/12;
+
+// dv is the signed change of normal velocity. Only engaged metal can
+// transmit a lifting torque. A scraped corner primarily yaws the car.
+export function crash(c,n,dv,p,width=2,other=null,loss=.5*dv*dv) {
+  if (!c.S || c.airT>0 || c.flip || c.wet || Math.abs(dv)<2) return;
+  const S=c.S, cs=Math.cos(c.a), sn=Math.sin(c.a);
+  const lateral=(n[0]*cs-n[1]*sn)*dv, axial=(n[0]*sn+n[1]*cs)*dv;
+  const roof=c.m?.cab?.roof || 1.5, I=rollInertia(S,roof);
+  const engaged=clamp(width/(1.3*S.hw),.12,1);
+  const z=p ? (p[0]-c.x)*sn+(p[1]-c.z)*cs : 0;
+  const nearAxle=clamp(1-Math.abs(Math.abs(z)-S.L*.5)/.65,0,1);
+  // A higher chassis can ride over a low nose. Equal-height bumpers
+  // absorb longitudinal hits without pitching the cars into the air.
+  const rise=other ? S.h-other.S.h+(c.y||0)-(other.y||0) : 0;
+  const override=clamp((rise-.09)*2.5,0,.7);
+  // A flat barrier contacts the whole flank. It has less leverage
+  // beneath the sill than another vehicle's nose.
+  const leverage=other || !p ? 1 : .38;
+  const trip=Math.max(0,Math.abs(lateral)-6.5)*engaged*leverage*(1+.22*nearAxle);
+  const climb=Math.max(0,Math.abs(axial)-9)*engaged*override;
+  const roll=-Math.sign(lateral)*trip*S.h/(I+.25*S.track*S.track);
+  const lift=trip*.29+climb*.42;
+  const pitch=-Math.sign(z)*climb*S.hl/((4*S.hl*S.hl+roof*roof)/12)*.21;
+  c.rv=clamp((c.rv||0)-lateral*.08,-2,2);
+  c.pv=clamp((c.pv||0)-axial*.065,-1.8,1.8);
+  if (lift<.65) return;
+  const energy=.5*(lift*lift+I*roll*roll+pitch*pitch*(4*S.hl*S.hl+roof*roof)/12);
+  const scale=Math.min(1,Math.sqrt(.32*loss/energy),6/lift,9/Math.max(.01,Math.abs(roll)));
+  c.vy=lift*scale;
+  c.flipV=roll*scale;
+  c.airPitchV=clamp(pitch*scale,-.65,.65);
+  c.airT=.001;
+  c.tip=c.tipV=0;
+}
+
+// A grounded car rocks around the supporting tyre, sill or roof edge.
+// Differentiate the height of its centre of mass to get gravity torque.
+// At a change of support the collision dissipates angular momentum.
+export function tumble(c,h,land) {
+  if (c.righting) return;
+  if (c.airPitchV) {
+    if (c.airT>0) c.pitch=clamp(c.pitch+c.airPitchV*h,-.34,.34);
+    else { c.pv+=c.airPitchV; c.airPitchV=0; }
+  }
+  if (!c.flipV && !c.flip) return;
+  let a=c.flip || 0, w=c.flipV || 0;
+  const q=Math.PI/2;
+  if (c.airT>0) {
+    w*=1-.08*h;
+  } else {
+    if (land>0) w*=.72;
+    const S=c.S, roof=c.m?.cab?.roof || 1.5;
+    const co=Math.cos(a), si=Math.sin(a), reach=co>0 ? S.h : roof-S.h;
+    const edge=S.hw*co*Math.sign(si)-reach*si*Math.sign(co);
+    w-=h*(9.81*edge/(rollInertia(S,roof)+reach*reach+S.hw*S.hw)+.84*w);
+    const support=Math.round(a/q)*q;
+    if ((a-support)*(a+w*h-support)<0) {
+      const remaining=h-(support-a)/w;
+      a=support;
+      h=remaining;
+      w*=.46;
+    }
+    if (Math.abs(w)<.27 && Math.abs(a-support)<.01) {
+      c.flip=support || 0; c.flipV=0; return;
+    }
+  }
+  a+=w*h;
+  c.flip=a>Math.PI ? a-2*Math.PI : a< -Math.PI ? a+2*Math.PI : a;
+  c.flipV=w;
 }

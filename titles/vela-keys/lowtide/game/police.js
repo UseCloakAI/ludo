@@ -408,6 +408,7 @@ export class Police {
     n = Math.max(0, Math.min(MAX_LEVEL, n));
     if (n === this.level) return;
     const was = this.level; this.level = n;
+    if (!was) this.nextTail=0;
     const sawNow = opts.seen !== false;
     if (this.hud.setWanted) this.hud.setWanted(n);
     if (n > was) {
@@ -441,6 +442,7 @@ export class Police {
   // does not make the same vehicle anonymous.
   identify(car, outfit, index=car?.i) {
     this.hotCar = car || null;
+    this.reportHeading=car?.a;
     if (car) this.knownCars.set(car,index);
     if (outfit) this.hotOutfit=outfit;
     this.carKnown=true;
@@ -481,6 +483,7 @@ export class Police {
     r.at.copy(this.player.pos);
     this.recordPlayerVel(r.velocity);
     r.car=car;
+    r.heading=car?.a;
     r.index=car?.i;
     r.outfit=outfit;
     r.swapped=!!car && !this.carKnown && car!==this.hotCar;
@@ -503,6 +506,7 @@ export class Police {
     this.last.copy(r.at); this.lastVel.copy(r.velocity); this.lastIntel=this.t;
     this.evade=0; this.searchTime=0; this.lostGraceT=0;
     this.identify(r.car,r.outfit,r.index);
+    this.reportHeading=r.heading;
     this.checkDescription(car,outfit);
     this.spotBy=live;
     this.seen=confirmed;
@@ -632,6 +636,7 @@ export class Police {
       if (wasWanted && this.lastIntel!=null && observedAt<=this.lastIntel) return;
       if (report && Witness.credibility(report)>=.52) {
         this.identify(report.carRef,report.outfit,report.carIndex);
+        this.reportHeading=report.heading;
       }
       this.checkDescription(this.vehicles.car,this.outfit?.());
       // Multiple calls about one event must not keep restarting the sweep.
@@ -639,6 +644,8 @@ export class Police {
       const rx=report?.x ?? x, rz=report?.z ?? z;
       if (wasWanted && Math.hypot(this.last.x-rx,this.last.z-rz)<5 && this.searchTime<2) return;
       this.last.set(rx,0,rz); this.lastVel.set(0,0,0);
+      if (report?.carRef && Witness.credibility(report)>=.52)
+        this.lastVel.set(report.vx || 0,0,report.vz || 0);
       this.evade=Math.max(0,this.evade-3);
       if (!wasWanted) {
         this.spotFill=0; this.lostGraceT=0;
@@ -657,7 +664,7 @@ export class Police {
     const fleeDir = Math.hypot(v.x, v.z) > 1.8 ? DIRS[((Math.round(Math.atan2(v.x, -v.z) / (Math.PI / 4)) % 8) + 8) % 8] : "";
     const ev = Object.assign({
       kind, perp: this.perp || "man", night: nightVal, masked: isMasked,
-      x,z,at:now,outfit:this.outfit?.(),carIndex:curCar?.i,carRef:curCar,carDesc: curCar ? describeCar(curCar) : "", fleeDir
+      x,z,at:now,outfit:this.outfit?.(),carIndex:curCar?.i,carRef:curCar,heading:curCar?.a,vx:v.x,vz:v.z,carDesc: curCar ? describeCar(curCar) : "", fleeDir
     }, info || {});
     if (kind === "copkill" || kind === "copassault") ev.victim = "cop";
     if (kind === "murder" || kind === "copkill") ev.dead = true;
@@ -680,7 +687,7 @@ export class Police {
       const wEv = Object.assign({}, ev, { dist: Math.max(d,dist), sawSuspect });
       if (!sawSuspect) {
         wEv.perp=null; wEv.masked=false; wEv.outfit=null; wEv.carRef=null;
-        wEv.carIndex=null; wEv.carDesc=""; wEv.fleeDir="";
+        wEv.heading=undefined; wEv.vx=wEv.vz=0; wEv.carIndex=null; wEv.carDesc=""; wEv.fleeDir="";
       }
       const w0 = pd.wit;
       if (w0 && w0.caseId===caseId && now - w0.at < 14 && w0.pending) {
@@ -993,6 +1000,17 @@ export class Police {
     }
   }
 
+  // Dead reckon from the last observation only. A driver turning out
+  // of sight can still escape, and the search origin stays untouched.
+  movingLead() {
+    if (!this.hotCar) return null;
+    const vx=this.lastVel.x, vz=this.lastVel.z, speed=Math.hypot(vx,vz);
+    if (speed<3.5) return null;
+    const age=Math.max(0,this.t-(this.lastIntel ?? this.t));
+    const lead=Math.min(age, this.seen ? 2.4 : 5, 90/speed);
+    return {x:this.last.x+vx*lead,z:this.last.z+vz*lead,vx,vz,speed,moving:true};
+  }
+
   dispatch() {
     const prof = this.P;
     const want = prof.cars[this.level] || 0;
@@ -1003,31 +1021,42 @@ export class Police {
         this.units.splice(i, 1);
       }
     }
-    let live = 0, liveSwat = 0;
+    const lead=this.movingLead();
+    // A theft is often called in before the driver has pulled away.
+    // Use the reported heading for the approach, without moving the LKP.
+    const trail=lead || (this.hotCar && Number.isFinite(this.reportHeading) ?
+      {x:this.last.x,z:this.last.z,vx:Math.sin(this.reportHeading),vz:Math.cos(this.reportHeading)} : null);
+    const mobilizing=trail && (this.seen || this.searchTime<2);
+    let live = 0, liveSwat = 0, closing=false;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (u.perim || u.roadblock) continue;
       const activeUnit = u.car.pursue || u.cops.some((pd) => pd.active && !pd.dead && !pd.incap);
       if (activeUnit) { live++; if (u.swat) liveSwat++; }
+      const c=u.car;
+      if (mobilizing && c.pursue && c.ai && !c.deployed && !c.wreck && !this.vehicles.dyn?.has(c)) {
+        const dx=trail.x-c.x, dz=trail.z-c.z, d=Math.hypot(dx,dz);
+        if (d<20 || (d<82 && dx*Math.sin(c.a)+dz*Math.cos(c.a)>.55*d)) closing=true;
+      }
     }
     const wantSwat = prof.swatVans[this.level] || 0;
     const free = [];
     const unseen = (q) => this.offscreen(q);
-    while (live < want) {
+    // A distant patrol or dismounted officers can occupy every slot on
+    // Low. Allow one relief car from the existing pool, with a cooldown.
+    let needTail=mobilizing && !closing && (live<want || (live===want && (lead || !this.nextTail))) && this.t>=(this.nextTail || 0);
+    while (live < want || needTail) {
       this.freeCops(1, free);
       if (free.length < 1) break;
-      const sendSwat = liveSwat < wantSwat && free.length >= 2;
-      const P = this.player.pos;
-      const anchor = this.seen ? P : this.last;
-      const curCar = this.vehicles && this.vehicles.car;
-      const mvx = this.seen && curCar ? (curCar.vx ?? Math.sin(curCar.a) * curCar.speed) : this.lastVel.x;
-      const mvz = this.seen && curCar ? (curCar.vz ?? Math.cos(curCar.a) * curCar.speed) : this.lastVel.z;
-      const ahead = { x: anchor.x + mvx * 2.2, z: anchor.z + mvz * 2.2 };
-      const role = sendSwat ? "lead" : this.assignRole(live);
+      const sendSwat = !needTail && liveSwat < wantSwat && free.length >= 2;
+      const anchor=lead || (this.seen && !this.lostGraceT ? this.player.pos : this.last);
+      const ahead={x:anchor.x+this.lastVel.x*2.2,z:anchor.z+this.lastVel.z*2.2};
+      const role = sendSwat || needTail ? "lead" : this.assignRole(live);
       const id = ++this._nextUnitId;
       const searchPt = this.seen ? null : this.pickSearchPoint(id, null);
-      const car = this.traffic.spawnCop(ahead, searchPt, { min: 48, max: 118, ok: unseen, swat: sendSwat, role });
-      if (!car) break;
+      const car = this.traffic.spawnCop(ahead, searchPt, { min: 48, max: 118, ok: unseen, swat: sendSwat, role, trail:needTail ? trail : null });
+      if (!car) { this.grid?.releaseOwner(id); break; }
+      if (needTail) { this.nextTail=this.t+7; needTail=false; }
       const count = sendSwat ? Math.min(3, free.length) : Math.min(COPS_PER_CAR, free.length);
       const crew = free.slice(0, count);
       for (const pd of crew) { pd.active = "car"; if (this.peds.setSwat) this.peds.setSwat(pd, sendSwat); }
@@ -1331,7 +1360,10 @@ export class Police {
             // Immediate local reaction: the spotting officer/cruiser brakes & turns toward you instead of cruising past!
             if (this.susWho && !sameObserver(this.susWho,spotter)) this.clearLocalSpotter();
             this.susWho = spotter;
-            if (spotter.car && spotter.car.pursue) spotter.car.investigateSpot = { x: P.x, z: P.z };
+            if (spotter.car?.pursue) {
+              const speed=curCar ? Math.hypot(curCar.vx,curCar.vz) : 0;
+              spotter.car.investigateSpot={x:P.x,z:P.z,vx:curCar?.vx,vz:curCar?.vz,speed,moving:speed>3.5};
+            }
             if (spotter.pd && spotter.pd.active === "foot") spotter.pd.investigateSpot = { x: P.x, z: P.z };
 
             if (this.spotFill >= 1) {
@@ -1416,13 +1448,14 @@ export class Police {
           const d = Math.hypot(c.x - P.x, c.z - P.z);
           if (!c.pursue) { if (!u.perim && c !== this.vehicles.car && !c.taken && d > 150 && !u.cops.some((pd) => pd.active && !pd.dead && !pd.incap)) { if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } this.recall(u); } continue; }
           c.slow = c.speed < 2 ? (c.slow || 0) + 1.5 : 0;
-          if (d > 215 || (c.slow > 15 && d > 48)) this.recall(u);
+          if (d > 215 || (c.slow > 6 && d > 48 && this.offscreen(c))) this.recall(u);
         }
       }
 
       this.tickRoadblocks(dt);
 
       // update pursuing / searching cars
+      const memory=this.seen && this.lostGraceT>0 ? this.movingLead() || this.last : null;
       const dyn = this.vehicles && this.vehicles.dyn;
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i], c = u.car;
@@ -1436,7 +1469,7 @@ export class Police {
           c.target = u.searchPt;
         } else {
           c.target = null;
-          c.chaseTarget = this.lostGraceT > 0 ? this.last : null;
+          c.chaseTarget = memory;
           if (c.maneuver && this.t - this._maneuverLineT > 9) {
             this._maneuverLineT = this.t;
             const cop = u.cops[0] || this.cops[0];
@@ -1999,7 +2032,7 @@ export class Police {
         }
         // Re-board cruiser if suspect escaped far away, drove off, or foot search finished local sweep
         const car0 = pd.unit && pd.unit.car;
-        const wantsBoard = car0 && car0.active && !car0.wreck && !car0.taken && car0 !== this.vehicles.car && !pd.holdCar && !pd.investigateSpot &&
+        const wantsBoard = car0 && car0.active && !car0.wreck && !car0.stalled && !car0.flip && !car0.taken && car0 !== this.vehicles.car && !pd.holdCar && !pd.investigateSpot &&
           ((this.seen && (d > 38 || (driving && d > 15))) || (searchingFoot && !pd.footCell && this.searchTime > 10));
         if (wantsBoard && Math.hypot(car0.x - g.position.x, car0.z - g.position.z) < 34) {
           for (const q of pd.unit.cops) if (q.active === "foot" && !q.dead && !q.incap) q.state = "board";

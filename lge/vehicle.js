@@ -414,11 +414,21 @@ export function ride(c, h, heightAt) {
       if (Math.abs(eF - eR) > 0.02) c.pv -= clamp((eF - eR) / L, -0.15, 0.15) * 9;
       if (Math.abs(eL - eRt) > 0.02) c.rv += clamp((eL - eRt) / S.track, -0.15, 0.15) * 9;
       // tripped: sliding sideways fast into a kerb, the leading wheels catch and it rolls over them
-      const vl = c.vx * cs - c.vz * sn, lead = vl > 0 ? Math.max(e[0], e[2]) : Math.max(e[1], e[3]);
+      const vl=c.vx*cs-c.vz*sn;
+      const lead=vl>0 ? Math.max(d[0]-d[1],d[2]-d[3]) : Math.max(d[1]-d[0],d[3]-d[2]);
       if (Math.abs(vl) > 7.5 && lead > 0.06 && !c.flip && !c.tip) {
-        const k = Math.abs(vl) - 7.5;
-        c.flipV = (c.flipV || 0) - Math.sign(vl) * Math.min(8, 3 + k * 0.9); c.vy = Math.max(c.vy || 0, Math.min(4.5, 1.8 + k * 0.3)); c.airT = h; c.y = Math.max(c.y, gy);
-        c.vx *= 0.82; c.vz *= 0.82;
+        // Resolve the trip about the outer tyre. Only the lateral
+        // component is arrested. A shallow lip transfers less momentum.
+        const bite=clamp((lead-.06)/.12,0,1);
+        const dv=vl*bite*.55, half=S.track*.5;
+        const inertia=(S.hw*S.hw+S.h*S.h)/3;
+        const spin=dv*S.h/(inertia+S.h*S.h+half*half);
+        c.vx-=dv*cs; c.vz+=dv*sn;
+        if (Math.abs(spin)>1) {
+          c.flipV=clamp(-spin,-8,8);
+          c.vy=Math.min(4.5,Math.abs(c.flipV)*half);
+          c.airT=h; c.y=Math.max(c.y,gy);
+        }
       }
     }
   }

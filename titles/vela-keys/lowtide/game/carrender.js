@@ -473,7 +473,9 @@ export class Fleet {
     const f = c.flip || 0;
     if (f && c.m) {
       const hc = c.m.cab.roof * 0.5, hw = c.S ? c.S.hw : 0.9, sf = Math.abs(Math.sin(f)), cf = Math.abs(Math.cos(f));
-      _p.y += hc + Math.max(0, hw * sf + hc * cf - hc);
+      // Free flight follows the ballistic centre. The support radius
+      // lifts it only when a corner would penetrate the pavement.
+      _p.y = Math.max(_p.y+hc,(c.gy ?? c.y)+hw*sf+hc*cf);
       _o.set(0, -hc, 0).applyQuaternion(_q); _p.add(_o);
     }
     return out.compose(_p, _q, _s);
@@ -581,7 +583,7 @@ export class Fleet {
           const gy = c.wy ? c.wy[i] : (c.y || 0);
           _p.set(c.x + lx * cs + lz * sn, gy + Rw + (c.lift || 0), c.z - lx * sn + lz * cs);
           if (c.airT > 0) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
-          if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
+          if (c.flip || c.tip || c.airPitchV) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
           const angle = (c.wheelRot || 0) + (c.wheelPhase?.[i] || 0);
           const camber = (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber?.[i] || 0);
           // Camber inclines the axle. Spin around that axle last.

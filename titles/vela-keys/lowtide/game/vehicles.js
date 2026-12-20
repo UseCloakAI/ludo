@@ -21,7 +21,7 @@ import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=d
 import { advancePanels, nearestPanel, setPanel, windshieldLaunch } from "./carpanels.js?v=dev";
 import { TyreTracks } from "./tyretracks.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
-import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
+import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, tumble } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
@@ -88,7 +88,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.panels = null; c.door2 = 0; c.lastImpact=null;
+    c.panels = null; c.door2 = 0; c.lastImpact=null; c.airPitchV=0; c.righting=false; c.rockT=0;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
@@ -407,11 +407,9 @@ export class Vehicles {
     for (const c of this.dyn) list.push(c);
     if (!list.length) return;
     const n = Math.min(8, Math.ceil(dt * HZ)), h = dt / n, near = this.nearCars(list);
-    // Sample the player's suspension at the tyre solver's rate. A narrow
-    // kerb can fall entirely between two 30 Hz frames. Keep landing damage
-    // and water effects once per frame, even if the driver is ejected.
-    const driven = this.act ? null : this.car;
-    let impact = 0;
+    // All loose cars use the same suspension and roll timestep. Keep
+    // destructive landing effects once per frame, including after ejection.
+    for (const c of list) c.landing=0;
     for (let k = 0; k < n; k++) {
       for (const c of list) {
         let ctl;
@@ -424,7 +422,7 @@ export class Vehicles {
         } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
         else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
         if (c.flood) ctl = FLOODED;   // water in the engine: nothing answers
-        if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
+        if (!c.airT && Math.abs(c.flip || 0) > .7) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
           this.driverEnv.apply(c,this.world.surfaceAt,this.env.wetness,h);
           step(c,ctl,h,this.driverEnv);
         } else step(c, ctl, h, this.env);
@@ -434,7 +432,11 @@ export class Vehicles {
       const before = driver ? fwdSpeed(driver) : 0;
       this.frontal = 0;
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
-      if (driven && k+1<n) impact=Math.max(impact,ride(driven,h,this.world.heightAt));
+      for (const c of list) {
+        const land=ride(c,h,this.world.heightAt);
+        c.landing=Math.max(c.landing,land);
+        tumble(c,h,land);
+      }
       if (driver && driver===this.car && this.frontal && !this.act && !this.life?.down) {
         const launch = windshieldLaunch(before,fwdSpeed(driver),this.frontal,driver.flip);
         if (launch) this.eject(driver,launch);
@@ -443,26 +445,17 @@ export class Vehicles {
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       this.water(c, dt);
-      const land = c===driven ? Math.max(impact,ride(c,h,this.world.heightAt)) : ride(c,dt,this.world.heightAt);
-      // tumbling: still rolling hard when it comes down, it bounces and goes over again
-      if (land > 0.5 && Math.abs(c.flipV || 0) > 3 && Math.hypot(c.vx, c.vz) > 6) { c.vy = Math.min(4, Math.abs(c.flipV) * 0.5); c.airT = 0.01; c.flipV *= 0.6; c.vx *= 0.85; c.vz *= 0.85; }
-      // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
+      const land=c.landing;
       // on its side or roof with you in it: hold the throttle (or rock the wheel) and it rolls back onto its wheels
       if (c === this.car && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && !c.righting && Math.hypot(c.vx, c.vz) < 1.5) {
         const k = this.ctl; c.rockT = (k.thr > 0.2 || Math.abs(k.steer) > 0.3 || k.rev) ? (c.rockT || 0) + dt : Math.max(0, (c.rockT || 0) - dt);
         if (c.rockT > 1.1) { c.righting = true; c.rockT = 0; c.flipV = 0; if (this.sfx.crash) this.sfx.crash(0.25); }
       }
-      if (c.flipV || c.flip) {
-        if (c.airT > 0) c.flip = (c.flip || 0) + (c.flipV || 0) * dt;
-        else if (c.righting) {   // the shortest way back to upright
-          const T = Math.PI * 2, tgt = Math.round(c.flip / T) * T;
-          c.flip += (tgt - c.flip) * Math.min(1, dt * 3.2);
-          if (Math.abs(tgt - c.flip) < 0.02) { c.flip = 0; c.flipV = 0; c.righting = false; c.hv = (c.hv || 0) - 1.2; if (this.sfx.crash) this.sfx.crash(0.35); }
-        } else {
-          const q = Math.PI / 2, tgt = Math.round(c.flip / q) * q;
-          c.flip += (tgt - c.flip) * Math.min(1, dt * 7);
-          c.flipV = Math.abs(c.flipV || 0) < 0.3 ? 0 : c.flipV * 0.3;
-          if (!c.flipV && Math.abs(tgt - c.flip) < 0.003) c.flip = Math.abs(Math.sin(tgt)) < 0.5 && Math.abs(Math.cos(tgt) - 1) < 0.5 ? 0 : Math.atan2(Math.sin(tgt), Math.cos(tgt));
+      if (c.righting && !c.airT) {
+        c.flip*=Math.exp(-dt*3.2);
+        if (Math.abs(c.flip)<.02) {
+          c.flip=c.flipV=0; c.righting=false; c.hv-=1.2;
+          this.sfx.crash?.(.35);
         }
       }
       if (land>3 && c.m) {
@@ -478,7 +471,20 @@ export class Vehicles {
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
         c.dynT += dt; if (c.stun > 0) c.stun -= dt;
-        const still = Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0);
+        // Once the tyres have caught and the driver is pointing down
+        // the road again, retain speed instead of stopping after a nudge.
+        if (c.pursue && c.wasAi && c.ai && c.occ && !c.occ.dead && !c.wreck && !c.stalled &&
+            c.health>25 && !c.dmg?.efire && !c.dmg?.tfire && !c.flip && !c.airT &&
+            c.dynT>.42 && Math.abs(c.om)<.65 && fwdSpeed(c)>2 &&
+            Math.abs(c.vx*Math.cos(c.a)-c.vz*Math.sin(c.a))<1.5 && this.traffic?.resume(c)) {
+          this.dyn.delete(c);
+          c.wasAi=false;
+          c.speed=c._u=fwdSpeed(c);
+          c.stun=c.rev=0;
+          c.regroup=1.45;
+          continue;
+        }
+        const still = !c.flipV && Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0);
         c.restT = still ? c.restT + dt : 0;
         if (c.restT > 0.7 && c.dynT > 1) this.settle(c);
       }
@@ -545,7 +551,7 @@ export class Vehicles {
       if (o.lamp && !o.lamp.broken && sp > 4) { this.breakLamp(o.lamp, c.vx, c.vz, sp); c.vx *= 0.8; c.vz *= 0.8; this.hit(c, ct.p, ct.n, sp * 0.45, null); continue; }
       if (o.hydrant && !o.hydrant.broken && sp > 1.5) { this.breakHydrant(o.hydrant); c.vx *= 0.9; c.vz *= 0.9; this.hit(c, ct.p, ct.n, Math.min(sp, 5), null, (c.y || 0) + 0.3); continue; }
       c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
-      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5);
+      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5, ct.width);
       if (v > 1.5) this.contact(c, null, ct, v);
     }
   }
@@ -553,7 +559,8 @@ export class Vehicles {
     for (const o of near) {
       if (o === c || o.hidden || (o === this.car && this.act)) continue;
       if (Math.abs(o.x - c.x) > c.S.hl + o.S.hl + 1 || Math.abs(o.z - c.z) > c.S.hl + o.S.hl + 1) continue;
-      if (Math.abs((o.y || 0) - (c.y || 0)) > 1.6 && !(o.flip || c.flip)) continue;
+      const dy=(o.y||0)-(c.y||0);
+      if (dy>(c.m?.cab?.roof ?? 1.5) || -dy>(o.m?.cab?.roof ?? 1.5)) continue;
       const ct = boxBox(c.x, c.z, c.a, c.S.hw, c.S.hl, o.x, o.z, o.a, o.S.hw, o.S.hl); if (!ct) continue;
       const free = this.dyn.has(o) || o === this.car;
       // closing speed at the contact
@@ -563,7 +570,7 @@ export class Vehicles {
       if (this.dyn.has(o) || o === this.car) {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
-        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35);
+        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35, ct.width);
         if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p, width:ct.width }, v); }
       } else {
         c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
@@ -578,11 +585,10 @@ export class Vehicles {
       if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22)
         this.frontal=Math.max(this.frontal,-ct.n[0]*sn-ct.n[1]*cs);
     }
-    const load=this.hit(c,ct.p,ct.n,v,o,undefined,ct.width);
-    if (o?.S && load) crash(c,ct.n,load.speed);
+    this.hit(c,ct.p,ct.n,v,o,undefined,ct.width);
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
-    if (o && o.ai && v > 3) { o.stun = 3; o.panic = Math.max(o.panic || 0, 0); }
+    if (o && o.ai && v > 3) { o.stun = o.pursue ? .4 : 3; o.panic = Math.max(o.panic || 0, 0); }
     // the sound, once a hit (not every substep)
     const now = performance.now();
     if (now - (c.crashT || 0) > 180 && v > 2) { c.crashT = now; const d = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 22) / (1 + d / 25)); }
