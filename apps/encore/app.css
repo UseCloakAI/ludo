@@ -4266,3 +4266,73 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 /* States: designed, not left to the browser. */
 :where(.encore) button:disabled { cursor: default; }
 .row-menu-item { transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out); }
+
+/* ---------- Sidebar: one surface, covers on every song (0.6.1) ----------
+   Section labels, the head and the rows all sit on the sidebar's own surface, whatever colour the artwork
+   gives it. Labels are clear at rest and frost only while something scrolls under them. */
+.sidebar-scroll > .sidebar-section,
+.encore.is-np-art .sidebar-scroll > .sidebar-section {
+  background: transparent;
+  box-shadow: inset 0 -1px 0 transparent;
+  transition: background var(--dur-fade) var(--ease-out), box-shadow var(--dur-fade) var(--ease-out);
+}
+.sidebar-scroll > .sidebar-section.is-stuck {
+  background: rgba(16, 15, 14, 0.62);
+  -webkit-backdrop-filter: var(--blur-float);
+  backdrop-filter: var(--blur-float);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.encore.is-np-art .sidebar-scroll > .sidebar-section.is-stuck {
+  background: rgba(16, 15, 14, calc(0.62 - 0.3 * var(--np, 1)));
+}
+.sidebar-head { border-bottom-color: var(--line); }
+.encore.is-np-art .sidebar-head { border-bottom-color: rgba(255, 249, 238, 0.06); }
+/* the top bar and the sidebar are the same material over the artwork */
+.encore.is-np-art .stage-top { background: rgba(16, 15, 14, calc(0.72 - 0.24 * var(--np, 1))); }
+.encore.is-np-art .song-item.is-active { background: rgba(255, 250, 242, 0.07); border-color: rgba(255, 250, 242, 0.08); }
+
+.song-select { flex-direction: row; align-items: center; gap: var(--s-3); }
+.song-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.song-main { padding: 7px 8px 7px 7px; }
+.song-art {
+  position: relative;
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--r-art);
+  background: rgba(255, 250, 242, 0.06);
+  box-shadow: var(--hairline);
+  color: var(--ink-4);
+}
+.song-art > svg { width: 17px; height: 17px; opacity: 0.8; transition: opacity var(--dur-fade) var(--ease-out); }
+.song-art > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0;
+  transform: scale(1.04);
+  transition: opacity var(--dur-enter) var(--ease-out), transform var(--spring-smooth-dur) var(--spring-smooth);
+}
+.song-art.is-loaded > img { opacity: 1; transform: none; }
+.song-art.is-loaded > svg { opacity: 0; }
+.song-art.is-instant > img { transition: none; }
+.song-art::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: var(--hairline); pointer-events: none; }
+/* still loading (a song being fetched, or a cover on its way): a slow sheen across the placeholder */
+.song-art.is-waiting::before,
+.song-art.is-empty:not(.is-loaded)::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 236, 205, 0.07) 50%, transparent 70%);
+  background-size: 220% 100%;
+  animation: sk-sweep 1.6s var(--ease-inout) infinite;
+}
+.song-item:not(.is-pending) .song-art.is-empty::before { animation-iteration-count: 2; }
+@media (prefers-reduced-motion: reduce) {
+  .song-art::before { animation: none !important; }
+}
