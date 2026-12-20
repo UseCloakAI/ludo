@@ -1865,12 +1865,14 @@ button, input {
     inset: 0 auto 0 0;
     width: min(296px, 84vw);
     transform: translateX(-100%);
-    transition: transform 280ms var(--ease-out-expo);
+    /* closing leaves a little quicker than opening arrives (Apple's drawer curve) */
+    transition: transform 320ms var(--ease-smooth);
     box-shadow: 24px 0 60px rgba(0, 0, 0, 0.75);
   }
 
   .encore.is-sidebar-open .sidebar {
     transform: translateX(0);
+    transition-duration: 460ms;
   }
 
   .sidebar-scrim {
@@ -1880,13 +1882,14 @@ button, input {
     background: rgba(0, 0, 0, 0.56);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 240ms ease;
+    transition: opacity 300ms var(--ease-smooth);
     z-index: 3;
   }
 
   .encore.is-sidebar-open .sidebar-scrim {
     opacity: 1;
     pointer-events: auto;
+    transition-duration: 420ms;
   }
 
   .stage-top {
@@ -3936,3 +3939,53 @@ html.lite .row-menu, html.lite .upnext-panel { -webkit-backdrop-filter: none; ba
 html.lite .sim-row.is-skeleton .sim-art, html.lite .sk { animation: none; background: rgba(255, 250, 242, 0.06); }
 html.lite .sim-row.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
 html.lite .pl-song.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
+
+/* ==========================================================================
+   Sidebar: one scrolling list, and on wide screens it collapses (app.js "Sidebar")
+   --sb-p runs 1 (open) to 0 (collapsed), driven by a spring (spring.js). The column narrows while the sidebar
+   slides out with its edge, so the stage grows into the room instead of the sidebar squashing.
+   ========================================================================== */
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 249, 238, 0.10) transparent;
+}
+.sidebar-scroll > .sidebar-section {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-sidebar);
+}
+.sidebar-scroll > .pl-list {
+  max-height: none;
+  overflow: visible;
+}
+.sidebar-scroll > .song-list {
+  flex: none;
+  overflow: visible;
+}
+
+@media (min-width: 861px) {
+  .encore[data-mode="workspace"] {
+    grid-template-columns: calc(var(--sidebar-w) * var(--sb-p, 1)) minmax(0, 1fr);
+  }
+  .encore[data-mode="workspace"] .menu-btn {
+    display: grid;
+    margin-left: -8px;
+  }
+  .encore[data-mode="workspace"] .sidebar {
+    width: var(--sidebar-w);
+    translate: calc(var(--sidebar-w) * (var(--sb-p, 1) - 1)) 0;
+  }
+  /* the contents ease back as they leave; the panel and its edge stay solid */
+  .encore[data-mode="workspace"] .sidebar > * {
+    opacity: calc(0.2 + 0.8 * var(--sb-p, 1));
+  }
+  .encore.is-sidebar-collapsed:not(.is-sidebar-moving) .sidebar {
+    visibility: hidden;
+  }
+}

@@ -26,6 +26,7 @@ import { onLite, isLite, isAuto, reportSlow } from './quality.js';
 import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { makeSortable } from './sortable.js';
+import { Spring } from './spring.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -109,6 +110,7 @@ const el = {
   sidebar: $('#sidebar'),
   sidebarScrim: $('#sidebarScrim'),
   menuBtn: $('#menuBtn'),
+  sidebarScroll: $('#sidebarScroll'),
   newSearchBtn: $('#newSearchBtn'),
   libraryCount: $('#libraryCount'),
   songList: $('#songList'),
@@ -2923,8 +2925,12 @@ function bindEvents() {
   });
 
   el.menuBtn.addEventListener('click', () => {
-    el.app.classList.toggle('is-sidebar-open');
+    if (wideScreen.matches) setSidebarCollapsed(!sidebarCollapsed);
+    else el.app.classList.toggle('is-sidebar-open');
+    syncMenuBtn();
   });
+  // Rows' ⋯ menus are placed against the row, so they close once the list moves under them.
+  el.sidebarScroll.addEventListener('scroll', () => closeRowMenu(), { passive: true });
   el.sidebarScrim.addEventListener('click', () => {
     el.app.classList.remove('is-sidebar-open');
   });
@@ -2976,13 +2982,9 @@ function bindEvents() {
   attachScrubHandlers(el.masterScrubber, true);
 
   // Resize observer for crisp canvas scaling
+  // While the sidebar is moving the stage resizes every frame: the canvases wait and redraw once it lands.
   const ro = new ResizeObserver(() => {
-    if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
-    if (lyricsOn) {
-      vizBg.resize();
-      lyrics.relayout();
-    }
-    caret.sync(true);
+    if (!el.app.classList.contains('is-sidebar-moving')) onStageResize();
   });
   ro.observe(el.stagePlayer);
   ro.observe(el.searchForm);
@@ -3056,7 +3058,64 @@ function bindEvents() {
 
 /* ---------- Boot Sequence (respects intro.js + loader.js contract) ---------- */
 
+function onStageResize() {
+  if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+  if (lyricsOn) {
+    vizBg.resize();
+    lyrics.relayout();
+  }
+  caret.sync(true);
+}
+
+/* ---------- Sidebar ----------
+   Wide screens: the menu button collapses the sidebar into the left edge and brings it back, on a spring
+   (spring.js) that can be turned around mid-way; the choice is remembered. Narrow screens keep the drawer
+   (is-sidebar-open), which picking a song closes. */
+const SIDEBAR_KEY = 'encore_sidebar_v1';
+const wideScreen = matchMedia('(min-width: 861px)');
+let sidebarCollapsed = (() => { try { return localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; } })();
+const sidebarSpring = new Spring({
+  value: sidebarCollapsed ? 0 : 1,
+  onUpdate: (p) => el.app.style.setProperty('--sb-p', p.toFixed(4)),
+  onRest: () => {
+    if (!el.app.classList.contains('is-sidebar-moving')) return;
+    el.app.classList.remove('is-sidebar-moving');
+    onStageResize();
+  },
+});
+
+function setSidebarCollapsed(collapsed) {
+  sidebarCollapsed = collapsed;
+  try { localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'open'); } catch {}
+  el.app.classList.toggle('is-sidebar-collapsed', collapsed);
+  el.app.classList.add('is-sidebar-moving');
+  syncSidebarInert();
+  // Opening arrives with a touch more time than closing leaves.
+  sidebarSpring.set(collapsed ? 0 : 1, { response: collapsed ? 0.38 : 0.46 });
+}
+
+function syncSidebarInert() {
+  el.sidebar.inert = wideScreen.matches && sidebarCollapsed;
+}
+
+function syncMenuBtn() {
+  const open = wideScreen.matches ? !sidebarCollapsed : el.app.classList.contains('is-sidebar-open');
+  el.menuBtn.setAttribute('aria-expanded', String(open));
+  el.menuBtn.title = open ? 'Hide library' : 'Show library';
+}
+
+function initSidebar() {
+  el.app.style.setProperty('--sb-p', sidebarCollapsed ? '0' : '1');
+  el.app.classList.toggle('is-sidebar-collapsed', sidebarCollapsed);
+  syncSidebarInert();
+  syncMenuBtn();
+  wideScreen.addEventListener('change', () => { syncSidebarInert(); syncMenuBtn(); });
+  // The drawer opens and closes from many places (picking a song, Escape, the scrim): keep the button's state true.
+  new MutationObserver(syncMenuBtn).observe(el.app, { attributes: true, attributeFilter: ['class'] });
+}
+
 async function boot() {
+  initSidebar();
   bindEvents();
   bindCollections();
 

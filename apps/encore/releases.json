@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.4.1-alpha",
+      "date": "2026-12-20",
+      "title": "A sidebar that tucks away",
+      "notes": [
+        "On a computer, the menu button at the top left hides your library and brings it back. The sidebar glides out with its edge while the player grows into the room, and you can reverse it mid-way. Encore remembers your choice.",
+        "Your playlists and songs now scroll together as one list, with the Playlists and Your songs labels staying at the top as you scroll.",
+        "On phones, the library drawer opens and closes more smoothly.",
+        "Encore is now just Encore in the Ludo Store."
+      ]
+    },
+    {
       "version": "0.4.0-alpha",
       "date": "2026-12-20",
       "title": "Up next, playlists and Similar songs",
