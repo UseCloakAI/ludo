@@ -1,7 +1,8 @@
 # Encore DJ mode: plan
 
 Goal: a working DJ is impressed, a first-timer makes a good mix in a minute. One engine, two faces (Simple, Pro).
-Branch `claude/encore-dj-mode`. Ships to Ludo's Beta channel first; main waits for Weston's yes.
+Branch `claude/encore-dj-mode`. Weston (Dec 20): no beta; once DJ mode is done it ships to main as one Encore
+update together with the design thread's held branch (now playing bar redesign + highlight fix).
 Progress and what's left: `tools/encore/DJ-HANDOFF.md`.
 
 ## What already exists (reused, not rebuilt)
@@ -58,7 +59,7 @@ Progress and what's left: `tools/encore/DJ-HANDOFF.md`.
 5. Transitions + recording.
 6. Auto DJ for playlists + harmonic order.
 7. FX polish. Stretch: Web MIDI learn, headphone cue on a second output (`setSinkId`), render to file.
-8. Beta release as Encore 0.7.0-alpha.
+8. Merge the design thread's branch in, one version bump (0.7.0-alpha), merge to main, build + deploy, report.
 
 ## Honest limits
 - Stretch latency: mixer controls (faders, EQ, filter, crossfader, FX) answer at once; play/cue/jumps go through the
