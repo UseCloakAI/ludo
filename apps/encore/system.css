@@ -32,10 +32,10 @@
 
   /* ---------- Type ----------
      Display: Space Grotesk, the Cloak brand face, only at title sizes with tight tracking.
-     Text: Instrument Sans for everything you read or click. Numbers are tabular wherever they count. */
+     Text: Instrument Sans for everything you read or click. Numbers are tabular wherever they count.
+     app.css points --fb (the font every rule uses) at --font-text once the font link is in index.html. */
   --font-display: "Space Grotesk", "Instrument Sans", system-ui, sans-serif;
   --font-text: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --fb: var(--font-text);
 
   --t-micro:    11px;  /* counts, key hints */
   --t-caption:  12px;  /* meta under titles */
