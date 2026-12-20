@@ -1543,7 +1543,7 @@ button, input {
   outline: none;
 }
 
-.scrubber-wrap:focus-visible {
+.kbd-nav .scrubber-wrap:focus-visible {
   box-shadow: 0 0 0 2px rgba(237, 232, 223, 0.28);
 }
 
@@ -2121,7 +2121,7 @@ button, input {
 }
 .view-switch-opt:hover { color: rgba(242, 237, 228, 0.82); }
 .view-switch-opt[aria-checked="true"] { color: var(--ink); }
-.view-switch-opt:focus-visible { outline: 2px solid rgba(255, 250, 242, 0.5); outline-offset: -2px; }
+.kbd-nav .view-switch-opt:focus-visible { outline: 2px solid rgba(255, 250, 242, 0.5); outline-offset: -2px; }
 .view-switch.is-dragging .view-switch-opt { cursor: grabbing; }
 @media (pointer: coarse) { .view-switch { height: 38px; } }
 @media (max-width: 480px) { .view-switch-opt { min-width: 0; padding: 0 9px; gap: 4px; } }
@@ -4357,3 +4357,82 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 @media (max-width: 860px) {
   .np-head { margin-top: -18px; }
 }
+
+/* ---------- No highlight from a click (0.6.6) ----------
+   Rings and outlines appear only while moving around with Tab (html.kbd-nav, app.js). Clicking a control and then
+   pressing Space or an arrow leaves nothing lit. */
+html:not(.kbd-nav) :focus-visible { outline: none; }
+
+/* ---------- Now playing bar (Apple mini player, unreleased) ----------
+   Inside the bar only: the song's own colours (custom colours if set, else the album's; app.js syncBarPalette)
+   as a small, slow version of the now playing background's moving blurs and gradients. They drift while the song
+   plays and hold still when it's paused. A light, even scrim keeps the text readable; no dark band anywhere.
+   Layout follows Apple's mini player: art, title over artist, 44pt targets, concentric corners (18 outside,
+   10 on the art, 8 between). Transform-only motion on two layers, off in Lite mode and with Reduce Motion. */
+@property --npb-0 { syntax: '<color>'; inherits: true; initial-value: #C26D4A; }
+@property --npb-1 { syntax: '<color>'; inherits: true; initial-value: #3B5683; }
+@property --npb-2 { syntax: '<color>'; inherits: true; initial-value: #7E4773; }
+@property --npb-3 { syntax: '<color>'; inherits: true; initial-value: #120D0B; }
+
+.np-bar {
+  height: 64px;
+  padding: 8px 6px 8px 8px;
+  gap: 2px;
+  border-radius: 18px;
+  isolation: isolate;
+  background: color-mix(in oklab, var(--npb-3) 62%, #0B0A09);
+  border: 1px solid rgba(255, 250, 242, 0.10);
+  box-shadow: var(--elev-2), inset 0 1px 0 rgba(255, 250, 242, 0.10);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  transition: --npb-0 900ms var(--ease-inout), --npb-1 900ms var(--ease-inout), --npb-2 900ms var(--ease-inout), --npb-3 900ms var(--ease-inout);
+}
+.np-bar::before,
+.np-bar::after {
+  content: '';
+  position: absolute;
+  inset: -90% -30%;
+  z-index: -1;
+  pointer-events: none;
+  will-change: transform;
+}
+.np-bar::before {
+  background:
+    radial-gradient(closest-side at 28% 46%, color-mix(in oklab, var(--npb-0) 80%, transparent), transparent),
+    radial-gradient(closest-side at 74% 58%, color-mix(in oklab, var(--npb-1) 72%, transparent), transparent);
+  animation: npb-drift-a 19s var(--ease-inout) infinite alternate;
+}
+.np-bar::after {
+  background:
+    radial-gradient(closest-side at 52% 36%, color-mix(in oklab, var(--npb-2) 58%, transparent), transparent 85%),
+    linear-gradient(rgba(10, 9, 8, 0.30), rgba(10, 9, 8, 0.30));
+  animation: npb-drift-b 26s var(--ease-inout) infinite alternate;
+}
+@keyframes npb-drift-a {
+  0%   { transform: translate3d(-6%, -4%, 0) rotate(0deg) scale(1); }
+  50%  { transform: translate3d(5%, 6%, 0) rotate(8deg) scale(1.08); }
+  100% { transform: translate3d(-2%, 3%, 0) rotate(-6deg) scale(0.96); }
+}
+@keyframes npb-drift-b {
+  0%   { transform: translate3d(7%, 3%, 0) rotate(0deg); }
+  50%  { transform: translate3d(-5%, -5%, 0) rotate(-10deg); }
+  100% { transform: translate3d(3%, -2%, 0) rotate(6deg); }
+}
+.np-bar:not(.is-playing)::before, .np-bar:not(.is-playing)::after { animation-play-state: paused; }
+html.lite .np-bar { background: color-mix(in oklab, var(--npb-3) 62%, #0B0A09); }
+html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .np-bar::before, .np-bar::after { animation: none; } }
+@media (max-width: 860px) { .np-bar { left: 12px; right: 12px; } }
+
+.np-bar-open { gap: 12px; border-radius: 10px; }
+.np-bar-art { width: 48px; height: 48px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35), var(--hairline); }
+.np-bar-text { gap: 1px; }
+.np-bar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.012em; color: #FFFFFF; }
+.np-bar-artist { font-size: var(--t-small); color: rgba(255, 250, 242, 0.70); }
+.np-bar-btn { width: 44px; height: 44px; color: #FFFFFF; }
+.np-bar-btn:hover { background: rgba(255, 255, 255, 0.12); }
+.np-bar-btn:active { transform: scale(0.88); }
+.np-bar-play svg { width: 22px; height: 22px; }
+.np-bar-btn:not(.np-bar-play) svg { width: 21px; height: 21px; }
+.np-bar-progress { left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); }
+.np-bar-progress i { background: rgba(255, 255, 255, 0.86); border-radius: 1px; }

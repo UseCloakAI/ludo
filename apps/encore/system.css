@@ -119,10 +119,10 @@
 
 /* ---------- Primitives ---------- */
 
-/* One focus ring, keyboard only. */
+/* One focus ring, only while moving around with Tab (html.kbd-nav, set in app.js). */
 .encore :focus { outline: none; }
 /* Text fields keep their own focus styling (the search pill, the playlist name). */
-.encore :focus-visible:not(input:is([type="text"], [type="search"], :not([type])), textarea) { outline: none; box-shadow: var(--focus-ring); }
+html.kbd-nav .encore :focus-visible:not(input:is([type="text"], [type="search"], :not([type])), textarea) { outline: none; box-shadow: var(--focus-ring); }
 
 /* Numbers that count or tick never change width. */
 .e-num, .timecode, .timecode-total, .sidebar-count, .upnext-count { font-variant-numeric: tabular-nums; }

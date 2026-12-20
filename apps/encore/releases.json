@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.7.0-alpha",
+      "date": "2026-12-20",
+      "title": "DJ mode",
+      "notes": [
+        "New DJ mode (the DJ button at the top). Two decks, a mixer and a crossfader. Encore measures each song's tempo, beat grid, phrases and key itself, lines the beats of both decks up, and moves the second song's tempo and key to fit the first, smoothly, without wrecking the vocals.",
+        "Simple, for anyone: pick two songs, press play on one, choose a transition and press Mix. Pro, for DJs: sync and master tempo, key lock and pitch, eight hot cues, loops and beat jump, three-band EQ with kills, a filter, gain, stems on their own faders, beat-synced echo, reverb, flanger, phaser and gate, waveforms of both decks lined up by beat, grid editing, keyboard shortcuts for everything (press ?), MIDI controller mapping, and headphone pre-listen on a second output where the browser allows it.",
+        "Mashups: one song's beat under another song's vocals. The beat sets the tempo and key (or the vocals do, your choice), and the vocals come in on a downbeat. Slide them by bars, loop the beat, then save the mashup to your library, where it plays like any song and can go in playlists, or download it as audio.",
+        "Transitions: blend, echo out, filter sweep, cut, brake, vocal handoff and stem swap, each 4 to 32 beats and on the beat. Or record your own once and reuse it on any two songs.",
+        "Auto DJ: press Mix it on a playlist and it plays as one continuous mix, with a transition picked for every gap at the right phrase. Change any of them, move a mix point by phrases, or let Harmonic order sort the songs for smooth keys and tempos (your playlist stays as it is).",
+        "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab.",
+        "A new now playing bar, made like Apple's mini player: bigger cover, title over artist, larger play and next buttons. Inside it, the song's own colours (your custom colours if you set them) drift slowly like a small version of the now playing background, and hold still when the song is paused."
+      ]
+    },
+    {
       "version": "0.6.5-alpha",
       "date": "2026-12-20",
       "title": "Space in menus",

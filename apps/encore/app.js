@@ -19,6 +19,7 @@ import {
   applyAlbumVizConfig,
   albumVizKey,
   songVizKey,
+  resolveActivePalette,
 } from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
@@ -199,6 +200,8 @@ const el = {
   plMeta: $('#plMeta'),
   plPlayBtn: $('#plPlayBtn'),
   plQueueBtn: $('#plQueueBtn'),
+  plMixBtn: $('#plMixBtn'),
+  djBtn: $('#djBtn'),
   plDeleteBtn: $('#plDeleteBtn'),
   plSongs: $('#plSongs'),
   plEmpty: $('#plEmpty'),
@@ -351,6 +354,7 @@ const player = new EncorePlayer({
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     el.npBarPlay.classList.toggle('is-loading', busy);
     el.npBarPlay.classList.toggle('is-playing', !!playing);
+    el.npBar.classList.toggle('is-playing', !!playing);
     el.npBarPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     renderLibraryPlayingState();
     syncPlaylistPlaying();
@@ -408,10 +412,21 @@ let activeArt = null;          // artInfo for currently selected entry
 let activeVizConfig = null;
 let vizRafId = null;
 
+/* The now playing bar wears the song's colours (custom ones if the song has them, else its album's), as a
+   small version of the moving background: see .np-bar in app.css. */
+function syncBarPalette() {
+  if (!el.npBar) return;
+  const cfg = activeVizConfig || vizBg.config;
+  if (!cfg) return;
+  const hexes = resolveActivePalette(cfg, vizBg.albumPalette);
+  hexes.forEach((h, i) => { if (/^#[0-9a-f]{6}$/i.test(h || '')) el.npBar.style.setProperty(`--npb-${i}`, h); });
+}
+
 function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
   activeVizConfig = cfg;
   lyrics.setConfig(cfg);
   vizBg.setConfig(cfg);
+  syncBarPalette();
   const entry = library.find((x) => x.id === activeEntryId);
   if (save && entry) saveSongVizConfig(entry, cfg);
   if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
@@ -1537,6 +1552,7 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
   }
 
   const separated = isSeparated(song);
+  if (song.mashup && !artCache.has(entry.id)) artCache.set(entry.id, entry.artwork || null);
   renderTrackHeader(entry, song);
   renderVersionSelector(entry);
   buildStemRows(separated || !song.audio?.url ? song : fullSongView(song));
@@ -1552,6 +1568,11 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
   else if (lyricsOn) showLyricsFor(entry);
 
   try {
+    if (song.mashup) {
+      // Mashups are recipes: mix them on this device the first time they play this session.
+      if (!(await ensureMashupAudio(entry))) return false;
+      if (activeEntryId !== entry.id) return false;
+    }
     await player.load(song, { separated });
     return activeEntryId === entry.id;
   } catch (err) {
@@ -1606,6 +1627,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   applyVisualizerConfig(initial.config, { save: false, scope: initial.scope });
   showHeaderArtwork(cached, song.title || entry.query);
   vizBg.setAlbumArt(cached, null);
+  syncBarPalette();
 
   let art = cached;
   if (!artCache.has(entryId)) {
@@ -1645,6 +1667,7 @@ async function syncArtworkAndVisualizer(entry, song) {
   }
   if (activeEntryId !== entryId) return;
   vizBg.setAlbumArt(art, imgEl);
+  syncBarPalette();
 }
 
 function renderTrackHeader(entry, song) {
@@ -1750,6 +1773,7 @@ function syncVersionAsk() {
   const busy = Boolean(entry && versionRetries.has(entry.id));
   el.versionAsk.hidden = !entry?.askVersion || busy;
   el.wrongVersionBtn.disabled = !entry || busy;
+  el.wrongVersionBtn.hidden = Boolean(entry?.active?.mashup);
   el.wrongVersionBtn.textContent = busy ? 'Finding another version…' : 'Not correct version';
 }
 
@@ -1893,7 +1917,7 @@ function versionTags(text, dashFrom) {
 // 'version' (demo, live, video cut…: the original's words, untimed), 'studio' (multitracks: untimed), or null (MIDI).
 const REMIX_RE = /\b(remix|rmx)\b/i;
 function lyricsKind(song) {
-  if (!song || song.mode === 'midi' || (!song.audio && song.midi)) return null;
+  if (!song || song.mashup || song.mode === 'midi' || (!song.audio && song.midi)) return null;
   if (song.split === 'source') return 'studio';
   const texts = [song.title, song.name];
   if (texts.some((t) => REMIX_RE.test(String(t || '')))) return 'remix';
@@ -2080,7 +2104,7 @@ function buildStemRows(song) {
   el.stemsList.innerHTML = '';
   stemRows.clear();
 
-  const isAudioSong = Boolean(song.audio) || song.mode === 'mp3-stems' || song.mode === 'mp3-split-client';
+  const isAudioSong = Boolean(song.audio) || song.mode === 'mp3-stems' || song.mode === 'mp3-split-client' || song.mode === 'mashup';
 
   for (const s of (song.stems || [])) {
     const stemId = s.id || s.role || `ch${s.channel}`;
@@ -2090,7 +2114,7 @@ function buildStemRows(song) {
     row.style.setProperty('--stem-color', color);
     row.dataset.stemId = String(stemId);
 
-    const readyLabel = s.role === 'mix' ? 'Full song' : isAudioSong
+    const readyLabel = s.role === 'mix' ? 'Full song' : song.mode === 'mashup' ? 'Mashup lane' : isAudioSong
       ? (s.url && s.bitrateKbps ? `${s.bitrateKbps} kbps` : (song.split === 'source' ? 'MP3 stem' : 'Split stem'))
       : `${s.notes || 0} notes`;
 
@@ -2684,6 +2708,8 @@ function songMenuItems(entryId, { inPlaylist = null } = {}) {
     { label: versionRetries.has(entryId) ? 'Finding another version…' : 'Not correct version', done: versionRetries.has(entryId),
       action: () => notCorrectVersion(entryId) },
   ];
+  if (e?.active?.mashup) items.splice(2, 1, { label: 'Edit in DJ', action: () => openDJ({ recipe: e.active.mashup }) });
+  else if (e?.active?.audio || (e?.active?.stems || []).some((s) => s.url)) items.splice(2, 0, { label: 'Mix in DJ', action: () => openDJ({ load: e }) });
   if (inPlaylist) {
     items.push({ sep: true }, { label: 'Remove from playlist', danger: true, action: () => removeFromPlaylist(inPlaylist, entryId) });
     return items;
@@ -2864,6 +2890,7 @@ function renderPlaylistPage() {
   renderCover(el.plCover, entries);
   el.plPlayBtn.disabled = !entries.length;
   el.plQueueBtn.disabled = !entries.length;
+  el.plMixBtn.disabled = entries.filter((e) => !e.active?.mashup && (e.active?.audio || (e.active?.stems || []).some((x) => x.url))).length < 2;
   el.plEmpty.hidden = entries.length > 0;
   syncPlaylistPlaying();
 
@@ -3185,6 +3212,8 @@ function bindCollections() {
     collections.setQueue([...collections.queue.filter((x) => !ids.includes(x)), ...ids]);
     showToast(`Added ${plural(ids.length, 'song')} to Up next`);
   });
+  el.plMixBtn.addEventListener('click', () => { if (viewingPlaylist) openDJ({ autoPlaylist: viewingPlaylist }); });
+  el.djBtn.addEventListener('click', () => openDJ());
   el.plDeleteBtn.addEventListener('click', () => {
     const pl = collections.get(viewingPlaylist);
     if (!pl) return;
@@ -3424,21 +3453,22 @@ function bindEvents() {
   // keep focus (so no ring lingers on it and Space can't press it again); one you reached with Tab keeps its
   // ring and Space still presses it, so the keyboard works as it should.
   let pointerFocus = false;
-  addEventListener('pointerdown', () => { pointerFocus = true; }, { capture: true, passive: true });
-  // Any keyboard navigation (Tab, arrows, Home/End) means focus is now being moved by keyboard.
-  const NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
-  addEventListener('keydown', (e) => { if (NAV_KEYS.has(e.key)) pointerFocus = false; }, { capture: true });
+  // Focus rings only ever show after Tab: html.kbd-nav is set by Tab and cleared by any click or tap, and every
+  // ring in Encore's CSS is gated on it. Space, arrows and the rest never bring a ring up.
+  const root = document.documentElement;
+  addEventListener('pointerdown', () => { pointerFocus = true; root.classList.remove('kbd-nav'); }, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') { pointerFocus = false; root.classList.add('kbd-nav'); } }, { capture: true });
   const typing = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT'
     || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(n.type)));
   addEventListener('pointerup', () => {
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (!pointerFocus || !a || a === document.body || typing(a)) return;
-      if (a.matches('button, input[type="range"], [role="radio"], [role="button"]') && !a.closest('[role="menu"], #rowMenu')) a.blur();
+      if (a.matches('button, input[type="range"], [role="radio"], [role="button"], [role="slider"], [tabindex]') && !a.closest('[role="menu"], #rowMenu, .version-menu')) a.blur();
     });
   }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {
-    if (e.code !== 'Space') return;
+    if (e.code !== 'Space' || djOpen()) return;
     const a = document.activeElement;
     if (typing(a) || e.metaKey || e.ctrlKey || e.altKey) return;
     const onControl = a && a !== document.body && a.matches('button, input, [role="radio"], [role="button"], [tabindex]');
@@ -3451,11 +3481,15 @@ function bindEvents() {
     if (!e.repeat) player.togglePlay();
   }, { capture: true });
   addEventListener('keyup', (e) => {
-    if (e.code === 'Space' && pointerFocus && !typing(document.activeElement)) e.preventDefault();
+    const a = document.activeElement;
+    if (e.code !== 'Space' || !pointerFocus || typing(a)) return;
+    if (a && a.closest?.('[role="menu"], #rowMenu, .version-menu')) return; // an open menu's item: let Space pick it
+    e.preventDefault();
   }, { capture: true });
 
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
+    if (djOpen()) return;
     const active = document.activeElement;
     const inInput = active === el.searchInput;
     const inFormControl = active && ['INPUT', 'SELECT', 'TEXTAREA'].includes(active.tagName);
@@ -3516,6 +3550,108 @@ function bindEvents() {
       player.seek(Math.min(player.getDuration(), player.getCurrentTime() + 5));
     }
   });
+}
+
+/* ---------- DJ mode ----------
+   dj/view.js and dj.css load the first time DJ mode opens, so Encore pays nothing for it until then. Mashups made
+   there are library entries whose song is a recipe (song.mashup); the first play each session mixes it on this
+   device (dj/mashup.js render) into two lanes, beat and vocals, which the player then plays like any stems. */
+let dj = null;
+let djLoading = null;
+const djOpen = () => Boolean(dj?.isOpen);
+
+async function getDJ() {
+  if (dj) return dj;
+  djLoading ||= (async () => {
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = new URL('./dj/dj.css', import.meta.url).href;
+    const css = new Promise((r) => { link.onload = r; link.onerror = r; });
+    document.head.appendChild(link);
+    const [{ createDJ }] = await Promise.all([import('./dj/view.js'), css]);
+    dj = createDJ({
+      mount: el.app,
+      player,
+      getLibrary: () => library,
+      collections,
+      entryTitle, entryArtist, entryThumb,
+      toast: showToast,
+      saveMashup: addMashupEntry,
+      onOpenChange: (open) => {
+        el.app.classList.toggle('is-dj', open);
+        el.stage.inert = open;
+        el.sidebar.inert = open || el.sidebar.inert;
+        if (!open) syncSidebarInert();
+      },
+    });
+    return dj;
+  })();
+  return djLoading;
+}
+
+async function openDJ(opts = {}) {
+  el.djBtn.disabled = true;
+  try {
+    const d = await getDJ();
+    if (player.playing) player.pause();
+    await d.open(opts);
+  } catch (err) {
+    showToast('DJ mode couldn’t start in this browser.');
+    console.error(err);
+  } finally {
+    el.djBtn.disabled = false;
+  }
+}
+
+function addMashupEntry(recipe) {
+  const id = `mashup-${Date.now().toString(36)}`;
+  const beat = library.find((x) => x.id === recipe.beat.entryId);
+  const lane = (k, role, label) => ({ id: k, role, label, url: `encore-mashup:${id}/${k}` });
+  const song = {
+    id, title: recipe.name, artist: [recipe.vocals.artist, recipe.beat.artist].filter(Boolean).join(' × ') || 'Mashup',
+    separated: true, mashup: recipe, mode: 'mashup',
+    stems: [lane('beat', 'other', `Beat · ${recipe.beat.title}`), lane('vocals', 'vocals', `Vocals · ${recipe.vocals.title}`)],
+  };
+  const entry = { id, query: recipe.name, addedAt: Date.now(), target: { title: recipe.name, artist: song.artist }, versions: [song], activeIndex: 0, active: song, artwork: beat?.artwork || null };
+  library = [entry, ...library];
+  saveLibrary(library);
+  el.app.dataset.mode = 'workspace';
+  renderLibrary(entry.id);
+  return entry;
+}
+
+const mashupRenders = new Map(); // entry id → Promise<boolean>
+function ensureMashupAudio(entry) {
+  const song = entry.active;
+  const urls = song.stems.map((s) => s.url);
+  if (urls.every((u) => player.audioBufferCache.has(u))) return Promise.resolve(true);
+  if (mashupRenders.has(entry.id)) return mashupRenders.get(entry.id);
+  const say = (t) => { if (activeEntryId === entry.id) el.trackMeta.textContent = t; };
+  const job = (async () => {
+    const r = song.mashup;
+    const beatE = library.find((x) => x.id === r.beat.entryId), vocE = library.find((x) => x.id === r.vocals.entryId);
+    if (!beatE || !vocE) { showToast('One of the songs in this mashup was deleted, so it can’t play.'); return false; }
+    try {
+      say('Mixing this mashup on your device');
+      const { loadTrack } = await import('./dj/loader.js');
+      const { render } = await import('./dj/mashup.js');
+      const [beat, vocals] = await Promise.all([loadTrack(player, beatE, { needStems: true }), loadTrack(player, vocE, { needStems: true })]);
+      const out = await render(r, { beat, vocals }, { onProgress: (p) => say(`Mixing this mashup on your device · ${Math.round(p * 100)}%`) });
+      player.audioBufferCache.set(urls[0], out.beat);
+      player.audioBufferCache.set(urls[1], out.vocals);
+      renderTrackHeader(entry, song);
+      return true;
+    } catch (err) {
+      console.error(err);
+      say('');
+      showToast('Couldn’t mix this mashup here.');
+      return false;
+    } finally {
+      mashupRenders.delete(entry.id);
+    }
+  })();
+  mashupRenders.set(entry.id, job);
+  return job;
 }
 
 /* ---------- Boot Sequence (respects intro.js + loader.js contract) ---------- */
@@ -3659,6 +3795,7 @@ async function boot() {
 
   let pausedByLudo = false;
   window.addEventListener('ludo-pause', () => {
+    if (dj?.isOpen) for (const d of dj.engine.decks) d.pause();
     if (player.playing) {
       pausedByLudo = true;
       player.pause();
@@ -3685,8 +3822,9 @@ async function boot() {
     el.app.dataset.mode = 'workspace';
     caret.setOnboardingMode(false);
     renderLibrary();
-    activeEntryId = library[0].id;
-    selectLibraryEntry(library[0].id, { reveal: false });
+    const first = library.find((x) => !x.active?.mashup) || library[0];
+    activeEntryId = first.id;
+    selectLibraryEntry(first.id, { reveal: false });
   } else {
     el.app.dataset.mode = 'onboarding';
     caret.setOnboardingMode(true);
