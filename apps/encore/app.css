@@ -4276,15 +4276,10 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
   box-shadow: inset 0 -1px 0 transparent;
   transition: background var(--dur-fade) var(--ease-out), box-shadow var(--dur-fade) var(--ease-out);
 }
-.sidebar-scroll > .sidebar-section.is-stuck {
-  background: rgba(16, 15, 14, 0.62);
-  -webkit-backdrop-filter: var(--blur-float);
-  backdrop-filter: var(--blur-float);
-  box-shadow: inset 0 -1px 0 var(--line);
-}
-.encore.is-np-art .sidebar-scroll > .sidebar-section.is-stuck {
-  background: rgba(16, 15, 14, calc(0.62 - 0.3 * var(--np, 1)));
-}
+/* Stuck: no fill, so the label always matches the sidebar, plain or over artwork. Rows scrolling up dissolve
+   into its lower edge instead (app.js syncSidebarCut), and a hairline marks the edge. */
+.sidebar-scroll > .sidebar-section.is-stuck { background: transparent; box-shadow: inset 0 -1px 0 var(--line); }
+.encore.is-np-art .sidebar-scroll > .sidebar-section.is-stuck { box-shadow: inset 0 -1px 0 rgba(255, 249, 238, 0.06); }
 .sidebar-head { border-bottom-color: var(--line); }
 .encore.is-np-art .sidebar-head { border-bottom-color: rgba(255, 249, 238, 0.06); }
 /* the top bar and the sidebar are the same material over the artwork */

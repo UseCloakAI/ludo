@@ -151,3 +151,53 @@ export function pressFeedback(root, selector, { scale = 0.96, rowSelector = null
   }, { passive: true });
   for (const t of ['pointerup', 'pointercancel', 'dragstart']) addEventListener(t, release, { passive: true, capture: true });
 }
+
+/**
+ * Glide through reflows: when `root` is resized (a sidebar springing open, a window resizing) and its contents
+ * re-wrap, things would jump to their new places in one frame. This watches `parts()` and, when one of them
+ * jumps rather than drifts, moves it from where it was on screen to its new place on a spring. A second jump
+ * mid-way takes over from wherever it is, so reversing the resize reverses the glide. Uses the individual
+ * `translate` property so it never fights a component's own transforms. Positions are relative to `root`'s
+ * parent, so the parent moving as a whole (the stage sliding) doesn't count as a jump.
+ */
+export function glideOnReflow(root, parts) {
+  if (!root || typeof ResizeObserver === 'undefined' || typeof CSS === 'undefined' || !CSS.supports?.('translate', '1px')) return () => {};
+  const state = new WeakMap(); // el -> { vis: {x, y}, anim }
+  let lastW = 0;
+  const offset = (el) => {
+    const t = getComputedStyle(el).translate;
+    if (!t || t === 'none') return { x: 0, y: 0 };
+    const [x = 0, y = 0] = t.split(' ').map((v) => parseFloat(v) || 0);
+    return { x, y };
+  };
+  const ro = new ResizeObserver(() => {
+    const base = root.parentElement?.getBoundingClientRect();
+    if (!base || !root.isConnected) return;
+    const w = root.getBoundingClientRect().width;
+    const dw = lastW ? Math.abs(w - lastW) : 0;
+    lastW = w;
+    for (const el of parts()) {
+      if (!el?.isConnected || el.hidden) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width && !r.height) continue;
+      const vis = { x: r.left - base.left, y: r.top - base.top };
+      const cur = offset(el);
+      const layout = { x: vis.x - cur.x, y: vis.y - cur.y };
+      const s = state.get(el);
+      if (!s) { state.set(el, { vis, anim: null }); continue; }
+      const dx = s.vis.x - layout.x, dy = s.vis.y - layout.y;
+      // A wrap moves something across or down by its own size; the resize alone only drifts it by about dw.
+      const jumped = dw > 0 && !reduced() && (Math.abs(dy) > 8 || Math.abs(dx) > dw + 16);
+      if (jumped) {
+        // Start where it was last seen on screen (s.vis stays: that's where the first frame draws it).
+        s.anim?.cancel();
+        const sp = spring('smooth');
+        s.anim = el.animate([{ translate: `${dx}px ${dy}px` }, { translate: '0px 0px' }], { duration: sp.duration, easing: sp.easing });
+      } else {
+        s.vis = vis;
+      }
+    }
+  });
+  ro.observe(root);
+  return () => ro.disconnect();
+}

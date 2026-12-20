@@ -27,7 +27,7 @@ import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { makeSortable } from './sortable.js';
 import { Spring } from './spring.js';
-import { flip, pressFeedback } from './motion.js';
+import { flip, pressFeedback, glideOnReflow } from './motion.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -1414,6 +1414,7 @@ function renderLibrary(newlyAddedId = null) {
     wireSongArt(row, item);
     el.songList.appendChild(row);
   }
+  scheduleSidebarCut();
 }
 
 /* Sidebar covers: the song's art, or a quiet note glyph while it loads or when there is none. A song with no
@@ -2786,6 +2787,7 @@ function renderUpNext() {
 function renderPlaylistList() {
   const list = el.playlistList;
   list.innerHTML = '';
+  scheduleSidebarCut();
   if (!collections.playlists.length) {
     list.appendChild(Object.assign(document.createElement('p'), { className: 'pl-list-empty', textContent: 'Make a playlist with +' }));
     return;
@@ -3251,7 +3253,66 @@ function closeCollectionOverlays() {
   return false;
 }
 
+/* Sidebar section labels stick to the top as the list scrolls. They have no fill of their own (so they always
+   match the sidebar, plain or over artwork); instead, whatever scrolls up under the label in charge dissolves
+   into it: a soft mask on just the rows (and the label it covers) that cross its lower edge. */
+let sidebarCutRaf = 0;
+const sidebarCut = new Set();
+function scheduleSidebarCut() { if (!sidebarCutRaf) sidebarCutRaf = requestAnimationFrame(syncSidebarCut); }
+function syncSidebarCut() {
+  sidebarCutRaf = 0;
+  const box = el.sidebarScroll;
+  const top = box.getBoundingClientRect().top;
+  const labels = [...box.querySelectorAll(':scope > .sidebar-section')];
+  let lead = null;
+  if (box.scrollTop > 1) for (const l of labels) if (l.getBoundingClientRect().top - top < 1) lead = l;
+  for (const l of labels) l.classList.toggle('is-stuck', l === lead);
+  const cut = lead ? lead.getBoundingClientRect().bottom : -Infinity;
+  const FADE = 14;
+  const reads = [];
+  // The next label hands over smoothly: as it slides up into the one in charge, that one fades out of its way.
+  const next = lead ? labels[labels.indexOf(lead) + 1] : null;
+  for (const l of labels) {
+    let o = '';
+    if (l === lead && next) {
+      const overlap = cut - next.getBoundingClientRect().top;
+      if (overlap > 0) o = String(Math.max(0, 1 - overlap / Math.max(1, cut - top)));
+    }
+    l.style.opacity = o;
+  }
+  if (lead) {
+    for (const l of labels.slice(0, labels.indexOf(lead))) reads.push(l); // labels it covers
+    for (const row of box.querySelectorAll('.pl-row, .pl-list-empty, .song-item, .song-list-empty')) {
+      const r = row.getBoundingClientRect();
+      if (r.top >= cut) break;               // rows are in order: the rest are below the label
+      if (r.bottom > top - 200) reads.push(row);
+    }
+  }
+  const now = new Map();
+  for (const n of reads) {
+    const r = n.getBoundingClientRect();
+    if (r.top >= cut || r.height === 0) continue;
+    now.set(n, Math.min(r.height + FADE, cut - r.top));
+  }
+  for (const n of sidebarCut) if (!now.has(n)) { n.style.removeProperty('-webkit-mask-image'); n.style.removeProperty('mask-image'); }
+  sidebarCut.clear();
+  for (const [n, hide] of now) {
+    const m = `linear-gradient(to bottom, transparent ${hide.toFixed(1)}px, #000 ${(hide + FADE).toFixed(1)}px)`;
+    n.style.setProperty('-webkit-mask-image', m);
+    n.style.setProperty('mask-image', m);
+    sidebarCut.add(n);
+  }
+}
+
 function bindEvents() {
+  // The player header wraps its tools under the title when the stage gets narrow (the sidebar springing open,
+  // a window resizing). Whatever re-wraps glides to its new place instead of jumping (motion.js).
+  const header = el.stagePlayer.querySelector('.track-header');
+  glideOnReflow(header, () => [
+    header.querySelector('.track-identity'),
+    header.querySelector('.track-tools'),
+    ...[...el.stagePlayer.children].filter((c) => c !== header),
+  ]);
   // Every button dips when pressed and springs back; rows dip a touch less (motion.js, system.css).
   pressFeedback(document, 'button:not(:disabled), [role="button"]', {
     rowSelector: '.song-item, .pl-song, .upnext-row, .sim-row, .pl-row',
@@ -3302,18 +3363,7 @@ function bindEvents() {
   });
   // Rows' ⋯ menus are placed against the row, so they close once the list moves under them.
   el.sidebarScroll.addEventListener('scroll', () => closeRowMenu(), { passive: true });
-  // Section labels stick to the top as the list scrolls. They're clear until something actually slides under
-  // them, then take on a frosted layer of the sidebar's own colour, so they never sit as a darker band.
-  let stuckRaf = 0;
-  const syncStuck = () => {
-    stuckRaf = 0;
-    const top = el.sidebarScroll.getBoundingClientRect().top;
-    const scrolled = el.sidebarScroll.scrollTop > 1;
-    for (const sec of el.sidebarScroll.querySelectorAll(':scope > .sidebar-section')) {
-      sec.classList.toggle('is-stuck', scrolled && sec.getBoundingClientRect().top - top < 1);
-    }
-  };
-  el.sidebarScroll.addEventListener('scroll', () => { if (!stuckRaf) stuckRaf = requestAnimationFrame(syncStuck); }, { passive: true });
+  el.sidebarScroll.addEventListener('scroll', scheduleSidebarCut, { passive: true });
   el.sidebarScrim.addEventListener('click', () => {
     el.app.classList.remove('is-sidebar-open');
   });
