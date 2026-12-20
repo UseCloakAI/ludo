@@ -5,6 +5,20 @@
   },
   "releases": [
     {
+      "version": "0.5.0-alpha",
+      "date": "2026-12-20",
+      "title": "Now playing, a sidebar that tucks away, and the right version",
+      "notes": [
+        "Now playing bar: while you browse a playlist or anything else, the song you're listening to sits in a bar at the bottom with play, pause and next. Tap it and the now playing page rises out of it; close it with the arrow at the top, Escape, or drag the handle down. You can turn it around mid-way.",
+        "While the now playing page is open, the lyrics background fills all of Encore, behind the player, the sidebar and the top bar, for Stems as well as Lyrics. It fades away when you leave the page.",
+        "Not correct version: in the player, or with ⋯ on any song, Encore moves to the next version it found, or searches again without the wrong ones. Tap Yes, this one and Encore remembers it, so the next time anyone looks up that song, the right version plays first.",
+        "On a computer, the menu button at the top left hides your library and brings it back. The sidebar glides out with its edge while the player grows into the room, and you can reverse it mid-way. Encore remembers your choice.",
+        "Your playlists and songs now scroll together as one list, with the Playlists and Your songs labels staying at the top as you scroll.",
+        "On phones, the library drawer opens and closes more smoothly.",
+        "Encore is now just Encore in the Ludo Store."
+      ]
+    },
+    {
       "version": "0.4.0-alpha",
       "date": "2026-12-20",
       "title": "Up next, playlists and Similar songs",

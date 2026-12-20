@@ -20,6 +20,8 @@
 <div class="loader" id="loader"><div class="now" role="status" aria-live="polite"><span class="now-t" id="loaderText"></span></div></div>
 
 <main id="app" class="encore" data-mode="onboarding" hidden>
+  <!-- Now playing art (app.js "Now playing"): the lyrics background fills the app while the now playing page is open -->
+  <div class="np-backdrop" id="npBackdrop" aria-hidden="true"></div>
   <!-- Mobile sidebar backdrop -->
   <div class="sidebar-scrim" id="sidebarScrim" aria-hidden="true"></div>
 
@@ -39,28 +41,31 @@
       </button>
     </div>
 
-    <!-- Playlists (app.js "Playlists"); songs live in the library below, playlists only list them -->
-    <div class="sidebar-section pl-section">
-      <span class="sidebar-label">Playlists</span>
-      <button type="button" class="pl-new" id="newPlaylistBtn" title="New playlist" aria-label="New playlist">
-        <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg>
-      </button>
-    </div>
-    <div class="pl-list" id="playlistList" role="list"></div>
+    <!-- Everything under the head scrolls as one list; the section labels stick to the top as they pass -->
+    <div class="sidebar-scroll" id="sidebarScroll">
+      <!-- Playlists (app.js "Playlists"); songs live in the library below, playlists only list them -->
+      <div class="sidebar-section pl-section">
+        <span class="sidebar-label">Playlists</span>
+        <button type="button" class="pl-new" id="newPlaylistBtn" title="New playlist" aria-label="New playlist">
+          <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M10 4.5v11M4.5 10h11"/></svg>
+        </button>
+      </div>
+      <div class="pl-list" id="playlistList" role="list"></div>
 
-    <div class="sidebar-section">
-      <span class="sidebar-label">Your songs</span>
-      <span class="sidebar-count" id="libraryCount">0</span>
-    </div>
+      <div class="sidebar-section">
+        <span class="sidebar-label">Your songs</span>
+        <span class="sidebar-count" id="libraryCount">0</span>
+      </div>
 
-    <div class="song-list" id="songList" role="list"></div>
+      <div class="song-list" id="songList" role="list"></div>
+    </div>
   </aside>
 
   <!-- Right Main Window -->
   <section class="stage" id="stage" aria-label="Workspace">
     <!-- Top bar (holds the docked Siri search pill in workspace mode) -->
     <header class="stage-top" id="stageTop">
-      <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="Toggle library">
+      <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="Toggle library" aria-controls="sidebar" aria-expanded="true" title="Hide library">
         <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
           <path d="M3.5 6h13M3.5 10h13M3.5 14h9"/>
         </svg>
@@ -140,6 +145,13 @@
 
     <!-- Stem Viewer & Audio Scrubber -->
     <div class="stage-player" id="stagePlayer" hidden>
+      <!-- Now playing page (app.js "Now playing"): the chevron or a drag down on the handle tucks it into the bar -->
+      <div class="np-head" id="npHead">
+        <button type="button" class="icon-btn np-collapse" id="npCollapse" title="Close now playing (Esc)" aria-label="Close now playing">
+          <svg viewBox="0 0 20 20" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7.5l5 5 5-5"/></svg>
+        </button>
+        <span class="np-grab" aria-hidden="true"></span>
+      </div>
       <div class="track-header">
         <div class="track-identity">
           <img class="track-art" id="trackArt" alt="" hidden decoding="async">
@@ -161,6 +173,7 @@
               Stems
             </button>
           </div>
+          <button type="button" class="subtle-pill" id="wrongVersionBtn" title="Find another version of this song">Not correct version</button>
           <button type="button" class="subtle-pill" id="rateBtn" title="Playback speed">1×</button>
           <div class="master-vol" title="Master volume">
             <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -170,6 +183,13 @@
             <input type="range" id="masterVolSlider" class="range-slider" min="0" max="100" value="88" aria-label="Master volume">
           </div>
         </div>
+      </div>
+
+      <!-- After "Not correct version" (app.js "Versions"): confirming the new one saves it as the song's preferred version -->
+      <div class="version-ask" id="versionAsk" role="group" aria-label="Is this the right version?" hidden>
+        <span class="version-ask-text">Is this the right version?</span>
+        <button type="button" class="subtle-pill is-yes" id="versionYesBtn">Yes, this one</button>
+        <button type="button" class="subtle-pill" id="versionNoBtn">Not correct version</button>
       </div>
 
       <!-- Master Transport + Audio Scrubber -->
@@ -279,6 +299,25 @@
     <div class="stage-empty" id="stageEmpty" hidden>
       <p class="stage-empty-text">Pick a song from your library or search above.</p>
       <p class="stage-empty-inputs">Encore works with a keyboard, a mouse or your phone. Controllers aren’t supported.</p>
+    </div>
+
+    <!-- Now playing bar (app.js "Now playing"): shows the song while you browse; tap it to open the now playing page -->
+    <div class="np-bar" id="npBar" hidden>
+      <button type="button" class="np-bar-open" id="npBarOpen" aria-label="Open now playing">
+        <span class="np-bar-art"><img id="npBarArt" alt="" hidden decoding="async"></span>
+        <span class="np-bar-text">
+          <span class="np-bar-title" id="npBarTitle"></span>
+          <span class="np-bar-artist" id="npBarArtist"></span>
+        </span>
+      </button>
+      <button type="button" class="np-bar-btn np-bar-play" id="npBarPlay" aria-label="Play">
+        <svg class="icon-play" viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M6.3 4.4c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8V4.4z"/></svg>
+        <svg class="icon-pause" viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="5.2" y="4.2" width="3.4" height="11.6" rx="1.2"/><rect x="11.4" y="4.2" width="3.4" height="11.6" rx="1.2"/></svg>
+      </button>
+      <button type="button" class="np-bar-btn" id="npBarNext" aria-label="Next song" title="Next in Up next">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M3.5 5.1c0-.6.66-.97 1.17-.66l6.4 4.9c.42.32.42.96 0 1.28l-6.4 4.9c-.51.31-1.17-.06-1.17-.66V5.1z"/><path d="M10 5.1c0-.6.66-.97 1.17-.66l6.4 4.9c.42.32.42.96 0 1.28l-6.4 4.9c-.51.31-1.17-.06-1.17-.66V5.1z"/></svg>
+      </button>
+      <span class="np-bar-progress" aria-hidden="true"><i id="npBarFill"></i></span>
     </div>
   </section>
 </main>

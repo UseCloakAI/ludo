@@ -1865,12 +1865,14 @@ button, input {
     inset: 0 auto 0 0;
     width: min(296px, 84vw);
     transform: translateX(-100%);
-    transition: transform 280ms var(--ease-out-expo);
+    /* closing leaves a little quicker than opening arrives (Apple's drawer curve) */
+    transition: transform 320ms var(--ease-smooth);
     box-shadow: 24px 0 60px rgba(0, 0, 0, 0.75);
   }
 
   .encore.is-sidebar-open .sidebar {
     transform: translateX(0);
+    transition: transform var(--spring-smooth-dur, 460ms) var(--spring-smooth, var(--ease-smooth));
   }
 
   .sidebar-scrim {
@@ -1880,13 +1882,14 @@ button, input {
     background: rgba(0, 0, 0, 0.56);
     opacity: 0;
     pointer-events: none;
-    transition: opacity 240ms ease;
+    transition: opacity 300ms var(--ease-smooth);
     z-index: 3;
   }
 
   .encore.is-sidebar-open .sidebar-scrim {
     opacity: 1;
     pointer-events: auto;
+    transition-duration: 420ms;
   }
 
   .stage-top {
@@ -3936,3 +3939,272 @@ html.lite .row-menu, html.lite .upnext-panel { -webkit-backdrop-filter: none; ba
 html.lite .sim-row.is-skeleton .sim-art, html.lite .sk { animation: none; background: rgba(255, 250, 242, 0.06); }
 html.lite .sim-row.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
 html.lite .pl-song.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
+
+/* ==========================================================================
+   Sidebar: one scrolling list, and on wide screens it collapses (app.js "Sidebar")
+   --sb-p runs 1 (open) to 0 (collapsed), driven by a spring (spring.js). The column narrows while the sidebar
+   slides out with its edge, so the stage grows into the room instead of the sidebar squashing.
+   ========================================================================== */
+.sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 249, 238, 0.10) transparent;
+}
+.sidebar-scroll > .sidebar-section {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-sidebar);
+}
+.sidebar-scroll > .pl-list {
+  max-height: none;
+  overflow: visible;
+}
+.sidebar-scroll > .song-list {
+  flex: none;
+  overflow: visible;
+}
+
+@media (min-width: 861px) {
+  .encore[data-mode="workspace"] {
+    grid-template-columns: calc(var(--sidebar-w) * var(--sb-p, 1)) minmax(0, 1fr);
+  }
+  .encore[data-mode="workspace"] .menu-btn {
+    display: grid;
+    margin-left: -8px;
+  }
+  .encore[data-mode="workspace"] .sidebar {
+    width: var(--sidebar-w);
+    translate: calc(var(--sidebar-w) * (var(--sb-p, 1) - 1)) 0;
+  }
+  /* the contents ease back as they leave; the panel and its edge stay solid */
+  .encore[data-mode="workspace"] .sidebar > * {
+    opacity: calc(0.2 + 0.8 * var(--sb-p, 1));
+  }
+  .encore.is-sidebar-collapsed:not(.is-sidebar-moving) .sidebar {
+    visibility: hidden;
+  }
+}
+
+/* ==========================================================================
+   Now playing (app.js "Now playing"): the bar at the bottom of the stage and the page it opens
+   --np on .stage runs 0 (in the bar) to 1 (page open) while .is-np-moving; at rest nothing here costs a thing.
+   ========================================================================== */
+.np-head {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 30px;
+  margin: -14px -10px -6px;
+  touch-action: none;
+  cursor: grab;
+}
+.is-np-dragging .np-head { cursor: grabbing; }
+.np-collapse { width: 34px; height: 30px; }
+.np-grab {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 38px;
+  height: 5px;
+  margin: -2.5px 0 0 -19px;
+  border-radius: 3px;
+  background: rgba(255, 250, 242, 0.16);
+  transition: background var(--dur-hover, 140ms) ease, width var(--spring-snappy-dur, 420ms) var(--spring-snappy, var(--ease-smooth)), margin var(--spring-snappy-dur, 420ms) var(--spring-snappy, var(--ease-smooth));
+}
+.np-head:hover .np-grab, .is-np-dragging .np-grab { background: rgba(255, 250, 242, 0.32); }
+.is-np-dragging .np-grab { width: 46px; margin-left: -23px; }
+
+.np-bar {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: calc(16px + var(--sb, 0px));
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 62px;
+  padding: 0 10px 0 9px;
+  border-radius: var(--r-lg, 16px);
+  background: var(--surface-float, rgba(26, 24, 22, 0.86));
+  border: 1px solid var(--line-strong);
+  box-shadow: var(--elev-2, 0 2px 4px rgba(0, 0, 0, 0.28), 0 18px 40px -12px rgba(0, 0, 0, 0.62)), var(--specular, inset 0 1px 0 rgba(255, 250, 242, 0.06));
+  backdrop-filter: var(--blur-float, blur(24px) saturate(1.4));
+  -webkit-backdrop-filter: var(--blur-float, blur(24px) saturate(1.4));
+  overflow: hidden;
+}
+.np-bar.is-entering { animation: np-bar-in var(--spring-smooth-dur, 570ms) var(--spring-smooth, var(--ease-smooth)) both; }
+.np-bar[hidden] { display: none; }
+@keyframes np-bar-in { from { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.98); } }
+html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(22, 21, 19, 0.97); }
+@media (min-width: 861px) {
+  .np-bar { left: 50%; right: auto; width: min(560px, calc(100% - 56px)); translate: -50% 0; }
+}
+.np-bar-open {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.np-bar-art {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--r-art, 6px);
+  overflow: hidden;
+  background: rgba(255, 250, 242, 0.06);
+  box-shadow: var(--elev-art, 0 2px 6px rgba(0, 0, 0, 0.30), 0 22px 48px -18px rgba(0, 0, 0, 0.70));
+  transition: transform var(--spring-snappy-dur, 420ms) var(--spring-snappy, var(--ease-smooth));
+}
+.np-bar-open:active .np-bar-art { transform: scale(var(--press-scale, 0.97)); transition-duration: var(--dur-press, 90ms); }
+.np-bar-art img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.np-bar-art img[hidden] { display: none; }
+.np-bar-text { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.np-bar-title, .np-bar-artist { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.np-bar-title { font-size: var(--t-body, 14px); font-weight: 600; letter-spacing: var(--track-snug, -0.011em); color: var(--ink); }
+.np-bar-artist { font-size: var(--t-caption, 12px); color: var(--ink-3); }
+.np-bar-artist:empty { display: none; }
+.np-bar-btn {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition: background var(--dur-hover, 140ms) ease, transform var(--spring-snappy-dur, 420ms) var(--spring-snappy, var(--ease-smooth)), opacity var(--dur-fade, 200ms) ease;
+}
+.np-bar-btn:hover { background: var(--state-hover, rgba(255, 250, 242, 0.055)); }
+.np-bar-btn:active { transform: scale(0.9); transition-duration: var(--dur-press, 90ms); }
+.np-bar-btn:disabled { opacity: var(--disabled-opacity, 0.38); cursor: default; background: transparent; transform: none; }
+.np-bar-play .icon-pause { display: none; }
+.np-bar-play.is-playing .icon-play { display: none; }
+.np-bar-play.is-playing .icon-pause { display: block; }
+.np-bar-play.is-loading { opacity: 0.55; }
+.np-bar-progress {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 250, 242, 0.08);
+  overflow: hidden;
+}
+.np-bar-progress i {
+  position: absolute;
+  inset: 0;
+  background: var(--ink-2);
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+/* room under the last rows so the bar never covers them */
+.stage.has-np-bar .pl-page { padding-bottom: calc(118px + var(--sb, 0px)); }
+.stage.has-np-bar .stage-empty, .stage.has-np-bar .stage-pull { padding-bottom: 110px; }
+
+/* While it moves: the page rides over the stage from the bar, and the view under it eases back */
+.stage.is-np-moving .stage-player,
+.stage-player.np-leaving[hidden] {
+  display: flex;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: var(--np-top, 68px);
+  height: var(--np-h, 100%);
+  z-index: 4;
+  /* the page carries no backdrop of its own: the art behind it floods in as it rises */
+  background: transparent;
+  transform: translate3d(0, calc((1 - var(--np, 1)) * var(--np-h, 100%)), 0);
+  will-change: transform;
+}
+.stage-playlist.np-under[hidden] { display: block; }
+.stage-empty.np-under[hidden], .stage-pull.np-under[hidden] { display: grid; }
+.stage.is-np-moving .np-under,
+.stage.is-np-moving > .stage-playlist:not([hidden]),
+.stage.is-np-moving > .stage-empty:not([hidden]),
+.stage.is-np-moving > .stage-pull:not([hidden]) {
+  transform: scale(calc(1 - 0.03 * var(--np, 1)));
+  transform-origin: 50% 0;
+  opacity: calc(1 - min(1, 1.7 * var(--np, 1)));
+}
+.stage.is-np-moving .np-bar {
+  animation: none;
+  opacity: calc(1 - min(1, var(--np, 0) * 2.2));
+  transform: translate3d(0, calc(var(--np, 0) * -24px), 0) scale(calc(1 + 0.02 * var(--np, 0)));
+  pointer-events: none;
+}
+
+/* Now playing art: the lyrics background behind the whole app while the page is open (app.js setNpArt) */
+.np-backdrop {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  opacity: var(--np, 1);
+}
+.encore[data-mode="workspace"].is-np-art .np-backdrop { display: block; }
+/* a soft scrim keeps the sidebar, the top bar and the controls readable on any artwork */
+.np-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(11, 10, 9, 0.30) 0%, rgba(11, 10, 9, 0.12) 34%, rgba(11, 10, 9, 0.42) 100%);
+}
+.encore.is-np-art .sidebar {
+  background: rgba(16, 15, 14, calc(1 - 0.52 * var(--np, 1)));
+  border-right-color: rgba(255, 249, 238, calc(0.075 + 0.03 * var(--np, 1)));
+}
+.encore.is-np-art .sidebar-scroll > .sidebar-section { background: rgba(16, 15, 14, calc(1 - 0.3 * var(--np, 1))); }
+.encore.is-np-art .stage-top {
+  background: rgba(11, 10, 9, calc(0.72 - 0.44 * var(--np, 1)));
+  border-bottom-color: transparent;
+}
+.encore.is-np-art .lyrics-view {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+@media (max-width: 860px) {
+  /* the drawer covers the stage, so it stays solid enough to read */
+  .encore.is-np-art .sidebar { background: rgba(16, 15, 14, 0.86); }
+}
+
+/* "Not correct version" (app.js "Versions"): the ask under the song after Encore moved to another version */
+.version-ask {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-2, 8px);
+  margin-top: -6px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--r-md, 12px);
+  background: var(--accent-soft, rgba(255, 194, 122, 0.14));
+  box-shadow: var(--hairline, inset 0 0 0 1px rgba(255, 249, 238, 0.07));
+  animation: np-bar-in var(--spring-smooth-dur, 570ms) var(--spring-smooth, var(--ease-smooth)) both;
+}
+.version-ask[hidden] { display: none; }
+.version-ask-text { flex: 1 1 auto; min-width: 0; font-size: var(--t-small, 13px); color: var(--accent-ink, #FFD6A3); }
+.version-ask .subtle-pill.is-yes { background: var(--accent, #FFC27A); border-color: transparent; color: var(--on-accent, #1A1208); font-weight: 600; }
+.version-ask .subtle-pill.is-yes:hover { background: var(--accent-ink, #FFD6A3); }
+#wrongVersionBtn:disabled { opacity: var(--disabled-opacity, 0.38); cursor: default; }
+@media (max-width: 480px) { #wrongVersionBtn { display: none; } }

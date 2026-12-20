@@ -7,7 +7,7 @@
 
 import { loader } from './loader.js';
 import { played } from './intro.js';
-import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary } from './api.js';
+import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary, preferVersion } from './api.js';
 import { LyricsView, timeLyrics, syncedMatches } from './lyrics.js';
 import { fetchSongArtwork, loadCorsImage } from './artwork.js';
 import { VisualizerBackground } from './visualizer-bg.js';
@@ -26,6 +26,7 @@ import { onLite, isLite, isAuto, reportSlow } from './quality.js';
 import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { makeSortable } from './sortable.js';
+import { Spring } from './spring.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -109,6 +110,7 @@ const el = {
   sidebar: $('#sidebar'),
   sidebarScrim: $('#sidebarScrim'),
   menuBtn: $('#menuBtn'),
+  sidebarScroll: $('#sidebarScroll'),
   newSearchBtn: $('#newSearchBtn'),
   libraryCount: $('#libraryCount'),
   songList: $('#songList'),
@@ -135,6 +137,18 @@ const el = {
   pullCancelBtn: $('#pullCancelBtn'),
 
   stagePlayer: $('#stagePlayer'),
+  stage: $('#stage'),
+  stageTop: $('#stageTop'),
+  npHead: $('#npHead'),
+  npCollapse: $('#npCollapse'),
+  npBar: $('#npBar'),
+  npBarOpen: $('#npBarOpen'),
+  npBarArt: $('#npBarArt'),
+  npBarTitle: $('#npBarTitle'),
+  npBarArtist: $('#npBarArtist'),
+  npBarPlay: $('#npBarPlay'),
+  npBarNext: $('#npBarNext'),
+  npBarFill: $('#npBarFill'),
   trackArt: $('#trackArt'),
   trackTitle: $('#trackTitle'),
   trackMeta: $('#trackMeta'),
@@ -163,6 +177,11 @@ const el = {
   viewSwitch: $('#viewSwitch'),
   lyricsView: $('#lyricsView'),
   vizBgCanvas: $('#vizBgCanvas'),
+  npBackdrop: $('#npBackdrop'),
+  wrongVersionBtn: $('#wrongVersionBtn'),
+  versionAsk: $('#versionAsk'),
+  versionYesBtn: $('#versionYesBtn'),
+  versionNoBtn: $('#versionNoBtn'),
 
   stageEmpty: $('#stageEmpty'),
 
@@ -329,6 +348,9 @@ const player = new EncorePlayer({
     el.playBtn.classList.toggle('is-loading', busy);
     el.playBtn.classList.toggle('is-playing', !!playing);
     el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
+    el.npBarPlay.classList.toggle('is-loading', busy);
+    el.npBarPlay.classList.toggle('is-playing', !!playing);
+    el.npBarPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
     renderLibraryPlayingState();
     syncPlaylistPlaying();
     if (!el.upNextPanel.hidden) renderUpNext();
@@ -404,6 +426,7 @@ const vizControls = new VisualizerControls(el.lyricsView, {
     lyrics.step(delta);
   },
   onFullscreenChange() {
+    placeVizCanvas();
     vizBg.resize();
     lyrics.relayout();
   },
@@ -439,7 +462,7 @@ function startVizLoop() {
   if (vizRafId !== null) return;
   vizPrevTs = 0;
   const tick = (ts) => {
-    if (!lyricsOn || el.stagePlayer.hidden || document.hidden) {
+    if (!(lyricsOn || npArtActive()) || el.stagePlayer.hidden || document.hidden) {
       vizRafId = null;
       return;
     }
@@ -471,6 +494,10 @@ function stopVizLoop() {
 /* ---------- Mode & FLIP Transitions ---------- */
 
 function setStageView(view) {
+  const prev = stageView;
+  // What the now playing page goes back to when it closes.
+  if (view === 'player' && prev !== 'player') npReturn = { view: prev, playlist: viewingPlaylist, pull: viewingPull, scroll: el.stagePlaylist.scrollTop };
+  stageView = view;
   if (view !== 'pull') viewingPull = null;
   const leftPlaylist = view !== 'playlist' && viewingPlaylist;
   if (view !== 'playlist') viewingPlaylist = null;
@@ -488,8 +515,201 @@ function setStageView(view) {
   } else {
     const entry = library.find((x) => x.id === activeEntryId);
     el.versionWrap.hidden = !(entry && (entry.versions?.length || 0) > 1);
-    if (lyricsOn) startVizLoop();
+    startVizLoop();
   }
+  if (view === 'player' && prev !== 'player') moveNowPlaying(true, prev);
+  else if (prev === 'player' && view !== 'player') moveNowPlaying(false, view);
+  else syncNowBar();
+}
+
+/* ---------- Now playing ----------
+   The song you're listening to lives in two places: the now playing page (the player, stems and lyrics) and,
+   while you browse a playlist or anything else, the now playing bar at the bottom of the stage. Opening one
+   from the other is one motion on a spring (spring.js): the page rises out of the bar while what was under it
+   settles back, and a tap or Escape mid-way turns it around. A drag down on the page's handle follows the
+   finger and lets go with its speed. --np runs 0 (in the bar) to 1 (page open). */
+let stageView = 'empty';
+let npReturn = null;
+let npUnder = null;        // the view painted under the page while it moves
+let npDrag = null;
+const STAGE_VIEWS = () => ({ player: el.stagePlayer, playlist: el.stagePlaylist, pull: el.stagePull, empty: el.stageEmpty });
+const npSpring = new Spring({
+  value: 0,
+  response: 0.5,
+  onUpdate: (p) => {
+    el.app.style.setProperty('--np', p.toFixed(4));
+    el.npBar.inert = p > 0.5;
+  },
+  onRest: (p) => {
+    if (p === 0) setNpArt(false);
+    if (!el.stage.classList.contains('is-np-moving')) return;
+    el.stage.classList.remove('is-np-moving');
+    el.stagePlayer.classList.remove('np-leaving');
+    npUnder?.classList.remove('np-under');
+    npUnder = null;
+    syncNowBar();
+    if (p === 1 && !el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+  },
+});
+
+function hasNowPlaying() {
+  return el.app.dataset.mode === 'workspace' && !!activeEntryId && library.some((x) => x.id === activeEntryId);
+}
+
+function syncNowBar() {
+  const moving = el.stage.classList.contains('is-np-moving');
+  const show = hasNowPlaying() && (stageView !== 'player' || moving);
+  // Appearing on its own (a song started from a playlist): it rises in. Out of the page, the spring moves it.
+  if (show && el.npBar.hidden && !moving) {
+    el.npBar.classList.add('is-entering');
+    el.npBar.addEventListener('animationend', () => el.npBar.classList.remove('is-entering'), { once: true });
+  }
+  el.npBar.hidden = !show;
+  el.stage.classList.toggle('has-np-bar', show && stageView !== 'player');
+  if (!show) return;
+  const entry = library.find((x) => x.id === activeEntryId);
+  const song = entry.active || {};
+  el.npBarTitle.textContent = song.title || entry.query || '';
+  el.npBarArtist.textContent = song.artist || '';
+  const art = !el.trackArt.hidden && el.trackArt.getAttribute('src');
+  if (art) {
+    if (el.npBarArt.getAttribute('src') !== art) el.npBarArt.src = art;
+    el.npBarArt.hidden = false;
+  } else {
+    el.npBarArt.hidden = true;
+    el.npBarArt.removeAttribute('src');
+  }
+  el.npBarNext.disabled = !collections.queue.some((id) => entryById(id));
+  const dur = player.getDuration();
+  const frac = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+  el.npBarFill.style.transform = `scaleX(${frac.toFixed(4)})`;
+}
+
+// open: the page rises from the bar over `other` (the view it came from); else it tucks down to show `other`.
+function moveNowPlaying(open, other) {
+  const fromBar = open ? !el.npBar.hidden : hasNowPlaying();
+  const under = STAGE_VIEWS()[other];
+  if (!fromBar || !under || el.app.dataset.mode !== 'workspace') {
+    el.stage.classList.remove('is-np-moving');
+    el.stagePlayer.classList.remove('np-leaving');
+    npUnder?.classList.remove('np-under');
+    npUnder = null;
+    if (open && el.app.dataset.mode === 'workspace') {
+      // No bar to rise from (a song you just searched for): the page is already in place and the art fades in.
+      setNpArt(true);
+      if (npSpring.value > 0.98) npSpring.hold(0);
+      npSpring.set(1, { response: 0.6 });
+    } else npSpring.jump(open ? 1 : 0);
+    syncNowBar();
+    return;
+  }
+  if (open) setNpArt(true);
+  npUnder?.classList.remove('np-under');
+  npUnder = open ? under : null;
+  npUnder?.classList.add('np-under');
+  el.stagePlayer.classList.toggle('np-leaving', !open);
+  el.stage.style.setProperty('--np-top', `${el.stageTop.offsetHeight}px`);
+  el.stage.style.setProperty('--np-h', `${Math.max(1, el.stage.clientHeight - el.stageTop.offsetHeight)}px`);
+  el.stage.classList.add('is-np-moving');
+  syncNowBar();
+  const velocity = npDrag?.release;
+  npDrag = null;
+  // Opening arrives a little slower than closing leaves.
+  npSpring.set(open ? 1 : 0, { response: open ? 0.5 : 0.42, velocity });
+}
+
+/* While the now playing page is open the lyrics background (the same canvas, renderer and settings as Lyrics)
+   moves out of the lyrics card and fills the whole app behind the page, the sidebar and the top bar, for Stems
+   as much as Lyrics. It fades with --np. Lyrics fullscreen takes the canvas back into its card. */
+function npArtActive() {
+  return el.app.classList.contains('is-np-art');
+}
+
+function setNpArt(on) {
+  if (on === npArtActive()) return;
+  el.app.classList.toggle('is-np-art', on);
+  placeVizCanvas();
+  if (on) startVizLoop();
+  else if (!lyricsOn) stopVizLoop();
+}
+
+function placeVizCanvas() {
+  const home = npArtActive() && !vizControls.fullscreen ? el.npBackdrop : el.lyricsView;
+  if (el.vizBgCanvas.parentElement === home) return;
+  home.prepend(el.vizBgCanvas);
+  requestAnimationFrame(() => vizBg.resize());
+}
+
+function openNowPlaying() {
+  if (!hasNowPlaying()) return;
+  setStageView('player');
+  renderLibrary();
+}
+
+// Back to whatever the page opened over: the playlist, the song being fetched, or the plain stage.
+function closeNowPlaying() {
+  if (stageView !== 'player') return;
+  const back = npReturn || { view: 'empty' };
+  if (back.view === 'playlist' && back.playlist && collections.get(back.playlist)) return openPlaylist(back.playlist, { back });
+  const pull = back.view === 'pull' && pulls.find((x) => x.id === back.pull);
+  if (pull) return showPull(pull);
+  setStageView('empty');
+  renderLibrary();
+}
+
+function bindVersions() {
+  el.wrongVersionBtn.addEventListener('click', () => notCorrectVersion(activeEntryId));
+  el.versionNoBtn.addEventListener('click', () => notCorrectVersion(activeEntryId));
+  el.versionYesBtn.addEventListener('click', confirmVersion);
+}
+
+function bindNowPlaying() {
+  el.npBarOpen.addEventListener('click', openNowPlaying);
+  el.npBarPlay.addEventListener('click', () => player.togglePlay());
+  el.npBarNext.addEventListener('click', () => playNextFromQueue());
+  el.npCollapse.addEventListener('click', closeNowPlaying);
+  collections.onChange(() => syncNowBar());
+
+  // Drag the page down by its handle (mouse or finger); let go past a third of the way, or with a flick, to close.
+  el.npHead.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button') || stageView !== 'player' || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const back = STAGE_VIEWS()[(npReturn && npReturn.view !== 'player' && npReturn.view) || 'empty'];
+    if (!back || !hasNowPlaying()) return;
+    e.preventDefault();
+    try { el.npHead.setPointerCapture(e.pointerId); } catch {}
+    const h = Math.max(1, el.stage.clientHeight - el.stageTop.offsetHeight);
+    npDrag = { id: e.pointerId, y0: e.clientY, h, back, samples: [[performance.now(), e.clientY]] };
+    npUnder = back;
+    back.classList.add('np-under');
+    el.stage.style.setProperty('--np-top', `${el.stageTop.offsetHeight}px`);
+    el.stage.style.setProperty('--np-h', `${h}px`);
+    el.stage.classList.add('is-np-moving', 'is-np-dragging');
+    npSpring.hold(npSpring.value);
+    syncNowBar();
+  });
+  el.npHead.addEventListener('pointermove', (e) => {
+    if (!npDrag || e.pointerId !== npDrag.id) return;
+    const dy = e.clientY - npDrag.y0;
+    // Past the top the page resists, like pulling on something already fully open.
+    const p = dy >= 0 ? 1 - dy / npDrag.h : 1 + (-dy / npDrag.h) * 0.12 / (1 + -dy / npDrag.h);
+    npSpring.hold(Math.max(0, p));
+    npDrag.samples.push([performance.now(), e.clientY]);
+    if (npDrag.samples.length > 6) npDrag.samples.shift();
+  });
+  const endDrag = (e) => {
+    if (!npDrag || e.pointerId !== npDrag.id) return;
+    el.stage.classList.remove('is-np-dragging');
+    const [t0, y0] = npDrag.samples[0];
+    const [t1, y1] = npDrag.samples[npDrag.samples.length - 1];
+    const vy = t1 > t0 ? (y1 - y0) / ((t1 - t0) / 1000) : 0;       // px/s, down is positive
+    const close = e.type !== 'pointercancel' && (npSpring.value < 0.68 || vy > 700);
+    npDrag.release = -vy / npDrag.h;                                 // in --np per second
+    if (close) return closeNowPlaying();
+    npSpring.set(1, { response: 0.42, velocity: npDrag.release });
+    npDrag = null;
+  };
+  el.npHead.addEventListener('pointerup', endDrag);
+  el.npHead.addEventListener('pointercancel', endDrag);
 }
 
 function transitionToWorkspace() {
@@ -529,6 +749,7 @@ function transitionToWorkspace() {
 }
 
 function transitionToOnboarding() {
+  setNpArt(false);
   player.stop();
   activeEntryId = null;
   confirmDeleteId = null;
@@ -1080,6 +1301,7 @@ function renderPullRows() {
 /* ---------- Sidebar Library & Inline "Are you sure?" Delete ---------- */
 
 function renderLibrary(newlyAddedId = null) {
+  syncNowBar();
   el.libraryCount.textContent = String(library.length + pulls.length);
   el.songList.innerHTML = '';
   renderPullRows();
@@ -1145,7 +1367,7 @@ function renderLibrary(newlyAddedId = null) {
       el.app.classList.remove('is-sidebar-open');
       playContext = null;
       // The song that's already loaded: just bring its player back (from a playlist page), don't start it over.
-      if (item.id === activeEntryId && !el.stagePlaylist.hidden && player.ready) {
+      if (item.id === activeEntryId && stageView !== 'player' && player.ready) {
         setStageView('player');
         resizeAndDrawAllCanvases();
         renderLibrary();
@@ -1322,6 +1544,7 @@ function showHeaderArtwork(artInfo, songTitle) {
     if (el.trackArt.getAttribute('src') !== url) return;
     el.trackArt.hidden = false;
     requestAnimationFrame(() => el.trackArt.classList.add('is-loaded'));
+    syncNowBar();
   };
   el.trackArt.onerror = () => {
     if (el.trackArt.getAttribute('src') !== url) return;
@@ -1405,6 +1628,87 @@ function renderTrackHeader(entry, song) {
   el.trackMeta.innerHTML = meta
     .map((part) => `<span>${escapeHtml(part)}</span>`)
     .join('<span class="meta-sep" aria-hidden="true">·</span>');
+  syncNowBar();
+  syncVersionAsk();
+}
+
+/* ---------- Versions: "Not correct version" ----------
+   Marks the playing version wrong and moves to the next one the search found; when there are none left, Encore
+   searches again without the wrong ones (server: search `exclude`). The new version asks "Is this the right
+   version?"; Yes saves it on Encore's server as the song's preferred version (worker/encore/prefs.js), so later
+   searches for the song play it first. The choice also stays in this library, so it always wins here. */
+const versionRetries = new Set();   // entry ids looking for another version right now
+
+function isRejected(entry, v) {
+  const no = entry.rejected || [];
+  return no.includes(v.id) || Boolean(v.audio?.sha256 && no.includes(v.audio.sha256));
+}
+
+async function notCorrectVersion(entryId) {
+  const entry = entryById(entryId);
+  if (!entry || versionRetries.has(entryId)) return;
+  const versions = entry.versions || (entry.versions = [entry.active]);
+  const wrong = entry.active;
+  entry.rejected = [...new Set([...(entry.rejected || []), wrong?.id, wrong?.audio?.sha256].filter(Boolean))];
+  entry.askVersion = false;
+  saveLibrary(library);
+  let idx = versions.findIndex((v) => v !== wrong && !isRejected(entry, v));
+  if (idx < 0) {
+    versionRetries.add(entryId);
+    syncVersionAsk();
+    showToast(`Looking for another version of “${entryTitle(entry)}”`);
+    try {
+      const exclude = [...new Set([...entry.rejected, ...versions.flatMap((v) => [v.id, v.audio?.sha256])].filter(Boolean))].slice(-24);
+      const data = await searchSongs(entry.query, { exclude, limit: 5 });
+      const fresh = (data.results || []).filter((r) => !versions.some((v) => v.id === r.id) && !isRejected(entry, r));
+      if (!entryById(entryId)) return;
+      if (!fresh.length) {
+        showToast(`Couldn’t find another version of “${entryTitle(entry)}”`);
+        return;
+      }
+      versions.push(...fresh);
+      idx = versions.indexOf(fresh[0]);
+    } catch (err) {
+      showToast(err.message || `Couldn’t look for another version of “${entryTitle(entry)}”`);
+      return;
+    } finally {
+      versionRetries.delete(entryId);
+      syncVersionAsk();
+    }
+  }
+  entry.activeIndex = idx;
+  entry.active = versions[idx];
+  entry.askVersion = true;
+  saveLibrary(library);
+  const wasPlaying = activeEntryId === entryId && player.playing;
+  const ok = await selectLibraryEntry(entryId, { reveal: false, stay: activeEntryId === entryId });
+  if (ok && activeEntryId === entryId && (wasPlaying || stageView === 'player') && player.ready && !player.playing) await player.play();
+  showToast(`Playing version ${idx + 1} of “${entryTitle(entry)}”`);
+}
+
+async function confirmVersion() {
+  const entry = entryById(activeEntryId);
+  if (!entry?.active) return;
+  entry.askVersion = false;
+  entry.confirmed = entry.active.id;
+  saveLibrary(library);
+  syncVersionAsk();
+  try {
+    const r = await preferVersion(entry.active.id);
+    showToast(r.shared
+      ? `Saved. Encore will play this version of “${entryTitle(entry)}” first.`
+      : `Saved for you. It becomes everyone’s version once more people pick it.`);
+  } catch (err) {
+    showToast(err.status === 404 ? 'Saved on this device. This version is too old to share.' : 'Saved on this device. Couldn’t reach Encore’s server.');
+  }
+}
+
+function syncVersionAsk() {
+  const entry = entryById(activeEntryId);
+  const busy = Boolean(entry && versionRetries.has(entry.id));
+  el.versionAsk.hidden = !entry?.askVersion || busy;
+  el.wrongVersionBtn.disabled = !entry || busy;
+  el.wrongVersionBtn.textContent = busy ? 'Finding another version…' : 'Not correct version';
 }
 
 function renderVersionSelector(entry) {
@@ -1588,7 +1892,7 @@ function setLyricsOn(on) {
   } else {
     vizControls.setOpen(false);
     vizControls.setFullscreen(false);
-    stopVizLoop();
+    if (!npArtActive()) stopVizLoop();
     resizeAndDrawAllCanvases();
   }
 }
@@ -2034,6 +2338,7 @@ function updatePlayheadPositions() {
 
   el.timeCurrent.textContent = formatTime(cur);
   el.masterScrubber.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+  if (!el.npBar.hidden) el.npBarFill.style.transform = `scaleX(${frac.toFixed(4)})`;
 
   const mW = el.masterScrubber.clientWidth;
   el.masterPlayhead.style.transform = `translate3d(${(frac * mW).toFixed(2)}px, 0, 0)`;
@@ -2324,6 +2629,8 @@ function songMenuItems(entryId, { inPlaylist = null } = {}) {
   const items = [
     { label: 'Play next', action: () => { collections.playNext(entryId); showToast(`“${name}” plays next`); } },
     { label: 'Add to queue', action: () => { collections.addToQueue(entryId); showToast(`Added “${name}” to Up next`); } },
+    { label: versionRetries.has(entryId) ? 'Finding another version…' : 'Not correct version', done: versionRetries.has(entryId),
+      action: () => notCorrectVersion(entryId) },
   ];
   if (inPlaylist) {
     items.push({ sep: true }, { label: 'Remove from playlist', danger: true, action: () => removeFromPlaylist(inPlaylist, entryId) });
@@ -2443,7 +2750,8 @@ function renderPlaylistList() {
 
 /* ---------- Playlists: page ---------- */
 
-function openPlaylist(id, { rename = false } = {}) {
+// back: returning from the now playing page, so the page comes back as it was left (no reveal, same scroll).
+function openPlaylist(id, { rename = false, back = null } = {}) {
   const pl = collections.get(id);
   if (!pl) return;
   if (confirmDeleteId) setConfirmDelete(null);
@@ -2455,13 +2763,14 @@ function openPlaylist(id, { rename = false } = {}) {
   plDeleteArmed = 0;
   el.plDeleteBtn.classList.remove('is-armed');
   el.plDeleteBtn.textContent = 'Delete';
-  if (!same) {
+  if (!same && !back) {
     el.stagePlaylist.classList.remove('is-revealing');
     void el.stagePlaylist.offsetWidth;
     el.stagePlaylist.classList.add('is-revealing');
     el.stagePlaylist.scrollTop = 0;
   }
   renderPlaylistPage();
+  if (back) el.stagePlaylist.scrollTop = back.scroll || 0;
   renderPlaylistList();
   renderLibrary();
   if (!same) loadSimilar(pl);
@@ -2923,8 +3232,12 @@ function bindEvents() {
   });
 
   el.menuBtn.addEventListener('click', () => {
-    el.app.classList.toggle('is-sidebar-open');
+    if (wideScreen.matches) setSidebarCollapsed(!sidebarCollapsed);
+    else el.app.classList.toggle('is-sidebar-open');
+    syncMenuBtn();
   });
+  // Rows' ⋯ menus are placed against the row, so they close once the list moves under them.
+  el.sidebarScroll.addEventListener('scroll', () => closeRowMenu(), { passive: true });
   el.sidebarScrim.addEventListener('click', () => {
     el.app.classList.remove('is-sidebar-open');
   });
@@ -2976,20 +3289,16 @@ function bindEvents() {
   attachScrubHandlers(el.masterScrubber, true);
 
   // Resize observer for crisp canvas scaling
+  // While the sidebar is moving the stage resizes every frame: the canvases wait and redraw once it lands.
   const ro = new ResizeObserver(() => {
-    if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
-    if (lyricsOn) {
-      vizBg.resize();
-      lyrics.relayout();
-    }
-    caret.sync(true);
+    if (!el.app.classList.contains('is-sidebar-moving')) onStageResize();
   });
   ro.observe(el.stagePlayer);
   ro.observe(el.searchForm);
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stopVizLoop();
-    else if (lyricsOn && !el.stagePlayer.hidden) startVizLoop();
+    else if ((lyricsOn || npArtActive()) && !el.stagePlayer.hidden) startVizLoop();
   });
 
   // Keyboard shortcuts
@@ -3014,6 +3323,7 @@ function bindEvents() {
       if (!el.versionMenu.hidden) { closeVersionMenu(); return; }
       if (el.app.classList.contains('is-sidebar-open')) { el.app.classList.remove('is-sidebar-open'); return; }
       if (inInput && el.app.dataset.mode === 'workspace') { el.searchInput.blur(); return; }
+      if (!inFormControl && stageView === 'player' && hasNowPlaying()) { closeNowPlaying(); return; }
       return;
     }
 
@@ -3056,8 +3366,65 @@ function bindEvents() {
 
 /* ---------- Boot Sequence (respects intro.js + loader.js contract) ---------- */
 
+function onStageResize() {
+  if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+  if (lyricsOn || npArtActive()) vizBg.resize();
+  if (lyricsOn) lyrics.relayout();
+  caret.sync(true);
+}
+
+/* ---------- Sidebar ----------
+   Wide screens: the menu button collapses the sidebar into the left edge and brings it back, on a spring
+   (spring.js) that can be turned around mid-way; the choice is remembered. Narrow screens keep the drawer
+   (is-sidebar-open), which picking a song closes. */
+const SIDEBAR_KEY = 'encore_sidebar_v1';
+const wideScreen = matchMedia('(min-width: 861px)');
+let sidebarCollapsed = (() => { try { return localStorage.getItem(SIDEBAR_KEY) === 'collapsed'; } catch { return false; } })();
+const sidebarSpring = new Spring({
+  value: sidebarCollapsed ? 0 : 1,
+  onUpdate: (p) => el.app.style.setProperty('--sb-p', p.toFixed(4)),
+  onRest: () => {
+    if (!el.app.classList.contains('is-sidebar-moving')) return;
+    el.app.classList.remove('is-sidebar-moving');
+    onStageResize();
+  },
+});
+
+function setSidebarCollapsed(collapsed) {
+  sidebarCollapsed = collapsed;
+  try { localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'open'); } catch {}
+  el.app.classList.toggle('is-sidebar-collapsed', collapsed);
+  el.app.classList.add('is-sidebar-moving');
+  syncSidebarInert();
+  // Opening arrives with a touch more time than closing leaves.
+  sidebarSpring.set(collapsed ? 0 : 1, { response: collapsed ? 0.38 : 0.46 });
+}
+
+function syncSidebarInert() {
+  el.sidebar.inert = wideScreen.matches && sidebarCollapsed;
+}
+
+function syncMenuBtn() {
+  const open = wideScreen.matches ? !sidebarCollapsed : el.app.classList.contains('is-sidebar-open');
+  el.menuBtn.setAttribute('aria-expanded', String(open));
+  el.menuBtn.title = open ? 'Hide library' : 'Show library';
+}
+
+function initSidebar() {
+  el.app.style.setProperty('--sb-p', sidebarCollapsed ? '0' : '1');
+  el.app.classList.toggle('is-sidebar-collapsed', sidebarCollapsed);
+  syncSidebarInert();
+  syncMenuBtn();
+  wideScreen.addEventListener('change', () => { syncSidebarInert(); syncMenuBtn(); });
+  // The drawer opens and closes from many places (picking a song, Escape, the scrim): keep the button's state true.
+  new MutationObserver(syncMenuBtn).observe(el.app, { attributes: true, attributeFilter: ['class'] });
+}
+
 async function boot() {
+  initSidebar();
   bindEvents();
+  bindNowPlaying();
+  bindVersions();
   bindCollections();
 
   let pausedByLudo = false;
