@@ -15,7 +15,7 @@ Progress and what's left: `tools/encore/DJ-HANDOFF.md`.
 - Design system: `system.css` tokens, `motion.js` springs, rules in `DESIGN.md`.
 
 ## Engine (`apps/encore/dj/`)
-- **Time-stretch / pitch: Signalsmith Stretch** (`stretch.mjs`, vendored 1.3.2 WASM + AudioWorklet, **MIT**, fine
+- **Time-stretch / pitch: Signalsmith Stretch** (`stretch.js`, vendored 1.3.2 WASM + AudioWorklet, **MIT**, fine
   for a closed product). Rubber Band is GPL/commercial and SoundTouch is LGPL, so both were ruled out. One stretch
   node per deck plays all of that deck's stems as one multichannel buffer (stems stay sample-locked), with rate,
   semitones, formant compensation (natural vocals when shifted), loops and seeks done inside the worklet. Audio

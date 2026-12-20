@@ -249,8 +249,8 @@ select.dj-in { padding-right: var(--s-6); }
 .dj.is-learning [data-midi].is-armed { outline: 2px solid var(--accent-ink); }
 
 /* ---------- simple face ---------- */
-.dj[data-mode="simple"] { grid-template-rows: auto auto minmax(80px, 18vh) minmax(0, 1fr); }
-.dj[data-mode="simple"] .dj-body { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px) minmax(0, 1fr); }
+.dj[data-mode="simple"] { grid-template-rows: auto auto minmax(80px, 24vh) minmax(0, 1fr); }
+.dj[data-mode="simple"] .dj-body { grid-template-columns: minmax(0, 1fr) minmax(280px, 360px) minmax(0, 1fr); align-items: start; }
 .dj[data-mode="simple"] .dk-overwrap { height: 64px; }
 .dj[data-mode="simple"] .dk-btn { height: 48px; }
 .dj[data-mode="simple"] .dk-play { width: 64px; }

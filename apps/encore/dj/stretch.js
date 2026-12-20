@@ -1,3 +1,5 @@
+/* Signalsmith Stretch 1.3.2, JS/WASM release (npm "signalsmith-stretch"), MIT licence, (c) Geraint Luff / Signalsmith Audio.
+   Vendored unchanged apart from this note. https://signalsmith-audio.co.uk/code/stretch/ */
 let module = {}, exports = {};
 
 var SignalsmithStretch = (() => {

@@ -3,7 +3,7 @@
    together, then plain Web Audio nodes for the mix. Deck positions come from our own schedule of rate segments, so
    two synced decks can't drift apart. */
 
-import SignalsmithStretch from './stretch.mjs';
+import SignalsmithStretch from './stretch.js';
 import { DeckFX } from './fx.js';
 import { bestShift, tempoRatio, shiftKey } from './keys.js';
 

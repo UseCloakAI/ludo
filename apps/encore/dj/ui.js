@@ -87,9 +87,9 @@ export class Knob {
 /* ---------- Waveforms ---------- */
 
 const C = {
-  low: 'rgba(237, 232, 223, 0.92)',
-  mid: 'rgba(185, 178, 166, 0.55)',
-  high: 'rgba(255, 250, 242, 0.85)',
+  low: 'rgba(185, 178, 166, 0.42)',
+  mid: 'rgba(237, 232, 223, 0.9)',
+  high: 'rgba(255, 250, 242, 0.95)',
   played: 0.42,
   grid: 'rgba(255, 249, 238, 0.10)',
   bar: 'rgba(255, 249, 238, 0.26)',
@@ -117,7 +117,8 @@ export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, l
   const secPerPx = per / pxPerBeat;
   const mid = y + h / 2;
   const n = wave.low.length;
-  // Waveform: low as the solid body, mid as the haze around it, high as bright tips.
+  // Waveform: the lows as a soft haze (they're loud in every song and would hide everything), the mids as the
+  // bright body where hits and voices show, the highs as fine tips.
   for (let px = 0; px < w; px += 1) {
     const s = pos + (px - playX) * secPerPx;
     if (s < 0 || s >= t.duration) continue;
@@ -125,10 +126,10 @@ export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, l
     const lo = wave.low[i] / 255, md = wave.mid[i] / 255, hi = wave.high[i] / 255;
     const played = px < playX;
     g.globalAlpha = played ? C.played : 1;
-    const hl = lo * h * 0.46, hm = Math.max(hl, md * h * 0.46), hh = hi * h * 0.4;
-    g.fillStyle = C.mid; g.fillRect(x + px, mid - hm, 1, hm * 2);
+    const hl = lo * h * 0.47, hm = md * h * 0.4, hh = hi * h * 0.4;
     g.fillStyle = C.low; g.fillRect(x + px, mid - hl, 1, hl * 2);
-    if (hh > 1.5) { g.fillStyle = C.high; g.fillRect(x + px, mid - hm - 1, 1, Math.min(2, hh)); g.fillRect(x + px, mid + hm - 1, 1, Math.min(2, hh)); }
+    g.fillStyle = C.mid; g.fillRect(x + px, mid - hm, 1, hm * 2);
+    if (hh > 1.5) { const top = Math.max(hm, hh * 0.9); g.fillStyle = C.high; g.fillRect(x + px, mid - top, 1, 1.5); g.fillRect(x + px, mid + top - 1.5, 1, 1.5); }
   }
   g.globalAlpha = 1;
   // Loop region.
@@ -182,8 +183,8 @@ export function drawOverview(cv, deck, pos) {
     let m = 0, l = 0;
     for (let i = i0; i < i1; i++) { m = Math.max(m, wave.mid[i]); l = Math.max(l, wave.low[i]); }
     g.globalAlpha = xx < px ? 0.38 : 0.9;
-    g.fillStyle = C.mid; g.fillRect(xx, mid - (m / 255) * mid * 0.92, 1, (m / 255) * h * 0.92);
     g.fillStyle = C.low; g.fillRect(xx, mid - (l / 255) * mid * 0.92, 1, (l / 255) * h * 0.92);
+    g.fillStyle = C.mid; g.fillRect(xx, mid - (m / 255) * mid * 0.8, 1, (m / 255) * h * 0.8);
   }
   g.globalAlpha = 1;
   const mark = (s, color, wd = 1) => { g.fillStyle = color; g.fillRect(Math.round((s / t.duration) * w), 0, wd * dpr, h); };
