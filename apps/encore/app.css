@@ -4331,3 +4331,21 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 @media (prefers-reduced-motion: reduce) {
   .song-art::before { animation: none !important; }
 }
+
+/* ---------- Player header: one continuous layout (0.6.3, app.js layoutPlayerHeader) ----------
+   Wide screens only: the tools are placed from the sidebar spring every frame instead of wrapping. */
+@media (min-width: 861px) {
+  .track-header.is-fluid {
+    display: block;
+    position: relative;
+    height: var(--th-h, auto);
+  }
+  .track-header.is-fluid .track-identity { max-width: 100%; }
+  .track-header.is-fluid .track-tools {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform: translate3d(var(--th-x, 0px), var(--th-y, 0px), 0);
+    white-space: nowrap;
+  }
+}

@@ -27,7 +27,7 @@ import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { makeSortable } from './sortable.js';
 import { Spring } from './spring.js';
-import { flip, pressFeedback, glideOnReflow } from './motion.js';
+import { flip, pressFeedback } from './motion.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -3305,14 +3305,7 @@ function syncSidebarCut() {
 }
 
 function bindEvents() {
-  // The player header wraps its tools under the title when the stage gets narrow (the sidebar springing open,
-  // a window resizing). Whatever re-wraps glides to its new place instead of jumping (motion.js).
-  const header = el.stagePlayer.querySelector('.track-header');
-  glideOnReflow(header, () => [
-    header.querySelector('.track-identity'),
-    header.querySelector('.track-tools'),
-    ...[...el.stagePlayer.children].filter((c) => c !== header),
-  ]);
+  initPlayerHeader();
   // Every button dips when pressed and springs back; rows dip a touch less (motion.js, system.css).
   pressFeedback(document, 'button:not(:disabled), [role="button"]', {
     rowSelector: '.song-item, .pl-song, .upnext-row, .sim-row, .pl-row',
@@ -3515,6 +3508,82 @@ const sidebarSpring = new Spring({
     onStageResize();
   },
 });
+
+/* ---------- Player header: one continuous layout ----------
+   On wide screens the tools (Lyrics | Stems, Not correct version, speed, volume) sit beside the title when they
+   fit and under it when they don't. Instead of wrapping at a breakpoint, their place is worked out from the
+   sidebar spring's own value every frame: if the two ends of the sidebar's travel want different arrangements,
+   the tools drop below the title while the stage narrows to the point where they'd touch it, then slide left,
+   and the header's height (and so everything under it) changes with them. One motion, on the sidebar's spring,
+   reversible mid-way, nothing ever crossing anything. Phones keep the stacked layout from app.css. */
+const HDR_GAP = 20;   // title to tools, side by side
+const HDR_ROW = 16;   // title to tools, stacked
+let hdr = null;
+
+function initPlayerHeader() {
+  const header = el.stagePlayer.querySelector('.track-header');
+  if (!header) return;
+  hdr = {
+    header,
+    identity: header.querySelector('.track-identity'),
+    tools: header.querySelector('.track-tools'),
+    sidebarW: parseFloat(getComputedStyle(el.app).getPropertyValue('--sidebar-w')) || 274,
+    idW: 0, tW: 0, tH: 0, dirty: true,
+  };
+  const remeasure = () => { hdr.dirty = true; layoutPlayerHeader(); };
+  new ResizeObserver(() => layoutPlayerHeader()).observe(el.stagePlayer);
+  new ResizeObserver(remeasure).observe(hdr.tools);
+  new MutationObserver(remeasure).observe(hdr.identity, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['hidden', 'src'] });
+  wideScreen.addEventListener('change', remeasure);
+  addEventListener('resize', remeasure, { passive: true });
+  document.fonts?.ready.then(remeasure);
+  remeasure();
+}
+
+function layoutPlayerHeader() {
+  if (!hdr) return;
+  const { header, identity, tools } = hdr;
+  const on = wideScreen.matches && !el.stagePlayer.hidden;
+  header.classList.toggle('is-fluid', on);
+  if (!on) return;
+  if (hdr.dirty) {
+    // natural sizes, read once per content change, not per frame
+    identity.style.width = 'max-content';
+    hdr.idW = identity.offsetWidth;
+    identity.style.width = '';
+    hdr.tW = tools.offsetWidth;
+    hdr.tH = tools.offsetHeight;
+    hdr.dirty = false;
+  }
+  const W = header.clientWidth;
+  if (!W) return;
+  const idH = identity.offsetHeight;
+  const { idW, tW, tH } = hdr;
+  const fit = idW + HDR_GAP + tW;               // narrowest width that holds both side by side
+  // Where this width sits on the sidebar's travel: p = 1 open (narrowest stage), 0 closed (widest).
+  const p = Math.min(1, Math.max(0, sidebarSpring.value));
+  const W0 = W + hdr.sidebarW * p;              // stage width with the sidebar closed
+  const W1 = W0 - hdr.sidebarW;                 // ...and open
+  let down, left;
+  if (fit <= W1) { down = 0; left = 0; }         // side by side at both ends
+  else if (fit > W0) { down = 1; left = 1; }     // stacked at both ends
+  else {
+    const pTouch = (W0 - fit) / hdr.sidebarW;    // the point where side by side would start to overlap
+    down = pTouch > 0 ? Math.min(1, p / pTouch) : 1;
+    // once the tools have dropped clear of the title they can start sliding left
+    const yInNow = Math.max(0, idH - tH);
+    const clear = Math.min(0.85, Math.max(0, (idH - yInNow) / Math.max(1, idH + HDR_ROW - yInNow)));
+    const start = pTouch * clear;
+    left = p <= start ? 0 : Math.min(1, (p - start) / Math.max(0.0001, 1 - start));
+  }
+  const yIn = Math.max(0, idH - tH), yStack = idH + HDR_ROW;
+  const x = Math.max(0, (W - tW) * (1 - left));
+  const y = yIn + (yStack - yIn) * down;
+  const h = Math.max(idH, tH) + (yStack + tH - Math.max(idH, tH)) * down;
+  header.style.setProperty('--th-x', `${x.toFixed(2)}px`);
+  header.style.setProperty('--th-y', `${y.toFixed(2)}px`);
+  header.style.setProperty('--th-h', `${h.toFixed(2)}px`);
+}
 
 function setSidebarCollapsed(collapsed) {
   sidebarCollapsed = collapsed;
