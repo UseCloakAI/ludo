@@ -32,7 +32,7 @@ export function createDJ(host) {
   const ctx = host.player._ensureContext();
   const engine = new DJEngine(ctx, { small: SMALL });
   engine.autoKey = prefs.autoKey; engine.keyCap = prefs.keyCap; engine.glideBeats = prefs.glide; engine.xcurve = prefs.xcurve;
-  engine.autoSync = true;
+  engine.autoSync = prefs.mode === 'simple'; // Simple matches everything for you; Pro leaves Sync to your hands
   engine.onSaveTrack = (d) => d.track && saveTrackState(d.track.songKey, { gridShift: d.gridShift, bpm: d.bpmOverride, hot: d.hot });
   for (const d of engine.decks) d.quantize = prefs.quantize;
   try { if (localStorage.getItem('encore_dj_debug')) globalThis.__encoreDJ = engine; } catch {}
@@ -339,6 +339,7 @@ export function createDJ(host) {
   function setMode(m) {
     prefs.mode = m; savePrefs();
     root.dataset.mode = m;
+    engine.autoSync = m === 'simple';
     paint();
     requestAnimationFrame(draw);
   }
@@ -1044,6 +1045,8 @@ export function createDJ(host) {
     });
     g.fillStyle = 'rgba(255,249,238,0.06)';
     g.fillRect(0, lane, w, 2 * dpr);
+    const empty = engine.decks.every((d) => !d.track) ? 'Choose a song for each deck to see them lined up here' : '';
+    if (cv.parentElement.dataset.empty !== empty) cv.parentElement.dataset.empty = empty;
     drawPlayhead(g, playX, 0, h, dpr);
     // Play state flips at a scheduled time, not on an event: repaint when it does.
     const ps = engine.decks.map((d) => d.playing()).join();

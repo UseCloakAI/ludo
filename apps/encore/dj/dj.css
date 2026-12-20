@@ -14,7 +14,7 @@
   user-select: none; -webkit-user-select: none;
   touch-action: manipulation;
 }
-.dj[hidden] { display: none; }
+.dj[hidden], .dj [hidden] { display: none !important; }
 .dj-top { grid-row: 1; } .dj-tabs { grid-row: 2; } .dj-waves { grid-row: 3; } .dj-body { grid-row: 4; }
 .dj[data-mode="simple"] .pro { display: none !important; }
 .dj[data-mode="pro"] .simple-only { display: none !important; }
@@ -318,3 +318,5 @@ select.dj-in { padding-right: var(--s-6); }
 .dk-tempo { flex-wrap: nowrap; gap: 6px; }
 .mx-strip { gap: 2px; }
 .mx-k { gap: 0; }
+
+.dj-waves::after { content: attr(data-empty); position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--t-small); color: var(--ink-3); pointer-events: none; }
