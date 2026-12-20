@@ -5,6 +5,16 @@
   },
   "releases": [
     {
+      "version": "0.6.1-alpha",
+      "date": "2026-12-20",
+      "title": "Covers in your library",
+      "notes": [
+        "Every song in your library now shows its cover. Songs still loading, or without a cover yet, show a quiet placeholder until it arrives.",
+        "The Playlists and Your songs labels no longer sit on dark bands. They take the sidebar's own colour, including over album art, and only frost over when songs scroll under them.",
+        "Over album art, the top bar and the sidebar now share the same tint."
+      ]
+    },
+    {
       "version": "0.6.0-alpha",
       "date": "2026-12-20",
       "title": "A calmer, sharper Encore",

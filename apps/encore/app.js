@@ -1273,11 +1273,14 @@ function renderPullRows() {
     row.innerHTML = `
       <div class="song-main">
         <button type="button" class="song-select">
-          <span class="song-title-row">
-            <span class="pull-dot" aria-hidden="true"></span>
-            <span class="song-title">${escapeHtml(p.query)}</span>
+          <span class="song-art is-empty is-waiting" aria-hidden="true">${ICON.note}</span>
+          <span class="song-text">
+            <span class="song-title-row">
+              <span class="pull-dot" aria-hidden="true"></span>
+              <span class="song-title">${escapeHtml(p.query)}</span>
+            </span>
+            <span class="song-sub"></span>
           </span>
-          <span class="song-sub"></span>
         </button>
         <button type="button" class="song-del" title="Cancel" aria-label="Cancel ${escapeHtml(p.query)}">
           <svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M6 6l8 8M14 6l-8 8"/></svg>
@@ -1341,11 +1344,14 @@ function renderLibrary(newlyAddedId = null) {
     row.innerHTML = `
       <div class="song-main">
         <button type="button" class="song-select">
-          <span class="song-title-row">
-            ${isPlayingThis ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
-            <span class="song-title">${escapeHtml(active.title || item.query)}</span>
+          ${songArtHtml(item)}
+          <span class="song-text">
+            <span class="song-title-row">
+              ${isPlayingThis ? '<span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>' : ''}
+              <span class="song-title">${escapeHtml(active.title || item.query)}</span>
+            </span>
+            <span class="song-sub">${escapeHtml(subParts.join(' · '))}</span>
           </span>
-          <span class="song-sub">${escapeHtml(subParts.join(' · '))}</span>
         </button>
         <button type="button" class="song-more" title="More" aria-label="More for ${escapeHtml(active.title || item.query)}" aria-haspopup="menu">${ICON.more}</button>
         <button type="button" class="song-del" title="Delete song" aria-label="Delete ${escapeHtml(active.title || item.query)}">
@@ -1405,7 +1411,39 @@ function renderLibrary(newlyAddedId = null) {
       deleteLibraryEntry(item.id, row);
     });
 
+    wireSongArt(row, item);
     el.songList.appendChild(row);
+  }
+}
+
+/* Sidebar covers: the song's art, or a quiet note glyph while it loads or when there is none. A song with no
+   cover yet asks for one (wantArt, one lookup at a time) and its row fills in when it arrives. */
+const seenArt = new Set(); // covers already shown once: drawn straight away on every later re-render, no fade
+function songArtHtml(entry) {
+  const thumb = entryThumb(entry);
+  if (!thumb) return `<span class="song-art is-empty" aria-hidden="true">${ICON.note}</span>`;
+  const seen = seenArt.has(thumb);
+  return `<span class="song-art${seen ? ' is-loaded is-instant' : ''}" aria-hidden="true">${ICON.note}`
+    + `<img alt="" ${seen ? '' : 'decoding="async" loading="lazy" '}src="${escapeHtml(thumb)}"></span>`;
+}
+function wireSongArt(row, entry) {
+  const box = row.querySelector('.song-art');
+  const img = box?.querySelector('img');
+  if (!img) { if (entry) wantArt(entry); return; }
+  const done = () => { seenArt.add(img.getAttribute('src')); box.classList.add('is-loaded'); };
+  if (box.classList.contains('is-instant')) return;
+  if (img.complete && img.naturalWidth) { seenArt.add(img.getAttribute('src')); box.classList.add('is-loaded', 'is-instant'); }
+  else {
+    img.addEventListener('load', done, { once: true });
+    img.addEventListener('error', () => { img.remove(); box.classList.add('is-empty'); }, { once: true });
+  }
+}
+function paintSongArt(id, url) {
+  for (const box of document.querySelectorAll(`.song-item[data-id="${CSS.escape(id)}"] .song-art`)) {
+    if (box.querySelector('img')) continue;
+    box.classList.remove('is-empty');
+    box.insertAdjacentHTML('beforeend', `<img alt="" decoding="async" src="${escapeHtml(url)}">`);
+    wireSongArt(box.closest('.song-item'), null);
   }
 }
 
@@ -1586,6 +1624,7 @@ async function syncArtworkAndVisualizer(entry, song) {
         palette: art.palette,
       };
       saveLibrary(library);
+      if (art.thumbUrl) paintSongArt(entryId, art.thumbUrl);
     }
   }
 
@@ -2539,6 +2578,7 @@ async function pumpArt() {
     if (art && !e.artwork) {
       e.artwork = { url: art.url, thumbUrl: art.thumbUrl, album: art.album, albumId: art.albumId, artist: art.artist, palette: art.palette };
       saveLibrary(library);
+      if (art.thumbUrl) paintSongArt(id, art.thumbUrl);
       for (const img of document.querySelectorAll(`.pl-song[data-id="${CSS.escape(id)}"] .pl-thumb`)) {
         img.src = art.thumbUrl;
         img.hidden = false;
@@ -3262,6 +3302,18 @@ function bindEvents() {
   });
   // Rows' ⋯ menus are placed against the row, so they close once the list moves under them.
   el.sidebarScroll.addEventListener('scroll', () => closeRowMenu(), { passive: true });
+  // Section labels stick to the top as the list scrolls. They're clear until something actually slides under
+  // them, then take on a frosted layer of the sidebar's own colour, so they never sit as a darker band.
+  let stuckRaf = 0;
+  const syncStuck = () => {
+    stuckRaf = 0;
+    const top = el.sidebarScroll.getBoundingClientRect().top;
+    const scrolled = el.sidebarScroll.scrollTop > 1;
+    for (const sec of el.sidebarScroll.querySelectorAll(':scope > .sidebar-section')) {
+      sec.classList.toggle('is-stuck', scrolled && sec.getBoundingClientRect().top - top < 1);
+    }
+  };
+  el.sidebarScroll.addEventListener('scroll', () => { if (!stuckRaf) stuckRaf = requestAnimationFrame(syncStuck); }, { passive: true });
   el.sidebarScrim.addEventListener('click', () => {
     el.app.classList.remove('is-sidebar-open');
   });
