@@ -1,0 +1,132 @@
+/* Encore design system: motion, type, space, surfaces and states in one place.
+   Loaded before app.css. Every screen (and any work adding a screen) takes its values from here.
+   Rules and the reasoning behind them: tools/encore/DESIGN.md. */
+
+:root {
+  /* ---------- Motion ----------
+     Springs are critically damped or lightly under-damped (no gratuitous bounce). Each one has a matching
+     duration: the time it takes to settle, so a transition never cuts it off. Use them for anything that moves.
+     Plain curves are for colour, opacity and hover, which don't travel. Exits are quicker than entrances. */
+  --spring-smooth: cubic-bezier(0.22, 1, 0.36, 1);   /* fallbacks; linear() springs below */
+  --spring-snappy: cubic-bezier(0.2, 1.06, 0.36, 1);
+  --spring-bouncy: cubic-bezier(0.26, 1.18, 0.4, 1);
+  --spring-page:   cubic-bezier(0.22, 1, 0.36, 1);
+  --spring-smooth-dur: 570ms;  /* movement: rows settling, panels sliding */
+  --spring-snappy-dur: 420ms;  /* small things answering input: toggles, thumbs, chips */
+  --spring-bouncy-dur: 530ms;  /* rare: a confirmation landing (added, checked) */
+  --spring-page-dur:   750ms;  /* page level: views, the now playing page */
+
+  --ease-out:   cubic-bezier(0.22, 1, 0.36, 1);  /* entrances, fades in */
+  --ease-in:    cubic-bezier(0.4, 0, 1, 1);      /* exits: leave quickly, no lingering */
+  --ease-inout: cubic-bezier(0.65, 0, 0.35, 1);  /* things that stay on screen and change */
+
+  --dur-press: 90ms;    /* pointer down */
+  --dur-hover: 140ms;   /* colour or background on hover */
+  --dur-fade:  200ms;   /* opacity-only changes */
+  --dur-exit:  160ms;   /* menus, rows and panels leaving */
+  --dur-enter: 280ms;   /* menus and popovers arriving */
+  --stagger: 22ms;      /* between list items; motion.js caps it at 10 items */
+
+  --press-scale: 0.97;
+  --lift: 6px;          /* how far things rise in from */
+
+  /* ---------- Type ----------
+     Display: Space Grotesk, the Cloak brand face, only at title sizes with tight tracking.
+     Text: Instrument Sans for everything you read or click. Numbers are tabular wherever they count. */
+  --font-display: "Space Grotesk", "Instrument Sans", system-ui, sans-serif;
+  --font-text: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --fb: var(--font-text);
+
+  --t-micro:    11px;  /* counts, key hints */
+  --t-caption:  12px;  /* meta under titles */
+  --t-small:    13px;  /* secondary rows, menus */
+  --t-body:     14px;  /* rows, buttons */
+  --t-lead:     16px;  /* track title in bars */
+  --t-title:    20px;  /* panel titles */
+  --t-headline: 28px;  /* page titles */
+  --t-display:  40px;  /* now playing title */
+
+  --track-tight: -0.022em;  /* display sizes */
+  --track-snug:  -0.011em;  /* 16 to 20px */
+  --track-text:  -0.003em;  /* body */
+  --track-caps:  0.06em;    /* the few small caps labels */
+
+  --lh-tight: 1.12;
+  --lh-text:  1.42;
+
+  /* ---------- Space (4px grid) ---------- */
+  --s-1: 4px;  --s-2: 8px;  --s-3: 12px;  --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px;  --s-10: 40px; --s-12: 48px;
+
+  /* ---------- Shape ----------
+     Small radii for things inside things, bigger for things that float. Art stays nearly square. */
+  --r-xs: 5px;      /* chips, inner buttons */
+  --r-sm: 8px;      /* rows, inputs, buttons */
+  --r-md: 12px;     /* menus, popovers, cards */
+  --r-lg: 16px;     /* panels, sheets */
+  --r-art: 6px;     /* album covers up to 64px */
+  --r-art-lg: 10px; /* big covers */
+  --r-pill: 999px;
+
+  /* ---------- Colour ----------
+     Warm neutrals live in app.css. One accent: the amber of the Encore mark. It means "this is playing" or
+     "this has focus", nothing else. Album art supplies every other colour. */
+  --accent: #FFC27A;
+  --accent-ink: #FFD6A3;
+  --accent-soft: rgba(255, 194, 122, 0.14);
+  --on-accent: #1A1208;
+
+  /* ---------- Depth ----------
+     Two layers per shadow: a tight contact shadow and a soft ambient one. Only floating things get shadows;
+     rows and cards on the page use surface tone and a hairline instead. */
+  --hairline: inset 0 0 0 1px rgba(255, 249, 238, 0.07);
+  --specular: inset 0 1px 0 rgba(255, 250, 242, 0.06);
+  --elev-1: 0 1px 2px rgba(0, 0, 0, 0.30), 0 6px 16px -6px rgba(0, 0, 0, 0.50);   /* tooltips, toasts */
+  --elev-2: 0 2px 4px rgba(0, 0, 0, 0.28), 0 18px 40px -12px rgba(0, 0, 0, 0.62); /* menus, panels */
+  --elev-3: 0 4px 8px rgba(0, 0, 0, 0.30), 0 32px 72px -16px rgba(0, 0, 0, 0.72); /* sheets, full pages */
+  --elev-art: 0 2px 6px rgba(0, 0, 0, 0.30), 0 22px 48px -18px rgba(0, 0, 0, 0.70);
+
+  --surface-float: rgba(26, 24, 22, 0.86);  /* menus and panels, over a blur */
+  --blur-float: blur(24px) saturate(1.4);
+
+  /* ---------- States ---------- */
+  --focus-ring: 0 0 0 2px var(--bg, #0B0A09), 0 0 0 3.5px rgba(255, 214, 163, 0.85);
+  --state-hover: rgba(255, 250, 242, 0.055);
+  --state-press: rgba(255, 250, 242, 0.085);
+  --state-selected: rgba(255, 250, 242, 0.075);
+  --disabled-opacity: 0.38;
+}
+
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    --spring-smooth: linear(0, 0.001 0.5%, 0.007 1.5%, 0.024 2.8%, 0.056 4.4%, 0.103 6.4%, 0.165 8.5%, 0.238 10.9%, 0.319 13.5%, 0.404 16.3%, 0.489 19.3%, 0.570 22.4%, 0.645 25.8%, 0.712 29.3%, 0.771 33.0%, 0.821 36.8%, 0.862 40.8%, 0.896 45.0%, 0.922 49.3%, 0.943 53.8%, 0.959 58.4%, 0.971 63.1%, 0.979 68.0%, 0.986 73.0%, 0.990 78.1%, 0.993 83.4%, 0.996 88.8%, 0.997 94.3%, 1);
+    --spring-snappy: linear(0, 0.001 0.5%, 0.006 1.5%, 0.021 2.8%, 0.049 4.4%, 0.091 6.4%, 0.148 8.5%, 0.218 10.9%, 0.298 13.5%, 0.384 16.3%, 0.472 19.3%, 0.559 22.4%, 0.641 25.8%, 0.715 29.3%, 0.781 33.0%, 0.837 36.8%, 0.882 40.8%, 0.919 45.0%, 0.947 49.3%, 0.967 53.8%, 0.981 58.4%, 0.991 63.1%, 0.997 68.0%, 1.001 73.0%, 1.002 78.1%, 1.003 83.4%, 1.003 88.8%, 1.002 94.3%, 1);
+    --spring-bouncy: linear(0, 0.001 0.5%, 0.006 1.5%, 0.022 2.8%, 0.052 4.4%, 0.098 6.4%, 0.160 8.5%, 0.238 10.9%, 0.327 13.5%, 0.423 16.3%, 0.522 19.3%, 0.619 22.4%, 0.709 25.8%, 0.790 29.3%, 0.859 33.0%, 0.915 36.8%, 0.958 40.8%, 0.988 45.0%, 1.008 49.3%, 1.020 53.8%, 1.025 58.4%, 1.025 63.1%, 1.022 68.0%, 1.018 73.0%, 1.014 78.1%, 1.010 83.4%, 1.006 88.8%, 1.003 94.3%, 1);
+    --spring-page: linear(0, 0.001 0.5%, 0.007 1.5%, 0.025 2.8%, 0.056 4.4%, 0.104 6.4%, 0.166 8.5%, 0.239 10.9%, 0.321 13.5%, 0.406 16.3%, 0.491 19.3%, 0.572 22.4%, 0.648 25.8%, 0.715 29.3%, 0.773 33.0%, 0.823 36.8%, 0.864 40.8%, 0.897 45.0%, 0.924 49.3%, 0.944 53.8%, 0.960 58.4%, 0.971 63.1%, 0.980 68.0%, 0.986 73.0%, 0.990 78.1%, 0.994 83.4%, 0.996 88.8%, 0.997 94.3%, 1);
+  }
+}
+
+/* Reduced motion: nothing travels, things only cross-fade, and quickly. Every token above obeys this, so a
+   transition written with tokens is covered without its own media query. */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --spring-smooth: linear; --spring-snappy: linear; --spring-bouncy: linear; --spring-page: linear;
+    --spring-smooth-dur: 160ms; --spring-snappy-dur: 120ms; --spring-bouncy-dur: 120ms; --spring-page-dur: 200ms;
+    --dur-enter: 160ms; --dur-exit: 120ms; --stagger: 0ms;
+    --press-scale: 1; --lift: 0px;
+  }
+}
+
+/* ---------- Primitives ---------- */
+
+/* One focus ring, keyboard only. */
+.encore :focus { outline: none; }
+.encore :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+
+/* Numbers that count or tick never change width. */
+.e-num, .timecode, .timecode-total, .sidebar-count, .upnext-count { font-variant-numeric: tabular-nums; }
+
+.encore { font-kerning: normal; text-rendering: optimizeLegibility; }
+
+/* Display face, for the few places that carry the brand voice. */
+.e-display { font-family: var(--font-display); letter-spacing: var(--track-tight); line-height: var(--lh-tight); }
