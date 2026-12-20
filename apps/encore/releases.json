@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.6.3-alpha",
+      "date": "2026-12-20",
+      "title": "The player moves with the sidebar",
+      "notes": [
+        "When you open or close the sidebar, the Lyrics, Stems, speed and volume controls now move with it frame by frame instead of catching up afterwards. They drop below the title as the space closes in, then slide into place, and the player and stems below move with them, so nothing passes over anything. Reverse the sidebar mid-way and everything reverses with it."
+      ]
+    },
+    {
       "version": "0.6.2-alpha",
       "date": "2026-12-20",
       "title": "Smooth when the sidebar moves",
