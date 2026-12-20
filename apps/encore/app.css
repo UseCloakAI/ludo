@@ -1543,7 +1543,7 @@ button, input {
   outline: none;
 }
 
-.scrubber-wrap:focus-visible {
+.kbd-nav .scrubber-wrap:focus-visible {
   box-shadow: 0 0 0 2px rgba(237, 232, 223, 0.28);
 }
 
@@ -2121,7 +2121,7 @@ button, input {
 }
 .view-switch-opt:hover { color: rgba(242, 237, 228, 0.82); }
 .view-switch-opt[aria-checked="true"] { color: var(--ink); }
-.view-switch-opt:focus-visible { outline: 2px solid rgba(255, 250, 242, 0.5); outline-offset: -2px; }
+.kbd-nav .view-switch-opt:focus-visible { outline: 2px solid rgba(255, 250, 242, 0.5); outline-offset: -2px; }
 .view-switch.is-dragging .view-switch-opt { cursor: grabbing; }
 @media (pointer: coarse) { .view-switch { height: 38px; } }
 @media (max-width: 480px) { .view-switch-opt { min-width: 0; padding: 0 9px; gap: 4px; } }
@@ -4357,3 +4357,8 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 @media (max-width: 860px) {
   .np-head { margin-top: -18px; }
 }
+
+/* ---------- No highlight from a click (0.6.6) ----------
+   Rings and outlines appear only while moving around with Tab (html.kbd-nav, app.js). Clicking a control and then
+   pressing Space or an arrow leaves nothing lit. */
+html:not(.kbd-nav) :focus-visible { outline: none; }

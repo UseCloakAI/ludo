@@ -3424,17 +3424,18 @@ function bindEvents() {
   // keep focus (so no ring lingers on it and Space can't press it again); one you reached with Tab keeps its
   // ring and Space still presses it, so the keyboard works as it should.
   let pointerFocus = false;
-  addEventListener('pointerdown', () => { pointerFocus = true; }, { capture: true, passive: true });
-  // Any keyboard navigation (Tab, arrows, Home/End) means focus is now being moved by keyboard.
-  const NAV_KEYS = new Set(['Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
-  addEventListener('keydown', (e) => { if (NAV_KEYS.has(e.key)) pointerFocus = false; }, { capture: true });
+  // Focus rings only ever show after Tab: html.kbd-nav is set by Tab and cleared by any click or tap, and every
+  // ring in Encore's CSS is gated on it. Space, arrows and the rest never bring a ring up.
+  const root = document.documentElement;
+  addEventListener('pointerdown', () => { pointerFocus = true; root.classList.remove('kbd-nav'); }, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') { pointerFocus = false; root.classList.add('kbd-nav'); } }, { capture: true });
   const typing = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT'
     || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(n.type)));
   addEventListener('pointerup', () => {
     requestAnimationFrame(() => {
       const a = document.activeElement;
       if (!pointerFocus || !a || a === document.body || typing(a)) return;
-      if (a.matches('button, input[type="range"], [role="radio"], [role="button"]') && !a.closest('[role="menu"], #rowMenu')) a.blur();
+      if (a.matches('button, input[type="range"], [role="radio"], [role="button"], [role="slider"], [tabindex]') && !a.closest('[role="menu"], #rowMenu, .version-menu')) a.blur();
     });
   }, { capture: true, passive: true });
   addEventListener('keydown', (e) => {

@@ -5,6 +5,14 @@
   },
   "releases": [
     {
+      "version": "0.6.6-alpha",
+      "date": "2026-12-20",
+      "title": "No more highlight after a click",
+      "notes": [
+        "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab."
+      ]
+    },
+    {
       "version": "0.6.5-alpha",
       "date": "2026-12-20",
       "title": "Space in menus",
