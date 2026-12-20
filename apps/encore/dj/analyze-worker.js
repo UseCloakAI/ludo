@@ -9,8 +9,11 @@ self.onmessage = (e) => {
     const full = conv(channels.full);
     const rhythm = channels.rhythm ? conv(channels.rhythm) : full;
     const tonal = channels.tonal ? conv(channels.tonal) : full;
-    const result = analyze({ rhythm: rhythm.data, tonal: tonal.data, full: full.data, rate: full.rate, hint });
-    self.postMessage({ id, result }, [result.wave.low.buffer, result.wave.mid.buffer, result.wave.high.buffer]);
+    const vocal = channels.vocal ? conv(channels.vocal) : null;
+    const result = analyze({ rhythm: rhythm.data, tonal: tonal.data, full: full.data, vocal: vocal?.data || null, rate: full.rate, hint });
+    const transfer = [result.wave.low.buffer, result.wave.mid.buffer, result.wave.high.buffer];
+    if (result.beats) transfer.push(result.beats.buffer);
+    self.postMessage({ id, result }, transfer);
   } catch (err) {
     self.postMessage({ id, error: String(err?.message || err) });
   }
