@@ -121,7 +121,8 @@
 
 /* One focus ring, keyboard only. */
 .encore :focus { outline: none; }
-.encore :focus-visible { outline: none; box-shadow: var(--focus-ring); }
+/* Text fields keep their own focus styling (the search pill, the playlist name). */
+.encore :focus-visible:not(input:is([type="text"], [type="search"], :not([type])), textarea) { outline: none; box-shadow: var(--focus-ring); }
 
 /* Numbers that count or tick never change width. */
 .e-num, .timecode, .timecode-total, .sidebar-count, .upnext-count { font-variant-numeric: tabular-nums; }
