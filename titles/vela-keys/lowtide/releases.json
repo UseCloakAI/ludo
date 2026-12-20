@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.16.0",
+      "date": "2026-12-20",
+      "title": "Closing In",
+      "notes": [
+        "Check your mirrors. Dispatch sends cruisers down your last reported route, even when the first officers are on foot.",
+        "Cruisers line up a rear-quarter hit, pull back and try again. A glancing blow no longer forces a healthy cruiser to stop before it can rejoin the chase.",
+        "Break sight and police follow your last known speed and direction for a moment. Take a turn under cover to shake them.",
+        "Side impacts can lift a car, roll it onto its roof or send it all the way around. The result depends on weight, height and where the cars hit.",
+        "Sliding sideways into a kerb can catch the outside wheels. Cars carry their forward momentum through the roll and lose spin as they hit the road."
+      ]
+    },
+    {
       "version": "0.15.0",
       "date": "2026-12-18",
       "title": "Cross Traffic",
