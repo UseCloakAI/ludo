@@ -3420,6 +3420,37 @@ function bindEvents() {
     else if ((lyricsOn || npArtActive()) && !el.stagePlayer.hidden) startVizLoop();
   });
 
+  // Space is play / pause everywhere except while typing. A button or slider you clicked with the mouse doesn't
+  // keep focus (so no ring lingers on it and Space can't press it again); one you reached with Tab keeps its
+  // ring and Space still presses it, so the keyboard works as it should.
+  let pointerFocus = false;
+  addEventListener('pointerdown', () => { pointerFocus = true; }, { capture: true, passive: true });
+  addEventListener('keydown', (e) => { if (e.key === 'Tab') pointerFocus = false; }, { capture: true });
+  const typing = (n) => n && (n.isContentEditable || n.tagName === 'TEXTAREA' || n.tagName === 'SELECT'
+    || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button', 'submit'].includes(n.type)));
+  addEventListener('pointerup', () => {
+    requestAnimationFrame(() => {
+      const a = document.activeElement;
+      if (!pointerFocus || !a || a === document.body || typing(a)) return;
+      if (a.matches('button, input[type="range"], [role="radio"], [role="button"]') && !a.closest('[role="menu"], #rowMenu')) a.blur();
+    });
+  }, { capture: true, passive: true });
+  addEventListener('keydown', (e) => {
+    if (e.code !== 'Space') return;
+    const a = document.activeElement;
+    if (typing(a) || e.metaKey || e.ctrlKey || e.altKey) return;
+    const onControl = a && a !== document.body && a.matches('button, input, [role="radio"], [role="button"], [tabindex]');
+    if (onControl && !pointerFocus) return;   // reached by keyboard: Space presses it, as usual
+    if (!player.ready) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (onControl) a.blur();
+    if (!e.repeat) player.togglePlay();
+  }, { capture: true });
+  addEventListener('keyup', (e) => {
+    if (e.code === 'Space' && pointerFocus && !typing(document.activeElement)) e.preventDefault();
+  }, { capture: true });
+
   // Keyboard shortcuts
   window.addEventListener('keydown', (e) => {
     const active = document.activeElement;
@@ -3464,7 +3495,8 @@ function bindEvents() {
     const manualLyrics = lyricsOn && !el.stagePlayer.hidden && activeVizConfig?.advanceMode === 'manual';
 
     if (e.code === 'Space' && !el.stagePlayer.hidden && player.ready) {
-      if (active && active.tagName === 'BUTTON' && active.closest('.viz-menu')) return;
+      // a control reached with Tab: Space presses it (the capture handler above took every other Space)
+      if (active && active !== document.body && active.matches('button, [role="radio"], [role="button"]')) return;
       e.preventDefault();
       player.togglePlay();
     } else if (manualLyrics && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) {
