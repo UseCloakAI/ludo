@@ -117,6 +117,7 @@ export const field = (u) => 'msg:' + u;
 export function openChat(u) {
   if (S.shell === 'desktop' && S.route.name !== 'messages') { S.chat = u; S.dock = 'chat'; redraw(); }
   else { const d = layer('dock'); if (d) closeLayer(d); go('messages', u); }
+  if (S.shell === 'desktop') { S.want = field(u); setTimeout(() => { if (S.want === field(u)) S.want = null; }, 4000); }   // the cursor goes in the box
   loadThread(u);
 }
 export function send(u, body = (S.text[field(u)] || '').trim()) {

@@ -67,6 +67,7 @@ function draw() {
   morph($('#alerts'), html`${launchView()}${alertsView()}`);
   place(); people.camVideo(); stick();
   if (S.phase !== 'game' || topLayer()) focus.sync();
+  if (S.want && !topLayer() && S.shell === 'desktop') { const n = $(`[data-field="${CSS.escape(S.want)}"]`); if (n) { S.want = null; n.focus({ preventScroll: true }); } }
   sentinel();
 }
 onDraw(draw);
@@ -97,10 +98,13 @@ function anchor() {
   const box = el.getBoundingClientRect(), n = $$('[data-key]', el).find((x) => { const r = x.getBoundingClientRect(); return r.height && r.top >= box.top - 4 && r.bottom <= box.bottom; });
   return n && el.scrollTop > 8 ? { key: n.dataset.key, y: (n.getBoundingClientRect().top - box.top) / box.height } : null;
 }
+let turning = '';
 function setShell(shell, compact, { typing } = {}) {
+  if (turning === shell + compact) return;               // already on its way
+  turning = shell + compact;
   const from = S.shell, a = S.phase === 'home' ? anchor() : null, el = pageEl(); if (el) spots[spot()] = el.scrollTop;
   const now = () => {
-    S.shell = shell; S.compact = compact;
+    turning = ''; S.shell = shell; S.compact = compact;
     // the same side panel, where that shell keeps it
     const pal = layer('palette'), k = layer('osk'); if (pal && shell !== 'desktop') { const q = S.text.search; closeLayer(pal); go('search'); S.text.search = q; people.search(q); } if (k && shell !== 'console') closeLayer(k);
     if (from === 'desktop' && shell !== 'desktop' && S.dock && S.dockTouched) openLayer({ kind: 'dock', view: S.dock });
@@ -109,6 +113,8 @@ function setShell(shell, compact, { typing } = {}) {
     const n = pageEl();
     if (n) { const t = a && n.querySelector(`[data-key="${CSS.escape(a.key)}"]`); if (t) n.scrollTop += t.getBoundingClientRect().top - n.getBoundingClientRect().top - a.y * n.clientHeight; else if (spots[spot()]) n.scrollTop = spots[spot()]; }
     if (focus.keyMode()) focus.ensure();
+    // the on-screen keyboard gives way to a real one, in the same field
+    const f = k && shell !== 'console' && S.mod === 'key' && $(`[data-field="${CSS.escape(k.field)}"]`); if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(k.at, k.at); } catch (e) {} }
   };
   if (S.phase === 'home' && from !== shell && !typing && document.startViewTransition && !isLite() && !calm()) document.startViewTransition(now);
   else now();
@@ -201,7 +207,7 @@ function shortcut(k, ev) {
 focus.setHooks({
   moved(el, dir, rep) {
     if (S.shell === 'console') sfx.move(dir);
-    if (el.dataset.peek && S.shell === 'console') return run(el.dataset.peek);
+    if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
     const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = el.getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
   },
   edge(el, dir) {
@@ -213,9 +219,9 @@ focus.setHooks({
 });
 
 /* ---------- Mouse, touch and text ---------- */
-let eat = 0, twice = null;
+let eat = -1e4, twice = null;
 document.addEventListener('click', (e) => {
-  if (performance.now() - eat < 700) { eat = 0; e.preventDefault(); return e.stopPropagation(); }
+  if (performance.now() - eat < 700) { eat = -1e4; e.preventDefault(); return e.stopPropagation(); }
   if (S.phase === 'power') return powerOn();
   if (S.phase === 'boot') return skipBoot();
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
@@ -240,7 +246,7 @@ document.addEventListener('input', (e) => {
 // A phone's keyboard covers the page on some browsers instead of shrinking it: Mobile follows what's left.
 const vv = window.visualViewport;
 vv?.addEventListener('resize', () => { const up = S.shell === 'mobile' && innerHeight - vv.height > 120 && vv.scale === 1; root.style.setProperty('--vh', up ? vv.height + 'px' : ''); if (up) scrollTo(0, 0); stick(true); });
-initGestures({ tab, eat: (off) => { eat = off ? 0 : performance.now(); } });
+initGestures({ tab, eat: (off) => { eat = off ? -1e4 : performance.now(); } });
 onLayerGone((l) => {                                   // it leaves the way it came
   if (isLite() || calm()) return;
   const n = document.querySelector(`[data-layer="${l.id}"]`); if (!n) return;

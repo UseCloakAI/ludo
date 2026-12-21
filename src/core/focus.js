@@ -52,6 +52,13 @@ function nearest(from, dir, list) {
   return best;
 }
 
+// Sideways, only things alongside count: level with this one, or in a group that sits next to its group. Otherwise
+// Right at the end of a row would jump to whatever happens to be further right, half a screen up.
+function beside(cur, g) {
+  const c = rect(cur), G = g ? rect(g) : c, boxes = new Map(), over = (a, b) => Math.min(a.b, b.b) - Math.max(a.t, b.t) > 2;
+  return (n) => { if (over(c, rect(n))) return true; const h = groupOf(n); if (!h) return false; if (!boxes.has(h)) boxes.set(h, over(G, rect(h))); return boxes.get(h); };
+}
+
 /* ---------- moving ---------- */
 export function move(dir, repeat = false) {
   const cur = current();
@@ -62,11 +69,11 @@ export function move(dir, repeat = false) {
     const axis = g.dataset.dir, along = axis === 'grid' || (axis === 'x') === hor;
     if (along) {
       to = nearest(cur, dir, list.filter((n) => groupOf(n) === g));
-      if (!to && axis === 'x' && !(g.dataset.out || '').includes(dir)) return edge(cur, dir);
     }
   }
   if (!to) {
-    to = nearest(cur, dir, list.filter((n) => !g || groupOf(n) !== g));
+    const near = hor ? beside(cur, g) : null;
+    to = nearest(cur, dir, list.filter((n) => (!g || groupOf(n) !== g) && (!near || near(n))));
     if (!to) return edge(cur, dir);
     if (repeat && g && g.dataset.hold) return edge(cur, dir);        // holding a direction stops at the end of a long list
     const h = groupOf(to);

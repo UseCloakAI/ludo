@@ -14,6 +14,7 @@ export const S = {
   text: {},                       // every text field by name, drafts included
   layers: [],                     // what's over the page: dialog, menu, lightbox, search, keyboard, side panel
   dock: null,                     // Desktop's right column: null | 'people' | 'notes' | 'chat'
+  want: null,                     // a field to put the cursor in once it's drawn (Desktop)
   chat: null,                     // username of the conversation in the dock
   toast: null, note: null,
 };

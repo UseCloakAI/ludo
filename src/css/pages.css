@@ -165,4 +165,5 @@ dl.keys { display: grid; grid-template-columns: 1fr 1fr; gap: .8em 1.6em; } dl.k
 #ghosts { position: fixed; inset: 0; z-index: 41; pointer-events: none; } .gone { pointer-events: none; } .gone, .gone * { animation: none !important; } .gone { animation: hide .16s forwards !important; } @keyframes hide { to { opacity: 0; } }
 .gone > :is(.menu, .dockp, .dialog, .form, .osk, .qp) { transition: none; animation: leave .17s ease-in forwards !important; } [data-shell=mobile] .gone > :is(.menu, .dialog, .dockp) , .gone > .osk { animation-name: down !important; } [data-shell=console] .gone > :is(.menu, .dockp) { animation-name: toright !important; } .gone > .qp { animation-name: toleft !important; }
 @keyframes leave { to { transform: scale(.98); } } @keyframes down { to { transform: translateY(60%); } } @keyframes toright { to { transform: translateX(30%); } } @keyframes toleft { to { transform: translateX(-30%); } }
+::view-transition { pointer-events: none; }
 ::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; }

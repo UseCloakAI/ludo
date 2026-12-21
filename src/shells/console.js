@@ -13,9 +13,9 @@ import { gameBody, shots } from './gamepage.js';
 const NAMES = { home: 'Home', library: 'Library', store: 'Store', social: 'Social' };
 const top = () => {
   const cur = sectionOf(), n = unread();
-  return html`<header class="ctop"><div class="cnav" data-g="nav" data-dir="x" data-out="right">${mark()}
+  return html`<header class="ctop"><div class="cnav" data-g="nav" data-dir="x">${mark()}
       ${key('prev')}${SECTIONS.map((s) => html`<button class="${s === cur ? 'on' : ''}" ${at('nav:' + s, 'go:' + s)} ${attr(s === cur, 'aria-current="page"')}>${NAMES[s]}${s === 'social' ? count(n.social) : ''}</button>`)}${key('next')}</div>
-    <div class="ctools" data-g="tools" data-dir="x" data-out="left">${ib('search', 'Search', 'nav:search', 'go:search')}${ib('bell', 'Notifications', 'nav:notes', 'dock:notes', { n: n.notes })}${ib('gear', 'Settings', 'nav:settings', 'go:settings')}
+    <div class="ctools" data-g="tools" data-dir="x">${ib('search', 'Search', 'nav:search', 'go:search')}${ib('bell', 'Notifications', 'nav:notes', 'dock:notes', { n: n.notes })}${ib('gear', 'Settings', 'nav:settings', 'go:settings')}
       <button class="me" ${at('nav:me', 'me:')} aria-label="${account.profile ? account.profile.display_name : 'Sign in'}">${account.profile ? face(account.profile) : ico('user')}</button>${clock()}</div></header>`;
 };
 const hints = (L) => html`<footer class="chints">${L.filter(Boolean).map(([id, t]) => hint(id, t))}</footer>`;
