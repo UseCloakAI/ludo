@@ -92,7 +92,7 @@ export const askCancel = (id) => dialog({ title: disk.installed(id) ? 'Cancel th
   buttons: [{ label: 'Keep Going' }, { label: disk.installed(id) ? 'Cancel Update' : 'Cancel Download', danger: true, run: () => disk.cancel(id) }] });
 on({
   play: (id) => game.launch(byId(id)), get: (id) => { sfx.select(); getGame(byId(id)); }, download: (id) => { sfx.select(); download(byId(id)); },
-  progress: (id) => { sfx.select(); askCancel(id); }, release: (id) => { sfx.select(); releaseNotes(id); }, updateludo: () => { sfx.select(); updateLudo(); }, restart: () => restart(),
+  progress: (id) => { sfx.select(); askCancel(id); }, release: (s) => { const [id, v] = s.split('/'); sfx.select(); releaseNotes(id, v === 'new' ? disk.remote(id) : undefined); }, updateludo: () => { sfx.select(); updateLudo(); }, restart: () => restart(),
 });
 
 /* ---------- versions and release notes ----------

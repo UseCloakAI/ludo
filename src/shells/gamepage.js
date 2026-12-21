@@ -15,7 +15,7 @@ export function gameBody(t, media = '') {
   return html`<div class="gbody"><section class="about">${media}<h2>About</h2><p>${t.g.blurb}</p>
       <dl class="meta">${row('Made by', t.g.studio)}${row('Genre', t.g.genre)}${row('Plays with', t.g.inputs || 'Controller, keyboard and mouse')}${row('Price', lic.price(t.id))}${row(t.here ? 'On this device' : 'Download', t.size ? size(t.size) : '')}${row('Version', t.version)}${row('Built', m && day(m.built))}</dl></section>
     <section class="news"><h2>${t.update ? `What’s new in ${t.far.version}` : 'Latest version'}</h2>
-      ${r ? html`<button class="rel" ${at('rel', 'release:' + t.id)}><b>${r.title || m.version}</b><small>${[m.version, day(r.date)].filter(Boolean).join(', ')}</small><ul>${(r.notes || []).slice(0, S.shell === 'console' ? 2 : 4).map((n) => html`<li>${n}</li>`)}</ul>${(r.notes || []).length > (S.shell === 'console' ? 2 : 4) ? html`<em>All ${r.notes.length} changes</em>` : ''}</button>`
+      ${r ? html`<button class="rel" ${at('rel', 'release:' + t.id + (t.update ? '/new' : ''))}><b>${r.title || m.version}</b><small>${[m.version, day(r.date)].filter(Boolean).join(', ')}</small><ul>${(r.notes || []).slice(0, S.shell === 'console' ? 2 : 4).map((n) => html`<li>${n}</li>`)}</ul>${(r.notes || []).length > (S.shell === 'console' ? 2 : 4) ? html`<em>All ${r.notes.length} changes</em>` : ''}</button>`
       : html`<p class="none">${disk.online() ? (m ? 'No release notes for this version.' : 'Checking for the latest version.') : 'Release notes need a connection.'}</p>`}
       ${more.length ? html`<ul class="hist">${more.map((h) => html`<li><b>${h.version}</b><span>${h.title}</span><small>${day(h.date)}</small></li>`)}</ul>` : ''}</section></div>`;
 }
