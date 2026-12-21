@@ -191,7 +191,7 @@ export class Gore {
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._z = new THREE.Vector3(0, 0, 1);
     // everyone nearby sees it, and what it leaves on a body stays for whoever comes along later (sim/shared.js)
     const pt = (p) => p, on = (pd) => (pd.rag ? pd.rag.p[0] : pd.h.group.position), of = (pd) => pd, stays = { at: on, keep: of, max: 6 };
-    cues.cues(this, "gore", { hit: { at: pt, reach: 60 }, spawnGibs: { at: pt, reach: 60 }, wound: stays, decapitate: stays, sever: stays, charBody: { ...stays, max: 1 }, crushHead: stays, crushLimb: stays, crushTorso: stays, hack: { at: on }, pulp: { at: on } });
+    cues.cues(this, "gore", { hit: { at: pt, reach: 60, drawn: true }, spawnGibs: { at: pt, reach: 60, drawn: true }, wound: stays, decapitate: stays, sever: stays, charBody: { ...stays, max: 1 }, crushHead: stays, crushLimb: stays, crushTorso: stays, hack: { at: on }, pulp: { at: on } });
   }
 
   set mode(m) { this._mode = GORE_MODES[m] ? m : "full"; this.M = GORE_MODES[this._mode]; this.pts.material.size = this.M.conf ? 0.12 : 0.075; }

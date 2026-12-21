@@ -103,14 +103,16 @@ export class Session {
       // commands may only cover as much time as has really passed (plus a little to ride out a hiccup): no speeding up
       p.credit = Math.min(0.35, p.credit + dt * 1.02);
       let ran = 0;
-      while (p.cmds.length && ran < 6) { const c = p.cmds[0], s = c.ms / 1000; if (s > p.credit + 1e-6) break; p.cmds.shift(); p.credit -= s; p.ack = c.seq; p.idle = false; this.game.run(p, c, s); ran++; }
+      while (p.cmds.length && ran < 6) { const c = p.cmds[0], s = c.ms / 1000; if (s > p.credit + 1e-6) break; p.cmds.shift(); p.credit -= s; p.ack = c.seq; p.idle = false; this.guard(() => this.game.run(p, c, s)); ran++; }
       // nothing from them for a while: their character stands where they are, still part of the world
-      if (ran) p.quiet = 0; else if ((p.quiet = (p.quiet || 0) + dt) > 0.25) { this.game.run(p, null, dt); p.credit = Math.max(0, p.credit - dt); }
+      if (ran) p.quiet = 0; else if ((p.quiet = (p.quiet || 0) + dt) > 0.25) { this.guard(() => this.game.run(p, null, dt)); p.credit = Math.max(0, p.credit - dt); }
     }
-    this.game.step(dt, this.t);
+    this.guard(() => this.game.step(dt, this.t));
     if (this.nTick % this.every === 0) this.publish();
     const ms = performance.now() - t0; this.load.ms += ms; this.load.n++; if (ms > this.load.max) this.load.max = ms;
   }
+  // a fault in one corner of the game is logged (each kind once) and the world carries on for everybody
+  guard(fn) { try { fn(); } catch (e) { this.faults = (this.faults || 0) + 1; const k = String((e && e.stack) || e).split("\n").slice(0, 3).join(" "); const seen = this.seenFaults || (this.seenFaults = new Map()); seen.set(k, (seen.get(k) || 0) + 1); if (seen.get(k) === 1) this.log("fault: " + (e && e.stack)); if (this.strict) throw e; } }
   publish() {
     this.collect(); for (const p of this.players.values()) if (p.link) this.sendView(p);
   }

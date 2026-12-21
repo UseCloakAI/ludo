@@ -279,6 +279,7 @@ export async function spawnPeds(scene, world, o = {}) {
     Pulse.reset(pd);
   }
   function revive(pd, near) {
+    if (api.onNew) api.onNew(pd);
     clearPhone(pd);
     resetInjury(pd);
     pd.react = pd.getup = pd.held = pd.brawl = null;
@@ -565,7 +566,7 @@ export async function spawnPeds(scene, world, o = {}) {
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
   // a bone can say whose it is (a wound goes over the network as "this person's left arm")
-  const own = (pd) => { for (const b of pd.h.bones) b.userData.of = pd; return pd; };
+  const own = (pd) => { for (const b of pd.h.bones) Object.defineProperty(b.userData, "of", { value: pd, configurable: true }); return pd; };
   { const push = peds.push; peds.push = (pd) => { if (pd.h.bones) own(pd); return push.call(peds, pd); }; }
   for (let i = 0; i < count; i++) {
     await make(o.near || world.spawn);
@@ -1102,7 +1103,7 @@ export async function spawnPeds(scene, world, o = {}) {
   }
 
   const api = {
-    peds, make, puppet, stand,
+    peds, make, puppet, stand, onNew: null, sayLine: (t, pd, mood) => sayIt(t, pd, mood),
     // once a frame before the puppets
     showing(dt, v) { ear = v; player0 = { pos: v, aimYaw: null }; Pulse.frame(dt, v, peds); quiet -= dt; clock += dt; frameN++; for (let i = 0; i < peds.length; i++) peds[i]._idx = i; },
     tidy(pd) { clearPhone(pd); resetInjury(pd); pd.rag = null; pd.dead = false; pd.ko = pd.incap = pd.calling = pd.inCar = null; pd.down = 0; pd.fear = null; pd.shownBefore = false; pd.h.group.visible = false; },

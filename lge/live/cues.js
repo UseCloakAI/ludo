@@ -17,6 +17,7 @@ export class Cues {
   /* opt.at(...args) → { x, z } where it happened (null: everyone gets it); opt.keep(...args) → the entity it stays on;
      opt.same(...args) → a key: a newer kept cue with the same key replaces the older; opt.max → how many stay (default 16);
      opt.predicted: the player who causes it has already seen it on their own screen, so it isn't sent back to them;
+     opt.drawn: nothing but drawing: a server passes it on without running it;
      opt.reach: how far away it's sent; opt.args(args) → what to send, when that's less than what was passed */
   cue(name, fn, opt = {}) {
     if (this.byName.has(name)) { const d = this.byName.get(name); d.fn = fn; return d.call; }
@@ -24,6 +25,7 @@ export class Cues {
     d.call = function (...a) {
       if (self.mode === "alone") return d.fn.apply(this, a);
       if (self.mode === "client") return self.replaying || opt.predicted ? d.fn.apply(this, a) : undefined;
+      if (opt.drawn) { self.record(d, a); return undefined; }
       const outer = self.outer, c = self.record(d, a); if (!self.depth) self.outer = c;
       self.depth++;
       try { return d.fn.apply(this, a); } finally { self.depth--; self.outer = outer; }

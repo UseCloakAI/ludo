@@ -17,6 +17,7 @@ import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
 import { Holdup } from "./gunpoint.js?v=dev";
 import { Carry } from "./carry.js?v=dev";
+import { playRules } from "../sim/rules.js?v=dev";
 import { Vehicles } from "./vehicles.js?v=dev";
 import { Customs } from "./customs.js?v=dev";
 import { HomeGarage } from "./homegarage.js?v=dev";
@@ -213,20 +214,6 @@ export async function start(o) {
   carry.vehicles = vehicles;
   const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene });   // the garage at home: one kept car, a chair
   arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
-  // fights: a shove back, a punch landing on you, whether you're down
-  arsenal.vehicles = vehicles; arsenal.traffic = traffic;
-  pedHooks.isDown = () => life.dead || life.knock > 0;
-  pedHooks.onShove = (pd, dx, dz) => {
-    if (vehicles.driving || life.down) return;
-    player.vel.x += dx * 5.5; player.vel.z += dz * 5.5; rig.shake = Math.max(rig.shake, 0.25);
-    if (o.sfx && o.sfx.punch) o.sfx.punch("fist", 0);
-    if (Math.random() < 0.25) life.fling({ dir: new THREE.Vector3(dx, 0.3, dz), force: 3.5 }, 1.3);
-  };
-  pedHooks.onHitPlayer = (pd, dmg, dir) => {
-    if (vehicles.driving || life.down) return;
-    life.damage(dmg, { point: player.pos.clone().setY(player.pos.y + 1.4), dir: dir.setY(0.15), force: 2.5, cause: "fist" });
-    if (o.sfx && o.sfx.punch) o.sfx.punch("fist", 0);
-  };
   // the police and the wanted level
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud, threats, mental,
     outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
@@ -250,70 +237,22 @@ export async function start(o) {
   if (peds && peds.bind) peds.bind({ grab: (pd) => !interiors || !interiors.inside ? holdup.grab(pd) : false });
   traffic.armed = armedNow;
   traffic.life = life; vehicles.life = life; life.gore = gore; if (peds) peds.fx = arsenal.fx;
-  traffic.onImpact = (c, x, z, dx, dz, v, other, width) => {
-    vehicles.hit(c, [x,z], [dx,dz], v, other, undefined, width);
-    if (v > 11) threats.emit(x, z, "carCrash", Math.min(1.0, v / 22), 28, threats.time);
-  };
-  // gunfire: drivers panic, and cars take rounds (enough of them and they go up)
-  arsenal.onShot = (pos, hit) => {
-    traffic.panic(pos.x, pos.z, 75, true);
-    if (!hit || !hit.point) return;
-    // the first car along the round's path takes it
-    const all = vehicles.all(), dx = hit.point.x - pos.x, dz = hit.point.z - pos.z, L = Math.hypot(dx, dz);
-    for (let t = 0.5; t < L; t += 0.35) {
-      const x = pos.x + dx * t / L, z = pos.z + dz * t / L, y = pos.y + 1.4 + (hit.point.y - pos.y - 1.4) * t / L;
-      const c = all.find((k) => k !== vehicles.car && !k.hidden && Math.abs(k.x - x) < 3 && Math.abs(k.z - z) < 3 && vehicles.touching(k, x, z, 0) && y < (k.y || 0) + (k.m ? k.m.cab.roof : 1.5));
-      if (c) { c.byPlayerT = performance.now(); if (!c.wreck) vehicles.shot(c, x, y, z, dx / L, dz / L); return; }
-    }
-    // a round into spilt fuel on the road can light it
-    if (vehicles.damage) vehicles.damage.shotAt(hit.point.x, hit.point.z);
-  };
   /* ---- what the pause menu shows: stats, the brief (everything said and shown), the clock ---- */
   const stats = { played: 0, foot: 0, drive: 0, shots: 0, downed: 0, deaths: 0, bills: 0, wrecks: 0, lamps: 0, hydrants: 0, trips: 0, hijacks: 0, maxWanted: 0, busted: 0, copsDowned: 0, headshots: 0, disables: 0, defuses: 0, stowed: 0, dismembers: 0 };
-  pedHooks.onDisable = (pd, kind) => { stats.disables++; mental.recordDisable(pd, kind); };
-  pedHooks.onGore = (pd, kind, hackCount) => { stats.dismembers++; mental.recordGore(pd, kind, hackCount); };
-  const wrap = (obj, name, fn) => { if (!obj || !obj[name]) return; const f = obj[name].bind(obj); obj[name] = (...a) => { const r = f(...a); fn(...a); return r; }; };
-  let interiors = null;
-  const shot0 = arsenal.onShot;
-  arsenal.onShot = (pos, hit) => {
-    stats.shots++;
-    shot0(pos, hit);
-    if (mental && mental.onPlayerShot) mental.onPlayerShot(pos, hit);
-    if (interiors && interiors.inside) {
-      interiors.startle(pos);
-      interiors.reportCrime("shots");
-    }
-    else if (police) police.crime("shots", pos, { weapon: arsenal.weapon ? arsenal.weapon.id : "gun" });
-  };
-  wrap(vehicles, "explode", () => stats.wrecks++);
-  wrap(vehicles, "breakLamp", () => stats.lamps++);
-  wrap(vehicles, "breakHydrant", () => stats.hydrants++);
-  wrap(vehicles, "enter", (c) => { if (c && c.ai !== undefined) stats.hijacks++; });
-  wrap(life, "die", () => stats.deaths++);
+  let interiors = null, street = null;
+  // what follows from what happens (sim/rules.js: the same rules a server runs), and what's kept of it for you: stats and your state of mind
+  const you = { player, rig, life, arsenal, get police() { return police; }, sfx: o.sfx,
+    inside: () => !!(interiors && interiors.inside), indoors: { shots: (pos) => { interiors.startle(pos); interiors.reportCrime("shots"); }, crime: (kind) => interiors.reportCrime(kind) },
+    note: {
+      shot: () => stats.shots++, shotAt: (pos, hit) => mental.onPlayerShot && mental.onPlayerShot(pos, hit),
+      disable: (pd, kind) => { stats.disables++; mental.recordDisable(pd, kind); }, gore: (pd, kind, n) => { stats.dismembers++; mental.recordGore(pd, kind, n); },
+      silenced: (pd) => voice && voice.cancelSpeaker && voice.cancelSpeaker(pd),
+      downed: (pd, hit) => { stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++; },
+      kill: (pd, how) => mental.recordKill(pd, how),
+      wreck: () => stats.wrecks++, lamp: () => stats.lamps++, hydrant: () => stats.hydrants++, hijack: () => stats.hijacks++, died: () => stats.deaths++
+    } };
+  playRules({ peds, pedHooks, traffic, vehicles, threats, get street() { return street; }, hero: () => you, target: () => you, heroes: () => [you] });
   if (life && life.respawn) { const r0 = life.respawn.bind(life); life.respawn = () => { const jail = !!life.busted; holdup.reset(); r0(); stats.bills += jail ? 300 : 150; }; }
-  if (peds && peds.damage) { const d0 = peds.damage.bind(peds);
-  const before = (pd) => ({ was: pd.dead, wasHostile: !!(pd.cop || (pd.free && pd.free.mode === "fight") || (pd.anger || 0) >= 2.2), wasHelpless: !!(pd.incap || pd.ko || (pd.hands || 0) > 0 || (pd.cower || 0) > 0) });
-  // the bookkeeping after a hit: stats, the mental state, the crime. Also used for kills that skip damage() (a car crushing someone on the ground)
-  const after = (pd, hit, { was, wasHostile, wasHelpless }) => {
-    if (!was && pd.dead) {
-      if (voice && voice.cancelSpeaker) voice.cancelSpeaker(pd);
-      stats.downed++; if (pd.cop && hit && hit.byPlayer) stats.copsDowned++; if (hit && hit.decap) stats.headshots++;
-      if (hit && hit.byPlayer) mental.recordKill(pd, { hostile: wasHostile, helpless: wasHelpless, car: !!(hit && hit.car) });
-    }
-    if (hit && hit.byPlayer && !was) {
-      const crimeKind = pd.dead ? (pd.cop ? "copkill" : "murder") : (pd.cop ? "copassault" : "assault");
-      if (interiors && interiors.inside) interiors.reportCrime(crimeKind);
-      else if (police) {
-        // what a witness saw: what it was done with, to whom, and how (witness.js puts the words together)
-        const w = arsenal.weapon;
-        const weapon = hit.car ? "car" : hit.blast ? "blast" : hit.melee ? (hit.blade ? "machete" : w && w.id === "melee" ? "bat" : "fists") : w && !w.melee ? w.id : "gun";
-        police.crime(crimeKind, pd.rag ? pd.rag.p[0] : pd.h.group.position, { weapon, dead: !!pd.dead, decap: !!(hit.decap || (pd.dead && pd.headless)), fight: wasHostile && !pd.cop,
-          victim: pd.cop ? "cop" : pd.voice && pd.voice.female ? "woman" : "man" });
-      }
-    }
-  };
-  peds.damage = (pd, hit) => { const b = before(pd); const r = d0(pd, hit); after(pd, hit, b); return r; };
-  peds.onCrushKill = (pd, hit) => after(pd, hit, { was: false, wasHostile: false, wasHelpless: true }); }
   let clockMin = 19 * 60 + 12;   // dusk on Vela Keys; a game minute every two seconds (cycles through sunny day & foggy night)
   const advanceTime = (mins) => { clockMin = ((clockMin + mins) % 1440 + 1440) % 1440; };
   const clockStr = () => { const m = Math.floor(clockMin) % 1440, h = Math.floor(m / 60), mm = m % 60; return ((h + 11) % 12 + 1) + ":" + String(mm).padStart(2, "0") + (h < 12 ? " AM" : " PM"); };
@@ -365,9 +304,6 @@ export async function start(o) {
   arsenal.xBlocked = () => !!police.xNear;   // X is surrender while the police are on you, not a grab
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
-  { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) { police.crime("copcar", c); police.loseCruiser(c); } else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
-  wrap(vehicles, "explode", (c) => { if (performance.now() - (c.byPlayerT || -1e9) < 15000) police.crime("explosion", c); });
-  { let ram = 0; const ic0 = vehicles.impactCar.bind(vehicles); vehicles.impactCar = (c, ...a) => { if (c.cop && vehicles.car && c !== vehicles.car && performance.now() - ram > 2000) { ram = performance.now(); police.crime("copassault", c); } return ic0(c, ...a); }; }
   // dynamic storm thunder audio hook
   sky.onThunder = (v) => { if (o.sfx && o.sfx.thunder) o.sfx.thunder(v); };
 
@@ -404,7 +340,7 @@ export async function start(o) {
   vehicles.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); };
   // the street's small life: bins, litter, people sleeping rough, cats, and talking to people
   const HOLLIS = { female: true, pitch: 1.04, age: 30 };
-  const street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, unarmed: () => !arsenal.weapon, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
+  street = new StreetLife({ scene, world, player, rig, peds, vehicles, hud, mental, armed: armedNow, unarmed: () => !arsenal.weapon, sfx: o.sfx || {}, root: o.hud, low: lowLoad, veryLow: veryLowLoad,
     say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   street.on = (e, arg) => {
     if (e === "defuse") { stats.defuses++; mental.recordDefuse(arg); return; }
@@ -420,7 +356,6 @@ export async function start(o) {
   const fountain = new Fountain(scene, o.sfx || {}, encounters.say, hud);
   encounters.fountain = fountain;
   hud.blips = () => police.blips().concat(drones.blips(), encounters.blips());
-  wrap(vehicles, "blast", (x, y, z) => { street.blast(x, z); threats.emit(x, z, "explosion", 1.5, 65, threats.time); });
   // the debug menu: hold 1 2 3 8 9 0 for three seconds
   // the controller: haptics, adaptive triggers and the light bar (js/pad.js does the talking to the pad)
   const feel = new Feel({ world, player, vehicles, life, arsenal, interiors, homeLife, get police() { return police; }, sfx: o.sfx });
@@ -447,7 +382,6 @@ export async function start(o) {
     say: (t, dist, radio) => { const line = (radio ? "" : "Police drone: ") + t; voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true, onPlay: () => hud.subtitle(line) } : { pa: true, onPlay: () => hud.subtitle(line, { priority: true }) }); } });
   police.drones = drones;
   debug.drones = drones;
-  { const shot1 = arsenal.onShot; arsenal.onShot = (pos, hit) => { shot1(pos, hit); if (!interiors.inside) { street.scare(pos.x, pos.z, 35); threats.emit(pos.x, pos.z, "gunshot", 0.9, 45, threats.time); } }; }
   carry.on = (e) => {
     if (e === "stow:body") { stats.stowed++; mental.recordStow("body"); }
     else if (e === "stow:part") { stats.stowed++; mental.recordStow("part"); }

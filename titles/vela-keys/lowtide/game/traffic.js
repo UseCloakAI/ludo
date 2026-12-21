@@ -224,7 +224,7 @@ export class Traffic {
     }
     // the cars: a pool, each one of the island's models (vehicles.js gives them their model and physics: attach)
     this.cars = [];
-    for (let i = 0; i < POOL; i++) this.cars.push({ i, active: false, ai: false, x: 0, z: 0, y: 0, a: 0, speed: 0, steer: 0, roll: 0, health: 100, hidden: true });
+    for (let i = 0; i < (opts.pool || POOL); i++) this.cars.push({ i, active: false, ai: false, x: 0, z: 0, y: 0, a: 0, speed: 0, steer: 0, roll: 0, health: 100, hidden: true });
     this.threat = 0; this.meshes = []; this.lampMeshes = [];
     this.signals = world.props ? world.props.signals : [];
     // kerbside spaces along each lane, in the order you reach them
@@ -509,6 +509,7 @@ export class Traffic {
 
   // a pool car made over as a new one: a model, a paint, no dents, nobody's yet
   fresh(c, m) {
+    if (this.onNew) this.onNew(c);   // online: a different car, as far as anyone's screen is concerned
     this.uncommit(c);
     if (this.nav) { this.nav.cancel("civ:" + c.i); this.nav.cancel("cop:" + c.i); }
     if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;

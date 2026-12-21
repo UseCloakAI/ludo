@@ -3,6 +3,7 @@
    streaks, lightning flashes, orbiting sun/moon, and fog — all sharing one live
    interpolated palette so sunny Florida days, blood-dusk sunsets, foggy horror
    nights, and coastal storms all feel cohesive and grid-free. */
+import { Weather, WEATHER } from "../sim/weather.js?v=dev";
 import * as THREE from "three";
 import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade, waterline } from "./world.js?v=dev";
 import { daylight } from "./city/surfaces.js?v=dev";
@@ -83,13 +84,8 @@ const TOD_KEYS = [
 ];
 
 export const WEATHERS = ["sunny", "overcast", "fog", "rain", "storm"];
-export const WEATHER_DEF = {
-  sunny:    { clouds: 0.22, darken: 0.0,  fogMul: 0.82, rain: 0.0,  wet: 0.0,  swell: 0.85, storm: 0.0, vigAdd: -0.02, overcastCol: lin(0x6C7E8C) },
-  overcast: { clouds: 0.78, darken: 0.32, fogMul: 1.35, rain: 0.0,  wet: 0.0,  swell: 1.1,  storm: 0.0, vigAdd: 0.06,  overcastCol: lin(0x525E68) },
-  fog:      { clouds: 0.65, darken: 0.26, fogMul: 2.55, rain: 0.0,  wet: 0.0,  swell: 0.75, storm: 0.0, vigAdd: 0.14,  overcastCol: lin(0x5A6B6E) },
-  rain:     { clouds: 0.92, darken: 0.48, fogMul: 1.85, rain: 0.72, wet: 0.85, swell: 1.45, storm: 0.15, vigAdd: 0.10, overcastCol: lin(0x36424C) },
-  storm:    { clouds: 1.0,  darken: 0.64, fogMul: 2.25, rain: 1.0,  wet: 1.0,  swell: 2.15, storm: 1.0, vigAdd: 0.16,  overcastCol: lin(0x222B34) }
-};
+const OVERCAST = { sunny: lin(0x6C7E8C), overcast: lin(0x525E68), fog: lin(0x5A6B6E), rain: lin(0x36424C), storm: lin(0x222B34) };
+export const WEATHER_DEF = Object.fromEntries(Object.entries(WEATHER).map(([k, w]) => [k, { ...w, overcastCol: OVERCAST[k] }]));
 
 // Periodic multi-scale wind field. R/G are wave slopes, blue is cloud density.
 // Both passes share the same mip chain, including above the island in travel.
@@ -391,23 +387,12 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.add(fill, fill.target);
 
   // Weather state machine
-  let curW = "sunny", targetW = "sunny", blendW = 1.0, nextShift = 125;
+  const weather = new Weather();   // what it is and what it's turning into (sim/weather.js); online, the server's
   let wClouds = WEATHER_DEF.sunny.clouds, wDark = 0, wFogMul = WEATHER_DEF.sunny.fogMul;
   let wRain = 0, wWet = 0, wSwell = WEATHER_DEF.sunny.swell, wStorm = 0, wVigAdd = 0;
   const wOver = WEATHER_DEF.sunny.overcastCol.clone();
   let lightning = 0, nextBolt = 7.5;
   const _c1 = new THREE.Color(), _c2 = new THREE.Color();
-
-  function pickNextWeather(clockMin) {
-    const day = clockMin >= 450 && clockMin <= 1050;
-    const bag = day
-      ? [["sunny", 50], ["overcast", 24], ["fog", 10], ["rain", 11], ["storm", 5]]
-      : [["sunny", 36], ["overcast", 28], ["fog", 18], ["rain", 12], ["storm", 6]];
-    const tot = bag.reduce((s, b) => s + b[1], 0);
-    let r = Math.random() * tot;
-    for (const [name, w] of bag) { r -= w; if (r <= 0) return name; }
-    return "sunny";
-  }
 
   function sampleTOD(clockMin) {
     const m = ((clockMin % 1440) + 1440) % 1440;
@@ -424,7 +409,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const lerp = (x, y, t) => x + (y - x) * t;
 
   const api = {
-    sun, hemi, water, sky, rainLines,
+    sun, hemi, water, sky, rainLines, weather,
     nightFactor: 0.4,
     wetness: 0,
     rainLevel: 0,
@@ -438,8 +423,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
     low: false,
     setWeather(name, instant = false) {
       if (!WEATHER_DEF[name]) return;
-      curW = targetW; targetW = name; blendW = instant ? 1.0 : 0.0;
-      nextShift = 130 + Math.random() * 90;
+      weather.set(name, instant);
       api.weatherName = name;
       if (instant) {
         const d = WEATHER_DEF[name];
@@ -449,7 +433,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       }
     },
     cycleWeather() {
-      const idx = (WEATHERS.indexOf(targetW) + 1) % WEATHERS.length;
+      const idx = (WEATHERS.indexOf(weather.target) + 1) % WEATHERS.length;
       api.setWeather(WEATHERS[idx], false);
       return WEATHERS[idx];
     },
@@ -468,11 +452,9 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       const step = Math.min(0.25, Math.max(0.001, dt));
 
       // Natural weather progression
-      nextShift -= step;
-      if (nextShift <= 0) api.setWeather(pickNextWeather(clockMin), false);
-      if (blendW < 1) {
-        blendW = Math.min(1, blendW + step / 16);
-        const A = WEATHER_DEF[curW], B = WEATHER_DEF[targetW], k = blendW * blendW * (3 - 2 * blendW);
+      const blend0 = weather.blend, target0 = weather.target; weather.step(step, clockMin); api.weatherName = weather.target;
+      if (weather.blend < 1 || blend0 < 1 || target0 !== weather.target || weather.shared) {
+        const A = WEATHER_DEF[weather.cur], B = WEATHER_DEF[weather.target], k = weather.blend * weather.blend * (3 - 2 * weather.blend);
         wClouds = lerp(A.clouds, B.clouds, k);
         wDark = lerp(A.darken, B.darken, k);
         wFogMul = lerp(A.fogMul, B.fogMul, k);

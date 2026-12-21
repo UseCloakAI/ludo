@@ -8,6 +8,7 @@
    point, so walls right in front of the gun still stop it. Hits: people (head or
    body, see peds.damage), buildings and posts (holes, dust, sparks), the ground
    (sand or stone). Every shot alarms the street. */
+import { cues } from "../sim/shared.js?v=dev";
 import * as THREE from "three";
 import { findBones, ik, point, turnWorld, wpos } from "./rig.js?v=dev";
 import { CHOKE_SECS } from "./brawl.js?v=dev";
@@ -398,9 +399,15 @@ export function tracePed(o, d, max, pd) {
 
 const ZONE_DMG = { head: 10, neck: 1.65, chest: 1.0, pelvis: 0.9, armL: 0.45, armR: 0.45, legL: 0.5, legR: 0.5 };
 
+// a shot and a blow, as everyone else sees them: the one who fired has already seen their own (sim/shared.js)
+const seen = { at: (H) => H.player.pos, predicted: true, reach: 220 };
+const SHOT = cues.cue("gun.shot", (H, id, hits) => { if (cues.replaying && H && H.arsenal) H.arsenal.showShot(id, hits); }, seen);
+const SWING = cues.cue("melee.swing", (H, how) => { if (cues.replaying && H && H.arsenal) H.arsenal.showSwing(how); }, { ...seen, reach: 60 });
+const RELOAD = cues.cue("gun.reload", (H, secs) => { if (cues.replaying && H && H.arsenal) H.arsenal.reloading = secs; }, { ...seen, reach: 60 });
 export class Arsenal {
   constructor({ scene, camera, world, player, rig, hud, peds, sfx, onShot }) {
     Object.assign(this, { scene, camera, world, player, rig, hud, peds, sfx: sfx || {}, onShot });
+    this.owner = { player, arsenal: this };   // whoever's holding them (online: the player's own entity)
     this.B = player.model ? findBones(player.model) : null;
     const load = (w) => Object.assign({ ammo: w.mag, left: w.reserve }, w);
     this.slots = [null, load(WEAPONS.pistol), load(WEAPONS.shotgun), load(WEAPONS.melee), load(WEAPONS.machete)];
@@ -485,7 +492,7 @@ export class Arsenal {
   }
   startReload() {
     const w = this.weapon; if (!w || this.reloading > 0 || w.ammo === w.mag || w.left <= 0) return;
-    this.reloading = w.perShell ? w.reload + 0.15 : w.reload;
+    this.reloading = w.perShell ? w.reload + 0.15 : w.reload; RELOAD(this.owner, this.reloading);
     if (!w.perShell && this.sfx.reload) this.sfx.reload();
   }
   hudSync() { const w = this.weapon; if (this.hud.weapon) this.hud.weapon(w ? { id: w.id, name: w.name, ammo: w.ammo, left: w.left, melee: !!w.melee, reloading: this.reloading > 0 } : null); }
@@ -641,6 +648,7 @@ export class Arsenal {
     const target = this.meleeTarget(3.6);
     this.atk = { t: 0, bat: false, blade: false, heavy: false, low: false, k: 1, kick: true, target, yaw: this.rig.yaw + Math.PI, done: false,
       dur: 0.62, at: 0.44, reach: 1.8, hand: "kick" };
+    this.tellSwing();
     this.guardT = 3.2;
     if (this.sfx.swing) setTimeout(() => { if (this.atk && this.atk.kick) this.sfx.swing("fist", 0); }, Math.round(0.62 * 0.44 * 900));
     this.emit("swing:kick");
@@ -739,10 +747,21 @@ export class Arsenal {
     const at = bat ? (heavy ? 0.52 : 0.46) : (heavy ? 0.5 : k === 3 ? 0.46 : 0.4);
     this.atk = { t: 0, bat, blade, heavy, low, k, target, yaw: this.rig.yaw + Math.PI, done: false,
       dur, at, reach: bat ? (blade ? 2.15 : 2.05) : 1.5, hand: bat ? "bat" : k === 2 ? "L" : "R" };
+    this.tellSwing();
     this.guardT = 3.2;
     if (this.sfx.swing) setTimeout(() => { if (this.atk) this.sfx.swing(bat ? "bat" : "fist", 0); }, Math.round(dur * at * 520));
     if (k === 1) this.emit(bat ? "swing:bat" : "swing:fist");
     if (!bat && this.hud.tipOnce) this.hud.tipOnce("brawl", "Hold {F} to kick them down. {X} grabs: from behind a chokehold, head-on a takedown, sprinting a tackle.");
+  }
+  tellSwing() { const a = this.atk; SWING(this.owner, { bat: a.bat, blade: a.blade, heavy: a.heavy, low: a.low, k: a.k, kick: !!a.kick, dur: a.dur, at: a.at, reach: a.reach, hand: a.hand, yaw: a.yaw }); }
+  // somebody else's swing, and what their hands do from one frame to the next (online: their state comes from the server)
+  showSwing(how) { this.atk = { ...how, t: 0, target: null, done: true }; this.guardT = 3.2; if (this.sfx.swing) this.sfx.swing(how.bat ? "bat" : "fist", this.near ? this.near().d : 0); }
+  showStep(dt, aiming) {
+    const a = this.atk; if (a && (a.t += dt) >= a.dur) this.atk = null;
+    this.guardT = Math.max(0, this.guardT - dt); this.reloading = Math.max(0, this.reloading - dt); this.clock += dt;
+    this.aim += ((aiming ? 1 : 0) - this.aim) * Math.min(1, dt * (aiming ? 12 : 8)); if (this.aim < 0.002) this.aim = 0;
+    this.kick = Math.max(0, this.kick - dt * 9); if (this.pumpT > 0) { this.pumpT += dt; if (this.pumpT > 0.5) this.pumpT = 0; }
+    if (this.flashT > 0 && (this.flashT -= dt) <= 0) for (const m of Object.values(this.models)) if (m.userData.flash) m.userData.flash.visible = false;
   }
   // who you'd swing at: the nearest person roughly where you're looking
   meleeTarget(range) {
@@ -765,7 +784,7 @@ export class Arsenal {
     // a person in reach, in front (or right at your feet if downed/writhing/KO/dead)
     let pd = null, bd = Infinity;
     if (this.peds) for (const q of this.peds.peds) {
-      if (!q.h.group.visible || q.inCar || q.stowedIn) continue;
+      if (!q.h.group.visible || q.inCar || q.stowedIn || (q.hero && q.hero === this.owner)) continue;
       const g = q.rag ? q.rag.p[0] : q.h.group.position, dx = g.x - P.pos.x, dz = g.z - P.pos.z, d = Math.hypot(dx, dz);
       const isLow = q.dead || !!q.incap || !!q.ko || q.down > 0;
       const maxD = a.reach + (isLow ? 0.65 : 0.35);
@@ -1244,6 +1263,25 @@ export class Arsenal {
     if (marked && this.hud.hitmark) this.hud.hitmark(marked === "dead", headMark, marked === "incap");
     if (this.peds) this.peds.alarm(this.player.pos.x, this.player.pos.z, w.pellets > 1 ? 70 : 55);
     if (this.onShot) this.onShot(this.player.pos, shots[0][0]);
+    SHOT(this.owner, w.id, shots.map(([h]) => [h.point, h.normal, h.ped ? 2 : h.t >= w.range ? 0 : h.kind === "sand" ? 3 : 1]));
+  }
+  // somebody else's shot: the flash, the brass, where the rounds went
+  showShot(id, hits) {
+    if (!this.weapon || this.weapon.id !== id) this.equipId(id);
+    const g = this.gun, w = this.weapon; if (!g || !hits || !hits.length) return;
+    const near = this.near ? this.near() : { d: 0, pan: 0 }, drawn = this.player.model && this.player.model.visible;
+    const muzzle = drawn ? g.localToWorld(g.userData.muzzle.clone()) : this.player.pos.clone().setY(this.player.pos.y + 1.4), dir = hits[0][0].clone().sub(muzzle).normalize();
+    if (drawn && !this.fun) { const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5); if (id === "shotgun") { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass"); }
+    this.fx.puff(muzzle, dir.clone().multiplyScalar(0.7), 0.4, 0.9, this.fun ? 0xd8f4ff : 0xb8b2a8, 0.3);
+    this.kick = 1; this.target.copy(hits[0][0]);
+    const s = w.pellets > 1 ? this.sfx.boom : this.sfx.shot; if (s) s(near.d, near.pan);
+    for (const [p, n, kind] of hits) {
+      if (!kind) continue;
+      if (kind === 2) { if (!this.fun) this.fx.puff(p, dir.clone().multiplyScalar(0.6), 0.24, 0.45, 0x4a0c0c, 0.6); continue; }
+      if (kind === 1 && !this.fun) this.fx.hole(p, n);
+      this.fx.puff(p.clone().addScaledVector(n, 0.05), n.clone().multiplyScalar(0.8), 0.4, 0.9, kind === 3 ? 0xcdb48a : 0x9a948a, 0.4);
+      this.fx.sparks(p, 5, n, 2, this.fun ? 0x8fd8ff : kind === 3 ? 0x5a4a30 : 0xffb050, 0.2);
+    }
   }
 
   // nearest thing along o + d*t: buildings and posts, the ground, 11-part skeletal people, other targets
@@ -1269,6 +1307,7 @@ export class Arsenal {
       const P = this.peds.peds;
       for (let i = 0; i < P.length; i++) {
         const pd = P[i], g = pd.h.group;
+        if (pd.hero && (pd.hero === this.owner || pd.inCar)) continue;
         if ((!includeDead && pd.dead) || !g.visible || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
         const ph = tracePed(o, d, best, pd);
         if (ph && ph.t < best) {

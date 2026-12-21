@@ -250,11 +250,24 @@ function instanced(scene, geo, mat, list, opt = {}) {
 const L = (o) => new THREE.MeshLambertMaterial(o);
 
 const breathe = () => new Promise((r) => { let done = false; if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { done = true; r(); }); setTimeout(() => { if (!done) r(); }, 60); });
-function rasterPoly(mask, P, v) {
-  const c = document.createElement("canvas"); c.width = mask.w; c.height = mask.h;
-  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.beginPath();
-  P.forEach((p, k) => (k ? g.lineTo(p.x - mask.x0, p.z - mask.z0) : g.moveTo(p.x - mask.x0, p.z - mask.z0))); g.closePath(); g.fill();
-  const d = g.getImageData(0, 0, mask.w, mask.h).data; for (let i = 0; i < mask.w * mask.h; i++) if (d[i * 4 + 3] > 127) mask.a[i] = v;
+// the squares of a mask that are more than half inside a polygon. Worked out, not drawn on a canvas: a server has no
+// canvas, and it has to stand on the same island as everyone's browser.
+export function rasterPoly(mask, P, v) {
+  const { w, h, x0, z0 } = mask, N = 8, cover = new Float32Array(w), xs = [];
+  for (let r = 0; r < h; r++) {
+    cover.fill(0);
+    for (let k = 0; k < N; k++) {
+      const y = r + (k + 0.5) / N; xs.length = 0;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const ay = P[j].z - z0, by = P[i].z - z0; if (ay <= y !== by <= y) xs.push(P[j].x - x0 + (y - ay) / (by - ay) * (P[i].x - P[j].x)); }
+      xs.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const s = Math.max(0, xs[i]), e = Math.min(w, xs[i + 1]); if (e <= s) continue;
+        const c0 = Math.floor(s), c1 = Math.min(w - 1, Math.floor(e));
+        if (c0 === c1) cover[c0] += (e - s) / N; else { cover[c0] += (c0 + 1 - s) / N; for (let c = c0 + 1; c < c1; c++) cover[c] += 1 / N; cover[c1] += (e - c1) / N; }
+      }
+    }
+    for (let c = 0; c < w; c++) if (cover[c] > 0.5) mask.a[r * w + c] = v;
+  }
 }
 
 export async function buildWorld(scene, opts = {}) {

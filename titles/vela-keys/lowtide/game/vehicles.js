@@ -83,8 +83,8 @@ export class Vehicles {
     // what everyone sees when it happens, and what only the game itself decides (sim/shared.js)
     const here = (c) => c;
     cues.cues(this, "car", {
-      crumple: { at: here, keep: here, max: 24 }, crumpleFlat: { at: here, keep: here, max: 6 }, pock: { at: here, keep: here, max: 24 }, char: { at: here, keep: here, max: 1 },
-      boomShow: { at: (x, y, z) => ({ x, z }), reach: 260 }, breakLamp: { at: here, keep: here, max: 1 }, breakHydrant: { at: here, keep: here, max: 1 },
+      crumple: { at: here, keep: here, max: 24 }, crumpleFlat: { at: here, keep: here, max: 6 }, pock: { at: here, keep: here, max: 24, drawn: true }, char: { at: here, keep: here, max: 1 },
+      boomShow: { at: (x, y, z) => ({ x, z }), reach: 260, drawn: true }, breakLamp: { at: here, keep: here, max: 1 }, breakHydrant: { at: here, keep: here, max: 1 },
       moves: { at: (k, w, c) => c, predicted: true }
     });
     cues.rules(this, ["hit", "shot", "hurt", "driverKilled", "burnOut", "explode", "killInside", "blastHarm", "settle", "haul", "throwOut", "runDown", "npcExit", "unpark", "parked"]);
@@ -244,6 +244,8 @@ export class Vehicles {
     const lp = _v.set(x, y, z).applyMatrix4(_mi), ln = _u.set(dx, 0, dz).transformDirection(_mi);
     if (this.damage) this.damage.bullet(c, lp); else this.hurt(c, 9);
     this.pock(c, lp.clone(), ln.clone());
+    // somebody else's window: whoever's behind it (never your own car: rules.js)
+    if (c.by && c.by !== this.me && c.by.life && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) c.by.life.damage(26, { cause: "gun", dir: new THREE.Vector3(dx, 0, dz), point: new THREE.Vector3(x, y, z), force: 1 });
     if (c.occ && !c.occ.player && !c.occ.dead && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) {
       if (this.peds && this.peds.fx && this.life && this.life.gore) this.life.gore.hit(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz), 1.6, this.peds.fx);
       this.driverKilled(c);
@@ -254,7 +256,7 @@ export class Vehicles {
   pock(c, lp, ln) {
     const k = this.seats.keys(c), d = this.fleet.detail(c); this.fleet.matrix(c, _m);
     d.hit(lp, ln, 3, 0.25);
-    if (lp.y > k.belt - 0.05) for (const [list, g, pivot] of d.windows) for (const pn of list) if (pn.ok && d.paneDistance(lp,g,pn,pivot) < .27) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(lp.clone().applyMatrix4(_m), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
+    if (lp.y > k.belt - 0.05) for (const [list, g, pivot] of d.windows) for (const pn of list) if (pn.ok && d.paneDistance(lp,g,pn,pivot) < .27) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(lp.clone().applyMatrix4(_m), 12, new THREE.Vector3(ln.x, 0, ln.z).transformDirection(_m).setY(0.4), 2.2, 0xbfe2ff, 0.45); }
   }
   // hits are tested against the car's real outline
   touching(c, x, z, r) { const S = c.S, s = Math.sin(c.a), co = Math.cos(c.a), rx = x - c.x, rz = z - c.z, lx = rx * co - rz * s, lz = rx * s + rz * co; return Math.abs(lx) < (S ? S.hw : 0.95) + r && Math.abs(lz) < (S ? S.hl : 2.2) + r; }
