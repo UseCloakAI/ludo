@@ -26,8 +26,8 @@ export const online = () => friends().filter((f) => f.online);
 export const unreadChats = () => convos().reduce((n, c) => n + c.unread, 0);
 export const requests = () => (P.fr ? P.fr.incoming.length : P.ov ? P.ov.requests || 0 : 0);
 export const person = (u) => convos().find((c) => c.user.username === u)?.user || friends().find((f) => f.username === u) || P.results.find((f) => f.username === u) || P.threads[u]?.user || { username: u, display_name: u };
-// the conversation in front of the player, if any
-export const reading = () => S.phase !== 'home' || document.hidden ? null : layer('dock')?.view === 'chat' || S.dock === 'chat' ? S.chat : S.route.name === 'messages' ? S.route.arg : null;
+// the conversation in front of the player, if any (Desktop's dock only counts where it's drawn: not on Social or Messages)
+export const reading = () => S.phase !== 'home' || document.hidden ? null : layer('dock')?.view === 'chat' || (S.dock === 'chat' && S.shell === 'desktop' && !['social', 'messages'].includes(S.route.name)) ? S.chat : S.route.name === 'messages' ? S.route.arg : null;
 
 /* ---------- loading ---------- */
 let loadingOv = null;
