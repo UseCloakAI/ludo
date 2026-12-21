@@ -583,9 +583,9 @@ export class Deck {
   stemHeadroom() { return 1; }
 
   // Loudness match: every song to about the same level, so a mix doesn't jump when the next one comes in.
-  applyAutoGain() {
+  applyAutoGain(fixedDb = null) {
     const loud = this.track?.analysis?.loud;
-    const db = this.engine.matchLoudness && Number.isFinite(loud) ? clamp(LOUD_REF - loud, -9, 4.5) : 0;
+    const db = fixedDb ?? (this.engine.matchLoudness && Number.isFinite(loud) ? clamp(LOUD_REF - loud, -9, 4.5) : 0);
     this.autoDb = db;
     cancelHold(this.autoG.gain, this.now());
     this.autoG.gain.setTargetAtTime(dbGain(db), this.now(), 0.05);
@@ -624,7 +624,7 @@ export class Deck {
     return {
       ctl: { ...this.ctl },
       stems: JSON.parse(JSON.stringify(this.stemState)),
-      pitch: this.pitch, keyShift: this.keyShift, keylock: this.keylock,
+      pitch: this.pitch, keyShift: this.keyShift, keylock: this.keylock, autoDb: this.autoDb || 0,
       fx: { type: this.fx.type, on: this.fx.on, amount: this.fx.amount, beat: this.fx.beat },
     };
   }

@@ -1,7 +1,7 @@
 # DJ mode handoff (keep current)
 
 Shipped: 0.7.0-alpha (DJ mode), 0.7.1-alpha (sound fix), 0.8.0-alpha (auto transitions, AI planner, analysis
-rewrite; branch claude/encore-dj-brain). Plan: tools/encore/DJ-PLAN.md.
+rewrite; branch claude/encore-dj-brain), 0.8.1-alpha (Codex review fixes on #73: spinback/brake cancel, stem loudness, mashup render gain, cached AI markers; ANALYSIS_VERSION 5). Plan: tools/encore/DJ-PLAN.md.
 
 ## How it fits together
 - Engine (dj/engine.js): decks on Signalsmith Stretch (dj/stretch.js, MIT, one patch marked "Encore patch":

@@ -372,7 +372,9 @@ export function runTransition(engine, { out, inn, def, plan = null, beats = 16, 
       spin?.cancel();
       if (out.braking) { out.braking = false; }
       if (before) {
-        // Not started yet: as if it never was. The incoming deck doesn't start; the crossfader stays where it was.
+        // Not started yet: as if it never was. The outgoing deck keeps playing (a spinback or brake had already
+        // queued its stop), the incoming deck doesn't start, and the crossfader stays where it was.
+        if (out.playing()) { const t = ctx.currentTime + engine.lead; out.sched(t, { input: out.posAt(t), playing: true }); }
         if (!innWasPlaying) inn.stop();
         inn.resetControls();
         engine.setXfade(xs(0), { auto: true });
