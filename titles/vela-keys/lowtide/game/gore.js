@@ -8,6 +8,7 @@
    - Exploded/charred bodies: scorches skin and clothing materials, spawns blast
      gibs, adds shrapnel wounds, and emits rising smoke from charred corpses.
    - Fully pooled/shared geometries & clean clearBody(pd) restoration on respawn. */
+import { cues } from "../sim/shared.js?v=dev";
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { clone as cloneRig } from "three/addons/utils/SkeletonUtils.js";
@@ -188,6 +189,9 @@ export class Gore {
     };
 
     this._m = new THREE.Matrix4(); this._q = new THREE.Quaternion(); this._z = new THREE.Vector3(0, 0, 1);
+    // everyone nearby sees it, and what it leaves on a body stays for whoever comes along later (sim/shared.js)
+    const pt = (p) => p, on = (pd) => (pd.rag ? pd.rag.p[0] : pd.h.group.position), of = (pd) => pd, stays = { at: on, keep: of, max: 6 };
+    cues.cues(this, "gore", { hit: { at: pt, reach: 60 }, spawnGibs: { at: pt, reach: 60 }, wound: stays, decapitate: stays, sever: stays, charBody: { ...stays, max: 1 }, crushHead: stays, crushLimb: stays, crushTorso: stays, hack: { at: on }, pulp: { at: on } });
   }
 
   set mode(m) { this._mode = GORE_MODES[m] ? m : "full"; this.M = GORE_MODES[this._mode]; this.pts.material.size = this.M.conf ? 0.12 : 0.075; }
@@ -558,6 +562,7 @@ export class Gore {
   // cleanly undo decapitation, wounds, and charring when a pooled ped/cop revives or despawns
   clearBody(pd) {
     if (!pd) return;
+    cues.forget(pd);
     if (pd.B && pd.B.head) pd.B.head.scale.set(1, 1, 1);
     if (pd.h && pd.h.parts) {
       for (const slot of HEAD_SLOTS) if (pd.h.parts[slot] && pd.h.parts[slot].mesh) pd.h.parts[slot].mesh.visible = true;

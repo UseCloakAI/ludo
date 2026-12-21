@@ -95,6 +95,17 @@ export class Seats {
       poles: { L: this.body(c, _v.set(k.sx + 0.9, k.sy - 0.4, k.sz - 0.3)).sub(hip), R: this.body(c, _v.set(k.sx - 0.9, k.sy - 0.4, k.sz - 0.3)).sub(hip) }, look: ahead, lookW: 0.8 });
   }
 
+  /* riding: beside the driver (seat 0), or in the back (1 behind the passenger, 2 behind the driver) */
+  sit(w, c, seat = 0, o = {}) {
+    if (!w.body || !w.body.ok) return;
+    clips(w, 0, o.dt || 0); w.body.reset();
+    const k = this.keys(c), fit = this.fit(w, c), sx = seat === 2 ? k.sx : -k.sx, back = seat ? 0.86 : 0, z = k.sz - 0.14 - back;
+    const hip = this.body(c, _v.set(sx, k.S.y - fit.down, z - fit.down * 0.4)), at = (x, y, dz) => this.body(c, _v.set(sx + x, y, k.sz - back + dz));
+    this.put(w, c, at(0, k.floor - 0.1, -0.1), 0, 1);
+    w.body.place({ hip, lean: -0.24 - fit.back, feet: { L: at(0.11, k.floor, seat ? 0.42 : 0.56), R: at(-0.11, k.floor, seat ? 0.42 : 0.58) },
+      hands: { L: at(0.13, k.sy + 0.14, 0.24), R: at(-0.13, k.sy + 0.14, 0.24) }, grip: 0.15, look: o.look || this.body(c, _v.set(sx, 1.2, 18)), lookW: 0.7 });
+  }
+
   // how much lower (and further back) this person sits in this car: measured once, on a seated pose
   fit(w, c) {
     const id = c.m.id; w.fits = w.fits || {}; if (w.fits[id]) return w.fits[id];

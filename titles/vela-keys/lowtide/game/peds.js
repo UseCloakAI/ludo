@@ -14,6 +14,7 @@
    once out of sight); sidestep a player running at them, and stagger if barged.
    They are recycled out of sight as the player moves. Visible walkers keep
    animating at a distance, with lighter geometry for small figures. */
+import { cues } from "../sim/shared.js?v=dev";
 import { poseDue } from "./crowdview.js?v=dev";
 import { gait } from "./motion.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
@@ -117,20 +118,44 @@ function laneWalk(le, s0) {
   if (le.end === 1) pts.reverse();
   return walk(pts, le, toEnd, l);
 }
+// a person's looks, all from one number (so everyone online sees the same face from four bytes)
+function seeded(a) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export async function spawnPeds(scene, world, o = {}) {
   const D = await loadHumanData(), count = o.count || 18, R = Math.random;
   const lanes = world.lanes.filter((l) => l.L > 4);
   // blood and voices (gore.js, the audio engine); the listener is the player
   const gore = o.gore || null, sfx = o.sfx || {}; let ear = { x: 0, z: 0 }, lastScream = 0;
+  /* Everyone playing. Alone it's you (crew stays null and nothing here runs). Online each person on the street minds one
+     player at a time, whoever hurt them last or whoever's nearest: heed() picks, and ear/player0/focus are theirs.
+     crew: [{ player, armed(), life, mental, isDown() }] */
+  let crew = null, focus = null, actor = null;
+  function mind(h) { focus = h; player0 = h.player; ear = h.player.pos; return h; }
+  function closest(x, z) { let best = crew[0], bd = Infinity; for (const h of crew) { const p = h.player.pos, d = (p.x - x) ** 2 + (p.z - z) ** 2; if (d < bd) { bd = d; best = h; } } return best; }
+  function heed(pd) {
+    if (!crew || !crew.length) return focus;
+    const p = bodyPos(pd), g = pd.grudge;
+    if (g && (g.until < clock || !crew.includes(g.who))) pd.grudge = null;
+    return mind(pd.grudge ? pd.grudge.who : closest(p.x, p.z));
+  }
+  // where the next person should turn up: near whoever has the emptiest pavements
+  function thin(pd) {
+    if (!crew || crew.length < 2) return player0.pos || ear;
+    let best = crew[0], bn = Infinity;
+    for (const h of crew) { let n = 0; const p = h.player.pos; for (const q of peds) { if (q === pd || q.cop || q.npc || !q.h.group.visible) continue; const g = q.h.group.position; if (Math.abs(g.x - p.x) < 80 && Math.abs(g.z - p.z) < 80) n++; } if (n < bn) { bn = n; best = h; } }
+    return best.player.pos;
+  }
+  const inTheOpen = (x, z, near, min) => { if (!crew || crew.length < 2) return true; for (const h of crew) { const p = h.player.pos; if (p !== near && Math.hypot(p.x - x, p.z - z) < min) return false; } return true; };
   const bodyPos = (pd) => (pd.rag ? pd.rag.p[0] : pd.h.group.position);
   const distTo = (pd) => { const g = bodyPos(pd); return Math.hypot(g.x - ear.x, g.z - ear.z); };
-  const scream = (pd, force) => { const now = performance.now(); if (!force && now - lastScream < 900) return; lastScream = now; if (sfx.scream) sfx.scream(pd.voice, distTo(pd)); };
+  let screamIt = (pd) => { if (sfx.scream) sfx.scream(pd.voice, distTo(pd)); };
+  const scream = (pd, force) => { const now = performance.now(); if (!force && now - lastScream < 900) return; lastScream = now; screamIt(pd); };
   const peds = [], tmp = { x: 0, z: 0, dx: 0, dz: 0 };
   const crowdHash = new SpatialHash2D(4);
   let activeFighters = 0, threatPollT = 0, lastThreatId = 0;
   let limit = count, quiet = 6, lastExclaim = 0;            // seconds until anyone may speak again
   let refs = {}, player0 = { aimYaw: null };                           // { cars(), armed(), mental, threats, life, grab }: set by main
-  const say = (text, pd, mood) => { quiet = 9 + R() * 8; if (o.onSpeak) o.onSpeak(text, pd, mood); };
+  let sayIt = (text, pd, mood) => { if (o.onSpeak) o.onSpeak(text, pd, mood); };
+  const say = (text, pd, mood) => { quiet = 9 + R() * 8; sayIt(text, pd, mood); };
   const lineFor = (district) => { const a = AMBIENT.filter((l) => l.d === district || l.d === "any"); return a[(R() * a.length) | 0].t; };
   function rememberHostile(pd, secs = 45) { if (!pd) return; pd.mem = pd.mem || { hostileUntil: 0, friendlyUntil: 0 }; pd.mem.hostileUntil = Math.max(pd.mem.hostileUntil, clock + secs); }
   function rememberFriendly(pd, secs = 60) { if (!pd) return; pd.mem = pd.mem || { hostileUntil: 0, friendlyUntil: 0 }; pd.mem.friendlyUntil = Math.max(pd.mem.friendlyUntil, clock + secs); pd.mem.hostileUntil = 0; }
@@ -180,7 +205,7 @@ export async function spawnPeds(scene, world, o = {}) {
     for (let i=0; i<localSpots.length; i++) {
       const spot = localSpots[spotIndex++ % localSpots.length];
       const d = Math.hypot(spot.p.x-near.x, spot.p.z-near.z);
-      if (d >= min && d <= min+15) return spot;
+      if (d >= min && d <= min+15 && inTheOpen(spot.p.x, spot.p.z, near, min)) return spot;
     }
     return null;
   }
@@ -191,7 +216,7 @@ export async function spawnPeds(scene, world, o = {}) {
     }
     for (let tries = 0; tries < 60; tries++) {
       const l = lanes[(R() * lanes.length) | 0], s = R() * l.L, p = lanePoint(l, s), d = Math.hypot(p.x - near.x, p.z - near.z);
-      if (d >= (pd.first ? 6 : SPAWN_MIN) && d <= SPAWN_MAX) return { l, s, p };
+      if (d >= (pd.first ? 6 : SPAWN_MIN) && d <= SPAWN_MAX && inTheOpen(p.x, p.z, near, SPAWN_MIN)) return { l, s, p };
     }
     const l = lanes[0]; return { l, s: 0, p: lanePoint(l, 0) };
   }
@@ -428,27 +453,29 @@ export async function spawnPeds(scene, world, o = {}) {
     }
   }
 
-  async function make(near) {
-    const p = randomPerson(R);
+  const newLook = (seed) => { seed = seed ?? (R() * 4294967296) >>> 0; const r = seeded(seed); return { seed, r, p: randomPerson(r) }; };
+  async function make(near, look) {
+    const { seed, r, p } = newLook(look);
     const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) { m.castShadow = m.name === "body"; m.receiveShadow = false; } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     const head = h.bones.find((b) => b.name === "head"), neck = h.bones.find((b) => b.name === "neck01");
     const spd = 1.15 + R() * 0.45;
-    const pd = { voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
+    const pd = { seed, voice: { female: p.sex < 0.5, pitch: 0.92 + r() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
       side: 0, look: 0, stagger: 0, st: null, gW: 0, gT: 0, gest: null,
       brave: R(), anger: 0, bumpT: -9, down: 0, free: null };   // brave: who squares up, who shoves back, who runs
-    pd.localWalker = peds.length < 10;
+    pd.localWalker = peds.length % 20 < 10;
     place(pd, near); pd.first = false;
     act.run.setEffectiveWeight(0); act.idle.setEffectiveWeight(0); act.walk.setEffectiveWeight(1);
     act.walk.time = R() * act.walk.getClip().duration;
     scene.add(h.group);
     peds.push(pd);
+    return pd;
   }
   // the police: the same people, in navy, kept off the street until they're called (police.js drives them)
-  async function makeCop() {
-    const p = randomPerson(R); p.outfit = p.sex < 0.5 ? "female_casualsuit02" : "male_worksuit01"; p.shoes = "shoes01"; p.hat = null; p.age = 26 + ((R() * 22) | 0);
+  async function makeCop(look) {
+    const { seed, r, p } = newLook(look); p.outfit = p.sex < 0.5 ? "female_casualsuit02" : "male_worksuit01"; p.shoes = "shoes01"; p.hat = null; p.age = 26 + ((r() * 22) | 0);
     const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (!m.isMesh) return; m.receiveShadow = false; if (m.name === "outfit" || m.name === "shoes") { m.material = m.material.clone(); m.material.color.set(m.name === "outfit" ? 0x2b3b6e : 0x151515); } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
@@ -462,7 +489,7 @@ export async function spawnPeds(scene, world, o = {}) {
     visor.position.set(0, 0.015, 0.095); helmet.add(visor);
     helmet.position.set(0, 0.055, -0.005); helmet.visible = false;
     if (head) head.add(helmet);
-    const pd = { cop: true, swat: false, helmet, active: false, voice: { female: p.sex < 0.5, pitch: 0.95 + R() * 0.1, age: p.age }, h, mixer, act, head, neck: h.bones.find((b) => b.name === "neck01"),
+    const pd = { seed, cop: true, swat: false, helmet, active: false, voice: { female: p.sex < 0.5, pitch: 0.95 + r() * 0.1, age: p.age }, h, mixer, act, head, neck: h.bones.find((b) => b.name === "neck01"),
       speed: 1.6, baseSpeed: 1.6, run: 5.2 + R() * 0.6, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: 1, fear: null, cower: 0, pause: 0 };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
@@ -474,14 +501,14 @@ export async function spawnPeds(scene, world, o = {}) {
   }
   // someone behind a counter: an ordinary person, kept off the street (interiors.js places them)
   // someone to drive the cars near the player (vehicles.js seats them), kept off the street until then
-  async function makeDriver() {
-    const p = randomPerson(R), h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
+  async function makeDriver(look) {
+    const { seed, r, p } = newLook(look), h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) m.receiveShadow = false; });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
     const spd = 1.2 + R() * 0.4;
-    const pd = { driver: true, out: false, inCar: null, voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
+    const pd = { seed, driver: true, out: false, inCar: null, voice: { female: p.sex < 0.5, pitch: 0.92 + r() * 0.16, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
       speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
@@ -502,16 +529,16 @@ export async function spawnPeds(scene, world, o = {}) {
   }
   // someone sleeping rough: the same person as the rest of the crowd, in worn clothes. streetlife.js camps them.
   // rise stays null while they're on the ground, and 0 once they've stood, so a scare plays the get-up before they run.
-  async function makeHomeless() {
-    const p = randomPerson(R); p.age = 30 + ((R() * 35) | 0);
+  async function makeHomeless(look) {
+    const { seed, r, p } = newLook(look); p.age = 30 + ((r() * 35) | 0);
     const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
-    const grime = [0x5a5040, 0x4a4a3a, 0x6a5a48, 0x3a3a40][(R() * 4) | 0];
+    const grime = [0x5a5040, 0x4a4a3a, 0x6a5a48, 0x3a3a40][(r() * 4) | 0];
     h.group.traverse((m) => { if (!m.isMesh) return; m.receiveShadow = false; if (m.name === "outfit" || m.name === "shoes" || m.name === "hat") { m.material = m.material.clone(); m.material.color.multiply(new THREE.Color(grime)).multiplyScalar(1.6); } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
     const spd = 1.05 + R() * 0.35;
-    const pd = { extra: true, homeless: true, out: false, rise: null, voice: { female: p.sex < 0.5, pitch: 0.86 + R() * 0.12, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
+    const pd = { seed, extra: true, homeless: true, out: false, rise: null, voice: { female: p.sex < 0.5, pitch: 0.86 + r() * 0.12, age: p.age }, h, mixer, act, head: h.bones.find((b) => b.name === "head"), neck: h.bones.find((b) => b.name === "neck01"),
       speed: spd, baseSpeed: spd, run: 4.1 + R() * 1.1, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: R(), fear: null, cower: 0, pause: 0, w: null, s: 0, gW: 0, gT: 0, gest: null, look: 0, st: null };
     lean(h.group); h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
@@ -537,6 +564,9 @@ export async function spawnPeds(scene, world, o = {}) {
       speed: 1.3, baseSpeed: 1.3, run: 4.5, wW: 0, rW: 0, cW: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0, side: 0, stagger: 0, down: 0, free: null, anger: 0, bumpT: -9, brave: 0.2, fear: null, cower: 0, pause: 0 };
     h.group.visible = false; scene.add(h.group); peds.push(pd); return pd;
   }
+  // a bone can say whose it is (a wound goes over the network as "this person's left arm")
+  const own = (pd) => { for (const b of pd.h.bones) b.userData.of = pd; return pd; };
+  { const push = peds.push; peds.push = (pd) => { if (pd.h.bones) own(pd); return push.call(peds, pd); }; }
   for (let i = 0; i < count; i++) {
     await make(o.near || world.spawn);
     if (o.progress) o.progress((i + 1) / count);
@@ -701,7 +731,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (pd.spoke) pd.spoke = Math.max(0, pd.spoke - dt);
   }
   /* ---- off the pavement: knocked flat, squaring up to the player, finding their way back ---- */
-  let clock = 0, frameN = 0, lod = false;
+  let clock = 0, frameN = 0, lod = false, crewView = false;   // crewView: showing people a server moves
   const pick = (L) => L[(R() * L.length) | 0];
   const A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(0, 1, 0), RT = new THREE.Vector3(), POLE = new THREE.Vector3(), _lq = new THREE.Quaternion();
   // knocked off their feet: a ragdoll that gets back up after a moment
@@ -848,8 +878,11 @@ export async function spawnPeds(scene, world, o = {}) {
     Pulse.animate(pd, g, dt, dp, { speed: Math.hypot(pd.vx || 0, pd.vz || 0), exert: f.mode === "fight" ? 0.6 : pd.rW, fear: pd.fear ? 1 : 0, looking: true, busy: f.mode === "fight" });
     if (pd.limp || pd.blend) poseExtras(pd, g, dt);
     if (pd.react) react(pd, g, dt, world);   // a punch landing: rocked, a step back, then the guard comes back up
-    // fists up, telegraph windup, and punch (armHurt slows swing & lowers damage)
-    if (f.mode === "fight" && (pd.B = pd.B || findBones(g))) {
+    if (f.mode === "fight") fists(pd, g, dt, f, dp, dxp, dzp);
+  }
+  // fists up, telegraph windup, and punch (armHurt slows swing & lowers damage)
+  function fists(pd, g, dt, f, dp, dxp, dzp) {
+    if (pd.B = pd.B || findBones(g)) {
       const B = pd.B; g.updateMatrixWorld(true);
       wpos(B.chest, C); F.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); RT.set(-F.z, 0, F.x);
       let ext = 0;
@@ -863,7 +896,7 @@ export async function spawnPeds(scene, world, o = {}) {
         if (!f.hit && t > 0.48) {
           f.hit = true;
           const dmgMul = pd.armHurt > 0 ? 0.65 : 1;
-          if (dp < 1.48 && (dxp * F.x + dzp * F.z) / (dp || 1) > 0.48 && o.onHitPlayer) o.onHitPlayer(pd, (6 + R() * 5) * dmgMul, F.clone());
+          if (!crewView && dp < 1.48 && (dxp * F.x + dzp * F.z) / (dp || 1) > 0.48 && o.onHitPlayer) o.onHitPlayer(pd, (6 + R() * 5) * dmgMul, F.clone());
         }
         if (t >= 1) f.punch = 0;
       }
@@ -875,6 +908,35 @@ export async function spawnPeds(scene, world, o = {}) {
         ik(arm, A, POLE, 1);
       }
     }
+  }
+  // someone on their feet, going at vs m/s: the legs, the clips, breathing and glances, and whatever they're doing with
+  // their hands. Returns how much they face the player, or null when they're too far off to bother
+  function pose(pd, g, dt, d, vs, toPx, toPz, idx) {
+    // the legs from how fast they're really going: walking, running, or standing
+    const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
+    pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
+    pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW);
+    if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
+    pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
+
+    if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
+    pd.acc = (pd.acc || 0) + dt;
+    const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
+    pd.mixed = stepAnim;
+    if (stepAnim) {
+      gait(pd.act,vs,pd.rW,pd.h.height);
+      pd.mixer.update(pd.acc);
+      pd.acc=0;
+    }
+    if (d >= NEAR) return null;
+    Pulse.animate(pd, g, dt, d, { speed: vs, exert: pd.rW, fear: pd.fear || pd.cower > 0 ? 1 : 0,
+      looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.waiting || !!pd.gp || pd.stagger > 0 || pd.gW > 0.15,
+      busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
+    const facing = glance(pd, g, toPx, toPz, d, dt);
+    poseExtras(pd, g, dt);
+    if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
+    if (pd.react) react(pd, g, dt, world, pd.mixed);
+    return facing;
   }
   // a step aside, away from (ax, az): a target across the pavement they walk to, not a jump
   function nudge(pd, ax, az, k) {
@@ -984,13 +1046,75 @@ export async function spawnPeds(scene, world, o = {}) {
     if (o.onBump) o.onBump(pd);
   }
 
-  return {
-    peds,
+  /* ---- what everyone sees, and what only the game decides (sim/shared.js) ----
+     A body going from standing to down, out, dying or getting up is a cue: each player's own ragdoll takes it from there.
+     Who's hurt, frightened, fighting or calling the police is decided once; people elsewhere are shown by puppet(). */
+  const where = (pd) => bodyPos(pd);
+  die = cues.cue("ped.die", die, { at: where });
+  knock = cues.cue("ped.knock", knock, { at: where });
+  knockOut = cues.cue("ped.knockOut", knockOut, { at: where });
+  incapacitate = cues.cue("ped.incapacitate", incapacitate, { at: where });
+  stumble = cues.cue("ped.stumble", stumble, { at: where });
+  wakeFromKo = cues.cue("ped.wake", wakeFromKo, { at: where });
+  const flinchAt = cues.cue("ped.flinch", (pd, hit, zone) => hitReact(pd, hit, zone), { at: where });
+  sayIt = cues.cue("ped.say", sayIt, { at: (text, pd) => (pd ? where(pd) : { x: 0, z: 0 }), reach: 40 });
+  screamIt = cues.cue("ped.scream", screamIt, { at: where, reach: 80 });
+  callForHelp = cues.rule(callForHelp); squareUp = cues.rule(squareUp);
+
+  /* someone the server moves: pd.net is what it last said about them (sim/components.js); this puts the body there.
+     v: whoever's watching */
+  const FLAT = { down: 1, ko: 1, incap: 1, dead: 1 };
+  function stand(pd, g, n) {
+    if (pd.dead || pd.ko || pd.incap) resetInjury(pd);
+    else if (pd.rag) Pulse.handback(pd, g, n.y);
+    pd.rag = null; pd.dead = false; pd.ko = pd.incap = pd.getup = pd.brawl = null; pd.down = 0;
+  }
+  function puppet(pd, dt, v) {
+    const n = pd.net, g = pd.h.group; if (!n || pd.inCar || pd.acting) return;
+    crewView = true;
+    const d = Math.hypot(n.x - v.x, n.z - v.z), idx = pd._idx || 0;
+    if (!n.on || d > (lod ? NEAR : FAR) + 6) { g.visible = false; clearPhone(pd); return; }
+    if (FLAT[n.body]) {
+      clearPhone(pd); g.visible = true;
+      if (!pd.rag) {   // we weren't here to see them go down
+        if (!pd.shownBefore) { g.position.set(n.x, world.heightAt(n.x, n.z), n.z); g.rotation.set(0, n.yaw, 0); }
+        const hit = { point: new THREE.Vector3(n.x, n.y + 0.9, n.z), dir: new THREE.Vector3(Math.sin(n.yaw), 0.1, Math.cos(n.yaw)), force: 2, zone: "chest" };
+        cues.replaying++; try { if (n.body === "dead") die(pd, hit); else if (n.body === "ko") knockOut(pd, hit); else if (n.body === "incap") incapacitate(pd, { ...hit, zone: "legL" }); else knock(pd, hit); } finally { cues.replaying--; }
+      }
+      pd.dead = n.body === "dead"; pd.shownBefore = true;
+      const R0 = pd.rag; if (!R0) return;
+      const h = R0.p[0], ex = n.x - h.x, ez = n.z - h.z, e = Math.hypot(ex, ez);
+      if (e > 0.7) { const k = e > 6 ? 1 : Math.min(1, dt * 2.5), y = e > 6 ? n.y - h.y : 0; for (let i = 0; i < R0.p.length; i++) { R0.p[i].x += ex * k; R0.p[i].z += ez * k; R0.p[i].y += y; R0.o[i].x += ex * k; R0.o[i].z += ez * k; R0.o[i].y += y; } if (R0.sleep) R0.sleep = 0; }
+      if (d < NEAR) { if (pd.incap && !Pulse.ctl(pd)) R0.writhe(dt, pd.incap); if (Pulse.step(R0, dt, sfx, v)) R0.pose(!!pd.headless); }
+      return;
+    }
+    if (pd.rag || pd.dead) stand(pd, g, n);
+    const jump = !pd.shownBefore || Math.hypot(n.x - g.position.x, n.z - g.position.z) > 5; pd.shownBefore = true;
+    if (dt > 0) { const k = jump ? 0 : Math.min(1, dt * 12), vx = (n.x - g.position.x) / dt, vz = (n.z - g.position.z) / dt; pd.vx = jump ? 0 : pd.vx + (vx - pd.vx) * k; pd.vz = jump ? 0 : pd.vz + (vz - pd.vz) * k; }
+    g.position.set(n.x, n.y, n.z); g.rotation.set(0, n.yaw, 0); g.visible = d < (lod ? NEAR : FAR); if (!g.visible) return;
+    const vs = Math.hypot(pd.vx, pd.vz);
+    pd.cower = n.cower ? 1 : 0; pd.fear = n.fear ? (pd.fear || { x: v.x, z: v.z, t: 1 }) : null; pd.hands = n.hands ? 1 : 0; pd.waiting = n.waiting; pd.limp = n.limp || null;
+    if (n.gest) { if (pd.gest !== n.gest && pd.act[n.gest]) pd.act[n.gest].time = 0; pd.gest = n.gest; pd.gW = Math.min(0.8, pd.gW + dt * 6); }
+    if (n.phone) { const c = pd.calling || (pd.calling = { el: 0, dial: 0 }); c.el += dt; c.dial = n.phone === 1 ? 1 : 0; } else if (pd.calling) { pd.calling = null; clearPhone(pd); }
+    const facing = pose(pd, g, dt, d, vs, v.x - n.x, v.z - n.z, idx);
+    if (n.fists && facing !== null) { const F0 = pd.fists || (pd.fists = { punch: 0, hand: "R" }); if (n.punch && !pd.punched) { F0.punch = 0.0001; F0.hit = true; F0.hand = n.punch === 2 ? "L" : "R"; } pd.punched = n.punch; fists(pd, g, dt, F0, d, v.x - n.x, v.z - n.z); }
+    return d < NEAR;
+  }
+
+  const api = {
+    peds, make, puppet, stand,
+    // once a frame before the puppets
+    showing(dt, v) { ear = v; player0 = { pos: v, aimYaw: null }; Pulse.frame(dt, v, peds); quiet -= dt; clock += dt; frameN++; for (let i = 0; i < peds.length; i++) peds[i]._idx = i; },
+    tidy(pd) { clearPhone(pd); resetInjury(pd); pd.rag = null; pd.dead = false; pd.ko = pd.incap = pd.calling = pd.inCar = null; pd.down = 0; pd.fear = null; pd.shownBefore = false; pd.h.group.visible = false; },
+    set crew(l) { crew = l; }, get crew() { return crew; },
+    get focus() { return focus; }, set focus(h) { if (h) mind(h); },
+    get actor() { return actor; }, set actor(h) { actor = h; if (h) mind(h); },   // whose turn it is: what they do to people is held against them
     set limit(n) { limit = Math.max(0, Math.min(count, n)); },
     get limit() { return limit; },
     update(dt, player) {
+      if (crew) { if (!crew.length) return; player = mind(crew[0]).player; }
       player0 = player;
-      const px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
+      let px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
       Pulse.frame(dt, ear, peds);
       quiet -= dt; clock += dt; frameN++;
       let nearbyCars;
@@ -1011,19 +1135,21 @@ export async function spawnPeds(scene, world, o = {}) {
       // Poll shared ThreatBus at 4 Hz so explosions/gunshots/crashes automatically alert nearby crowds
       if (refs.threats && (threatPollT -= dt) <= 0) {
         threatPollT = 0.25;
+        for (const who of crew || [null]) { if (who) { px = who.player.pos.x; pz = who.player.pos.z; }
         const ev = refs.threats.strongestNear(px, pz, 0, refs.threats.time, 6);
         if (ev && ev.id && ev.id !== lastThreatId && (ev.kind === "gunshot" || ev.kind === "explosion" || ev.kind === "carCrash")) {
           lastThreatId = ev.id;
           this.alarm(ev.x, ev.z, ev.radius || 42, true, ev.kind === "carCrash" ? "car" : "gun");
-        }
+        } }
       }
       const aura = refs.mental && refs.mental.getSocialAura ? refs.mental.getSocialAura() : 0;
-      const wounded = !!(refs.life && refs.life.isWounded && !(refs.armed && refs.armed()));
+      let wounded = !!(refs.life && refs.life.isWounded && !(refs.armed && refs.armed()));
 
       for (let idx = 0; idx < peds.length; idx++) {
         const pd = peds[idx];
         const g = pd.h.group;
-        if (pd.inCar || pd.stowedIn) continue;   // at the wheel or stowed in a trunk
+        if (pd.inCar || pd.stowedIn || pd.hero) continue;   // at the wheel or stowed in a trunk
+        if (crew) { const f = heed(pd); player = f.player; px = player.pos.x; pz = player.pos.z; pv = player.speed || 0; wounded = !!(f.life && f.life.isWounded && !f.armed()); if (o.at) o.at(bodyPos(pd)); }
         if (pd.cop || pd.npc) {
           if ((pd.dead || pd.ko || pd.incap) && pd.carried) { /* carried */ }
           else if (pd.dead && pd.rag && g.visible && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
@@ -1071,14 +1197,14 @@ export async function spawnPeds(scene, world, o = {}) {
         if (idx >= limit && !pd.driver && !pd.extra && !pd.calling && !pd.wit?.pending && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, thin(pd)); continue; }
           if (pd.carried) continue;   // over someone's shoulder: carry.js poses them
           if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           continue;
         }
         if (pd.ko) {     // knocked out cold: alive, can be carried/stowed; wakes up calling bystanders for help (never police)
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, thin(pd)); continue; }
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           if ((pd.ko.t -= dt) <= 0) wakeFromKo(pd);
@@ -1086,7 +1212,7 @@ export async function spawnPeds(scene, world, o = {}) {
         }
         if (pd.incap) {  // disabled by limb shot: alive, sitting/rolling and clutching their wound in pain
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, thin(pd)); continue; }
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag) {
             if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);   // LGE: Pulse holds the wounds itself
@@ -1159,14 +1285,14 @@ export async function spawnPeds(scene, world, o = {}) {
         if (st) {
           if (st.lead) {
             st.t -= dt;
-            if (d > FAR && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
+            if (d > FAR && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { placeStand(pd, thin(pd)); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
             else if (st.t <= 0 && d > 12) { breakUp(pd); continue; }   // never mid-glance with the player close by
           }
           if (!pd.st) continue;                                        // the lead just walked off with us
           standing(pd, g, x, z, d, px, pz, dt, aura, wounded);
           continue;
         }
-        if (d > (pd.localWalker ? 66 : FAR) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if (d > (pd.localWalker ? 66 : FAR) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, thin(pd)); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
         if (refs.cars && d < 42 && !pd.waiting && !(pd.dodgeUntil > clock) &&
@@ -1276,30 +1402,8 @@ export async function spawnPeds(scene, world, o = {}) {
         const drawLim = lod ? NEAR : FAR;
         g.visible = d < drawLim;
         if (g.visible) {
-          // the legs from how fast they're really going: walking, running, or standing
-          const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
-          pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
-          pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW);
-          if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
-          pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
-
-          if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
-          pd.acc = (pd.acc || 0) + dt;
-          const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
-          pd.mixed = stepAnim;
-          if (stepAnim) {
-            gait(pd.act,vs,pd.rW,pd.h.height);
-            pd.mixer.update(pd.acc);
-            pd.acc=0;
-          }
-          if (d >= NEAR) continue;
-          Pulse.animate(pd, g, dt, d, { speed: vs, exert: pd.rW, fear: pd.fear || pd.cower > 0 ? 1 : 0,
-            looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.waiting || !!pd.gp || pd.stagger > 0 || pd.gW > 0.15,
-            busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
-          const facing = glance(pd, g, toPx, toPz, d, dt);
-          poseExtras(pd, g, dt);
-          if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
-          if (pd.react) react(pd, g, dt, world, pd.mixed);
+          const facing = pose(pd, g, dt, d, vs, toPx, toPz, idx);
+          if (facing === null) continue;
           // Ambient / aura / wounded chatter
           if (quiet <= 0 && d < 4.5 && facing > 0.3 && !pd.spoke && !pd.fear && R() < dt * 0.6) {
             pd.spoke = 40;
@@ -1313,6 +1417,8 @@ export async function spawnPeds(scene, world, o = {}) {
     },
     // a round/blow/blast hit someone. Returns "dead", "incap", "hurt", or "body"
     damage(pd, hit) {
+      if (pd.hero) return pd.hero.struck(hit, actor);
+      if (crew) { if (hit.byPlayer && actor) pd.grudge = { who: actor, until: clock + 30 }; heed(pd); }
       // below Full gore nothing comes off: a decapitating hit is just a lethal headshot
       if (hit.decap && !(gore && gore.dismember)) hit = { ...hit, decap: false };
       // caught mid get-up: back down (a blow) or wherever the hit takes them; held: whatever hit them, it's over
@@ -1572,7 +1678,7 @@ export async function spawnPeds(scene, world, o = {}) {
       pd.stagger = 0.7; pd.cower = 0; pd.pause = 0.4;
       // LGE: Pulse: a car takes their feet; a round or a punch rocks them (they step, catch themselves, or go down)
       if (hit.car && (hit.speed || 0) > 3 && Pulse.can(pd)) { knock(pd, { point: hit.point, dir: hit.dir, force: hit.force || 4, zone, car: true, speed: hit.speed }); if (pd.rag) pd.rag.carry(hit.car); }
-      else if (hit.fist && !hit.knock) hitReact(pd, hit, zone);   // a punch rocks them; they keep their feet (no ragdoll)
+      else if (hit.fist && !hit.knock) flinchAt(pd, hit, zone);   // a punch rocks them; they keep their feet (no ragdoll)
       else if (!(hit.melee && hit.knock)) stumble(pd, hit, zone);
       if (hit.melee) {   // hit with a fist or a bat: down, or it starts a fight, or they run
         pd.anger += 2;
@@ -1631,7 +1737,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (quiet <= 0) say(BUMP[(R() * BUMP.length) | 0], pd, "angry");
     },
     // kind: what happened ("gun", or "car" when someone's been hit by one) picks what they shout
-    knock, knockOut, defuseLeave, bumped, squareUp, makeCop, setSwat, makeNpc, makeDriver, makeHomeless, toStreet,
+    knock: (pd, hit) => knock(pd, hit), knockOut: (pd, hit) => knockOut(pd, hit), defuseLeave, bumped, squareUp, makeCop, setSwat, makeNpc, makeDriver, makeHomeless, toStreet,
     rememberHostile, rememberFriendly,
     hasHostileMemory(pd) { return !!(pd && pd.mem && pd.mem.hostileUntil > clock); },
     hasFriendlyMemory(pd) { return !!(pd && pd.mem && pd.mem.friendlyUntil > clock); },
@@ -1715,7 +1821,7 @@ export async function spawnPeds(scene, world, o = {}) {
     goTo(pd, x, z, done) { pd.free = { mode: "goto", x, z, done, t: 0, cd: 0, punch: 0 }; },
     walkBack(pd) { pd.inCar = null; pd.free = { mode: "back", cd: 0, punch: 0, t: 0 }; },
     // off the street for now (someone from the crowd who drove away): back out of sight, a new face later
-    hide(pd) { pd.inCar = null; if (pd.driver) toPool(pd); else revive(pd, ear); },
+    hide(pd) { pd.inCar = null; if (pd.driver) toPool(pd); else revive(pd, thin(pd)); },
     say(pd, kind) { if (kind === "jacked") say(pick(pd.brave > 0.55 ? FIGHT : PANIC), pd, pd.brave > 0.55 ? "angry" : "scared"); },
     set lod(v) {   // low/verylow: no eyes, brows or lashes (tiny, but whole meshes each), tighter draw & anim rate
       lod = typeof v === "number" ? v : (v ? 1 : 0);
@@ -1822,7 +1928,7 @@ export async function spawnPeds(scene, world, o = {}) {
     push(p, r, speed) {
       for (let i = 0; i < peds.length; i++) {
         const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out) && !pd.cop) continue;
-        if (pd.dead || pd.incap || pd.down > 0 || pd.inCar || pd.held || !pd.h.group.visible) continue;
+        if (pd.dead || pd.incap || pd.down > 0 || pd.inCar || pd.held || pd.hero || !pd.h.group.visible) continue;
         const g = pd.h.group.position, dx = p.x - g.x, dz = p.z - g.z, dd = Math.hypot(dx, dz), m = r + 0.3;
         if (dd < m && dd > 1e-4) {
           p.x = g.x + dx / dd * m; p.z = g.z + dz / dd * m;
@@ -1831,4 +1937,6 @@ export async function spawnPeds(scene, world, o = {}) {
       }
     }
   };
+  cues.rules(api, ["damage", "alarm", "crush", "bump", "push", "horn", "hold", "letGo", "chokeOut", "toStreet", "hide", "call", "exclaim"]);
+  return api;
 }

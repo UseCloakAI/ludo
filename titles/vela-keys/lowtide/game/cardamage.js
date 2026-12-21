@@ -131,7 +131,7 @@ export class Damage {
   }
   touch(c) { if (c && c.m) { dmgOf(c); this.active.add(c); } }
   // tell the player about their own car, once per thing
-  say(c, key, text) { const D = c.dmg; if (c !== this.V.car || D.said[key]) return; D.said[key] = true; if (this.V.hud && this.V.hud.tip) this.V.hud.tip(text, 3200); }
+  say(c, key, text) { const D = c.dmg, hud = c.by && c.by.hud; if (!c.by || D.said[key]) return; D.said[key] = true; if (hud && hud.tip) hud.tip(text, 3200); }
 
   crash(c, hit, wx, wz) {
     if (!c.m || c.wreck || !hit) return;
@@ -234,7 +234,7 @@ export class Damage {
         } else this.active.delete(c);
         continue;
       }
-      const runs = !(D.engine >= 100), driven = c === V.car || c.ai || (c.occ && !c.occ.dead) || V.dyn.has(c);
+      const runs = !(D.engine >= 100), driven = !!c.by || c.ai || (c.occ && !c.occ.dead) || V.dyn.has(c);
       c.stalled = !runs; c.pwr = runs ? 1 - 0.55 * smooth(30, 100, D.engine) : 0;
       if (!runs) this.say(c, "dead", "Engine's dead.");
       // misfires once it's badly hurt
@@ -280,7 +280,7 @@ export class Damage {
         if (sm > 0 && rnd() < dt * (4 + 14 * sm)) { const g = 0.62 - 0.5 * sm; this.smoke.emit(ex + (rnd() - 0.5) * 0.5, y, ez + (rnd() - 0.5) * 0.5, c.vx * 0.3, 1 + rnd() * 0.6, c.vz * 0.3, 1.6 + sm * 1.4, 0.4, 1.4 + sm * 1.6, [g, g * 0.97, g * 0.94], 0.3 + 0.35 * sm); }
       }
       c.health = c.wreck ? 0 : Math.max(26, 100 - D.engine * 0.45 - Math.min(80, D.body) * 0.25);
-      if (D.engine < 35 && D.radiator < 20 && D.hole <= 0 && !D.efire && !D.tfire && D.temp < 0.6 && c !== V.car) this.active.delete(c);
+      if (D.engine < 35 && D.radiator < 20 && D.hole <= 0 && !D.efire && !D.tfire && D.temp < 0.6 && !c.by) this.active.delete(c);
     }
     // the pools: they spread, dry slowly, and burn along
     let n = 0; const M = this._m, col = this._c;
@@ -303,7 +303,7 @@ export class Damage {
           else if ((D.heat += dt * q.r) > 7) { if (D.fuel >= 2) this.tankFire(c); else this.engineFire(c); }
         }
         // you, standing in it
-        if (P && !V.car && Math.hypot(P.x - q.x, P.z - q.z) < q.r + 0.15 && V.life && (this.hurtT -= dt) <= 0) { this.hurtT = 0.3; V.life.damage(7, { point: P.clone().setY(P.y + 0.4), dir: new THREE.Vector3(0, 1, 0), force: 0, cause: "fire" }); }
+        for (const h of V.crew) { const P = h.player.pos; if (!h._car && !h.ride && Math.hypot(P.x - q.x, P.z - q.z) < q.r + 0.15 && h.life && (h.burnT = (h.burnT || 0) - dt) <= 0) { h.burnT = 0.3; h.life.damage(7, { point: P.clone().setY(P.y + 0.4), dir: new THREE.Vector3(0, 1, 0), force: 0, cause: "fire" }); } }
         if (V.peds && rnd() < dt * 0.5) V.peds.alarm(q.x, q.z, 18);
       } else q.L -= dt * 0.004 * (1 + q.L);
       if (q.L <= 0.04 || q.age > 240) { this.pud.splice(i, 1); continue; }
@@ -318,8 +318,10 @@ export class Damage {
   }
   // you, sat in a car that's burning: get out
   inside(c, dt, per) {
-    const V = this.V; if (c !== V.car || !V.life || (this.hurtT -= dt) > 0) return;
-    this.hurtT = 0.5; V.life.damage(per, { point: V.player.pos.clone().setY(V.player.pos.y + 1), dir: new THREE.Vector3(0, 1, 0), force: 0, cause: "fire" });
+    for (const h of this.V.crew) {
+      if ((c.by !== h && !(h.ride && h.ride.c === c)) || !h.life || (h.burnT = (h.burnT || 0) - dt) > 0) continue;
+      h.burnT = 0.5; h.life.damage(per, { point: h.player.pos.clone().setY(h.player.pos.y + 1), dir: new THREE.Vector3(0, 1, 0), force: 0, cause: "fire" });
+    }
   }
 }
 const S2 = (m) => m.track / 2;
