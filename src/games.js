@@ -5,6 +5,7 @@
 // `inputs` = what it can be played with, when that's not "everything" (shown on its Store page).
 // `fullscreen: true` = Ludo goes full screen while it runs (and lets it ask for full screen). Everything else
 // opens in the window as it is; players can still switch with F or Settings > Full Screen.
+// `focus` = where the subject sits in the key art ("x% y%"), so a crop as narrow as a spine still shows it.
 import { BETA_HOST, isBeta, onBetaHost } from './channel.js';
 // `beta: { url, mirrors }` = where its beta build is hosted (src/channel.js); apps built here get one automatically.
 const DEV = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || new URLSearchParams(location.search).has('dev') || isBeta() || onBetaHost();
@@ -20,7 +21,7 @@ const CATALOGUE = [
     // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).
     save: { prefix: 'lowtide_', skip: ['lowtide_ludo', 'lowtide_slow'], local: { lowtide_settings: ['quality', 'dynRes', 'pixels', 'fps', 'fpsLimit', 'padHDFmt'] } },
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
-    icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', logo: 'games/vela-keys/wordmark.svg', logoThe: 'The', fade: '#07090C',
+    icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', focus: '75% 46%', logo: 'games/vela-keys/wordmark.svg', logoThe: 'The', fade: '#07090C',
     cards: [
       { cap: 'Tideline Pier', img: 'games/vela-keys/pier.jpg' },
       { cap: 'Marlowe Marina', img: 'games/vela-keys/marina.jpg' },
@@ -33,7 +34,7 @@ const CATALOGUE = [
     blurb: 'Search any song and start listening in seconds. Encore finds it, plays it, and lets you pull any part forward when you want to hear more. Keyboard, mouse and phone.',
     hue: [30, 22], url: here('apps/encore/'),
     inputs: 'Keyboard, mouse or phone only. No controllers.',
-    icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', fade: '#0B0A09', cards: [] },
+    icon: 'games/encore/icon.svg', image: 'games/encore/art.jpg', focus: '69% 50%', fade: '#0B0A09', cards: [] },
 ];
 // Apps built in this repo: on the Beta channel they come from the beta build, next to beta Ludo.
 const HERE = new URL('../', import.meta.url).href;

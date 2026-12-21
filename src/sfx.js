@@ -31,6 +31,7 @@ export const sfx = {
   // end of a row: a soft damped knock
   bump(dir = 0) { if (eng && !muted) eng.playMalletTap(230, ctx.currentTime + 0.005, { gain: 0.1, noiseFreq: 700, pan: dir * 0.3, duration: 0.006 }); },
   select() { play('confirm'); haptics.menu('select'); },
+  key() { play('nav_tick'); haptics.menu('nav'); },
   back() { play('cancel'); haptics.menu('back'); },
   error() { play('error'); },
   launch() { play('game_launch'); },
