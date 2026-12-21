@@ -20,6 +20,7 @@ import { gait } from "./motion.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
+import { typeOf } from "../data/peds.js?v=dev";
 import { lanePoint, linkPath, laneEndPos } from "./world.js?v=dev";
 import { AMBIENT, BUMP, PANIC, STRUCK, SHOVE, FIGHT, WON, BACKOFF, BRAWL, WAKE_HELP, HELP_RESPOND, HELD } from "./lines.js?v=dev";
 import { UtilityScorer, Curves, SpatialHash2D, Steering } from "../lge/ai.js?v=dev";
@@ -454,9 +455,9 @@ export async function spawnPeds(scene, world, o = {}) {
     }
   }
 
-  const newLook = (seed) => { seed = seed ?? (R() * 4294967296) >>> 0; const r = seeded(seed); return { seed, r, p: randomPerson(r) }; };
+  const newLook = (seed) => { seed = seed ?? (R() * 4294967296) >>> 0; const r = seeded(seed); const p = randomPerson(r), kind = typeOf(seed); if (kind) Object.assign(p, kind.look); return { seed, r, p, kind }; };
   async function make(near, look) {
-    const { seed, r, p } = newLook(look);
+    const { seed, r, p, kind } = newLook(look);
     const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) { m.castShadow = m.name === "body"; m.receiveShadow = false; } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
@@ -466,6 +467,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const pd = { seed, voice: { female: p.sex < 0.5, pitch: 0.92 + r() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
       side: 0, look: 0, stagger: 0, st: null, gW: 0, gT: 0, gest: null,
       brave: R(), anger: 0, bumpT: -9, down: 0, free: null };   // brave: who squares up, who shoves back, who runs
+    if (kind && kind.brave !== undefined) pd.brave = kind.brave;
     pd.localWalker = peds.length % 20 < 10;
     place(pd, near); pd.first = false;
     act.run.setEffectiveWeight(0); act.idle.setEffectiveWeight(0); act.walk.setEffectiveWeight(1);

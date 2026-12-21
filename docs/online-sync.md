@@ -1,0 +1,74 @@
+# How Vela Keys Online stays in sync
+
+One server runs one world. Every browser shows that world. There is no second copy of any rule: the server runs the *same game modules* single-player runs (`titles/vela-keys/lowtide/game/`), without drawing.
+
+Before this, every browser ran its own traffic, people, police, damage, weather and clock, and the server passed player positions between them. Two players on one corner saw two different streets.
+
+New to this? Adding a feature? Start with [adding-content.md](adding-content.md).
+
+## Who controls what
+
+"Before" is the old relay version. "How it syncs" names the mechanism, explained below.
+
+| System | Before | Now | How it syncs |
+|---|---|---|---|
+| Joining, leaving, reconnecting | relay rooms | server session | `lge/live/session.js`; a full snapshot before you first move |
+| Your own movement | your browser, relayed | server | your buttons go up; your browser runs the same step at once and is corrected smoothly |
+| Other players | their browsers | server | `hero` component fields, shown a moment in the past |
+| Aim, weapon in hand, health, armor, wanted level, passive | not shared | server | `hero` fields (`Aim`, `Vitals`) |
+| Shots, melee, reloads | not shared | server | trace on the server with lag compensation; `gun.shot`, `melee.swing`, `gun.reload` cues |
+| Who died, who did it | not shared | server | `sim/rules.js` + the kill note |
+| Death, knockdowns, respawn | your browser | server | `hero.body`, `hero.*` cues |
+| Cars: place, speed, steering, lights, horn, siren, doors, health, fire | driver's browser, relayed | server; the driver predicts theirs | `car` fields |
+| Dents, glass, bullet holes, tyres | your browser | server | cues kept on the car, so someone who joins later sees them |
+| Getting in and out, carjacking, passengers | your browser | server | `hero.car` + `hero.seat`; the `car.moves` cue plays the animation |
+| Parked and abandoned cars, wrecks | your browser | server | the same `car` entity, whoever drove it |
+| Traffic, drivers | each browser made its own | server | `car` fields. Traffic lights come from one shared clock |
+| Pedestrians: who, where, mood, reactions | each browser made its own | server | `ped` fields; bodies are built from a shared seed |
+| Blood, wounds, severed limbs | your browser | server | cues kept on the person |
+| Police: officers, cars, chases | each browser made its own | server; one force shared by all chases | officers are `ped`s, cruisers are `car`s, wanted level is per player |
+| Time, weather | each browser made its own | server | the `world` entity |
+| Street lamps, hydrants | your browser | server | `lamp`, `hydrant` |
+| Sounds and sparks caused by any of this | your browser | server | `sound` and `fx` cues to whoever is near |
+| Particles, debris, exact ragdoll poses, tyre smoke, footsteps | your browser | your browser | not sent; started by the shared state or cue |
+| Money, stats | `localStorage` | server | saved to the Ludo account; the browser's copy is never read online |
+
+## The three mechanisms
+
+**1. Buttons go up.** A client sends which keys are down, where it's looking and how long that lasted (`lge/live/input.js`). The server replays them through the same `Player`, `Vehicles` and `Arsenal` code. Things picked from a menu are named actions (`actions` in `sim/world.js`). There is no message for "I hit them" or "I'm over here".
+
+**2. Declared state comes down.** `sim/components.js` lists every shared field once: how it's packed, how often it's sent, how it's smoothed. `lge/live/host.js` compares each entity with what each client last got and sends the difference, nearer things more often. `lge/live/mirror.js` holds a short buffer and shows the world slightly in the past, so movement is even. State in neither a component nor a `local` list fails the build.
+
+**3. Moments are cues.** A function marked `cues.cue(...)` runs on the server and then, in the same order, on every client near enough. Each has a number, so none is played twice, even across a reconnect. `keep` stores it on the entity for late joiners. A function marked `cues.rule(...)` decides something and only ever runs on the server (or alone, in single-player).
+
+## One step of the server (30 a second)
+
+1. Run each player's waiting buttons through their character or car. Nobody can run more time than has passed.
+2. Step the shared world: cars, people, police, gore, weather, clock.
+3. Remember where everyone is, for lag compensation (up to 0.6 s back).
+4. Every second step, send each player what changed near them.
+
+## Entities
+
+Every shared thing has a number for as long as it exists. Cars, lamps and hydrants that are part of the map get theirs from building the same map; everything else is announced when it comes near and withdrawn when it goes. A person or car from a pool that comes back as somebody new gets a new number, so nothing slides across town.
+
+## Versions
+
+The packager stamps `sim/version.js` with the commit and channel. A client only joins a server with the same stamp, so beta and release never meet. The package contains the server too (`sim/serve.mjs`), so both always come from one commit. An outdated client is told to refresh. A server about to be replaced stops letting people in, tells everyone on it, and closes when it's empty or its time is up.
+
+## Tests
+
+- `node titles/vela-keys/tools/online-check.mjs`: nothing shared is undeclared.
+- `titles/vela-keys/tools/online.test.mjs`: several headless players on one server, 150 ms away with jitter and 2% loss, compared field by field.
+- `titles/vela-keys/tools/online/packaged.mjs`: the packaged build runs as a server.
+
+All three run on every push (`.github/workflows/online.yml`) and before every release.
+
+## Not online yet
+
+These are switched off online. They work as before in single-player.
+
+- Heists and robberies, shop and building interiors, the home and its garage, the customs garage
+- Street encounters, buskers, the market, people sleeping rough, the fountain's visitors
+- Holding someone up for a struggle over the gun, chokeholds and grabs, carrying and stowing bodies
+- Fast travel, bullet cam, mental state, drones

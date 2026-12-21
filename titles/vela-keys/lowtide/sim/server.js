@@ -6,12 +6,13 @@ import { Session } from "../lge/live/session.js?v=dev";
 import { VERSION } from "./version.js?v=dev";
 const { createWorld } = await import("./world.js?v=dev");
 
-export async function createServer({ send, close, log = () => {}, max = 16, grace, tune, now, auto = true }) {
-  const game = await createWorld({ max, tune }); game.version = VERSION;
+export async function createServer({ send, close, log = () => {}, max = 16, grace, tune, now, auto = true, event = () => {} }) {
+  const game = await createWorld({ max, tune, event }); game.version = VERSION;
   const s = new Session(game, { send, close, log, grace: grace ?? 45, ...(now ? { now } : {}) }); game.attach(s);
   let timer = null; if (auto) timer = setInterval(() => { try { s.advance(); } catch (e) { log("tick failed: " + (e && e.stack)); } }, 8);
+  const kick = (id, why = "kicked") => { const p = s.players.get(id); if (p) s.drop(p, why); return !!p; };
   return {
-    session: s, game, version: VERSION, join: (link, user) => s.connect(link, user), leave: (link, why) => s.disconnect(link, why), message: (link, b) => s.message(link, b), info: () => s.info(),
+    session: s, kick, game, version: VERSION, join: (link, user) => s.connect(link, user), leave: (link, why) => s.disconnect(link, why), message: (link, b) => s.message(link, b), info: () => s.info(),
     drain() { s.draining = true; s.tell({ k: "updating" }); }, stop() { clearInterval(timer); }
   };
 }

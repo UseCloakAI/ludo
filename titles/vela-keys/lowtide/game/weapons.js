@@ -8,6 +8,7 @@
    point, so walls right in front of the gun still stop it. Hits: people (head or
    body, see peds.damage), buildings and posts (holes, dust, sparks), the ground
    (sand or stone). Every shot alarms the street. */
+import { WEAPONS, WHEEL, ZONE_DMG, CARRIED } from "../data/weapons.js?v=dev";
 import { cues } from "../sim/shared.js?v=dev";
 import * as THREE from "three";
 import { findBones, ik, point, turnWorld, wpos } from "./rig.js?v=dev";
@@ -16,15 +17,8 @@ import { CHOKE_SECS } from "./brawl.js?v=dev";
 // hold: how it's carried and aimed. pellets > 1: a spread of shot; perShell: reloads one round at a time
 const KICK_HOLD = 0.24;   // fists: held this long, the punch becomes a kick
 const ss = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); };
-export const WEAPONS = {
-  pistol: { id: "pistol", name: "Pistol", hold: "pistol", mag: 12, reserve: 60, damage: 34, rate: 0.16, reload: 1.4, spread: 0.004, range: 180, pellets: 1, recoil: 0.03 },
-  melee: { id: "melee", name: "Bat", hold: "bat", melee: true, damage: 48, rate: 0.62 },
-  machete: { id: "machete", name: "Machete", hold: "bat", melee: true, blade: true, damage: 55, rate: 0.55 },
-  shotgun: { id: "shotgun", name: "Pump Shotgun", hold: "long", mag: 6, reserve: 24, damage: 16, rate: 0.95, reload: 0.55, perShell: true, spread: 0.055, range: 70, pellets: 8, recoil: 0.085 }
-};
+export { WEAPONS, WHEEL };
 export const PISTOL = WEAPONS.pistol;
-// the wheel: eight places like the real thing; empty ones wait for later weapons
-export const WHEEL = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "machete"];
 
 /* ---------------- the bat: ash, taped grip, knob ---------------- */
 function batModel() {
@@ -397,7 +391,6 @@ export function tracePed(o, d, max, pd) {
   return { t: best, zone, bone, head, normal: bestN.clone() };
 }
 
-const ZONE_DMG = { head: 10, neck: 1.65, chest: 1.0, pelvis: 0.9, armL: 0.45, armR: 0.45, legL: 0.5, legR: 0.5 };
 
 // a shot and a blow, as everyone else sees them: the one who fired has already seen their own (sim/shared.js)
 const seen = { at: (H) => H.player.pos, predicted: true, reach: 220 };
@@ -410,7 +403,7 @@ export class Arsenal {
     this.owner = { player, arsenal: this };   // whoever's holding them (online: the player's own entity)
     this.B = player.model ? findBones(player.model) : null;
     const load = (w) => Object.assign({ ammo: w.mag, left: w.reserve }, w);
-    this.slots = [null, load(WEAPONS.pistol), load(WEAPONS.shotgun), load(WEAPONS.melee), load(WEAPONS.machete)];
+    this.slots = [null, ...CARRIED.map((id) => load(WEAPONS[id]))];
     this.bat = batModel(); this.bat.visible = false; scene.add(this.bat);
     this.blade = macheteModel(); this.blade.visible = false; scene.add(this.blade); this.bloody = 0;
     this.atk = null; this.combo = 0; this.lastEnd = -9; this.queued = false; this.guardT = 0; this.grab = null; this.fh = { on: false, t: 0, kicked: false }; this.gw = 0; this.hitStop = 0; this.clock = 0;
@@ -429,10 +422,12 @@ export class Arsenal {
       sp.scale.setScalar(0.13 * size); fl.add(sp); fl.visible = false; m.add(fl); m.userData.flash = fl;
       this.models[id] = m;
     }
+    for (const w of Object.values(WEAPONS)) if (!w.melee && !this.models[w.id]) this.models[w.id] = this.models[w.model || "pistol"];   // borrows another's look
     this.flashT = 0;
     // confetti mode's toys, built up front and swapped in by setFun()
     this.realModels = this.models; this.funModels = {};
     for (const [id, make] of [["pistol", waterPistolModel], ["shotgun", soakerModel]]) { const m = make(); m.visible = false; scene.add(m); m.userData.flash = new THREE.Group(); m.add(m.userData.flash); this.funModels[id] = m; }
+    for (const w of Object.values(WEAPONS)) if (!w.melee && !this.funModels[w.id]) this.funModels[w.id] = this.funModels[w.model || "pistol"];
     this.realBat = this.bat; this.realBlade = this.blade;
     this.funBat = tungModel(); this.funBat.visible = false; scene.add(this.funBat);
     this.funBlade = paperModel(); this.funBlade.visible = false; scene.add(this.funBlade);
@@ -586,7 +581,7 @@ export class Arsenal {
     if (this.pumpT > 0) {
       const t0 = this.pumpT; this.pumpT += dt;
       if (t0 < 0.12 && this.pumpT >= 0.12 && this.sfx.pump) this.sfx.pump();
-      if (t0 < 0.27 && this.pumpT >= 0.27 && this.gun && this.weapon && this.weapon.id === "shotgun" && this.spent) { this.eject("hull"); this.spent = false; }
+      if (t0 < 0.27 && this.pumpT >= 0.27 && this.gun && this.weapon && this.weapon.pump && this.spent) { this.eject("hull"); this.spent = false; }
       if (this.pumpT > 0.5) this.pumpT = 0;
     }
     this.bloom *= 1 - Math.min(1, dt * 5); this.kick *= 1 - Math.min(1, dt * 10);
@@ -1183,11 +1178,11 @@ export class Arsenal {
       const dirW = shots[0][1];
       this.fx.sparks(muzzle, w.pellets > 1 ? 30 : 14, dirW, w.pellets > 1 ? 9 : 7, 0x8fd8ff, 0.55);
       this.fx.puff(muzzle, dirW.clone().multiplyScalar(2.5), w.pellets > 1 ? 0.5 : 0.25, 0.5, 0xd8f4ff, 0.35);
-      if (w.id === "shotgun") this.pumpT = 0.0001;
+      if (w.pump) this.pumpT = 0.0001;
     } else {
       const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5);
       this.fx.puff(muzzle, shots[0][1].clone().multiplyScalar(0.7), w.pellets > 1 ? 0.6 : 0.35, 0.9, 0xb8b2a8, 0.3);
-      if (w.id === "shotgun") { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass");
+      if (w.pump) { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass");
     }
     this.kick = 1; this.bloom = Math.min(0.03, this.bloom + 0.012);
     this.rig.recoil += w.recoil + Math.random() * w.recoil * 0.5; this.rig.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
@@ -1271,7 +1266,7 @@ export class Arsenal {
     const g = this.gun, w = this.weapon; if (!g || !hits || !hits.length) return;
     const near = this.near ? this.near() : { d: 0, pan: 0 }, drawn = this.player.model && this.player.model.visible;
     const muzzle = drawn ? g.localToWorld(g.userData.muzzle.clone()) : this.player.pos.clone().setY(this.player.pos.y + 1.4), dir = hits[0][0].clone().sub(muzzle).normalize();
-    if (drawn && !this.fun) { const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5); if (id === "shotgun") { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass"); }
+    if (drawn && !this.fun) { const fl = g.userData.flash; fl.visible = true; this.flashT = 0.045; fl.rotation.z = Math.random() * 6.28; fl.scale.setScalar(0.8 + Math.random() * 0.5); if (w.pump) { this.spent = true; this.pumpT = 0.0001; } else this.eject("brass"); }
     this.fx.puff(muzzle, dir.clone().multiplyScalar(0.7), 0.4, 0.9, this.fun ? 0xd8f4ff : 0xb8b2a8, 0.3);
     this.kick = 1; this.target.copy(hits[0][0]);
     const s = w.pellets > 1 ? this.sfx.boom : this.sfx.shot; if (s) s(near.d, near.pan);
@@ -1325,7 +1320,8 @@ export class Arsenal {
   // after the clips: raise the arms onto the aim, seat the gun
   pose(dt = 0.016) {
     const B = this.B, w = this.weapon, show = !this.hideMeshes && (!this.player.model || this.player.model.visible);
-    for (const [id, m] of Object.entries(this.models)) m.visible = show && !!B && !!w && w.id === id;
+    for (const m of Object.values(this.models)) m.visible = false;
+    if (show && B && w && this.models[w.id]) this.models[w.id].visible = true;
     this.bat.visible = show && !!B && !!w && !!w.melee && !w.blade;
     this.blade.visible = show && !!B && !!w && !!w.blade;
     if (this.bloody > 0 && this.blade.userData.steel && !this.fun) { this.bloody = Math.max(0, this.bloody - dt * 0.01); this.blade.userData.steel.color.setHex(0x9a9da2).lerp(_bloodC, 0.75 * Math.min(1, this.bloody * 1.4)); }

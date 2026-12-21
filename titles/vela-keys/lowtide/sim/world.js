@@ -39,7 +39,7 @@ class Hands {
   take() { return [0, 0]; }
 }
 
-export async function createWorld({ max = 16, progress = () => {}, tune = {} } = {}) {
+export async function createWorld({ max = 16, progress = () => {}, tune = {}, event = () => {} } = {}) {
   const T = { ...TUNE, ...tune };
   cues.mode = "server";
   const scene = new THREE.Scene(), crew = [];

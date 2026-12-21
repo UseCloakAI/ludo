@@ -32,11 +32,19 @@ with tempfile.TemporaryDirectory(dir=private) as tmp:
     shutil.copytree(source, stage, ignore=ignore)
     subprocess.run([sys.executable, root / 'tools/sync_lge.py', stage], check=True)
     for file in stage.rglob('*'):
-        if file.suffix in ('.js', '.html', '.css'):
+        if file.suffix in ('.js', '.mjs', '.html', '.css'):
             data = file.read_bytes()
             if b'?v=dev' in data:
                 file.write_bytes(data.replace(b'?v=dev', b'?v=' + stamp.encode()))
+    # the build both ends of an online game must share: a client only joins a server stamped the same (sim/version.js)
+    version = stage / 'sim/version.js'
+    text = version.read_text()
+    if 'VERSION = "dev"' not in text:
+        raise SystemExit('sim/version.js has nothing to stamp')
+    version.write_text(text.replace('VERSION = "dev"', f'VERSION = "{stamp}-{channel}"'))
     subprocess.run(['bash', source.parent / 'tools/syntax_check.sh', stage], check=True)
+    # the packaged copy has to run as a server too, and let its own client in
+    subprocess.run(['node', source.parent / 'tools/online/packaged.mjs', stage, f'{stamp}-{channel}'], check=True)
     subprocess.run([sys.executable, root / 'tools/manifest.py', stage, 'vela-keys', build,
                     '--releases', stage / 'releases.json',
                     *(['--channel', 'beta'] if args.beta else [])], check=True)

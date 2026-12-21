@@ -34,8 +34,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Test shared engine and game adapters
-        run: node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/lge.test.mjs
+      # nothing ships if online players would disagree about the world, or if something shared was never declared
+      - name: Everything shared is declared
+        run: node titles/vela-keys/tools/online-check.mjs
+      - name: Engine, game and multi-client tests
+        run: node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
       - name: Package the private game
         run: python3 tools/build_vela.py ${{ github.ref_name == 'beta' && '--beta' || '' }}
       - name: Publish verified files, then switch the manifest

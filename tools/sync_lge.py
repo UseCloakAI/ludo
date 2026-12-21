@@ -16,7 +16,7 @@ target = args.game.resolve() / "lge"
 if target.resolve() == source or target.is_symlink():
     parser.error("choose a separate game directory without a linked lge folder")
 
-files = [source / "LICENSE", *source.glob("*.js"), *source.glob("pulse/*.js"), *source.glob("pulse/*.json")]
+files = [source / "LICENSE", *source.glob("*.js"), *source.glob("live/*.js"), *source.glob("pulse/*.js"), *source.glob("pulse/*.json")]
 if args.demo:
     files.extend(f for f in (source / "examples").rglob("*") if f.is_file())
 changed = 0

@@ -1,0 +1,33 @@
+name: Online
+
+# Runs on every push and pull request that touches the game, its engine or the sync layer. Several headless players
+# join one server and have to agree about the world; gameplay state nobody declared fails here too. See docs/online-sync.md.
+
+on:
+  push:
+    paths: ["titles/vela-keys/**", "lge/**", "tools/**", ".github/workflows/**"]
+  pull_request:
+    paths: ["titles/vela-keys/**", "lge/**", "tools/**", ".github/workflows/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: online-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Everything shared is declared
+        run: node titles/vela-keys/tools/online-check.mjs
+      - name: Engine, game and multi-client tests
+        run: node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs --test lge/*.test.mjs titles/vela-keys/tools/*.test.mjs
+      - name: The packaged build runs as a server
+        run: python3 tools/build_vela.py --beta
