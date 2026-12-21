@@ -1,0 +1,20 @@
+{
+  "settings": { "fps": 30, "resolution": [1920, 1080], "seed": 11, "duration": 9, "quality": "ultra" },
+  "time": "18:05",
+  "weather": "sunny",
+  "host": { "name": "Theo", "at": "spawn", "yaw": 1.66, "voice": { "variant": "croak", "pitch": 46, "speed": 160 } },
+  "cars": { "mine": { "model": "marlin", "at": [160.7, 159.5], "yaw": 3.14159, "paint": "#2f6f8f" } },
+  "events": [
+    { "t": 0.3, "do": "lookAtCamera" },
+    { "t": 0.5, "do": "wave" },
+    { "t": 0.9, "do": "say", "text": "That's my car.", "pronunciation": "That's my car." },
+    { "t": 2.6, "do": "sitIn", "car": "mine" },
+    { "t": 4.2, "do": "drive", "to": [165.4, 110], "speed": 10 }
+  ],
+  "shots": [
+    { "t": 0, "kind": "orbit", "target": "host", "radius": 3.4, "height": 0.2, "speed": 0.16, "focal": 45, "dof": { "focus": "host", "fstop": 2.2 } },
+    { "t": 4.2, "kind": "chase", "target": "car:mine", "focal": 32, "blend": 0.6 }
+  ],
+  "captions": [ { "t": 0.9, "dur": 1.6, "text": "That's my car." } ],
+  "render": "example-json"
+}

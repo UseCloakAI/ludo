@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>The Vela Keys · Director Mode</title>
+<!-- Director Mode is an internal production tool: it is never packaged with the game or linked from Ludo. -->
+<script src="clock.js?v=dev"></script>
+<script src="settings.js?v=dev"></script>
+<link rel="stylesheet" href="../fonts/fonts.css?v=dev">
+<link rel="stylesheet" href="../css/offshore.css?v=dev">
+<link rel="stylesheet" href="editor.css?v=dev">
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head>
+<body class="dm">
+<div class="dm-app">
+  <header class="dm-top">
+    <b class="dm-brand">Director Mode</b>
+    <select class="dm-project" aria-label="Project"></select>
+    <div class="dm-transport">
+      <button data-act="restart" title="Back to the start (re-simulates)">⏮</button>
+      <button data-act="play" title="Play / pause (Space)">▶</button>
+      <button data-act="step" title="One frame (.)">⏭</button>
+      <span class="dm-time">0.00 s</span>
+    </div>
+    <div class="dm-tools">
+      <button data-act="freecam" title="Free camera (F): fly with WASD, drag to look">Free cam</button>
+      <button data-act="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button data-act="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+      <button data-act="save" title="Download the project as JSON">Save</button>
+      <label class="dm-load">Load<input type="file" accept=".json" hidden></label>
+      <button data-act="hide" title="Hide the interface (H)">Hide UI</button>
+    </div>
+  </header>
+  <aside class="dm-left">
+    <h3>Scene</h3><ul class="dm-tree"></ul>
+    <h3>Shot library</h3><ul class="dm-lib"></ul>
+  </aside>
+  <main class="dm-view"><div id="viewport"></div><div class="dm-load-bar"><i></i><span>Loading the island</span></div></main>
+  <aside class="dm-right"><h3>Inspector</h3><div class="dm-insp"><p class="dm-hint">Select a camera, actor or title.</p></div></aside>
+  <footer class="dm-timeline"><div class="dm-ruler"></div><div class="dm-tracks"></div><i class="dm-head"></i></footer>
+</div>
+<script type="module" src="app.js?v=dev"></script>
+</body>
+</html>

@@ -24,7 +24,7 @@ build = datetime.now(timezone.utc).strftime('%y.%m-') + os.getenv('GITHUB_RUN_NU
 
 def ignore(folder, names):
     if Path(folder) == source:
-        return {'lge', 'tools', 'README.md'}
+        return {'lge', 'tools', 'README.md', 'director'}   # Director Mode is an internal production tool, never shipped
     return set()
 
 with tempfile.TemporaryDirectory(dir=private) as tmp:
