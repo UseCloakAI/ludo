@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>Director Mode · effects</title>
+<!-- Replays the game sound engine's calls from a film offline (js/audio.js through an OfflineAudioContext on the film's clock). -->
+<script src="../js/settings.js?v=dev"></script>
+<script src="../js/cues.js?v=dev"></script>
+<script src="../js/audio.js?v=dev"></script>
+</head><body><script type="module">
+import { wav } from "./audio.js?v=dev";
+window.renderEffects = async (log, seconds, rate = 48000) => {
+  const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
+  let vt = 0;
+  const ctx = new Proxy(off, { get(t, k) { if (k === "currentTime") return vt; if (k === "resume" || k === "suspend") return () => Promise.resolve(); const v = t[k]; return typeof v === "function" ? v.bind(t) : v; }, set(t, k, v) { t[k] = v; return true; } });
+  LT.init(ctx);
+  try { LT.mix(Object.assign({}, LT_SET.all(), { master: 100, sfx: 100, music: 0, voices: 100 })); } catch (e) { /* older mix */ }
+  const handles = {};
+  for (const e of log) {
+    vt = Math.max(0, e.t);
+    try {
+      if (e.h) { const h = handles[e.h]; if (h && typeof h[e.name] === "function") h[e.name](...e.args); }
+      else { const f = LT.sfx[e.name]; if (typeof f === "function") { const r = f.apply(LT.sfx, e.args); if (r && typeof r === "object") handles[e.id] = r; } }
+    } catch (err) { /* a sound that needs a live context is skipped */ }
+  }
+  const buf = await off.startRendering();
+  const u8 = wav(buf); let s = ""; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+</script></body></html>

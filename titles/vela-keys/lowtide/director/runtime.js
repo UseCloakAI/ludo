@@ -8,13 +8,25 @@ import { Post } from "./post.js?v=dev";
 
 const C = window.DIRECTOR_CLOCK;
 
-// any call into game audio during the simulation lands here; the event log becomes the effects stem
+// any call into game audio during the simulation lands here; the log is replayed offline into the effects stem (sound.html)
+const plain = (v, d = 0) => {
+  if (v === null || typeof v === "number" || typeof v === "string" || typeof v === "boolean") return v;
+  if (d > 2 || typeof v !== "object" || v.isObject3D) return null;
+  if (v.isVector3) return { x: v.x, y: v.y, z: v.z };
+  if (Array.isArray(v)) return v.slice(0, 16).map((x) => plain(x, d + 1));
+  if (Object.getPrototypeOf(v) !== Object.prototype) return null;
+  const o = {}; for (const k in v) { const x = plain(v[k], d + 1); if (x !== null && typeof v[k] !== "function") o[k] = x; } return o;
+};
 export function sfxRecorder(log, clock) {
-  const handle = new Proxy(function () {}, { get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" ? undefined : handle), apply: () => handle });
+  let next = 1;
+  const handle = (id) => new Proxy(function () {}, {
+    get: (t, k) => (k === Symbol.toPrimitive ? () => 0 : k === "then" || typeof k !== "string" ? undefined : (...args) => { log.push({ t: clock(), h: id, name: k, args: args.map((a) => plain(a)) }); return handle(0); }),
+    apply: () => handle(0)
+  });
   return new Proxy({}, {
     get(t, name) {
       if (typeof name !== "string" || name === "then" || name === "pcm" || name === "speechBusy") return undefined;   // no pcm: street chatter is off, so voices never draw on the simulation's random numbers
-      return (...args) => { log.push({ t: clock(), name, args: args.map((a) => (typeof a === "number" || typeof a === "string" || typeof a === "boolean" ? a : null)) }); return handle; };
+      return (...args) => { const id = next++; log.push({ t: clock(), id, name, args: args.map((a) => plain(a)) }); return handle(id); };
     }
   });
 }
@@ -30,7 +42,7 @@ async function hudMarkup() {
 
 export class Runtime {
   constructor(opt = {}) {
-    this.opt = Object.assign({ resolution: [1920, 1080], fps: 30, supersample: 1, seed: 42, peds: 30, cars: 26, character: HOLLIS, quality: "ultra" }, opt);
+    this.opt = Object.assign({ resolution: [1920, 1080], fps: 30, supersample: 1, seed: 42, peds: 30, cars: 26, character: HOLLIS, quality: "ultra" }, Object.fromEntries(Object.entries(opt).filter(([, v]) => v !== undefined)));
     this.frame = 0; this.time = 0; this.sfxLog = []; this.hooks = []; this.after = [];
   }
   get width() { return this.opt.resolution[0]; }
@@ -54,6 +66,7 @@ export class Runtime {
       progress, sfx: sfxRecorder(this.sfxLog, () => this.time), character: o.character,
       peds: o.peds, cars: o.cars, director: this.D
     });
+    this.bootedAt = C.real.now();
     const g = this.api.__director;
     this.g = g; this.renderer = g.renderer; this.simCam = g.camera;
     // the frame is drawn at the supersampled size, then graded and filtered down to the output size
@@ -70,6 +83,10 @@ export class Runtime {
     this.input = input;
     // cinematic distances and population
     this.applyCinematic();
+    // let everything the load set going in real time finish first (deferred model builds, idle work), so none of it
+    // lands part way through the simulation at a moment that depends on how fast this machine draws
+    const settle = Math.max(0, (o.settle ?? 11000) - (C.real.now() - this.bootedAt));
+    await new Promise((r) => C.real.setTimeout(r, settle));
     C.freeze();
     C.reseed(o.seed);
     return this;
@@ -81,10 +98,15 @@ export class Runtime {
     if (a.peds) a.peds.lod = 0;
   }
   // one simulation step of dt seconds (slow motion passes a smaller dt)
-  step(dt) {
+  step(dt) { C.step(() => this._step(dt)); }
+  _step(dt) {
     this.input.keys.clear();
     for (const f of this.after) f("before", dt);
     this.g.tick(dt);
+    // what drawing a frame does to the world in the game (every matrix brought up to date, the player's own camera
+    // included) happens here instead, so the simulation is the same whether or not, and from wherever, it is filmed
+    this.simCam.updateMatrixWorld(true);
+    this.api.__gfx.scene.updateMatrixWorld();
     C.advance(dt * 1000);
     this.time += dt; this.frame++;
     for (const f of this.after) f("after", dt);
@@ -93,12 +115,14 @@ export class Runtime {
   render(cam, look = {}) {
     const g = this.g;
     cam.updateMatrixWorld(true);
-    g.draw(cam, (u) => {
-      u.uBlurVec.value.set(look.blurX || 0, look.blurY || 0);
-      u.uBlurRad.value = look.blurRad || 0;
-      if (look.vignette !== undefined) u.uMoodVig.value = look.vignette;
+    C.aside(() => {
+      g.draw(cam, (u) => {
+        u.uBlurVec.value.set(look.blurX || 0, look.blurY || 0);
+        u.uBlurRad.value = look.blurRad || 0;
+        if (look.vignette !== undefined) u.uMoodVig.value = look.vignette;
+      });
+      this.post.finish(this.D.output.texture, cam, look);
     });
-    this.post.finish(this.D.output.texture, cam, look);
   }
   readPixels() { return this.post.read(); }
 }

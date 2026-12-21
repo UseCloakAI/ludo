@@ -17,12 +17,17 @@
     seed: parseInt(q.get("seed") || "42", 10) || 42,
     virtual: false, ms: 0, epoch: 0, queue: [], nextId: 1,
     real: { now: realNow, date: realDate, setTimeout: realST, clearTimeout: realCT, setInterval: realSI, clearInterval: realCI },
-    gen: null, side: mulberry(7),
-    reseed: function (s) { C.seed = s | 0; C.gen = mulberry(C.seed); },
+    gen: null, side: mulberry(7), drawing: false,
+    reseed: function (s) { C.seed = s | 0; C.sim = mulberry(C.seed); C.gen = C.virtual && !C.stepping ? C.side : C.sim; },
+    // once frozen, the simulation's random numbers are only drawn inside a step; anything that runs between steps
+    // (a worker's reply, an idle callback, a load finishing while a frame is saved) draws from its own stream
+    step: function (fn) { var g = C.gen; C.gen = C.sim; C.stepping = true; try { return fn(); } finally { C.gen = g; C.stepping = false; } },
     // run fn with its own random numbers so it never shifts the simulation's (audio, UI)
-    aside: function (fn) { var g = C.gen; C.gen = C.side; try { return fn(); } finally { C.gen = g; } },
+    // anything that only draws (and the timers it sets) gets its own random numbers and never moves the simulation's
+    aside: function (fn) { var g = C.gen, d = C.drawing; C.gen = C.side; C.drawing = true; try { return fn(); } finally { C.gen = g; C.drawing = d; } },
+    stepping: false, sim: null,
     // from here on time only moves when the director steps it
-    freeze: function () { if (C.virtual) return; C.ms = realNow(); C.epoch = realDate() - C.ms; C.virtual = true; },
+    freeze: function () { if (C.virtual) return; C.ms = realNow(); C.epoch = realDate() - C.ms; C.virtual = true; C.gen = C.side; },
     advance: function (ms) {
       var until = C.ms + ms;
       for (;;) {
@@ -32,7 +37,7 @@
         var job = C.queue[best];
         if (job.at > C.ms) C.ms = job.at;
         if (job.every) job.at += job.every; else C.queue.splice(best, 1);
-        try { job.fn.apply(null, job.args); } catch (e) { console.warn("Director: timer", e); }
+        try { if (job.aside) C.aside(function () { job.fn.apply(null, job.args); }); else job.fn.apply(null, job.args); } catch (e) { console.warn("Director: timer", e); }
       }
       C.ms = until;
     }
@@ -44,7 +49,7 @@
   function add(fn, ms, args, every) {
     if (typeof fn !== "function") return 0;
     var id = -(C.nextId++);
-    C.queue.push({ id: id, fn: fn, args: args, at: C.ms + Math.max(0, +ms || 0), every: every ? Math.max(1, +ms || 0) : 0 });
+    C.queue.push({ id: id, fn: fn, args: args, at: C.ms + Math.max(0, +ms || 0), every: every ? Math.max(1, +ms || 0) : 0, aside: !!C.drawing });
     return id;
   }
   function drop(id) { for (var i = 0; i < C.queue.length; i++) if (C.queue[i].id === id) { C.queue.splice(i, 1); return true; } return false; }

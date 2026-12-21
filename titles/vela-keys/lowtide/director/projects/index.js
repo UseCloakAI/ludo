@@ -1,0 +1,5 @@
+/* Director Mode projects. Each is a module whose default export takes (Director, options), builds a film and renders it. */
+export const PROJECTS = [
+  { id: "chromebook-trailer", title: "Chromebook Trailer", format: "9:16" },
+  { id: "example-orbit", title: "Example: host and car orbit", format: "16:9" }
+];
