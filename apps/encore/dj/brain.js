@@ -116,20 +116,35 @@ export class Brain extends EventTarget {
     return this.check(p, out, inn);
   }
 
+  // The plan's mix-out / mix-in bars become the songs' markers (a marker the user dragged still wins).
+  mark(out, inn, p) {
+    if (!p) return;
+    if (p.mixOutBar != null && out.track) out.track.planOut = out.barPos(p.mixOutBar * 4);
+    if (p.mixInBar != null && inn.track) inn.track.planIn = inn.barPos(p.mixInBar * 4);
+    this.engine.emit('deck', out);
+  }
+
   noteUsed(plan) { if (plan?.type) { this.recent.push(plan.type); this.recent = this.recent.slice(-4); } }
 
   /* Ask the model for this pair in the background (once). Resolves to the plan or null. */
   prepare(out, inn) {
     if (!this.enabled || !out.track?.analysis || !inn.track?.analysis || out.track === inn.track) return Promise.resolve(null);
     const k = this.pairKey(out, inn);
-    if (this.mem.has(k) || load()[k]) return Promise.resolve(this.get(out, inn));
+    if (this.mem.has(k) || load()[k]) { const p = this.get(out, inn); this.mark(out, inn, p); return Promise.resolve(p); }
     if (this.inflight.has(k)) return this.inflight.get(k);
     if (Date.now() < this.waitUntil) return Promise.resolve(null);
+    const ta = out.track, tb = inn.track;
     const job = this.ask(out, inn).then((raw) => {
       const plan = this.fromModel(raw);
+      // A deck may have changed songs while the model was thinking: keep the plan for its own pair (get() checks
+      // it again when that pair is back), but don't check it against, or mark, the songs loaded now.
+      if (out.track !== ta || inn.track !== tb) {
+        if (plan) { this.mem.set(k, plan); const all = load(); all[k] = { at: Date.now(), plan }; save(all); }
+        return null;
+      }
       const ok = plan && this.check(plan, out, inn);
       this.mem.set(k, ok ? plan : 'failed');
-      if (ok) { const all = load(); all[k] = { at: Date.now(), plan }; save(all); }
+      if (ok) { const all = load(); all[k] = { at: Date.now(), plan }; save(all); this.mark(out, inn, ok); }
       this.dispatchEvent(new CustomEvent('plan', { detail: { key: k, ok: Boolean(ok), why: ok ? null : 'checks' } }));
       return ok || null;
     }).catch((e) => {

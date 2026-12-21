@@ -1,4 +1,4 @@
-// node --import ./pulse-instinct/three-loader.mjs ragdoll-bench.mjs
+// node --import ./lge-test/three-loader.mjs ragdoll-bench.mjs
 // Fixed active slot counts, no automatic demotion. Includes the bone pose
 // pass but excludes world geometry, rendering, sound, crowds and vehicles.
 import { Vector3 } from "three";

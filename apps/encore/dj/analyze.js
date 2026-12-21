@@ -2,7 +2,7 @@
    Pure functions over Float32Arrays, so the same code runs in the analysis worker and under Node for tests.
    Everything assumes a steady tempo (true for nearly all produced music); the grid can be nudged by hand. */
 
-export const ANALYSIS_VERSION = 4;
+export const ANALYSIS_VERSION = 5;
 const SR = 11025;          // analysis rate: plenty for rhythm, key up to ~4 kHz and the waveform colours
 const HOP = 128;           // ~11.6 ms per onset frame
 const N = 1024;            // onset/waveform frame
@@ -466,7 +466,7 @@ function waveform(low, mid, high) {
 
 /* rhythm: mono samples for beats (the drums stem when there is one), tonal: mono samples for key (bass + other
    stems, or the mix); both at `rate` (use toAnalysisRate). hint: { bpm } from the song's metadata. */
-export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {} }) {
+export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {}, fullScale = 1 }) {
   const fullSpec = spectralFrames(full || rhythm, rate);
   const rSpec = rhythm === full ? fullSpec : spectralFrames(rhythm, rate);
   const env = whiten(rSpec.flux);
@@ -552,7 +552,8 @@ export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {} }) 
     mixIn: Math.max(0, mixIn),
     mixOut: Math.max(0, mixOut),
     introBars, outroBars,
-    loud: loudness(full || rhythm, rate),
+    // `full` is the average of the stems; the deck plays their sum, so the level is fullScale times higher.
+    loud: loudness(full || rhythm, rate) + 20 * Math.log10(Math.max(1, fullScale)),
     wave: waveform(fullSpec.low, fullSpec.mid, fullSpec.high),
   };
 }

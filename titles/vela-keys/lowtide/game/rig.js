@@ -132,7 +132,7 @@ export const roofAt = (m, lz) => { const P = profile(m), u = (lz + P.hl) / (2 * 
 
 export class Ragdoll {
   constructor(B, world, vel, hit) {
-    this.B = B; this.w = world; this.t = 0; this.sleep = 0; this.iter = Ragdoll.iter || ITER;   // LGE: Pulse Reflex sets fewer passes on low quality
+    this.B = B; this.w = world; this.t = 0; this.sleep = 0; this.iter = Ragdoll.iter || ITER;   // LGE: Pulse sets fewer passes on low quality
     const hips = wpos(B.hips), spine = wpos(B.spine), chest = wpos(B.chest), neck = wpos(B.neck);
     const top = wpos(B.head).add(wpos(B.head, _a).sub(neck).multiplyScalar(1.55));
     const src = {
@@ -406,7 +406,7 @@ export class Ragdoll {
     return result;
   }
   advance(dt) {
-    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5 && !this.brain && !(this.ctl && this.ctl.awake())) return false;
+    this.t += dt; if (!this.writhing && !this.beh && this.sleep > 1.5 && !(this.ctl && this.ctl.awake())) return false;
     this.gY = this.w.heightAt(this.p[0].x, this.p[0].z);
     this.writhing = false;
     this.acc = Math.min(this.acc + dt, 0.1);
@@ -422,10 +422,9 @@ export class Ragdoll {
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
         moved += vx * vx + vy * vy + vz * vz;
       }
-      if (Ragdoll.water) Ragdoll.water(this);   // floats (LGE: Pulse Reflex)
+      if (Ragdoll.water) Ragdoll.water(this);   // floats (LGE: Pulse)
       if (this.beh) this.muscle();
-      if (this.ctl && this.ctl.on) this.ctl.sub();   // LGE: Pulse Reflex muscles, balance and reflexes
-      if (this.brain) this.brain.pre(this);   // LGE: Pulse Instinct (lge/pulse/instinct.js), when one is attached
+      if (this.ctl && this.ctl.on) this.ctl.sub();   // LGE: Pulse muscles, balance and reflexes
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
       const NI = Ragdoll.iter || this.iter;
@@ -433,7 +432,6 @@ export class Ragdoll {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
         this.joints();
-        if (this.brain) this.brain.solve(this, NI);   // LGE: Pulse Instinct
         for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
       }
       if (this.t >= this.nextLanding && !(this.wet >= 4) && this.ctl?.state !== "rise") {

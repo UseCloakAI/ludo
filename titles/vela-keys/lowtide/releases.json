@@ -1,7 +1,12 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "People on the street feel more alive. They breathe harder after running or when scared or hurt, shift their weight, glance around and fidget while they wait.",
+      "Hits that don't knock someone down still land. The body twists and rocks the way the hit came from, a shot leg buckles and a bump makes them sway.",
+      "Hurt people hunch, favour a bad leg, hold an injured arm in and press a hand to a body wound. Scared people crouch slightly and scan around them.",
+      "Settings > Ragdolls now offers LGE: Pulse or Classic. Pulse Instinct Light is gone, and anyone using it moves to LGE: Pulse."
+    ]
   },
   "releases": [
     {
