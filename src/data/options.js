@@ -144,7 +144,8 @@ on({
   opt: (s) => { const [k, a] = s.split('/'); sfx.select(); ({ rumble, update, check: checkAll, net: testNet, delete: () => askRemove(GAMES.find((g) => g.id === a)) })[k](); },
   flip: (s) => { const r = find(s); sfx.tab(); r.set(!r.sw); redraw(); },
   signout: () => { sfx.select(); dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this device stay.', buttons: [{ label: 'Sign Out', run: () => { signOut(); toast('Signed out'); if (S.route.name === 'profile') go('home'); } }, { label: 'Cancel' }] }); },
-  voltap: (s, el, ev) => { const r = el.querySelector('.track').getBoundingClientRect(); volume(Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * 10)); },
+  voltap: (s, el, ev) => { if (!Number.isFinite(ev?.clientX) || ev.detail === 0) return;   // Enter or a pad's confirm: arrows change it
+    const r = el.querySelector('.track').getBoundingClientRect(); volume(Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * 10)); },
 });
 onMenu({ opts: (s) => { const r = find(s); return r && { title: r.label, items: r.opts.map(([v, label]) => ({ label, on: v === r.cur, run: () => { if (v !== r.cur) r.set(v); redraw(); } })) }; } });
 export function volume(v) {
