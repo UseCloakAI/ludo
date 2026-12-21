@@ -12,7 +12,7 @@ import { initInput, use, refresh as refreshShell } from './core/input.js';
 import * as pad from './core/pad.js';
 import { setArt, preload, lite as isLite } from './core/art.js';
 import * as game from './core/game.js';
-import { dialog, layersView, layerViews, lightbox, alertsView, place, toast, notify, openNote, backLayer, menuFor, stepBox, closeDialogs } from './core/overlays.js';
+import { dialog, layersView, layerViews, lightbox, alertsView, place, toast, notify, openNote, dismissNote, backLayer, menuFor, stepBox, closeDialogs } from './core/overlays.js';
 import { quickView, launchView } from './shells/quick.js';
 import { startView } from './shells/start.js';
 import { initGestures } from './core/touch.js';
@@ -98,7 +98,7 @@ function anchor() {
   const box = el.getBoundingClientRect(), n = $$('[data-key]', el).find((x) => { const r = x.getBoundingClientRect(); return r.height && r.top >= box.top - 4 && r.bottom <= box.bottom; });
   return n && el.scrollTop > 8 ? { key: n.dataset.key, y: (n.getBoundingClientRect().top - box.top) / box.height } : null;
 }
-let turning = '';
+let turning = '', turnN = 0;
 function setShell(shell, compact, { typing } = {}) {
   if (turning === shell + compact) return;               // already on its way
   turning = shell + compact;
@@ -116,8 +116,11 @@ function setShell(shell, compact, { typing } = {}) {
     // the on-screen keyboard gives way to a real one, in the same field
     const f = k && shell !== 'console' && S.mod === 'key' && $(`[data-field="${CSS.escape(k.field)}"]`); if (f) { f.focus({ preventScroll: true }); try { f.setSelectionRange(k.at, k.at); } catch (e) {} }
   };
-  if (S.phase === 'home' && from !== shell && !typing && document.startViewTransition && !isLite() && !calm()) document.startViewTransition(now);
-  else now();
+  // One cross-fade, with the open cover growing into the screen (or back). `turn` holds every other entrance still.
+  if (S.phase === 'home' && from !== shell) {
+    const n = ++turnN, done = () => n === turnN && root.classList.remove('turn'); root.classList.add('turn');
+    if (!typing && document.startViewTransition && !calm()) { const t = document.startViewTransition(now); t.ready.catch(() => {}); t.finished.then(done, done); } else { now(); setTimeout(done, 60); }
+  } else now();
   if (S.phase === 'home' && from !== shell) sfx.section();
 }
 
@@ -289,7 +292,7 @@ on({
   libfilter: (f) => { S.lib.filter = f; redrawNow(); }, libview: (v) => { S.lib.view = v; sfx.select(); redrawNow(); },
   libsort: (s) => { S.lib.flip = S.lib.sort === s ? !S.lib.flip : false; S.lib.sort = s; redrawNow(); },
   me: () => { sfx.select(); account.signedIn ? go('profile') : signIn(); },
-  dock: (v) => {
+  dock: (v) => { if (v === 'notes' && S.note) dismissNote(true);
     sfx.select();
     if (v === 'back') { const d = layer('dock'); if (d) d.view = 'people'; else S.dock = 'people'; return redrawNow(); }
     if (S.shell !== 'desktop') { const d = layer('dock'); if (d) { d.view = v; redrawNow(); } else openLayer({ kind: 'dock', view: v }); }
@@ -307,7 +310,7 @@ const autoLite = { on: /CrOS/.test(navigator.userAgent) || (navigator.hardwareCo
 export function applyPrefs() {
   setMuted(prefs.muted); setVolume(prefs.volume);
   root.classList.toggle('lite', prefs.perf === 'lite' || (prefs.perf !== 'full' && autoLite.on));
-  root.classList.toggle('calm', !!prefs.reduceMotion); root.classList.toggle('still', !prefs.ambient);
+  root.classList.toggle('calm', !!prefs.reduceMotion); root.classList.toggle('noart', !prefs.ambient);
   tick(); refreshShell(); redraw();
 }
 function tick() { const t = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: !prefs.clock24 }); if (t !== S.clock) { S.clock = t; redraw(); } }

@@ -268,7 +268,6 @@ export async function install(id, { quiet } = {}) {
       }
     };
     await Promise.all(Array.from({ length: PARALLEL }, worker));
-    if (id === 'ludo') await cacheFonts();
     // switch: write the install record, tell the service worker, drop the old version
     jb.phase = 'finish'; emit(id);
     await mc.put(metaKey(id), new Response(JSON.stringify({ ...m, cache: name }), { headers: { 'Content-Type': 'application/json' } }));
@@ -296,17 +295,6 @@ export async function remove(id) {
   (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'meta-changed' });
   for (const k of await caches.keys()) if (k.startsWith(`ludo-${id}-`)) await caches.delete(k);
   emit(id);
-}
-
-// Ludo's fonts come from Google Fonts: keep a copy so the interface looks the same offline.
-async function cacheFonts() {
-  const link = document.querySelector('link[href*="fonts.googleapis.com/css"]'); if (!link) return;
-  try {
-    const c = await caches.open(FONTS), signal = AbortSignal.timeout(20000);   // a blocked font host never holds up an install
-    const css = await fetch(link.href, { signal }); await c.put(link.href, css.clone());
-    const urls = [...(await css.text()).matchAll(/url\((https:[^)]+)\)/g)].map((x) => x[1]);
-    await Promise.all(urls.map(async (u) => { if (!(await c.match(u))) { const r = await fetch(u, { mode: 'cors', signal }); if (r.ok) await c.put(u, r); } }));
-  } catch (e) { console.warn('Ludo: fonts not cached', e); }
 }
 
 export async function usage() {

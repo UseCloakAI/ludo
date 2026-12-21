@@ -1,5 +1,5 @@
 <!doctype html><script type="module">
-import { MetaPS5AudioEngine } from '../../src/ps5audio.js';
+import { MetaPS5AudioEngine } from './ps5audio.js';
 import { bootSound } from '../../src/bootsound.js';
 window.renderAudio = async (dur) => {
   const sr = 48000, ctx = new OfflineAudioContext(2, Math.round(sr * dur), sr);

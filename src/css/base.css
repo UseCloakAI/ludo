@@ -37,7 +37,7 @@ em { font-style: normal; }
   background: linear-gradient(90deg, var(--bg), color-mix(in oklab, var(--bg) 72%, transparent) 26%, color-mix(in oklab, var(--bg) 18%, transparent) 52%, transparent 70%),
     linear-gradient(0deg, color-mix(in oklab, var(--bg) 92%, transparent), color-mix(in oklab, var(--bg) 40%, transparent) 20%, transparent 38%, transparent 80%, color-mix(in oklab, var(--bg) 60%, transparent)); }
 #art[data-mode=dim]::before { content: ''; position: absolute; inset: 0; z-index: 1; background: color-mix(in oklab, var(--bg) 88%, transparent); }
-@media (prefers-reduced-motion: no-preference) { html:not(.lite):not(.calm):not(.still) #art[data-mode=full] img { animation: drift 46s ease-in-out infinite alternate; } }
+@media (prefers-reduced-motion: no-preference) { html:not(.lite):not(.calm):not(.noart) #art[data-mode=full] img { animation: drift 46s ease-in-out infinite alternate; } }
 @keyframes drift { from { transform: scale(1.01); } to { transform: scale(1.07) translate(-1.1%, -.8%); } }
 
 /* ---------- buttons ---------- */

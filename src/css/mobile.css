@@ -17,7 +17,7 @@
 .mob .slot.open + .slot { flex-basis: calc(var(--spine) - var(--drag, 0px)); }
 .mob .slot.open .pane::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgb(10 8 14 / .9), rgb(10 8 14 / .2) 55%, transparent 70%); }
 .mob .face { padding: 20px 18px; gap: 11px; width: 100%; } .mob .face .logo { width: min(250px, 92%); font-size: 36px; } .mob .face .facts { color: var(--ink); font-size: 14.5px; } .mob .logo.word { font-stretch: 112%; }
-.mlist { padding: 26px var(--px) 0; } .sh { display: flex; align-items: baseline; justify-content: space-between; } .mob .more { color: var(--ink2); height: 44px; margin: -14px -10px -10px; padding: 0 10px; }
+.mlist { padding: 26px var(--px) 0; } .sh { display: flex; align-items: baseline; justify-content: space-between; } .mob .more { position: relative; color: var(--ink2); height: 46px; margin: -14px -10px -10px; padding: 0 10px; }
 
 .mob .tabs { padding: 2px var(--px) 12px; scroll-padding: var(--px); } .mob .tabs button { height: 44px; background: var(--s1); border-radius: 7px 22px 22px 7px; padding: 0 16px 0 14px; } .mob .tabs .on { background: var(--ink); color: var(--dark); }
 .mrows { display: flex; flex-direction: column; } .mr { display: flex; align-items: center; gap: 14px; padding: 9px 12px 9px var(--px); min-height: 84px; } .mr:active { background: var(--s1); }
@@ -34,7 +34,7 @@
 .playbar { grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 10px var(--px); background: var(--s1); color: var(--ink2); } .playbar .pb { flex: 1; --bh: 54px; } .playbar .pb-disc { flex: 1; justify-content: center; }
 
 /* sheets */
-[data-shell=mobile] :is(.menu-l, .dialog-l, .dock-l) { place-items: end stretch; }
+[data-shell=mobile] :is(.menu-l, .dialog-l, .dock-l) { place-items: end stretch; grid-template-columns: minmax(0, 1fr); }
 [data-shell=mobile] :is(.menu, .dialog) { position: relative; width: 100%; max-width: 560px; margin: 0 auto; max-height: 86vh; padding: 10px 14px calc(16px + env(safe-area-inset-bottom)); background: var(--s2); border-radius: 26px 26px 0 0; animation: sheet .26s var(--ease); display: flex; flex-direction: column; }
 @keyframes sheet { from { transform: translateY(100%); } }
 [data-shell=mobile] .grab { width: 38px; height: 5px; margin: 2px auto 12px; border-radius: 5px; background: var(--s4); flex: none; }

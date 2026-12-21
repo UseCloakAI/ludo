@@ -116,3 +116,4 @@
   [data-compact] .con .gbody { grid-template-columns: minmax(0, 1fr); } [data-compact] .ix { font-size: 40px; } [data-compact] .ghead > div { width: auto; }
   [data-compact] #art::after { background: linear-gradient(0deg, var(--bg) 18%, color-mix(in oklab, var(--bg) 70%, transparent) 42%, transparent 70%, color-mix(in oklab, var(--bg) 60%, transparent)); }
 }
+.con .brief small { color: color-mix(in oklab, var(--ink) 84%, var(--bg)); }   /* over the art: a step brighter than on a page */

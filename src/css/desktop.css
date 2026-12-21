@@ -20,7 +20,7 @@
 .thumb { flex: none; overflow: hidden; background: var(--s3); border-radius: 4px 50% 50% 4px; width: 32px; height: 32px; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; }
 .mn .bar { position: absolute; left: 48px; bottom: 3px; height: 2px; border-radius: 2px; background: var(--ember); max-width: calc(100% - 70px); }
-.none { color: var(--ink3); font-size: var(--fs-s); padding: 4px 10px; }
+.side .none { color: var(--ink3); font-size: var(--fs-s); padding: 4px 10px; }
 .foot { display: flex; align-items: center; gap: 4px; padding-top: 10px; }
 .foot .me { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 6px; border-radius: var(--r) 23px 23px var(--r); font-size: 13.5px; } .foot .me:hover { background: var(--s2); }
 .foot .me b, .foot .me small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.3; } .foot .me > span:last-child { min-width: 0; }

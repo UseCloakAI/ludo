@@ -120,7 +120,7 @@ function next() {
   haptics.notice(o.sev || (o.icon === 'update' ? 'update' : 'general'));
   clearTimeout(noteT); noteT = setTimeout(dismissNote, o.ms);
 }
-export function dismissNote() { clearTimeout(noteT); S.note = null; redraw(); if (q.length) setTimeout(() => !S.note && next(), 450); }
+export function dismissNote(all) { clearTimeout(noteT); if (all) q.length = 0; S.note = null; redraw(); if (q.length) setTimeout(() => !S.note && next(), 450); }
 export function openNote() { const o = S.note; if (!o) return false; if (!o.open) { dismissNote(); return true; } if (S.phase !== 'home') return false; dismissNote(); sfx.select(); o.open(); return true; }
 on({ note: () => openNote(), notex: () => dismissNote() });
 const NICO = { update: 'update', social: 'chat', input: 'pad', info: 'info', general: 'horn', status: 'pulse', critical: 'warn', friend: 'adduser', game: 'play' };

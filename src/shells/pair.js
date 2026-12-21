@@ -29,7 +29,7 @@ function choose() {
   step({ icon: 'pad', title: 'Which controller?', text: 'Pick yours for the steps. If it’s already connected, press any button on it.', back: finish, list: true,
     btns: [{ label: 'PlayStation', run: () => guide('ps') }, { label: 'Xbox', run: () => guide('xbox') }, { label: 'Something else', run: () => guide('other') }] });
 }
-const guide = (t) => { waiting = true; step({ icon: 'pad', title: GUIDE[t][0], body: steps(GUIDE[t][1]), text: 'Then press any button on it. This page moves on by itself.', back: choose, btns: [{ label: 'Done', run: finish }] }); };
+const guide = (t) => { waiting = true; step({ icon: 'pad', title: GUIDE[t][0], body: html`${steps(GUIDE[t][1])}<p>Then press any button on it. This page moves on by itself.</p>`, back: choose, btns: [{ label: 'Done', run: finish }] }); };
 function found(gp) {
   waiting = false; const k = kindOf(gp.id); sfx.pad();
   if (k === 'dualsense') return ds.paired().then((p) => p ? all(k) : ds.supported ? intro() : step({ icon: 'pad', title: 'DualSense connected', text: 'It works for everything. HD haptics, adaptive triggers and the light bar need Chrome or Edge.', btns: [{ label: 'Continue', run: finish }] }));
