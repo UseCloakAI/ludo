@@ -105,6 +105,8 @@ export function applyRecipe(engine, recipe, beat, vocals) {
     if (r.bpm) d.bpmOverride = r.bpm;
     d.pitch = r.pitch || 0;
     d.keylock = r.keylock !== false;
+    // A render plays at the loudness match the mashup was made with (none for mashups saved before 0.8).
+    if (engine.split) d.applyAutoGain(r.autoDb || 0);
     for (const [k, v] of Object.entries(r.ctl || {})) if (k !== 'fader') d.set(k, v);
     if (r.fx?.type) { d.fx.setType(r.fx.type); d.fx.setBeat(r.fx.beat); d.fx.setAmount(r.fx.amount); d.fx.setOn(r.fx.on); }
   }

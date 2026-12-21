@@ -10,7 +10,7 @@ self.onmessage = (e) => {
     const rhythm = channels.rhythm ? conv(channels.rhythm) : full;
     const tonal = channels.tonal ? conv(channels.tonal) : full;
     const vocal = channels.vocal ? conv(channels.vocal) : null;
-    const result = analyze({ rhythm: rhythm.data, tonal: tonal.data, full: full.data, vocal: vocal?.data || null, rate: full.rate, hint });
+    const result = analyze({ rhythm: rhythm.data, tonal: tonal.data, full: full.data, vocal: vocal?.data || null, rate: full.rate, hint, fullScale: channels.full.length });
     const transfer = [result.wave.low.buffer, result.wave.mid.buffer, result.wave.high.buffer];
     if (result.beats) transfer.push(result.beats.buffer);
     self.postMessage({ id, result }, transfer);

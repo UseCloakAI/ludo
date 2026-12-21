@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.8.1-alpha",
+      "date": "2026-12-21",
+      "title": "DJ fixes",
+      "notes": [
+        "Cancelling a spinback or brake before it starts no longer stops the song that's playing.",
+        "Loudness matching now measures songs with stems at the level they actually play, so loud recordings aren't turned up.",
+        "Saved and downloaded mashups keep the vocal and beat balance you heard while making them.",
+        "The AI DJ's mix points show and get used again when you reload a pair of songs it already planned."
+      ]
+    },
+    {
       "version": "0.8.0-alpha",
       "date": "2026-12-21",
       "title": "Auto transitions and an AI DJ",
