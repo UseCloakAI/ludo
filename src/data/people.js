@@ -115,7 +115,7 @@ const outbox = [];
 let chain = Promise.resolve(), n = 0, listT = 0;
 export const field = (u) => 'msg:' + u;
 export function openChat(u) {
-  if (S.shell === 'desktop' && !['social', 'messages'].includes(S.route.name)) { S.chat = u; S.dock = 'chat'; redraw(); }
+  if (S.shell === 'desktop' && !['social', 'messages'].includes(S.route.name)) { S.chat = u; S.dock = 'chat'; S.dockTouched = true; redraw(); }
   else { const d = layer('dock'); if (d) closeLayer(d); go('messages', u); }
   if (S.shell === 'desktop') { S.want = field(u); setTimeout(() => { if (S.want === field(u)) S.want = null; }, 4000); }   // the cursor goes in the box
   loadThread(u);
