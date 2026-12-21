@@ -1,17 +1,23 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": [
-      "Ludo has a new look, with a layout for how you play: Console for a controller, Desktop for a mouse and keyboard, Mobile for touch. It switches when you do and keeps your place, or you can lock one in Settings > Interface.",
-      "Console: full-screen game art, a quick menu from anywhere, and button hints that match your controller.",
-      "Desktop: search or run anything with / or Ctrl+K, right-click menus, a sortable Library, and friends and chat beside any page.",
-      "Mobile: bottom navigation, sheets and swipes, upright or sideways. Pair a controller and your phone becomes a small console.",
-      "Home shows what you were playing first, then what’s new from friends, updates and Ludo.",
-      "Notifications you missed are kept in one place.",
-      "New menu sounds, with their own switch in Settings > Sound."
-    ]
+    "notes": []
   },
   "releases": [
+    {
+      "version": "0.5.0-alpha",
+      "date": "2026-12-21",
+      "title": "A new look for every way you play",
+      "notes": [
+        "Ludo has a new look, with a layout for how you play: Console for a controller, Desktop for a mouse and keyboard, Mobile for touch. It switches when you do and keeps your place, or you can lock one in Settings > Interface.",
+        "Console: full-screen game art, a quick menu from anywhere, and button hints that match your controller.",
+        "Desktop: search or run anything with / or Ctrl+K, right-click menus, a sortable Library, and friends and chat beside any page.",
+        "Mobile: bottom navigation, sheets and swipes, upright or sideways. Pair a controller and your phone becomes a small console.",
+        "Home shows what you were playing first, then what’s new from friends, updates and Ludo.",
+        "Notifications you missed are kept in one place.",
+        "New menu sounds, with their own switch in Settings > Sound."
+      ]
+    },
     {
       "version": "0.4.0-alpha",
       "date": "2026-12-12",
