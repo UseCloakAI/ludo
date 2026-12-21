@@ -107,7 +107,7 @@ function setShell(shell, compact, { typing } = {}) {
     turning = ''; S.shell = shell; S.compact = compact;
     // the same side panel, where that shell keeps it
     const pal = layer('palette'), k = layer('osk'); if (pal && shell !== 'desktop') { const q = S.text.search; closeLayer(pal); go('search'); S.text.search = q; people.search(q); } if (k && shell !== 'console') closeLayer(k);
-    if (from === 'desktop' && shell !== 'desktop' && S.dock && S.dockTouched) openLayer({ kind: 'dock', view: S.dock });
+    if (from === 'desktop' && shell !== 'desktop' && S.dock && S.dockTouched) { const d = openLayer({ kind: 'dock', view: S.dock }); S.layers.splice(S.layers.indexOf(d), 1); S.layers.unshift(d); }   // under anything already open
     else if (shell === 'desktop') { const d = layer('dock'); if (d) { S.dock = d.view; closeLayer(d); } }
     redrawNow();
     const n = pageEl();
