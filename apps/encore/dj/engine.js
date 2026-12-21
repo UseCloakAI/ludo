@@ -7,7 +7,8 @@ import SignalsmithStretch from './stretch.js';
 import { DeckFX } from './fx.js';
 import { bestShift, tempoRatio, shiftKey } from './keys.js';
 
-const TC = 0.006;            // control smoothing: fast enough to feel direct, slow enough to never click
+const TC = 0.006;
+const LOUD_REF = -13;        // dBFS of a song's loud parts after loudness matching            // control smoothing: fast enough to feel direct, slow enough to never click
 export const STEM_ROLES = ['vocals', 'drums', 'bass', 'other'];
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -57,8 +58,9 @@ export class Deck {
 
     // Chain: stems → sum → trim → 3-band isolator → filter → FX → fader → crossfader side → bus
     this.sum = ctx.createGain();
+    this.autoG = ctx.createGain();   // loudness match: brings every song to about the same level
     this.trimG = ctx.createGain();
-    this.sum.connect(this.trimG);
+    this.sum.connect(this.autoG).connect(this.trimG);
     const bq = (type, f) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = Math.SQRT1_2; return b; };
     this.eqOut = ctx.createGain();
     this.lowG = ctx.createGain(); this.midG = ctx.createGain(); this.highG = ctx.createGain();
@@ -107,11 +109,48 @@ export class Deck {
   gridOrigin() { return (this.track?.analysis?.grid || 0) + this.gridShift; }
   downbeat() { return (this.track?.analysis?.downbeat ?? this.gridOrigin()) + this.gridShift; }
   phraseAnchor() { return (this.track?.analysis?.phrase ?? this.downbeat()) + this.gridShift; }
-  beatIndex(pos) { return (pos - this.gridOrigin()) / this.period(); }
-  beatPos(index) { return this.gridOrigin() + index * this.period(); }
+  // Songs played by a live drummer carry a beat map (every beat's time) instead of a fixed grid.
+  beatMap() { return this.bpmOverride ? null : this.track?.analysis?.beats || null; }
+  beatIndex(pos) {
+    const m = this.beatMap();
+    if (!m) return (pos - this.gridOrigin()) / this.period();
+    const p = pos - this.gridShift, n = m.length;
+    if (p <= m[0]) return (p - m[0]) / (m[1] - m[0] || this.period());
+    if (p >= m[n - 1]) return n - 1 + (p - m[n - 1]) / (m[n - 1] - m[n - 2] || this.period());
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const k = (lo + hi) >> 1; if (m[k] <= p) lo = k; else hi = k; }
+    return lo + (p - m[lo]) / (m[hi] - m[lo]);
+  }
+  beatPos(index) {
+    const m = this.beatMap();
+    if (!m) return this.gridOrigin() + index * this.period();
+    const n = m.length;
+    if (index <= 0) return m[0] + index * (m[1] - m[0] || this.period()) + this.gridShift;
+    if (index >= n - 1) return m[n - 1] + (index - n + 1) * (m[n - 1] - m[n - 2] || this.period()) + this.gridShift;
+    const k = Math.floor(index);
+    return m[k] + (index - k) * (m[k + 1] - m[k]) + this.gridShift;
+  }
+  // Tempo of the song around `pos` (the same everywhere on a fixed grid).
+  localBpm(pos) {
+    if (!this.beatMap()) return this.bpm();
+    const i = this.beatIndex(pos);
+    return 60 / Math.max(0.05, (this.beatPos(i + 2) - this.beatPos(i - 2)) / 4);
+  }
   // Beat number counted from the downbeat (so `% 4 === 0` is beat one of a bar, `% 32 === 0` a phrase).
-  barBeat(pos) { return (pos - this.downbeat()) / this.period(); }
+  barBeat(pos) { return this.beatIndex(pos) - this.beatIndex(this.downbeat()); }
+  barPos(bb) { return this.beatPos(this.beatIndex(this.downbeat()) + bb); }
   snap(pos) { return this.beatPos(Math.round(this.beatIndex(pos))); }
+  // Where this song hands over to the next (mix-out) and where it comes in (mix-in): the user's markers, else the analysis.
+  // (Order: a marker the user dragged, then the AI DJ's pick for the next song, then the analysis.)
+  mixOutPos() { return this.track?.mixOutAt ?? this.track?.planOut ?? ((this.track?.analysis?.mixOut ?? this.duration() - 32 * this.period()) + this.gridShift); }
+  mixInPos() { return this.track?.mixInAt ?? this.track?.planIn ?? ((this.track?.analysis?.mixIn ?? 0) + this.gridShift); }
+  setMixPoint(which, pos) {
+    if (!this.track) return;
+    const p = this.barPos(Math.round(this.barBeat(clamp(pos, 0, this.duration())) / 4) * 4);
+    this.track[which === 'out' ? 'mixOutAt' : 'mixInAt'] = p;
+    this.engine.emit('deck', this);
+    this.engine.saveTrackState(this);
+  }
 
   key() {
     const k = this.track?.key || this.track?.analysis?.key;
@@ -174,7 +213,8 @@ export class Deck {
     this.gridShift = track.gridShift || 0;
     this.bpmOverride = track.bpmOverride || null;
     this.hot = (track.hot || new Array(8).fill(null)).slice(0, 8);
-    this.cue = track.analysis?.mixIn ?? 0;
+    this.cue = track.mixInAt ?? ((track.analysis?.mixIn ?? 0) + this.gridShift);
+    this.applyAutoGain();
     for (const r of Object.keys(this.stemState)) this.stemState[r] = { vol: 1, mute: false, solo: false };
     this.segs = [{ t: 0, input: this.cue, rate: this.tempo, semis: this.wantSemis(this.tempo), playing: false, loop: null }];
 
@@ -388,7 +428,9 @@ export class Deck {
     }
     const r0 = this.rate();
     const D = (glideBeats * this.period()) / ((r0 + target) / 2);
-    const steps = Math.max(4, Math.min(64, Math.round(glideBeats * 2)));
+    // About four rate steps a beat, so a glide never steps audibly.
+    const steps = Math.max(8, Math.min(160, Math.round(glideBeats * 4)));
+    this.glideUntil = t0 + D;
     // Where the phase would land if we just ramped, and the small extra speed that lands it on the master's beat.
     let corr = 0;
     const m = this.engine.masterDeck();
@@ -419,7 +461,7 @@ export class Deck {
     let t = this.now() + this.engine.lead;
     if (atDownbeat && this.playing()) {
       const cur = this.posAt(t), bb = this.barBeat(cur);
-      const next = this.downbeat() + Math.ceil(bb / 4 + 1e-6) * 4 * this.period();
+      const next = this.barPos(Math.ceil(bb / 4 + 1e-6) * 4);
       t += (next - cur) / this.rate();
     }
     this.sched(t, { semis: this.wantSemis(this.segAt(t).rate) });
@@ -433,16 +475,17 @@ export class Deck {
   // "Beat one is here": shift the grid so a downbeat sits on the playhead.
   gridHere() {
     if (!this.track?.analysis) return;
-    const bar = 4 * this.period();
-    let off = ((this.pos() - this.downbeat()) % bar + bar) % bar;
-    if (off > bar / 2) off -= bar;
-    this.gridShift += off;
+    const bb = this.barBeat(this.pos());
+    let off = ((bb % 4) + 4) % 4;
+    if (off > 2) off -= 4;
+    this.gridShift += this.pos() - this.barPos(bb - off);
     this.engine.emit('deck', this);
     this.engine.saveTrackState(this);
   }
 
   // Temporary pitch-bend nudge (jog): speed up / slow down by `amount` while held.
   bend(amount) {
+    this.bending = amount !== 0;
     const base = this.targetRate();
     const r = base * (1 + amount);
     this.sched(this.now() + 0.01, { rate: r, semis: this.wantSemis(r) });
@@ -469,8 +512,9 @@ export class Deck {
   }
 
   // Set a control now (smoothly). A hand on a control takes it back from any automation running on it.
-  set(name, v) {
+  set(name, v, { auto = false } = {}) {
     this.engine.recorder?.log(this, name, v);
+    if (!auto && this.lanes[name]) this.engine.transition?.took?.(this, name);
     if (name.startsWith('stem:')) { this.stemState[name.slice(5)].vol = v; delete this.lanes[name]; this.applyStems(); return; }
     this.ctl[name] = v;
     delete this.lanes[name];
@@ -521,14 +565,14 @@ export class Deck {
       delete this.lanes[name];
       if (name.startsWith('stem:')) { this.stemState[name.slice(5)].vol = v; this.applyStems(); }
       else if (name === 'cut') { cancelHold(this.sum.gain, now); this.sum.gain.setTargetAtTime(1, now, TC); }
-      else this.set(name, v);
+      else this.set(name, v, { auto: true });
     }
   }
 
   resetControls() {
     this.stopAutomation();
-    for (const k of ['trim', 'low', 'mid', 'high', 'filter']) this.set(k, 0);
-    this.set('fader', 1);
+    for (const k of ['trim', 'low', 'mid', 'high', 'filter']) this.set(k, 0, { auto: true });
+    this.set('fader', 1, { auto: true });
     const now = this.now();
     cancelHold(this.sum.gain, now); this.sum.gain.setTargetAtTime(1, now, TC);
     for (const r of Object.keys(this.stemState)) this.stemState[r] = { vol: 1, mute: false, solo: false };
@@ -537,6 +581,15 @@ export class Deck {
   }
 
   stemHeadroom() { return 1; }
+
+  // Loudness match: every song to about the same level, so a mix doesn't jump when the next one comes in.
+  applyAutoGain() {
+    const loud = this.track?.analysis?.loud;
+    const db = this.engine.matchLoudness && Number.isFinite(loud) ? clamp(LOUD_REF - loud, -9, 4.5) : 0;
+    this.autoDb = db;
+    cancelHold(this.autoG.gain, this.now());
+    this.autoG.gain.setTargetAtTime(dbGain(db), this.now(), 0.05);
+  }
 
   stemAudible(role) {
     const st = this.stemState[role];
@@ -628,7 +681,32 @@ export class DJEngine extends EventTarget {
     this.xcurve = 'smooth';
     this.transition = null;
     this.lead = 0.05;
+    this.matchLoudness = !split;   // renders keep the levels the mix was made at
     this.applyXfade();
+    // Songs with a live drummer drift: a synced deck follows the master's beats, not just its average tempo.
+    if (!split) this.phaseTimer = setInterval(() => this.followBeats(), 200);
+  }
+
+  /* Keep synced decks on the master's beat when either song has a beat map (a fixed grid can't drift: its schedule
+     is exact). A small speed nudge, never a jump: at most 2% for under a second. */
+  followBeats() {
+    const m = this.masterDeck();
+    if (!m || !m.playing() || this.ctx.state !== 'running') return;
+    const t = this.ctx.currentTime + this.lead + 0.03;
+    for (const d of this.decks) {
+      if (d === m || !d.sync || !d.playing() || d.bending || d.braking || !(d.beatMap() || m.beatMap())) continue;
+      if ((d.glideUntil || 0) > t) continue;
+      const mp = m.posAt(t), dp = d.posAt(t);
+      if (d.segAt(t).loop || m.segAt(t).loop) continue;
+      const diff = m.barBeat(mp) - d.barBeat(dp);
+      const err = diff - Math.round(diff);                       // beats the synced deck is behind (+) or ahead (−)
+      const mBps = (m.localBpm(mp) / 60) * m.rate();               // master beats per second now
+      const base = mBps / (d.localBpm(dp) / 60);                    // rate that matches the master's local tempo
+      // Make up the error over about a second.
+      const want = base * (1 + clamp(err / Math.max(0.5, mBps), -0.02, 0.02));
+      if (Math.abs(want / d.rate() - 1) < 0.0004) continue;
+      d.sched(t, { rate: want, semis: d.wantSemis(want) });
+    }
   }
 
   deckOut(id) { return this.split ? this.outs[id === 'A' ? 0 : 1] : this.bus; }
@@ -740,7 +818,7 @@ export class DJEngine extends EventTarget {
     const frac = ((mb % unit) + unit) % unit;        // where in its bar/phrase it is
     const db = d.barBeat(near);
     const k = Math.round((db - frac) / unit);
-    return d.downbeat() + (k * unit + frac) * d.period();
+    return d.barPos(k * unit + frac);
   }
 
   // Line a playing deck up with the master now (a tiny jump on the next beat).
@@ -765,7 +843,7 @@ export class DJEngine extends EventTarget {
     const mb = m.barBeat(mp);
     let target = Math.ceil(mb);
     while ((((target % unit) + unit) % unit) !== own) target++;
-    const t = now + ((m.downbeat() + target * m.period()) - mp) / r;
+    const t = now + (m.barPos(target) - mp) / r;
     return { t, input: start };
   }
 
@@ -776,7 +854,8 @@ export class DJEngine extends EventTarget {
     return d === this.decks[0] ? a : b;
   }
 
-  setXfade(x, { at = null } = {}) {
+  setXfade(x, { at = null, auto = false } = {}) {
+    if (!auto && this.xLane) this.transition?.took?.(null, 'x');
     this.xfade = clamp(x, 0, 1);
     this.recorder?.log(null, 'x', this.xfade);
     delete this.xLane;
@@ -785,7 +864,7 @@ export class DJEngine extends EventTarget {
     for (const [d, g] of [[this.decks[0], a], [this.decks[1], b]]) { cancelHold(d.xG.gain, now); d.xG.gain.setTargetAtTime(g, now, TC); }
     this.emit('xfade', null);
   }
-  applyXfade() { this.setXfade(this.xfade); }
+  applyXfade() { this.setXfade(this.xfade, { auto: true }); }
   setCurve(c) { this.xcurve = c; this.applyXfade(); }
 
   automateXfade(pts) {

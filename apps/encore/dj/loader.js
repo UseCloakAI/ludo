@@ -189,14 +189,15 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     const full = stems.map((s) => s.buffer.getChannelData(0));
     const rhythm = by('drums') ? [by('drums')] : null;
     const tonal = [by('bass'), by('other')].filter(Boolean);
-    analysis = await analyzeInWorker({ full, rhythm, tonal: tonal.length ? tonal : null }, rate, { bpm: entry.target?.bpm || null });
+    const vocal = by('vocals') ? [by('vocals')] : null;
+    analysis = await analyzeInWorker({ full, rhythm, tonal: tonal.length ? tonal : null, vocal }, rate, { bpm: entry.target?.bpm || null });
     idbPut(cacheKey, analysis);
   }
   /* The measured key. When the song's listed key is a close neighbour of it (relative, or a fifth either way),
      the listing wins: that's the measurement's usual mistake, and listings for known songs are usually right. */
   let keyUse = analysis.key;
   const listed = parseKey(entry.target?.key);
-  if (listed && analysis.key.confidence < 0.85 && relativeOrFifth(analysis.key, listed)) keyUse = { ...listed, name: entry.target.key, listed: true };
+  if (listed && analysis.key.confidence < 0.5 && relativeOrFifth(analysis.key, listed)) keyUse = { ...listed, name: entry.target.key, listed: true };
   const vocals = stems.find((s) => s.role === 'vocals')?.buffer;
   const saved = loadTrackState(key) || {};
   return {
@@ -215,5 +216,7 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     gridShift: saved.gridShift || 0,
     bpmOverride: saved.bpm || null,
     hot: saved.hot || null,
+    mixOutAt: saved.mixOut ?? null,
+    mixInAt: saved.mixIn ?? null,
   };
 }

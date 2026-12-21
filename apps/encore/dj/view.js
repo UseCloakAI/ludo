@@ -2,7 +2,8 @@
    faces. Opened from app.js with a small host API; nothing here loads until DJ mode is opened. */
 
 import { DJEngine, STEM_ROLES } from './engine.js';
-import { PRESETS, LENGTHS, runTransition, pickTransition, Recorder } from './transitions.js';
+import { PRESETS, LENGTHS, runTransition, checkPlan, presetId, planLabel, Recorder } from './transitions.js';
+import { Brain, choosePlan } from './brain.js';
 import { AutoDJ } from './autodj.js';
 import { loadTrack, saveTrackState, songKey, parseKey } from './loader.js';
 import { keyLabel, camelotLabel, fit, fitWord, fitTone, tempoRatio } from './keys.js';
@@ -24,16 +25,23 @@ const ICON = {
 };
 
 const loadPrefs = () => { try { return JSON.parse(localStorage.getItem(PREFS) || '{}'); } catch { return {}; } };
-const DEFAULTS = { mode: 'simple', xcurve: 'smooth', glide: 16, autoKey: true, keyCap: 3, returnTempo: true, quantize: true, preset: 'auto', beats: 16, when: 'bar', zoom: 22, transitions: [], midi: {}, cueSink: '' };
+const DEFAULTS = { mode: 'simple', xcurve: 'smooth', glide: 16, autoKey: true, keyCap: 3, returnTempo: true, quantize: true, preset: 'auto', beats: 16, when: 'smart', ai: true, matchLoudness: true, autoEnd: { A: false, B: false }, zoom: 22, transitions: [], midi: {}, cueSink: '' };
 
 export function createDJ(host) {
   const prefs = { ...DEFAULTS, ...loadPrefs() };
   const savePrefs = () => { try { localStorage.setItem(PREFS, JSON.stringify(prefs)); } catch {} };
+  // 0.8: transitions now start on the next phrase when it's close (the old default was always the next bar).
+  if (!prefs.v8) { if (prefs.when === 'bar') prefs.when = 'smart'; prefs.preset = presetId(prefs.preset); prefs.v8 = true; savePrefs(); }
   const ctx = host.player._ensureContext();
   const engine = new DJEngine(ctx, { small: SMALL });
   engine.autoKey = prefs.autoKey; engine.keyCap = prefs.keyCap; engine.glideBeats = prefs.glide; engine.xcurve = prefs.xcurve;
   engine.autoSync = prefs.mode === 'simple'; // Simple matches everything for you; Pro leaves Sync to your hands
-  engine.onSaveTrack = (d) => d.track && saveTrackState(d.track.songKey, { gridShift: d.gridShift, bpm: d.bpmOverride, hot: d.hot });
+  engine.onSaveTrack = (d) => d.track && saveTrackState(d.track.songKey, { gridShift: d.gridShift, bpm: d.bpmOverride, hot: d.hot, mixOut: d.track.mixOutAt ?? null, mixIn: d.track.mixInAt ?? null });
+  engine.matchLoudness = prefs.matchLoudness;
+  // The AI DJ: plans each pair in the background; transitions never wait for it.
+  const brain = new Brain(engine);
+  brain.enabled = prefs.ai;
+  brain.addEventListener('plan', () => { applyAiMarks(); paint(); });
   for (const d of engine.decks) d.quantize = prefs.quantize;
   try { if (localStorage.getItem('encore_dj_debug')) globalThis.__encoreDJ = engine; } catch {}
 
@@ -71,6 +79,7 @@ export function createDJ(host) {
       focusDeck = d;
       const act = b.dataset.act;
       if (act === 'load') return openPicker(d);
+      if (act === 'autoend') { prefs.autoEnd = { ...prefs.autoEnd, [d.id]: !prefs.autoEnd[d.id] }; savePrefs(); endArmed.delete(d); paint(); return; }
       if (!d.track) return act === 'play' ? openPicker(d) : undefined;
       switch (act) {
         case 'play': d.togglePlay(); break;
@@ -128,12 +137,32 @@ export function createDJ(host) {
     const fk = new Knob($('.dk-fx-amount', el), { min: 0, max: 1, value: 0.5, def: 0.5, center: false, label: `Deck ${d.id} effect amount`, onInput: (v) => d.fx.setAmount(v) });
     knobs.set(`${d.id}.fxamt`, fk);
     // Overview: tap or drag to move through the song.
+    // The mix-out and mix-in markers can be dragged (they snap to bars); anywhere else seeks.
     const ov = $('.dk-over', el);
-    let scrub = null;
-    const seekTo = (e) => { const r = ov.getBoundingClientRect(); d.seek(((e.clientX - r.left) / r.width) * d.duration()); };
-    ov.addEventListener('pointerdown', (e) => { if (!d.track) return; scrub = e.pointerId; ov.setPointerCapture(e.pointerId); seekTo(e); });
-    ov.addEventListener('pointermove', (e) => { if (scrub === e.pointerId && !d.playing()) seekTo(e); });
-    ov.addEventListener('pointerup', () => { scrub = null; });
+    let scrub = null, mark = null;
+    const posOf = (e) => { const r = ov.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * d.duration(); };
+    const seekTo = (e) => d.seek(posOf(e));
+    const markerAt = (e) => {
+      const r = ov.getBoundingClientRect(), x = e.clientX - r.left, near = (p) => Math.abs((p / d.duration()) * r.width - x) < 9;
+      return near(d.mixOutPos()) ? 'out' : near(d.mixInPos()) ? 'in' : null;
+    };
+    ov.addEventListener('pointerdown', (e) => {
+      if (!d.track) return;
+      ov.setPointerCapture(e.pointerId);
+      mark = markerAt(e);
+      if (mark) { d.setMixPoint(mark, posOf(e)); return; }
+      scrub = e.pointerId; seekTo(e);
+    });
+    ov.addEventListener('pointermove', (e) => {
+      if (!d.track) return;
+      if (mark) { d.setMixPoint(mark, posOf(e)); return; }
+      if (scrub === e.pointerId && !d.playing()) seekTo(e);
+      ov.style.cursor = markerAt(e) ? 'ew-resize' : '';
+    });
+    ov.addEventListener('pointerup', () => {
+      if (mark) say(mark === 'out' ? `Deck ${d.id} mixes out at bar ${Math.round(d.barBeat(d.mixOutPos()) / 4) + 1}.` : `Deck ${d.id} comes in from bar ${Math.round(d.barBeat(d.mixInPos()) / 4) + 1}.`);
+      scrub = null; mark = null;
+    });
   }
 
   function nextBeatTime(d) {
@@ -178,6 +207,8 @@ export function createDJ(host) {
         engine.onDeckLoaded(d);
       }
       say('');
+      endArmed.delete(d);
+      prepareBrain();
       paint();
       return track;
     } catch (err) {
@@ -224,7 +255,7 @@ export function createDJ(host) {
       if (what === 'preset') { prefs.preset = b.dataset.v; savePrefs(); }
       else if (what === 'beats') { prefs.beats = +b.dataset.v; savePrefs(); }
       else if (what === 'when') { prefs.when = b.dataset.v; savePrefs(); }
-      else if (what === 'mix') doMix();
+      else if (what === 'mix') transitionNow({ bar: e.shiftKey });
       else if (what === 'cancel') engine.transition?.cancel();
       else if (what === 'record') toggleRecord();
       else if (what === 'forget') { prefs.transitions = prefs.transitions.filter((t) => t.id !== b.dataset.v); if (prefs.preset === b.dataset.v) prefs.preset = 'auto'; savePrefs(); renderPresets(); }
@@ -248,17 +279,54 @@ export function createDJ(host) {
     return out ? { out, inn: engine.other(out) } : null;
   }
 
-  function chosenTransition(out, inn) {
-    if (prefs.preset === 'auto') return pickTransition(out, inn);
-    const user = prefs.transitions.find((t) => t.id === prefs.preset);
-    if (user) return { preset: user, beats: user.beats };
-    const p = PRESETS[prefs.preset];
-    if (p?.stems && !(out.hasStems() && inn.hasStems())) return { ...pickTransition(out, inn), why: `${p.label} needs stems on both songs, so I picked another.` };
-    return { preset: prefs.preset, beats: prefs.beats };
+  // The plan for out → inn starting at out's song position `outPos`: the one picked, or Auto (AI, else rules).
+  function chosenTransition(out, inn, outPos = out.pos()) {
+    const stems = out.hasStems() && inn.hasStems();
+    if (prefs.preset !== 'auto') {
+      const user = prefs.transitions.find((t) => t.id === prefs.preset);
+      if (user) return { recorded: user, type: 'yours', reason: '' };
+      const p = PRESETS[presetId(prefs.preset)];
+      const plan = p && checkPlan({ type: presetId(prefs.preset), beats: prefs.beats }, { stems });
+      if (plan) return plan;
+      const alt = choosePlan(engine, brain, out, inn, { outPos, inPos: inn.playing() ? inn.pos() : inn.mixInPos() });
+      return { ...alt, reason: `${p?.label || 'That one'} needs stems on both songs, so I picked ${planLabel(alt).toLowerCase()}.` };
+    }
+    return choosePlan(engine, brain, out, inn, { outPos, inPos: inn.playing() ? inn.pos() : inn.mixInPos(), beats: null });
   }
 
-  function doMix() {
-    if (engine.transition) return;
+  /* When "Transition now" starts: the next phrase if it's within 8 bars, else the next bar (Smart); or always the
+     next bar / phrase. bar: true forces the next bar (Shift or a long press). Returns context time. */
+  function startTime(out, { bar = false } = {}) {
+    const now = ctx.currentTime + engine.lead + 0.08;
+    const p = out.posAt(now), bb = out.barBeat(p);
+    const next = (unit) => out.barPos(Math.ceil(bb / unit - 1e-6) * unit);
+    let target = next(4);
+    if (!bar && prefs.when === 'phrase') target = next(32);
+    else if (!bar && prefs.when !== 'bar') {
+      // Smart: the next phrase (8 bars) when it's within 4 bars, else the next 4-bar line, so it never waits long.
+      const ph = next(32);
+      target = out.barBeat(ph) - bb <= 16 + 1e-6 ? ph : next(16);
+    }
+    // Never "now" on a beat already passing: at least a beat of countdown.
+    if ((target - p) / out.rate() < 0.12) target = out.barPos(out.barBeat(target) + 4);
+    return now + (target - p) / out.rate();
+  }
+
+  function startPlan(out, inn, plan, at, { auto = false } = {}) {
+    const inStart = inn.playing() ? inn.posAt(at) : inn.mixInPos();
+    const h = plan.recorded
+      ? runTransition(engine, { out, inn, def: plan.recorded, at, inStart, returnTempo: prefs.returnTempo })
+      : runTransition(engine, { out, inn, plan, at, inStart, returnTempo: prefs.returnTempo });
+    h.auto = auto;
+    brain.noteUsed(plan);
+    paint();
+    return h;
+  }
+
+  // "Transition now": pressed again before it starts, it cancels.
+  function transitionNow({ bar = false } = {}) {
+    const tr = engine.transition;
+    if (tr) { if (tr.pending()) { tr.cancel(); say('Transition cancelled.'); } return; }
     const pair = mixPair();
     if (!pair) {
       // Nothing playing: start whichever deck has a song.
@@ -270,17 +338,52 @@ export function createDJ(host) {
     }
     const { out, inn } = pair;
     if (!inn.track) { openPicker(inn); return; }
-    const g = chosenTransition(out, inn);
-    // Start on the outgoing song's next bar (or phrase).
-    const unit = prefs.when === 'phrase' ? 32 : 4;
-    const now = ctx.currentTime + engine.lead + 0.08;
-    const p = out.posAt(now), bb = out.barBeat(p);
-    const nb = out.downbeat() + Math.ceil(bb / unit + 1e-6) * unit * out.period();
-    const at = now + (nb - p) / out.rate();
-    const inStart = inn.playing() ? inn.posAt(at) : inn.cue;
-    runTransition(engine, { out, inn, def: g.preset, beats: g.beats, at, inStart, returnTempo: prefs.returnTempo });
-    if (g.why && prefs.preset === 'auto') say(g.why);
-    paint();
+    const at = startTime(out, { bar });
+    startPlan(out, inn, chosenTransition(out, inn, out.posAt(at)), at);
+  }
+  const doMix = () => transitionNow();
+
+  /* At the end of a song: with the deck's "Mix at the end" on, the transition starts by itself at its mix-out marker
+     (or the next bar after it if you're already past it), into the song on the other deck. */
+  const endArmed = new Set();
+  setInterval(() => {
+    if (!open || auto?.running || mash || engine.transition) return;
+    for (const d of engine.decks) {
+      const o = engine.other(d);
+      const now = ctx.currentTime, pos = d.posAt(now);
+      const mo = d.mixOutPos();
+      if (endArmed.has(d) && pos < mo - 8 * d.period()) endArmed.delete(d);   // moved back before the marker: arm again
+      if (!prefs.autoEnd[d.id] || !d.playing() || !o.track || o.playing() || endArmed.has(d)) continue;
+      let at = now + (mo - pos) / d.rate();
+      if (at - now > 1.5) continue;
+      if (at - now < engine.lead + 0.1) {
+        // Past the marker: next bar, as long as there's room for a short transition.
+        at = startTime(d, { bar: true });
+        if (d.posAt(at) > d.duration() - 8 * d.period()) continue;
+      }
+      endArmed.add(d);
+      const plan = chosenTransition(d, o, d.posAt(at));
+      startPlan(d, o, plan, at, { auto: true });
+      say(`Mixing into ${o.track.title} at the end of ${d.track.title}.`);
+    }
+  }, 250);
+
+  // Ask the AI DJ about the pair on the decks (the playing one going out), in the background.
+  function prepareBrain() {
+    const [A, B] = engine.decks;
+    if (!A.track || !B.track || !brain.enabled) return;
+    const out = B.playing() && !A.playing() ? B : A;
+    brain.prepare(out, engine.other(out));
+  }
+  // The AI's mix-out/in bars show on the waveforms (your own markers still win).
+  function applyAiMarks() {
+    for (const d of engine.decks) {
+      const o = engine.other(d);
+      if (!d.track || !o.track) continue;
+      const p = brain.get(d, o);
+      if (p?.mixOutBar != null) d.track.planOut = d.barPos(p.mixOutBar * 4);
+      if (p?.mixInBar != null) o.track.planIn = o.barPos(p.mixInBar * 4);
+    }
   }
 
   function toggleRecord() {
@@ -295,7 +398,7 @@ export function createDJ(host) {
         savePrefs();
         renderPresets();
         paint();
-        say(`Saved “${rec.name}”. Pick it and press Mix to use it.`);
+        say(`Saved “${rec.name}”. Pick it and press Transition now to use it.`);
       });
       return;
     }
@@ -593,7 +696,7 @@ export function createDJ(host) {
     if (items.length < 2) { say('Auto DJ needs at least two songs that are recordings.'); return; }
     mash = null; root.dataset.mashup = '';
     auto?.stop();
-    auto = new AutoDJ(engine, items, { load: (en, d, o) => loadInto(d, en, o) });
+    auto = new AutoDJ(engine, items, { load: (en, d, o) => loadInto(d, en, o), brain });
     auto.name = src.name;
     auto.returnTempo = prefs.returnTempo;
     auto.addEventListener('change', () => { if (sheetKind === 'auto') renderAuto(); paint(); });
@@ -665,6 +768,8 @@ export function createDJ(host) {
       <div class="dj-set"><span>Tempo matching glides over</span>${seg('glide', [[0, 'Instant'], [8, '8 beats'], [16, '16'], [32, '32']])}</div>
       <div class="dj-set"><span>Match keys</span>${seg('autoKey', [[true, 'On'], [false, 'Off']])}</div>
       <div class="dj-set"><span>Furthest key move</span>${seg('keyCap', [[2, '2 semitones'], [3, '3'], [4, '4']])}<small>Bigger moves make vocals sound processed. Past this, the key stays and the readout turns red.</small></div>
+      <div class="dj-set"><span>AI transitions</span>${seg('ai', [[true, 'On'], [false, 'Off']])}<small>Plans each transition for the two songs with Cloak’s model, in the background. If a plan isn’t ready, the built-in planner mixes.</small></div>
+      <div class="dj-set"><span>Even out loudness</span>${seg('matchLoudness', [[true, 'On'], [false, 'Off']])}<small>Quiet and loud recordings play at about the same level.</small></div>
       <div class="dj-set"><span>After a transition</span>${seg('returnTempo', [[true, 'Glide back to the song’s own tempo'], [false, 'Stay at the mix tempo']])}</div>
       <div class="dj-set"><span>Snap to the beat (quantize)</span>${seg('quantize', [[true, 'On'], [false, 'Off']])}</div>
       ${canSink ? `<div class="dj-set"><span>Headphones (pre-listen)</span><select class="dj-in" id="djCueSink"><option value="">Off</option></select><small>Sends decks with the headphones button on to a second output, like a DJ mixer’s cue.</small></div>` : ''}
@@ -682,6 +787,9 @@ export function createDJ(host) {
         if (key === 'quantize') for (const d of engine.decks) d.quantize = v;
         if (key === 'autoKey' || key === 'keyCap') for (const d of engine.decks) if (d.track) engine.matchKey(d);
         if (auto) auto.returnTempo = prefs.returnTempo;
+        brain.enabled = prefs.ai;
+        if (key === 'ai' && v) prepareBrain();
+        if (key === 'matchLoudness') { engine.matchLoudness = v; for (const d of engine.decks) if (d.track) d.applyAutoGain(); }
         paint();
       }
       if (e.target.closest('[data-midi-clear]')) { prefs.midi = {}; savePrefs(); say('MIDI mappings cleared.'); }
@@ -725,7 +833,7 @@ export function createDJ(host) {
       <tr><td>Space</td><td>Play / pause the deck you used last</td></tr>
       <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>Crossfader (Shift for big steps, Home / End for all the way)</td></tr>
       <tr><td><kbd>↑</kbd> <kbd>↓</kbd></td><td>Master volume</td></tr>
-      <tr><td><kbd>Enter</kbd></td><td>Mix into the other deck</td></tr>
+      <tr><td><kbd>Enter</kbd></td><td>Transition now (Shift+Enter: on the next bar)</td></tr>
       <tr><td><kbd>T</kbd> / <kbd>Y</kbd></td><td>Next transition / next length</td></tr>
       <tr><td><kbd>-</kbd> <kbd>=</kbd></td><td>Zoom the waveforms</td></tr>
       <tr><td><kbd>?</kbd></td><td>This sheet</td></tr>
@@ -750,6 +858,8 @@ export function createDJ(host) {
     const typing = (n) => n && (n.isContentEditable || ['TEXTAREA', 'SELECT'].includes(n.tagName) || (n.tagName === 'INPUT' && !['range', 'checkbox', 'radio', 'button'].includes(n.type)));
     const [A, B] = engine.decks;
     const held = new Set();
+    let lastShift = false;
+    addEventListener('keydown', (e) => { lastShift = e.shiftKey; }, { capture: true });
     const map = {
       KeyZ: () => A.togglePlay(), KeyX: () => A.cueButton(), KeyC: () => engine.setSync(A, !A.sync),
       KeyM: () => B.togglePlay(), KeyN: () => B.cueButton(), KeyB: () => engine.setSync(B, !B.sync),
@@ -761,7 +871,7 @@ export function createDJ(host) {
       KeyV: () => A.set('low', A.ctl.low <= -0.99 ? 0 : -1), Slash: () => B.set('low', B.ctl.low <= -0.99 ? 0 : -1),
       KeyT: () => { const ids = ['auto', ...Object.keys(PRESETS), ...prefs.transitions.map((t) => t.id)]; prefs.preset = ids[(ids.indexOf(prefs.preset) + 1) % ids.length]; savePrefs(); },
       KeyY: () => { prefs.beats = LENGTHS[(LENGTHS.indexOf(prefs.beats) + 1) % LENGTHS.length]; savePrefs(); },
-      Enter: () => doMix(),
+      Enter: () => transitionNow({ bar: held.has('ShiftLeft') || held.has('ShiftRight') || lastShift }),
       Minus: () => { prefs.zoom = Math.max(6, prefs.zoom / 1.25); savePrefs(); },
       Equal: () => { prefs.zoom = Math.min(90, prefs.zoom * 1.25); savePrefs(); },
     };
@@ -866,6 +976,10 @@ export function createDJ(host) {
 
   function paintNow() {
     if (!open) return;
+    for (const d of engine.decks) {
+      const o = engine.other(d);
+      if (d.track && o.track && !engine.transition) { const g = chosenTransition(d, o, d.mixOutPos()); plannedBeats.set(d, g.recorded ? g.recorded.beats : g.beats); }
+    }
     const master = engine.masterDeck();
     const mk = engine.masterKey();
     for (const d of engine.decks) {
@@ -973,22 +1087,30 @@ export function createDJ(host) {
     $$('[data-tx="preset"]').forEach((b) => pressed(b, b.dataset.v === prefs.preset));
     $$('[data-tx="beats"]').forEach((b) => pressed(b, +b.dataset.v === prefs.beats));
     $$('[data-tx="when"]').forEach((b) => pressed(b, b.dataset.v === prefs.when));
+    for (const d of engine.decks) {
+      const b = $('[data-act="autoend"]', deckEl(d));
+      pressed(b, prefs.autoEnd[d.id]);
+      b.disabled = !d.track;
+    }
     const both = pair && pair.out.hasStems() && pair.inn.hasStems();
     $$('.tx-presets .needs-stems').forEach((b) => { b.classList.toggle('is-unavailable', !both); b.title = both ? PRESETS[b.dataset.v].hint : `${PRESETS[b.dataset.v].hint} Needs stems on both songs.`; });
     const mixBtn = $('[data-tx="mix"]');
     const tr = engine.transition;
-    let label;
-    if (tr) label = `${tr.label} · mixing`;
-    else if (!pair) label = engine.decks.some((d) => d.track) ? 'Play' : 'Choose a song';
+    let label, why = '';
+    if (tr) {
+      label = tr.pending() ? `${tr.label} starts in ${beatsUntil(tr)} · tap to cancel` : `${tr.label} · mixing`;
+      why = tr.reason ? `${tr.source === 'ai' ? 'AI: ' : ''}${tr.reason}` : '';
+    } else if (!pair) label = engine.decks.some((d) => d.track) ? 'Play' : 'Choose a song';
     else if (!pair.inn.track) label = `Load deck ${pair.inn.id}`;
     else {
       const g = chosenTransition(pair.out, pair.inn);
-      const name = typeof g.preset === 'string' ? PRESETS[g.preset].label : g.preset.name;
-      label = `Mix into ${pair.inn.id} · ${name}`;
-      $('.tx-why').textContent = prefs.preset === 'auto' ? g.why || '' : '';
+      label = `Transition now · ${g.recorded ? g.recorded.name : planLabel(g)}`;
+      why = g.reason ? `${g.source === 'ai' ? 'AI: ' : ''}${g.reason}` : '';
     }
+    $('.tx-why').textContent = why;
     mixBtn.querySelector('span').textContent = label;
-    mixBtn.disabled = Boolean(tr);
+    mixBtn.disabled = Boolean(tr && !tr.pending());
+    mixBtn.classList.toggle('is-pending', Boolean(tr?.pending()));
     $('[data-tx="cancel"]').hidden = !tr;
     const rec = $('[data-tx="record"]');
     pressed(rec, Boolean(recorder));
@@ -1027,7 +1149,12 @@ export function createDJ(host) {
 
   /* ---------------- frame loop ---------------- */
 
-  let raf = 0, lastPlayState = '';
+  let raf = 0, lastPlayState = '', lastPending = false;
+  const plannedBeats = new Map();
+  function beatsUntil(tr) {
+    const n = Math.max(1, Math.ceil((tr.at - ctx.currentTime) / Math.max(0.05, tr.per) - 0.05));
+    return n > 8 ? `${Math.ceil(n / 4)} bars` : `${n} beat${n === 1 ? '' : 's'}`;
+  }
   function draw() {
     raf = 0;
     if (!open) return;
@@ -1039,9 +1166,20 @@ export function createDJ(host) {
     const playX = Math.round(w * (PHONE.matches ? 0.5 : 0.4));
     const ppb = prefs.zoom * dpr;
     const lane = (h - 2 * dpr) / 2;
+    const tr = engine.transition;
     engine.decks.forEach((d, i) => {
       if (!d.track) return;
-      drawLane(g, d, d.posAt(t), { x: 0, y: i ? lane + 2 * dpr : 0, w, h: lane }, ppb, playX, { flip: i === 1 });
+      const o = engine.other(d);
+      let region = null, markIn = false;
+      if (tr && tr.out === d) region = [d.posAt(tr.at), d.posAt(tr.at) + tr.beats * d.period()];
+      else if (!tr && o.track && !auto?.running) {
+        // Which way the next transition goes: from the playing deck into the other.
+        const goingOut = d.playing() || (!o.playing() && i === 0);
+        if (goingOut) { const mo = d.mixOutPos(); region = [mo, mo + (plannedBeats.get(d) || 16) * d.period()]; }
+        else markIn = true;
+      } else if (auto?.running && auto.deck === d && o.track) { const mo = auto.outAt(); region = [mo, mo + 16 * d.period()]; }
+      else if (auto?.running && auto.deck !== d) markIn = true;
+      drawLane(g, d, d.posAt(t), { x: 0, y: i ? lane + 2 * dpr : 0, w, h: lane }, ppb, playX, { flip: i === 1, region, markIn });
     });
     g.fillStyle = 'rgba(255,249,238,0.06)';
     g.fillRect(0, lane, w, 2 * dpr);
@@ -1069,8 +1207,12 @@ export function createDJ(host) {
     }
     if (engine.xLane) { knobs.get('x')?.set(engine.xfadeNow()); knobs.get('x2')?.set(engine.xfadeNow()); }
     for (const d of engine.decks) if (d.lanes.fader) knobs.get(`${d.id}.fader`)?.set(d.get('fader'));
-    const tr = engine.transition;
-    $('.tx-progress i').style.transform = `scaleX(${tr ? tr.progress() : 0})`;
+    // Countdown before a transition starts (the bar empties), then its progress (the bar fills).
+    const fill = tr ? (tr.pending() ? Math.max(0, (tr.at - ctx.currentTime) / Math.max(0.01, tr.at - tr.created)) : tr.progress()) : 0;
+    $('.tx-progress i').style.transform = `scaleX(${fill})`;
+    const pend = Boolean(tr?.pending());
+    if (pend) { const sp = $('[data-tx="mix"] span'); const txt = `${tr.label} starts in ${beatsUntil(tr)} · tap to cancel`; if (sp.textContent !== txt) sp.textContent = txt; }
+    if (pend !== lastPending) { lastPending = pend; paint(); }
     // Level meter
     const meter = $('.mx-meter i');
     const buf = new Float32Array(engine.analyser.fftSize);
@@ -1199,7 +1341,7 @@ function deckMarkup(id) {
       </div>
     </div>
     <div class="dk-overwrap"><canvas class="dk-over" aria-label="Song overview: tap to move through deck ${id}"></canvas><span class="dk-status" aria-live="polite"></span></div>
-    <div class="dk-timeline"><span class="dk-time e-num">0:00</span><span class="dk-beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="dk-phrase pro"></span></div>
+    <div class="dk-timeline"><span class="dk-time e-num">0:00</span><span class="dk-beat" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="dk-phrase pro"></span><button type="button" class="dj-chip dk-autoend" data-act="autoend" aria-pressed="false" title="Starts the transition into the other deck by itself at this song’s mix-out marker">Mix at the end</button></div>
     <div class="dk-transport">
       <button type="button" class="dk-btn dk-cue" data-act="cue" data-midi="${id}.cue">Cue</button>
       <button type="button" class="dk-btn dk-play" data-act="play" data-midi="${id}.play"></button>
@@ -1281,9 +1423,9 @@ function template() {
         <div class="tx-presets" role="group" aria-label="Transition"></div>
         <div class="tx-row">
           <div class="dj-seg" role="group" aria-label="Length">${LENGTHS.map((b) => `<button type="button" class="dj-chip e-num" data-tx="beats" data-v="${b}">${b}</button>`).join('')}<span class="tx-unit">beats</span></div>
-          <div class="dj-seg pro" role="group" aria-label="Starts"><button type="button" class="dj-chip" data-tx="when" data-v="bar">Next bar</button><button type="button" class="dj-chip" data-tx="when" data-v="phrase">Next phrase</button></div>
+          <div class="dj-seg pro" role="group" aria-label="Starts"><button type="button" class="dj-chip" data-tx="when" data-v="smart" title="The next phrase when it’s close, else the next 4 bars">Smart</button><button type="button" class="dj-chip" data-tx="when" data-v="bar" title="Shift-click or Shift-Enter does this once">Next bar</button><button type="button" class="dj-chip" data-tx="when" data-v="phrase">Next phrase</button></div>
         </div>
-        <button type="button" class="dj-mix" data-tx="mix" data-midi="mix"><span>Mix</span><span class="tx-progress" aria-hidden="true"><i></i></span></button>
+        <button type="button" class="dj-mix" data-tx="mix" data-midi="mix"><span>Transition now</span><span class="tx-progress" aria-hidden="true"><i></i></span></button>
         <div class="tx-row"><span class="tx-why"></span><button type="button" class="dj-chip is-quiet" data-tx="cancel" hidden>Stop transition</button><button type="button" class="dj-chip pro tx-rec" data-tx="record">${'<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5" fill="currentColor"/></svg>'}<span>Record a transition</span></button></div>
       </div>
       <div class="mx-mash" hidden>

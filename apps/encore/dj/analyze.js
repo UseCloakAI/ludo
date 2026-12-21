@@ -2,7 +2,7 @@
    Pure functions over Float32Arrays, so the same code runs in the analysis worker and under Node for tests.
    Everything assumes a steady tempo (true for nearly all produced music); the grid can be nudged by hand. */
 
-export const ANALYSIS_VERSION = 3;
+export const ANALYSIS_VERSION = 4;
 const SR = 11025;          // analysis rate: plenty for rhythm, key up to ~4 kHz and the waveform colours
 const HOP = 128;           // ~11.6 ms per onset frame
 const N = 1024;            // onset/waveform frame
@@ -169,43 +169,94 @@ function autocorrTempo(env, minBpm, maxBpm) {
   return cands.slice(0, 6).map((c) => (60 * ENV_RATE) / c.lag);
 }
 
-export function detectTempo(env, { hintBpm = null, min = 68, max = 182 } = {}) {
-  const coarse = autocorrTempo(env, min, max);
+/* Tempo. env: onset envelope (all rises), low: kick-band rises (both blurred, at ENV_RATE).
+   1. Scan every tempo 68-182 BPM by folding the envelope (how much onset lands on one phase of that period).
+   2. Metrical level: among the half/double/two-thirds relatives of the best, the beat is the level whose every
+      beat has a kick (low-band fold), leaning to 120 when it's close. A metadata hint decides outright.
+   3. Fine pass to 0.005 BPM and snap to whole/half BPMs when that costs nothing. */
+export function detectTempo(env, { low = env, hintBpm = null, min = 68, max = 182 } = {}) {
+  const per = (bpm) => (60 * ENV_RATE) / bpm;
+  const mixEnv = new Float32Array(env.length);
+  for (let i = 0; i < env.length; i++) mixEnv[i] = env[i] + 1.5 * low[i];
   let best = null;
-  for (const c of coarse) {
-    for (let d = -1.2; d <= 1.2; d += 0.1) {
-      const bpm = c + d;
-      if (bpm < min || bpm > max) continue;
-      const r = foldScore(env, (60 * ENV_RATE) / bpm);
-      if (!best || r.score > best.score) best = { bpm, ...r };
-    }
+  for (let bpm = min; bpm <= max; bpm += 0.25) {
+    const r = foldScore(mixEnv, per(bpm));
+    const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 1.2, 2));
+    const sc = r.score * (0.75 + 0.25 * prior);
+    if (!best || sc > best.sc) best = { bpm, sc, ...r };
   }
   if (!best) return null;
-  // Fine pass to 0.005 BPM, which keeps a 5 minute track within ~10 ms of its grid at the end.
-  let fine = best;
-  for (let d = -0.12; d <= 0.12; d += 0.005) {
-    const bpm = best.bpm + d;
-    const r = foldScore(env, (60 * ENV_RATE) / bpm);
-    if (r.score > fine.score) fine = { bpm, ...r };
-  }
-  // Produced music sits on whole (or half) BPMs; snap when it costs almost nothing.
-  for (const snap of [Math.round(fine.bpm), Math.round(fine.bpm * 2) / 2]) {
-    const r = foldScore(env, (60 * ENV_RATE) / snap);
-    if (r.score >= fine.score * 0.985) { fine = { bpm: snap, ...r }; break; }
-  }
-  // Octave: half/double time by the metadata hint if there is one, else keep into the DJ range 85-175.
+  const refine = (bpm0, span, step) => {
+    let f = null;
+    for (let d = -span; d <= span + 1e-9; d += step) {
+      const bpm = bpm0 + d;
+      if (bpm < 40 || bpm > 240) continue;
+      const r = foldScore(mixEnv, per(bpm));
+      if (!f || r.score > f.score) f = { bpm, ...r };
+    }
+    return f;
+  };
+  let fine = refine(best.bpm, 0.3, 0.01);
+  fine = refine(fine.bpm, 0.02, 0.002);
+  // Metrical level.
+  const lowScore = (bpm) => foldScore(low, per(bpm)).score;
   let bpm = fine.bpm;
   if (hintBpm) {
-    for (const m of [0.5, 2, 2 / 3, 1.5]) if (Math.abs(bpm * m - hintBpm) / hintBpm < 0.03) bpm *= m;
+    for (const m of [0.5, 2, 2 / 3, 1.5, 0.75, 4 / 3]) if (Math.abs(bpm * m - hintBpm) / hintBpm < 0.03) bpm *= m;
+  } else {
+    // Double when the in-between beats carry kicks as strongly (drum & bass, fast house counted in half).
+    if (bpm * 2 <= max && lowScore(bpm * 2) >= 0.82 * lowScore(bpm)) bpm *= 2;
+    // Halve when only every other "beat" has a kick and the result is still a normal tempo.
+    else if (bpm / 2 >= 70 && bpm > 150 && lowScore(bpm / 2) > 1.6 * lowScore(bpm)) bpm /= 2;
+    // A 4:3 or 3:4 slip (triplet feel): take the relative whose beats carry more kick.
+    for (const m of [0.75, 4 / 3]) {
+      const alt = bpm * m;
+      if (alt >= min && alt <= max && lowScore(alt) > 1.25 * lowScore(bpm)) { bpm = alt; break; }
+    }
   }
-  // Without a hint, prefer double time below 90 BPM when every beat is as strong as every other one.
-  const doubleScore = foldScore(env, (60 * ENV_RATE) / (bpm * 2)).score;
-  if (!hintBpm && bpm < 90 && bpm * 2 <= max && doubleScore >= fine.score * (bpm < 78 ? 0.6 : 0.88)) bpm *= 2;
-  if (bpm !== fine.bpm) {
-    const r = foldScore(env, (60 * ENV_RATE) / bpm);
-    fine = { bpm, ...r };
+  if (Math.abs(bpm - fine.bpm) > 0.01) fine = refine(bpm, 0.05, 0.002);
+  for (const snap of [Math.round(fine.bpm), Math.round(fine.bpm * 2) / 2]) {
+    const r = foldScore(mixEnv, per(snap));
+    if (r.score >= fine.score * 0.985) { fine = { bpm: snap, ...r }; break; }
   }
   return { bpm: fine.bpm, firstBeat: fine.phase / ENV_RATE + FRAME_LAG, confidence: Math.min(1, fine.score * 2) };
+}
+
+/* Beat tracking by dynamic programming (Ellis 2007): each beat is placed where onsets are strong while keeping
+   close to the tempo. Follows a live drummer's drift; on a steady track it lands on the fixed grid. Returns beat
+   times in seconds. */
+function trackBeats(env, bpm, duration, tightness = 90) {
+  const n = env.length, tau = (60 * ENV_RATE) / bpm;
+  const score = new Float32Array(n), back = new Int32Array(n).fill(-1);
+  const lo = Math.round(tau * 0.6), hi = Math.round(tau * 1.6);
+  for (let t = 0; t < n; t++) {
+    let bestV = -1e9, bestJ = -1;
+    for (let d = lo; d <= hi && t - d >= 0; d++) {
+      const pen = Math.log(d / tau);
+      const v = score[t - d] - tightness * pen * pen;
+      if (v > bestV) { bestV = v; bestJ = t - d; }
+    }
+    score[t] = env[t] + (bestJ >= 0 ? Math.max(0, bestV) : 0);
+    back[t] = bestV > 0 ? bestJ : -1;
+  }
+  // Start from the best-scoring frame in the last beat and walk back.
+  let t = n - 1, bestV = -1;
+  for (let k = Math.max(0, n - 1 - Math.round(tau)); k < n; k++) if (score[k] > bestV) { bestV = score[k]; t = k; }
+  const out = [];
+  while (t >= 0) { out.push(t / ENV_RATE + FRAME_LAG); t = back[t]; }
+  out.reverse();
+  return out.filter((x) => x >= 0 && x < duration);
+}
+
+// How far tracked beats stray from the steady grid (seconds, after fitting the grid's phase): the drift.
+function gridDeviation(tracked, bpm, firstBeat) {
+  const p = 60 / bpm;
+  let devs = [];
+  for (const b of tracked) { const k = Math.round((b - firstBeat) / p); devs.push(b - (firstBeat + k * p)); }
+  devs.sort((x, y) => x - y);
+  const med = devs[Math.floor(devs.length / 2)] || 0;
+  devs = devs.map((d) => Math.abs(d - med)).sort((x, y) => x - y);
+  return { p90: devs[Math.floor(devs.length * 0.9)] || 0, offset: med };
 }
 
 /* ---------- downbeats + phrases + energy ---------- */
@@ -334,10 +385,12 @@ export function detectKey(x, rate) {
     for (let i = 0; i < 12; i++) total[i] += c[i] / s;
   }
   let best = null, second = -2;
+  const scores = [];
   for (let tonic = 0; tonic < 12; tonic++) {
     for (const [mode, prof] of [['major', MAJOR], ['minor', MINOR]]) {
       const rot = prof.map((_, i) => prof[(i - tonic + 12) % 12]);
       const r = pearson(total, rot);
+      scores.push({ tonic, mode, r });
       if (!best || r > best.r) { if (best) second = Math.max(second, best.r); best = { tonic, mode, r }; }
       else if (r > second) second = r;
     }
@@ -351,7 +404,46 @@ export function detectKey(x, rate) {
     for (let k = 0; k < 12; k++) d += Math.abs(a[k] / (sa || 1) - b[k] / (sb || 1));
     nov[i] = d;
   }
-  return { tonic: best.tonic, mode: best.mode, confidence: Math.max(0, Math.min(1, (best.r - second) * 8 + best.r * 0.3)), novelty: nov, noveltyRate: fr };
+  return { tonic: best.tonic, mode: best.mode, r: best.r, scores, confidence: Math.max(0, Math.min(1, (best.r - second) * 8 + best.r * 0.3)), novelty: nov, noveltyRate: fr };
+}
+
+/* The bass note at the start of each phrase (and each 4-bar half), as a pitch-class histogram. Songs land on
+   their home chord at phrase starts far more than anywhere else, which tells a key from its relative. */
+function phraseBass(x, rate, times) {
+  const N2 = 8192, win = hann(N2), re = new Float64Array(N2), im = new Float64Array(N2);
+  const binHz = rate / N2, hist = new Float32Array(12);
+  const k0 = Math.ceil(38 / binHz), k1 = Math.floor(270 / binHz);
+  for (const [t, w] of times) {
+    const o = Math.max(0, Math.floor(t * rate) - 256);
+    if (o + N2 > x.length) continue;
+    for (let i = 0; i < N2; i++) { re[i] = x[o + i] * win[i]; im[i] = 0; }
+    fftInPlace(re, im);
+    const pc = new Float32Array(12);
+    for (let k = k0 + 1; k < k1; k++) {
+      const m = Math.hypot(re[k], im[k]);
+      if (m <= Math.hypot(re[k - 1], im[k - 1]) || m <= Math.hypot(re[k + 1], im[k + 1])) continue;
+      const midi = 69 + 12 * Math.log2((k * binHz) / 440);
+      pc[((Math.round(midi) % 12) + 12) % 12] += m;
+    }
+    let top = 0;
+    for (let i = 1; i < 12; i++) if (pc[i] > pc[top]) top = i;
+    if (pc[top] > 0) hist[top] += w;
+  }
+  const mx = Math.max(...hist);
+  if (mx > 0) for (let i = 0; i < 12; i++) hist[i] /= mx;
+  return hist;
+}
+
+// Integrated loudness, roughly as LUFS does it: 400 ms blocks, quiet blocks gated out. dBFS of the mix.
+function loudness(x, rate) {
+  const blk = Math.floor(rate * 0.4), e = [];
+  for (let o = 0; o + blk <= x.length; o += Math.floor(blk / 4)) { let s = 0; for (let i = o; i < o + blk; i += 2) s += x[i] * x[i]; e.push(s / (blk / 2)); }
+  const db = (v) => 10 * Math.log10(v + 1e-12);
+  let g = e.filter((v) => db(v) > -60);
+  if (!g.length) return -60;
+  const mean = g.reduce((a, b) => a + b, 0) / g.length;
+  g = g.filter((v) => db(v) > db(mean) - 10);
+  return Math.round(db(g.reduce((a, b) => a + b, 0) / Math.max(1, g.length)) * 10) / 10;
 }
 
 export function keyName(tonic, mode) { return `${PITCH[tonic]} ${mode}`; }
@@ -374,13 +466,13 @@ function waveform(low, mid, high) {
 
 /* rhythm: mono samples for beats (the drums stem when there is one), tonal: mono samples for key (bass + other
    stems, or the mix); both at `rate` (use toAnalysisRate). hint: { bpm } from the song's metadata. */
-export function analyze({ rhythm, tonal, full, rate, hint = {} }) {
+export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {} }) {
   const fullSpec = spectralFrames(full || rhythm, rate);
   const rSpec = rhythm === full ? fullSpec : spectralFrames(rhythm, rate);
   const env = whiten(rSpec.flux);
   const lowEnv = whiten(rSpec.lowFlux);
   const duration = (full || rhythm).length / rate;
-  const tempo = detectTempo(blur(env), { hintBpm: hint.bpm || null }) || { bpm: 120, firstBeat: 0, confidence: 0 };
+  const tempo = detectTempo(blur(env), { low: blur(lowEnv), hintBpm: hint.bpm || null }) || { bpm: 120, firstBeat: 0, confidence: 0 };
   const key = detectKey(tonal || full || rhythm, rate);
   // Resample chroma novelty onto the envelope rate for the downbeat search.
   const nov = new Float32Array(env.length);
@@ -389,7 +481,13 @@ export function analyze({ rhythm, tonal, full, rate, hint = {} }) {
   for (const v of nov) if (v > nmax) nmax = v;
   if (nmax) for (let i = 0; i < nov.length; i++) nov[i] /= nmax;
 
-  const beats = beatTimes(tempo.bpm, tempo.firstBeat, duration);
+  // Beats: the steady grid, unless the tracked beats wander off it (a live drummer), then the tracked beats.
+  const comb = new Float32Array(env.length);
+  for (let i = 0; i < env.length; i++) comb[i] = env[i] + 1.5 * lowEnv[i];
+  const tracked = trackBeats(blur(comb, 1.2), tempo.bpm, duration);
+  const dev = gridDeviation(tracked, tempo.bpm, tempo.firstBeat);
+  const drifting = dev.p90 > 0.03 && tracked.length > 16;
+  const beats = drifting ? tracked : beatTimes(tempo.bpm, tempo.firstBeat, duration);
   const down = downbeatOffset(beats, lowEnv, nov);
   const rms = new Float32Array(fullSpec.low.length);
   for (let i = 0; i < rms.length; i++) rms[i] = fullSpec.low[i] + fullSpec.mid[i] + 0.5 * fullSpec.high[i];
@@ -397,34 +495,64 @@ export function analyze({ rhythm, tonal, full, rate, hint = {} }) {
   const { phraseOffset, sections } = phrasesFrom(bars);
   const anchor = beats[down + phraseOffset * 4] ?? beats[down] ?? tempo.firstBeat;
 
-  // Suggested mix points. In: the first phrase (within the first 32 bars). Out: where the transition starts on
-  // the way out, the last phrase that leaves at least 8 bars, preferring one just before the outro drops.
-  const period = 60 / tempo.bpm;
-  const mixIn = sections.length && sections[0].t < 128 * period ? sections[0].t : (beats[down] ?? 0);
-  let mixOut = Math.max(0, duration - 32 * period);
-  let fallback = null;
-  for (let i = sections.length - 1; i >= 0; i--) {
-    const left = (duration - sections[i].t) / period;
-    if (left < 32) continue;
-    if (fallback == null) fallback = sections[i].t;
-    const next = sections[i + 1];
-    if (left <= 128 && next && next.jump < -2) { mixOut = sections[i].t; fallback = null; break; }
-    if (left > 128) break;
+  // Vocals per phrase (from the vocal stem), 0..1.
+  if (vocal) {
+    const blk = Math.floor(rate * 0.1), v = [];
+    for (let o = 0; o + blk <= vocal.length; o += blk) { let q = 0; for (let i = o; i < o + blk; i += 2) q += vocal[i] * vocal[i]; v.push(Math.sqrt(q / (blk / 2))); }
+    const ref = [...v].sort((a, b) => a - b)[Math.floor(v.length * 0.9)] || 1;
+    sections.forEach((sec, i) => {
+      const t1 = sections[i + 1]?.t ?? duration;
+      const a0 = Math.floor(sec.t * 10), a1 = Math.max(a0 + 1, Math.floor(t1 * 10));
+      let on = 0;
+      for (let k = a0; k < a1 && k < v.length; k++) if (v[k] > ref * 0.2) on++;
+      sec.vocal = on / (a1 - a0);
+    });
   }
-  if (fallback != null) mixOut = fallback;
+
+  // Key: the profile match, then the phrase-start bass picks between close candidates (relative, fourth, fifth).
+  const bassHist = phraseBass(tonal || full, rate, sections.flatMap((sec, i) => {
+    const t1 = sections[i + 1]?.t;
+    const half = t1 != null ? sec.t + (t1 - sec.t) / 2 : null;
+    return half != null ? [[sec.t, 1], [half, 0.5]] : [[sec.t, 1]];
+  }));
+  const ranked = key.scores.map((c) => ({ ...c, sc: c.r + 0.22 * bassHist[c.tonic] })).sort((x, y) => y.sc - x.sc);
+  const keyPick = ranked[0];
+  // Confidence: how clearly it beats the runner-up, and whether the phrase-start bass agrees.
+  const keyConf = Math.max(0, Math.min(1, (keyPick.sc - ranked[1].sc) * 3 + 0.3 * bassHist[keyPick.tonic] + 0.1 * Math.max(0, keyPick.r)));
+
+  // Mix points. In: the first downbeat where the song has really started (past silence or a spoken intro).
+  // Out: where the outro starts (after the last sung phrase, or where energy drops for good), early enough that
+  // a full transition fits before the end.
+  const period = 60 / tempo.bpm, bar = 4 * period;
+  const firstReal = sections.findIndex((x) => x.level > 0.2);
+  const mixIn = firstReal > 0 ? sections[firstReal].t : (beats[down] ?? 0);
+  let lastMain = -1;
+  sections.forEach((x, i) => { if ((x.vocal ?? 0) > 0.25 || x.level > 0.72) lastMain = i; });
+  let outro = lastMain >= 0 && sections[lastMain + 1] ? sections[lastMain + 1].t : duration - 16 * bar;
+  // Leave at least 8 bars after the mix starts; if the outro is shorter, start a phrase earlier.
+  while (duration - outro < 8 * bar && outro > bar) outro -= 8 * bar;
+  const mixOut = Math.max(mixIn + 8 * bar, Math.min(outro, duration - 8 * bar));
+  const introBars = Math.round(((sections.find((x) => (x.vocal ?? 0) > 0.25 || x.level > 0.72)?.t ?? mixIn) - mixIn) / bar);
+  const outroBars = Math.max(0, Math.round((duration - mixOut) / bar));
+  const r3 = (x) => Math.round(x * 1000) / 1000;
   return {
     v: ANALYSIS_VERSION,
     duration,
     bpm: Math.round(tempo.bpm * 1000) / 1000,
     // The grid: a beat at `grid` seconds, every 60/bpm; downbeat (beat 1 of a bar) and phrase (bar 1 of 8) too.
+    // `beats`: tracked beat times when the tempo drifts (live drummers); the decks then follow those instead.
     grid: beats[0],
     downbeat: beats[down] ?? beats[0],
     phrase: anchor,
+    beats: drifting ? Float32Array.from(beats) : null,
+    drift: r3(dev.p90),
     beatConfidence: tempo.confidence,
-    key: { tonic: key.tonic, mode: key.mode, name: keyName(key.tonic, key.mode), confidence: key.confidence },
-    sections: sections.map((s) => ({ t: Math.round(s.t * 1000) / 1000, level: Math.round(s.level * 100) / 100, jump: Math.round(s.jump * 10) / 10 })),
+    key: { tonic: keyPick.tonic, mode: keyPick.mode, name: keyName(keyPick.tonic, keyPick.mode), confidence: Math.round(keyConf * 100) / 100 },
+    sections: sections.map((x) => ({ t: r3(x.t), level: Math.round(x.level * 100) / 100, jump: Math.round(x.jump * 10) / 10, vocal: x.vocal != null ? Math.round(x.vocal * 100) / 100 : null })),
     mixIn: Math.max(0, mixIn),
     mixOut: Math.max(0, mixOut),
+    introBars, outroBars,
+    loud: loudness(full || rhythm, rate),
     wave: waveform(fullSpec.low, fullSpec.mid, fullSpec.high),
   };
 }

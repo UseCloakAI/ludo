@@ -1,5 +1,5 @@
 /* Signalsmith Stretch 1.3.2, JS/WASM release (npm "signalsmith-stretch"), MIT licence, (c) Geraint Luff / Signalsmith Audio.
-   Vendored unchanged apart from this note. https://signalsmith-audio.co.uk/code/stretch/ */
+   Vendored with one fix, marked "Encore patch" (changes scheduled ahead no longer take effect at once). https://signalsmith-audio.co.uk/code/stretch/ */
 let module = {}, exports = {};
 
 var SignalsmithStretch = (() => {
@@ -116,13 +116,17 @@ function registerWorkletProcessor(Module, audioNodeKey) {
 						previous.rate = (obj.input - previous.input)/(obj.output - previous.output);
 					}
 	
+					// Encore patch: drop only the segments that have already played. Upstream dropped everything before
+					// the new segment's time, so a change scheduled ahead (a glide, a brake, a delayed start or stop)
+					// took effect at once.
+					let nowOutput = currentTime + this.outputLatencySeconds;
 					let currentMapSegment = this.timeMap[0];
-					while (this.timeMap.length > 1 && this.timeMap[1].output <= outputTime) {
+					while (this.timeMap.length > 1 && this.timeMap[1].output <= nowOutput) {
 						this.timeMap.shift();
 						currentMapSegment = this.timeMap[0];
 					}
 					let rate = (currentMapSegment.active ? currentMapSegment.rate : 0);
-					let inputTime = currentMapSegment.input + (outputTime - currentMapSegment.output)*rate;
+					let inputTime = currentMapSegment.input + (nowOutput - currentMapSegment.output)*rate;
 					this.timeIntervalCounter = this.timeIntervalSamples;
 					this.port.postMessage(['time', inputTime]);
 					
