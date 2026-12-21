@@ -26,7 +26,7 @@ function home() {
     <section class="mlist"><header class="sh"><h2>Latest</h2><button class="more" ${at('allsocial', 'go:social')}>See all</button></header>${feed(4)}</section>`;
 }
 function lib() {
-  const v = S.lib, L = library(v);
+  const v = S.lib, L = library({ ...v, q: '' });   // the text filter is Desktop's; it has no field here
   return html`${head('Library', html`${ib('search', 'Search', 'nav:search', 'go:search')}${ib('sort', 'Sort: ' + SORTS.find((s) => s[0] === v.sort)[1], 'sort', 'menu:libsort')}`)}
     ${tabs(FILTERS, v.filter, 'libfilter', 'lf')}
     ${L.length ? html`<div class="mrows" data-g="rows" data-dir="y">${L.map((t) => html`<div class="mr ${t.ready ? '' : 'away'}" ${at('t:' + t.id, 'go:game/' + t.id, { menu: 'title:' + t.id, sel: t.id })} role="button" tabindex="0"><span class="thumb">${pic(t, true)}</span><span class="tx"><b>${t.name}</b><small>${lineFor(t)}</small>${t.job ? html`<i class="bar"><s style="width:${t.pct}%"></s></i>` : ''}</span><button class="go" data-act="${primary(t).act}" aria-label="${primary(t).label} ${t.name}">${ico(primary(t).icon)}</button></div>`)}</div>`

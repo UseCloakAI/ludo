@@ -80,7 +80,8 @@ export function initInput(h) {
       if (e.key === 'Escape') { e.preventDefault(); return out.key('back', e); }
       if (combo) { e.preventDefault(); return out.key('search', e); }
       if (touchKb) return;
-      const s = e.target.selectionStart, end = s === null || (s === e.target.selectionEnd && s === v.length), start = s === null || (s === 0 && e.target.selectionEnd === 0);
+      // email fields report no caret (null): leave left/right to them
+      const s = e.target.selectionStart, end = s !== null && s === e.target.selectionEnd && s === v.length, start = s !== null && s === 0 && e.target.selectionEnd === 0;
       if ((name === 'up' || name === 'down') && !(area && v.includes('\n'))) { e.preventDefault(); return out.key(name, e); }
       if ((name === 'left' && start) || (name === 'right' && end)) { e.preventDefault(); return out.key(name, e); }
       return;

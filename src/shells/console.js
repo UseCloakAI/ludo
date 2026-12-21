@@ -31,7 +31,8 @@ function home() {
 
 /* ---------- Library: a type index. The names are the interface; the focused one opens up and its art takes the room. ---------- */
 function lib() {
-  const v = S.lib, L = library(v), cur = L.find((t) => t.id === S.sel) || L[0];
+  const v = S.lib, L = library({ ...v, q: '' }),   // the text filter is Desktop's; it has no field here
+    cur = L.find((t) => t.id === S.sel) || L[0];
   return { body: html`<main class="clib" data-key="p:library">
     <div class="cbar">${tabs(FILTERS, v.filter, 'libfilter', 'lf')}<button class="btn quiet" ${at('sort', 'menu:libsort')}>${ico('sort')}${SORTS.find((s) => s[0] === v.sort)[1]}</button></div>
     ${L.length ? html`<div class="index" data-scroll="y" data-key="lib-scroll"><div data-g="index" data-dir="y" data-hold="1" data-top>${L.map((t) => html`<button class="ix ${t === cur ? 'open' : ''} ${t.ready ? '' : 'away'}" ${at('t:' + t.id, primary(t).act, { menu: 'title:' + t.id, sel: t.id, first: t === cur })}><b>${t.name}</b>${t.job ? html`<em>${t.pct}%</em>` : t.update ? html`<i class="dot"></i>` : ''}</button>`)}</div></div>
