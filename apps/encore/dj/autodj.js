@@ -2,13 +2,14 @@
    or chosen), starting at the outgoing song's mix-out phrase. The next song loads on the free deck while the
    current one plays. Order changes (harmonic order) never touch the playlist itself. */
 
-import { runTransition, pickTransition } from './transitions.js';
+import { runTransition, checkPlan, presetId } from './transitions.js';
+import { choosePlan } from './brain.js';
 import { harmonicOrder } from './keys.js';
 import { parseKey } from './loader.js';
 
 export class AutoDJ extends EventTarget {
   /* items: [{ entry }]; load(entry, deck, { needStems }) → Promise<track> (loads into the deck) */
-  constructor(engine, items, { load, needStems = false } = {}) {
+  constructor(engine, items, { load, needStems = false, brain = null } = {}) {
     super();
     this.engine = engine;
     this.items = items.map((it, i) => ({ ...it, i, gap: { preset: null, beats: 16, outShift: 0 } }));
@@ -22,6 +23,7 @@ export class AutoDJ extends EventTarget {
     this.timer = null;
     this.running = false;
     this.returnTempo = true;
+    this.brain = brain;
   }
 
   emit(t) { this.dispatchEvent(new Event(t)); }
@@ -113,7 +115,10 @@ export class AutoDJ extends EventTarget {
     if (!up || this.next) return;
     const deck = this.engine.other(this.deck);
     const pos = this.pos + 1;
-    this.next = { pos, deck, ok: false, ready: this.load(up.entry, deck, { needStems: this.needStems }).then(() => { if (this.next?.pos === pos) this.next.ok = true; this.emit('change'); }).catch((e) => {
+    this.next = { pos, deck, ok: false, ready: this.load(up.entry, deck, { needStems: this.needStems }).then(() => {
+      if (this.next?.pos === pos) { this.next.ok = true; this.brain?.prepare(this.deck, deck); }
+      this.emit('change');
+    }).catch((e) => {
       // Can't load it: drop it from this mix and try the one after.
       if (this.next?.pos !== pos) return;
       this.status = `Skipped “${up.entry.active?.title || 'a song'}”: ${e.message}`;
@@ -126,15 +131,16 @@ export class AutoDJ extends EventTarget {
 
   // Where the current song hands over (song seconds): its mix-out phrase, moved by whole phrases if edited.
   outAt(item = this.current(), deck = this.deck) {
-    const a = deck.track?.analysis;
-    if (!a) return Infinity;
-    const phrase = 32 * deck.period();
-    return Math.min(deck.duration() - 4 * deck.period(), a.mixOut + deck.gridShift + item.gap.outShift * phrase);
+    if (!deck.track?.analysis) return Infinity;
+    const base = deck.mixOutPos();
+    return Math.min(deck.duration() - 4 * deck.period(), deck.barPos(deck.barBeat(base) + item.gap.outShift * 32));
   }
 
-  gapFor(out, inn, item = this.current()) {
-    if (item.gap.preset) return { preset: item.gap.preset, beats: item.gap.beats };
-    return pickTransition(out, inn);
+  // The plan for this gap: the one chosen for it, else the AI's (when it's back), else the rule-based one.
+  gapFor(out, inn, item = this.current(), outPos = this.outAt(item, out)) {
+    const stems = out.hasStems() && inn.hasStems();
+    if (item.gap.preset) { const p = checkPlan({ type: presetId(item.gap.preset), beats: item.gap.beats }, { stems }); if (p) return p; }
+    return choosePlan(this.engine, this.brain, out, inn, { outPos, inPos: inn.mixInPos() });
   }
 
   tick() {
@@ -164,18 +170,19 @@ export class AutoDJ extends EventTarget {
   mixFrom(out, inn, at = null) {
     const eng = this.engine;
     const item = this.current();
-    const inItem = this.next ? this.items[this.order[this.next.pos]] : item;
-    const g = this.gapFor(out, inn, item);
     if (at == null) {
       // Start on the outgoing song's next bar.
       const now = eng.ctx.currentTime + eng.lead + 0.05;
       const p = out.posAt(now), bb = out.barBeat(p);
-      const nb = out.downbeat() + Math.ceil(bb / 4 + 1e-6) * 4 * out.period();
+      const nb = out.barPos(Math.ceil(bb / 4 + 1e-6) * 4);
       at = now + (nb - p) / out.rate();
     }
-    const inStart = inn.track.analysis.mixIn + inn.gridShift;
+    const plan = this.gapFor(out, inn, item, out.posAt(at));
+    this.brain?.noteUsed(plan);
+    this.lastPlan = plan;
+    const inStart = inn.mixInPos();
     this.handle = runTransition(eng, {
-      out, inn, def: g.preset, beats: g.beats, at, inStart, returnTempo: this.returnTempo,
+      out, inn, plan, at, inStart, returnTempo: this.returnTempo,
       onEnd: () => {
         if (!this.running) return;
         this.pos = this.next ? this.next.pos : this.pos;
@@ -185,7 +192,6 @@ export class AutoDJ extends EventTarget {
         this.preload();
       },
     });
-    void inItem;
     this.emit('change');
   }
 }

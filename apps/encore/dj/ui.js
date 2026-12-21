@@ -97,6 +97,8 @@ const C = {
   loop: 'rgba(255, 250, 242, 0.08)',
   cue: 'rgba(255, 250, 242, 0.9)',
   head: '#FFC27A',
+  mark: 'rgba(255, 249, 238, 0.78)',
+  region: 'rgba(255, 249, 238, 0.07)',
 };
 
 export function sizeCanvas(cv) {
@@ -108,7 +110,7 @@ export function sizeCanvas(cv) {
 
 /* One deck's scrolling lane, drawn by beats so two decks at different tempos still line up beat for beat.
    area: { x, y, w, h }; pxPerBeat at device pixels; playX: where the playhead sits. */
-export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, live = false } = {}) {
+export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, live = false, region = null, markIn = false } = {}) {
   const t = deck.track;
   const { x, y, w, h } = area;
   if (!t) return;
@@ -142,7 +144,7 @@ export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, l
   g.font = `${Math.round(10 * (window.devicePixelRatio || 1))}px Instrument Sans, system-ui, sans-serif`;
   g.textBaseline = flip ? 'bottom' : 'top';
   for (let b = b0; b <= b1; b++) {
-    const s = deck.downbeat() + b * per;
+    const s = deck.barPos(b);
     const px = playX + (s - pos) / secPerPx;
     if (px < 0 || px > w) continue;
     const phrase = ((b % 32) + 32) % 32 === 0, bar = ((b % 4) + 4) % 4 === 0;
@@ -152,6 +154,24 @@ export function drawLane(g, deck, pos, area, pxPerBeat, playX, { flip = false, l
     if (flip) g.fillRect(x + px, y + h - tick, 1, tick); else g.fillRect(x + px, y, 1, tick);
     if (phrase && b >= 0) { g.fillStyle = C.phrase; g.fillText(String(b / 4 + 1), x + px + 4, flip ? y + h - 3 : y + 3); }
   }
+  // The planned transition: its stretch of this song, and the mix-out / mix-in markers (drag them on the overview).
+  if (region) {
+    const lx = playX + (region[0] - pos) / secPerPx, rx = playX + (region[1] - pos) / secPerPx;
+    const a = Math.max(0, lx), b = Math.min(w, rx);
+    if (b > a) {
+      g.fillStyle = C.region; g.fillRect(x + a, y, b - a, h);
+      g.fillStyle = C.mark; g.fillRect(x + a, flip ? y + h - 3 : y, b - a, 3);
+    }
+  }
+  const flag = (p, text) => {
+    const px = playX + (p - pos) / secPerPx;
+    if (px < -60 || px > w + 10) return;
+    g.fillStyle = C.mark;
+    for (let yy = 0; yy < h; yy += 6) g.fillRect(x + px, y + yy, 1.5, 3);
+    g.fillText(text, x + px + 4, flip ? y + h - 30 : y + 30);
+  };
+  if (region) flag(region[0], 'Mix out');
+  if (markIn) flag(deck.mixInPos(), 'Mix in');
   // Hot cues and the cue point.
   deck.hot.forEach((c, i) => {
     if (c == null) return;
@@ -188,7 +208,12 @@ export function drawOverview(cv, deck, pos) {
   }
   g.globalAlpha = 1;
   const mark = (s, color, wd = 1) => { g.fillStyle = color; g.fillRect(Math.round((s / t.duration) * w), 0, wd * dpr, h); };
-  if (t.analysis.mixOut) mark(t.analysis.mixOut, 'rgba(255,249,238,0.35)');
+  // Mix-in and mix-out markers: tall with a tab, so they read as things you can grab.
+  for (const p of [deck.mixInPos(), deck.mixOutPos()]) {
+    const xx = Math.round((p / t.duration) * w);
+    g.fillStyle = C.mark; g.fillRect(xx - dpr * 0.75, 0, 1.5 * dpr, h);
+    g.fillRect(xx - 3 * dpr, 0, 6 * dpr, 4 * dpr);
+  }
   deck.hot.forEach((c) => c != null && mark(c, C.cue));
   if (deck.loop) { g.fillStyle = C.loop; g.fillRect((deck.loop.start / t.duration) * w, 0, ((deck.loop.end - deck.loop.start) / t.duration) * w, h); }
   mark(pos, C.head, 1.5);
