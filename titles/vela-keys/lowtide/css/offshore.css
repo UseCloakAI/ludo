@@ -58,7 +58,9 @@ kbd{display:inline-flex;align-items:center;justify-content:center;min-width:20px
 
 /* ── the film ─────────────────────────── */
 #film{background:#000}
-#film.on ~ #ludo-move,#studio.on ~ #ludo-move{display:none}
+#ludo-move{display:none}
+#title.menu.on ~ #ludo-move{display:block}
+#title.menu.on ~ #pause.on ~ #ludo-move{display:none}
 #film video,#bgv{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 #bgv{display:none;transform-origin:50% 57%}
 #title.filmed #bgv{display:block}
@@ -111,10 +113,10 @@ body.low-ui .ow-glint,body.low-ui .ow-flare::before{display:none}
 #title.menu .main-menu{visibility:visible}
 .main-menu ul{list-style:none;display:grid;gap:3px}
 .main-menu li{cursor:pointer}
-.main-menu li span{display:inline-block;min-width:clamp(260px,24vw,360px);padding:5px 28px 5px 12px;font:600 clamp(26px,3.1vw,42px)/1.06 var(--fc-cond);letter-spacing:.05em;text-transform:uppercase;color:rgba(247,242,234,.58);text-shadow:0 2px 12px rgba(7,9,12,.55);transition:color .14s linear,transform .24s var(--e-ui),background .18s linear}
+.main-menu li span{display:inline-block;padding:5px 20px 5px 12px;font:600 clamp(25px,min(3.1vw,5.2vh),42px)/1.06 var(--fc-cond);letter-spacing:.05em;text-transform:uppercase;color:rgba(247,242,234,.58);text-shadow:0 2px 12px rgba(7,9,12,.55);transition:color .14s linear,transform .24s var(--e-ui),background .18s linear}
 .main-menu li:hover span{color:rgba(247,242,234,.88)}
-.main-menu li.sel span{color:var(--night);font-weight:700;text-shadow:none;background:linear-gradient(90deg,var(--off) 0%,rgba(247,242,234,.88) 62%,rgba(247,242,234,0) 100%);transform:translateX(14px)}
-.sel-bar{position:absolute;left:0;top:0;width:4px;height:1px;background:var(--gold);box-shadow:0 0 12px rgba(255,211,110,.55);transform-origin:0 0;transition:transform .26s var(--e-ui);opacity:0}
+.main-menu li.sel span{color:var(--night);font-weight:700;text-shadow:none;background:var(--off);clip-path:polygon(0 0,100% 0,calc(100% - 10px) 100%,0 100%);transform:translateX(18px)}
+.sel-bar{position:absolute;left:0;top:0;width:9px;height:1px;background:var(--gold);clip-path:polygon(0 0,100% 50%,0 100%);transform-origin:0 0;transition:transform .26s var(--e-ui);opacity:0}
 
 .hud-foot{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;justify-content:space-between;align-items:center;padding:18px var(--gut);font:600 12px/1 var(--fc-cond);letter-spacing:.18em;text-transform:uppercase;background:linear-gradient(0deg,rgba(7,15,24,.72),transparent)}
 #title .hud-foot{visibility:hidden}
@@ -724,3 +726,31 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
 @media(max-height:620px){.case-notes{padding:12px 18px;font-size:13px}.case-notes div p{padding:.16em .5em}.case-notes>p{margin:.4em 0}}
 @media(max-width:920px){.case-notes{width:53vw;right:2vw}.hud:has(.case-notes) .subtitle{max-width:38vw;font-size:14px}}
 .case-notes kbd{font:700 1em var(--fu);color:#ffabc1}
+
+/* The officer's recognition and radio call share a single timed underline. */
+.dispatch-status {
+  position: fixed;
+  z-index: 18;
+  bottom: 74px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 86vw;
+  min-width: 11em;
+  padding: 8px 16px 9px;
+  color: #f9f7ef;
+  background: rgba(9, 15, 23, .86);
+  border-left: 3px solid #a8cee1;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  text-align: center;
+  font: 700 13px/1.2 Archivo, sans-serif;
+  pointer-events: none;
+}
+.dispatch-status i {
+  position: absolute;
+  inset: auto 0 0;
+  height: 3px;
+  background: #ffc468;
+  transform-origin: left;
+  transform: scaleX(0);
+}

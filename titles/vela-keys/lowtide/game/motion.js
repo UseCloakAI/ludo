@@ -83,14 +83,25 @@ export class Motion {
     this.b = Object.fromEntries(human.bones.map(b=>[b.name,b]));
     this.height = human.height;
     this.turn=this.load=this.pace=0;
-    this.air = this.impact = this.swim = this.cycle = this.fall = 0;
+    this.air = this.swim = this.cycle = 0;
+    // Idle clips may leave the leg tracks untouched. Restore the last
+    // mixer output before advancing so post-pose corrections never compound.
+    this.clipBones = human.bones.filter(b=>/^(spine03|neck01|head|(?:upperarm01|lowerarm01|upperleg01|lowerleg01|foot)_[LR])$/.test(b.name));
+    this.clipQ = this.clipBones.map(b=>b.quaternion.clone());
+    this.clipRoot = this.b.root.position.clone();
+  }
+  restoreClip() {
+    this.b.root.position.copy(this.clipRoot);
+    for (let i=0;i<this.clipBones.length;i++) this.clipBones[i].quaternion.copy(this.clipQ[i]);
+  }
+  saveClip() {
+    this.clipRoot.copy(this.b.root.position);
+    for (let i=0;i<this.clipBones.length;i++) this.clipQ[i].copy(this.clipBones[i].quaternion);
   }
   pose(p, dt) {
     const b=this.b, vy=p.vel.y;
     this.air += ((!p.ground && !p.swim ? 1 : 0)-this.air)*(1-Math.exp(-dt*18));
-    if (p.ground && this.fall>1) this.impact = Math.min(1,this.fall/5);
-    this.fall = p.swim ? 0 : Math.max(0,-vy);
-    this.impact *= Math.exp(-dt*11);
+    const impact = p.compression || 0, approach = p.brace || 0;
     this.swim += ((p.swim?1:0)-this.swim)*(1-Math.exp(-dt*8));
     // Anticipate a turn with the shoulders. Transfer weight over the planted
     // leg on acceleration and ease back when the feet stop.
@@ -108,21 +119,21 @@ export class Motion {
       b.upperarm01_R.rotateX(-.93*p.reachDoor);
       b.lowerarm01_R.rotateX(-.36*p.reachDoor);
     }
-    if (this.air + this.impact > .001) {
-      const tuck = this.air*clamp(.74+vy*.085,.14,1);
-      const bend = this.impact*.46;
-      b.root.position.y -= this.height*.055*this.impact;
-      b.spine03.rotateX(.13*tuck+.2*this.impact);
-      b.upperleg01_L.rotateX(-.53*tuck-bend);
-      b.upperleg01_R.rotateX(.11*tuck-bend);
-      b.lowerleg01_L.rotateX(.78*tuck+2*bend);
-      b.lowerleg01_R.rotateX(.64*tuck+2*bend);
-      b.foot_L.rotateX(-bend); b.foot_R.rotateX(-bend);
-      const brace=this.air*clamp(-vy/6,0,1);
-      b.upperarm01_L.rotateX(-.41*tuck-.22*brace);
-      b.upperarm01_R.rotateX(.38*tuck-.22*brace);
-      b.upperarm01_L.rotateZ(.33*this.air+.34*brace);
-      b.upperarm01_R.rotateZ(-.33*this.air-.34*brace);
+    if (this.air + impact > .001) {
+      // Extend the legs before contact, open the arms, then absorb the
+      // impact at the hips while Footing keeps the soles on the ground.
+      const tuck = this.air * clamp(.74 + vy*.085, .14, 1) * (1 - approach);
+      const brace = this.air * clamp(-vy/7, 0, 1) + .42*impact;
+      b.spine03.rotateX(.13*tuck + .13*approach + .39*impact);
+      b.neck01.rotateX(-.21*impact - .08*approach);
+      b.upperleg01_L.rotateX(-.53*tuck);
+      b.upperleg01_R.rotateX(.11*tuck);
+      b.lowerleg01_L.rotateX(.78*tuck);
+      b.lowerleg01_R.rotateX(.64*tuck);
+      b.upperarm01_L.rotateX(-.41*tuck - .28*brace - .35*impact);
+      b.upperarm01_R.rotateX(.38*tuck - .28*brace - .35*impact);
+      b.upperarm01_L.rotateZ(.33*this.air + .34*brace);
+      b.upperarm01_R.rotateZ(-.33*this.air - .34*brace);
     }
     if (this.swim < .001) return;
     const w=this.swim, reach=clamp(p.speed/1.5,0,1);

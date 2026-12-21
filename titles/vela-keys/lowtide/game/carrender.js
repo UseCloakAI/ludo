@@ -1,3 +1,5 @@
+import { sections } from "./structure.js?v=dev";
+import { wheelSteer } from "./handling.js?v=dev";
 import { impactLoad, deformPanel } from "./carimpact.js?v=dev";
 /* Drawing the cars. Every car on the island (parked, in traffic, the police, yours) is drawn from here, once a
    frame, from its state: where it is, how its body sits on its springs, where its wheels are on the road.
@@ -18,8 +20,9 @@ let _seat, _seatM;
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
+const wheelEuler = new THREE.Euler(0,0,0,"YZX");
 const faceLeft = new THREE.Quaternion(0,1,0,0);
-const FINE = 0.3, NEAR = 32;   // NEAR: past this a car is drawn with its light model
+const FINE = [.18,.32,.48], NEAR = 32;   // NEAR: past this a car is drawn with its light model
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(0, 0, 0, "YXZ"), _p = new THREE.Vector3(), _s = new THREE.Vector3(1, 1, 1), _v = new THREE.Vector3(), _c = new THREE.Color();
 const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frustum(), _pm = new THREE.Matrix4(), _sp = new THREE.Sphere(), _w = new THREE.Matrix4(), _l = new THREE.Matrix4();
 
@@ -50,7 +53,8 @@ const _triangle = new THREE.Triangle(), _closest = new THREE.Vector3();
 const _panePoint = new THREE.Vector3(), _inverse = new THREE.Quaternion();
 class Detail {
   constructor(fleet, c) {
-    const m = c.m, G = buildModel(m, FINE);
+    this.tier=fleet.crashTier;
+    const m = c.m, G = buildModel(m, FINE[this.tier]);
     this.c = c; this.G = G; this.fleet = fleet;
     this.mat = bodyMaterial(false); this.mat.userData.u.uPaint.value.set(c.paint ?? 0xffffff);
     this.glassMat = fleet.glassMat;
@@ -151,14 +155,39 @@ class Detail {
   }
   hide() { this.group.visible = false; }
   dispose(scene) { scene.remove(this.group); for (const g of this.shells) g.dispose(); for (const [,g] of this.windows) g.dispose(); this.mat.dispose(); if (this.glow) { this.glow.geometry.dispose(); this.glow.material.dispose(); } }
+  // Blend only changed vertices. Resolve the previous stroke before
+  // computing a second hit so no permanent deformation is lost.
+  advanceDent(dt) {
+    const pulse=this.pulse;
+    if (!pulse) return;
+    pulse.age=Math.min(1,pulse.age+dt/pulse.duration);
+    const remaining=(1-pulse.age)**2;
+    for (const {attr,delta} of pulse.changes) {
+      const pos=attr.array;
+      for (let i=0;i<delta.length;i+=7) {
+        const j=delta[i];
+        pos[j]=delta[i+1]-remaining*delta[i+4];
+        pos[j+1]=delta[i+2]-remaining*delta[i+5];
+        pos[j+2]=delta[i+3]-remaining*delta[i+6];
+      }
+      attr.needsUpdate=true;
+    }
+    if (pulse.age===1) this.pulse=null;
+  }
   // Break components by load at their mounts, independently of the shell.
   hit(p, dir, v, share=1, load=impactLoad(this.c.m,p,dir,v,share)) {
     const out = { glass:0, lamps:[], pops:[], parts:[] };
     if (!load) return out;
+    this.advanceDent(1);
     this.dirty=true;
     const m=this.c.m, h=load;
+    if (h.animate && h.duration>.032 && this.tier<2) {
+      this.pulse={duration:h.duration,age:0,changes:[]};
+      h.changes=this.pulse.changes;
+    }
     const {side,vertical,depth,face,sign,half,spread}=h;
     this.crush=(this.crush||0)+depth;
+    if (!vertical) h.sections=sections(m,h,this.tier);
     deformPanel(this.body,"body",m,h);
     if (side || vertical) {
       if (!this.c.door && (vertical || sign>0)) deformPanel(this.door,"door",m,h);
@@ -209,8 +238,8 @@ class Detail {
           for (const part of this.body.userData.ranges) if (part.tag===tag) this.dark(part);
           out.lamps.push(tag);
         }
-        if (this.knock[tag]>.135 && !r.removed) release(tag,true);
-        if (this.knock[tag]>.26 && !tag.startsWith("sig")) release(tag.replace(/^(head|tail)/,"$1B"));
+        if (this.knock[tag]>.29 && !r.removed) release(tag,true);
+        if (this.knock[tag]>.39 && !tag.startsWith("sig")) release(tag.replace(/^(head|tail)/,"$1B"));
       }
       if (!side) {
         const tag=face==="front"?"bumperF":"bumperR";
@@ -228,10 +257,27 @@ class Detail {
           pivot===this.panels.trunk.pivot;
         const flex=front && face==="front" || rear && face==="rear";
         const near=distance<.16+depth*2.45 && (side || vertical || distance<.72);
-        if (near || (flex && depth*(.63+.37*h.center)>.355)) {
+        // A displaced pillar can break the adjoining window even
+        // when the striking object is below the window itself.
+        const rack=side && depth>.14 && sign*pn.c[0]>m.W*.23 &&
+          Math.abs(pn.c[2]-h.z)<half+.68 && distance<1;
+        if (rack || near || (flex && depth*(.63+.37*h.center)>.355)) {
           this.smash(g,pn); out.glass++;
         }
       }
+    }
+    if (this.pulse) {
+      // Removed parts have collapsed triangles now. Never restore them.
+      for (const {attr,delta} of this.pulse.changes) {
+        let n=0;
+        for (let i=0;i<delta.length;i+=7) {
+          const j=delta[i];
+          if (attr.array[j]!==delta[i+1] || attr.array[j+1]!==delta[i+2] || attr.array[j+2]!==delta[i+3]) continue;
+          for (let k=0;k<7;k++) delta[n++]=delta[i+k];
+        }
+        delta.length=n;
+      }
+      delete h.changes;
     }
     return out;
   }
@@ -362,6 +408,22 @@ class SafetyGlass {
   }
 }
 
+// A compact point-spread texture for lamps. Depth testing keeps the glow
+// behind walls. The whole street shares one batch, including light bars.
+function lampTexture() {
+  const size=48, data=new Uint8Array(size*size*4);
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const u=(x+.5)/size*2-1, v=(y+.5)/size*2-1, r2=u*u+v*v;
+    const i=(y*size+x)*4;
+    data[i]=data[i+1]=data[i+2]=255;
+    data[i+3]=Math.round(255*Math.max(0,1-r2)**2/(1+16*r2));
+  }
+  const tex=new THREE.DataTexture(data,size,size);
+  tex.magFilter=tex.minFilter=THREE.LinearFilter;
+  tex.needsUpdate=true;
+  return tex;
+}
+
 /* ---------------- the fleet ---------------- */
 export class Fleet {
   constructor(scene, opts = {}) {
@@ -391,6 +453,12 @@ export class Fleet {
     const B = (o) => new THREE.MeshBasicMaterial(o), box = new THREE.BoxGeometry(1, 1, 1);
     this.brakes = inst(box, B({ color: 0xffffff }), 2 * 256); this.brakes.setColorAt(0, _c.set(0xffffff)); this.brakes.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.inds = inst(box, B({ color: 0xffa020 }), 4 * 96);
+    this.halos = inst(new THREE.PlaneGeometry(), B({
+      map:lampTexture(), transparent:true, blending:THREE.AdditiveBlending,
+      depthWrite:false, toneMapped:false
+    }),256,5);
+    this.halos.setColorAt(0,_c.set(0xffffff));
+    this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.barR = inst(box, B({ color: 0xff2030 }), 24); this.barB = inst(box, B({ color: 0x2060ff }), 24);
     // the people at the wheel of the cars too far for a real one
     const dmat = bodyMaterial(true); _seat = new THREE.Matrix4(); _seatM = new THREE.Matrix4();
@@ -412,7 +480,7 @@ export class Fleet {
     this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
     this.meshes = this.meshList();
   }
-  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
+  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.halos, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
   setNight(nf) {
     this.nf = nf || 0;
     const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
@@ -449,7 +517,9 @@ export class Fleet {
     const f = c.flip || 0;
     if (f && c.m) {
       const hc = c.m.cab.roof * 0.5, hw = c.S ? c.S.hw : 0.9, sf = Math.abs(Math.sin(f)), cf = Math.abs(Math.cos(f));
-      _p.y += hc + Math.max(0, hw * sf + hc * cf - hc);
+      // Free flight follows the ballistic centre. The support radius
+      // lifts it only when a corner would penetrate the pavement.
+      _p.y = Math.max(_p.y+hc,(c.gy ?? c.y)+hw*sf+hc*cf);
       _o.set(0, -hc, 0).applyQuaternion(_q); _p.add(_o);
     }
     return out.compose(_p, _q, _s);
@@ -459,7 +529,8 @@ export class Fleet {
     if (!c.detail) { c.detail = new Detail(this, c); this.details.add(c.detail); if (c.charred) c.detail.char(); }
     return c.detail;
   }
-  warm(m) { buildModel(m, FINE); }
+  get crashTier() { return this.veryLow ? 2 : this.range<200 ? 1 : 0; }
+  warm(m) { buildModel(m, FINE[this.crashTier]); }
   // tinted glass for the garage: 1 light, 2 limo
   tint(k) { this.tints = this.tints || {}; if (!this.tints[k]) { const g = glassMaterial(); g.color.set(k > 1 ? 0x05080b : 0x0c1218); g.opacity = k > 1 ? 0.95 : 0.86; this.tints[k] = g; } return this.tints[k]; }
   // the underglow's soft round falloff (made once)
@@ -475,6 +546,15 @@ export class Fleet {
   // the garage changed the car: build its own body again (and with it the kit and the glass)
   refit(c) { this.drop(c); if (ownBody(c)) this.detail(c); }
   drop(c) { if (c.detail) { this.details.delete(c.detail); c.detail.dispose(this.scene); c.detail = null; } }
+  halo(cam, point, diameter, rgb, power) {
+    const n=this.haloCount;
+    if(n>=this.halos.instanceMatrix.count || power<.01) return;
+    _o.copy(point).lerp(cam.position, .12/Math.max(1,point.distanceTo(cam.position)));
+    _l.compose(_o,cam.quaternion,_s2.set(diameter,diameter,1));
+    this.halos.setMatrixAt(n,_l);
+    this.halos.setColorAt(n,_c.set(rgb).multiplyScalar(power));
+    this.haloCount++;
+  }
   /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
   render(cars, cam, dt) {
     this.t += dt;
@@ -482,18 +562,23 @@ export class Fleet {
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
     for (const b of this.batches) b.n = b.nF = b.nD = 0; for (const d of this.dummies) d.n = 0;
+    this.haloCount=0;
     let ns = 0, nb = 0, ni = 0, nbar = 0;
     for (const k in this.wheelSets) this.wheelSets[k].n = 0;
     const lit = Math.max(0, Math.min(1, (this.nf - 0.3) / 0.45));
-    const blink = (k) => ((this.t * 1.6 + k * 0.13) % 1) < 0.5, flash = (k) => ((this.t * 4.2 + k * 0.3) % 1);
+    const blink = (k) => ((this.t * 1.6 + k * 0.13) % 1) < 0.5, flash = (k) => ((this.t * 1.45 + k * 0.3) % 1);
     const lens = cam.projectionMatrix.elements[5] / 1.428;
     const far = (this.veryLow ? 31 : this.range<200 ? 46 : 65)*lens;
     const wheelRange = (this.veryLow ? 16 : 28)*lens;
     for (const c of cars) {
+      if (c.detail?.pulse) c.detail.advanceDent(dt);
       if (c.hidden || !c.m) { if (c.detail) c.detail.hide(); continue; }
       const dx = c.x - cx, dz = c.z - cz;
       const d2 = dx * dx + dz * dz;
       if (d2 > R2) { if (c.detail) c.detail.hide(); continue; }
+      if (c.siren && !c.wreck && lit>0 && d2<45*45 && !c.flip) {
+        NIGHT.beacon(c.x,(c.y || 0)+c.m.cab.roof+.24,c.z,d2,flash(c.i || 0));
+      }
       _sp.center.set(c.x, (c.y || 0) + 0.8, c.z); _sp.radius = c.S ? c.S.hl + 0.6 : 3;
       if (!_fr.intersectsSphere(_sp)) { if (c.detail) c.detail.hide(); continue; }
       const M = this.matrix(c, _w), m = c.m, G = this.byId[m.id].G;
@@ -540,13 +625,15 @@ export class Fleet {
       if (WS.n + 4 <= WS.im.instanceMatrix.count) {
         const sn = Math.sin(c.a), cs = Math.cos(c.a), Rw = m.wheelR * (c.flats ? 0.86 : 1);
         for (let i = 0; i < 4; i++) {
-          const [lx, lz] = G.wheels[i], front = i < 2, yaw = c.a + (front ? (c.steer || 0) : 0) + (c.bent && c.bent[i] ? c.bent[i] : 0);
+          const [lx, lz] = G.wheels[i], front = i < 2, yaw = c.a + (front ? wheelSteer(c.steer,lx,c.S?.L) : 0) + (c.bent && c.bent[i] ? c.bent[i] : 0);
           const gy = c.wy ? c.wy[i] : (c.y || 0);
           _p.set(c.x + lx * cs + lz * sn, gy + Rw + (c.lift || 0), c.z - lx * sn + lz * cs);
-          if (c.airT > 0.05) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
-          if (c.flip || c.tip) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
-          const spin = c.spinRot && (c.spinAx & (front ? 1 : 2)) ? c.spinRot : 0;   // wheelspin: only the driven wheels
-          _e.set((c.wheelRot || 0) + spin, yaw, (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber && c.camber[i] || 0)); _q.setFromEuler(_e);
+          if (c.airT > 0) _p.y = (c.y || 0) + Rw - 0.06;   // in the air: hanging on the springs
+          if (c.flip || c.tip || c.airPitchV) { _v.set(lx, Rw, lz).applyMatrix4(M); _p.copy(_v); }
+          const angle = (c.wheelRot || 0) + (c.wheelPhase?.[i] || 0);
+          const camber = (c.flip || 0) + (c.tip || 0) * (c.tipS || 0) + (c.camber?.[i] || 0);
+          // Camber inclines the axle. Spin around that axle last.
+          _q.setFromEuler(wheelEuler.set(angle,yaw,camber));
           if (lx<0) _q.multiply(faceLeft);
           _l.compose(_p, _q, _v.set(Rw, Rw, Rw)); WS.im.setMatrixAt(WS.n++, _l);
         }
@@ -554,6 +641,9 @@ export class Fleet {
       // brake lamps (dim tail lamps when not braking; dark if broken)
       const lamps = c.detail ? c.detail.lamps : null;
       const mounts=minor ? null : c.detail?.mounts;
+      const glowRange = vlow ? 18 : this.range<200 ? 35 : 65;
+      const glow = lit>0 && d2<glowRange*glowRange ? lit*(1-d2/(glowRange*glowRange)) : 0;
+      const facing = glow ? -(dx*Math.sin(c.a)+dz*Math.cos(c.a))/Math.max(1,Math.sqrt(d2)) : 0;
       // headlights: at night on a car with someone driving it (a dead engine leaves them weak and flickering); each
       // working lamp is handed to nightlights.js, which lights whatever's in front of it
       if (lit > 0 && c.lightsOn && !c.charred && d2 < (vlow ? 60 * 60 : 120 * 120)) {
@@ -566,6 +656,7 @@ export class Fleet {
           if (offset) _v.add(offset);
           _v.applyMatrix4(M);
           _p.set(0, 0, 1).applyQuaternion(_q).transformDirection(M);
+          if (facing>.15) this.halo(cam,_v,1.65,0xffedc6,glow*k*facing*facing*.82);
           NIGHT.cars.push({ x: _v.x, y: _v.y, z: _v.z, dx: _p.x, dy: _p.y, dz: _p.z, k, d2: d2 + (c === this.player ? -1e6 : 0) });
         }
       }
@@ -577,6 +668,8 @@ export class Fleet {
         const offset=mounts?.["tail"+k];
         if (offset) _v.add(offset);
         _l.compose(_v, _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
+        if (facing<-.15 && (c.lightsOn || c.brake))
+          this.halo(cam,_v.applyMatrix4(M),c.brake?1.35:.92,0xff2010,-facing*glow*(c.brake?.85:.36));
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
       }
       // indicators: front and back on the side it's turning (+1 right is -x), both for hazards
@@ -593,12 +686,17 @@ export class Fleet {
         }
       }
       // the police: red and blue taking turns (off while on calm ambient patrol; steady while parked with siren off)
-      if (c.cop && (!c.patrol || c.siren) && nbar < 24) {
+      if ((c.siren || (c.cop && !c.patrol)) && !c.wreck && nbar < 24) {
         const f = flash(c.i || 0), y = m.cab.roof + 0.13, z = (m.cab.zrf + m.cab.zrr) / 2;
         _l.compose(_v.set(0.3, y, z), _q.identity(), _p.set(0.5, 0.12, 0.22)); _m.multiplyMatrices(M, _l);
         if (!c.siren || f < 0.5) this.barR.setMatrixAt(nbar, _m); else this.barR.setMatrixAt(nbar, _l.makeScale(0, 0, 0));
         _l.compose(_v.set(-0.3, y, z), _q.identity(), _p.set(0.5, 0.12, 0.22)); _m.multiplyMatrices(M, _l);
         if (!c.siren || f >= 0.5) this.barB.setMatrixAt(nbar, _m); else this.barB.setMatrixAt(nbar, _l.makeScale(0, 0, 0));
+        if (glow && c.siren) {
+          const red=f<.5;
+          _v.set(red?.3:-.3,y,z).applyMatrix4(M);
+          this.halo(cam,_v,2.1,red?0xff182a:0x286dff,glow*(.4+.6*Math.abs(Math.sin(f*2*Math.PI))));
+        }
         nbar++;
       }
     }
@@ -609,6 +707,7 @@ export class Fleet {
     }
     for (const d of this.dummies) finish(d.im,d.n);
     for (const k in this.wheelSets) finish(this.wheelSets[k].im, this.wheelSets[k].n); finish(this.shadows, ns); finish(this.brakes, nb); finish(this.inds, ni); finish(this.barR, nbar); finish(this.barB, nbar);
+    finish(this.halos,this.haloCount);
   }
 }
 

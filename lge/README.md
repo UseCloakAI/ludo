@@ -82,6 +82,10 @@ loop.start();
 
 Throttle and steering range from −1 to 1. Opposite throttle brakes before reversing. Pass a sixth boolean argument for the handbrake. Heading zero faces +x, positive turns toward +z. The vehicle integrates its own position. For static wall contacts set `car.radius` and `car.bounce`, then call `world.resolveStatic(car)` after the update. Keep it outside the world's moving disc set.
 
+For mixed terrain, pass a reusable four-element `road.wheelGrip` array of nonnegative grip multipliers in front left, front right, rear left, rear right order. Update it before each physics step. It overrides `surface(x,z)` for that step. Wetness still affects all four wheels.
+
+Render each wheel at angle `car.wheelRot + car.wheelPhase[i]` in radians. The offset stays constant when a traffic controller advances only the shared angle. `wheelOmega[i]` is signed radians per second and `patchSlip[i]` is a visual slip signal that includes brake cycling and lockup. Check `car.airT > 0` for a jump or `car.lifted & (1 << i)` for a single hanging wheel. A hanging wheel loses its contact load and extends by 14 cm. The other three support the chassis. Call `ride` after each `step` for the most consistent response on narrow bumps. The standalone `updateVehicle` does this automatically.
+
 Use metres, seconds and radians. Pass a custom `model` to createVehicle using the standard model in vehicle.js as a template. Power is in kW, top speed in m/s and mass in kg. The optional `phys.handling` fields select drivetrain, differential lock, driver aids, ride frequency and damping. Inspect `gear`, `rpm`, `pitch`, `roll`, `heave`, and `travel` (front left, front right, rear left, rear right). Suspension estimates wheel compression from road and body motion. It does not simulate separate unsprung rigid bodies.
 
 ## Chromebook performance
@@ -124,8 +128,9 @@ Muscles drive a verlet ragdoll (Vela Keys: `game/rig.js`) so a body fights to st
 - **Tiers:** `high` (6 bodies, 8 solver passes), `low` (3, 6), `verylow` (1, 5, no grabs/flailing/spasms),
   with a per-frame time budget; bodies past the budget or slots go passive.
 
-API: `Pulse.setTier(t)`, `Pulse.frame()`, `new Active(ragdoll, { inj, state, dying, hard, alive })`,
+API: `Pulse.setTier(t)`, `Pulse.frame()`, `new Active(ragdoll, { inj, state, dying, hard, alive, priority })`,
 `Injuries.of(owner).add(zone, damage, kind, point, pts, energy)`, `buoy`, `snapshot` / `blendIn` (handback blend).
+Higher priority bodies retain their slots first. Equal priorities (default 0) compete by distance. All priorities share the same tier limit.
 
 ### Animation (`pulse/animate.js`)
 An `Animator` per person adds to the pose the mixer just wrote:

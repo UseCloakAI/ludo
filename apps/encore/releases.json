@@ -5,6 +5,134 @@
   },
   "releases": [
     {
+      "version": "0.8.1-alpha",
+      "date": "2026-12-21",
+      "title": "DJ fixes",
+      "notes": [
+        "Cancelling a spinback or brake before it starts no longer stops the song that's playing.",
+        "Loudness matching now measures songs with stems at the level they actually play, so loud recordings aren't turned up.",
+        "Saved and downloaded mashups keep the vocal and beat balance you heard while making them.",
+        "The AI DJ's mix points show and get used again when you reload a pair of songs it already planned."
+      ]
+    },
+    {
+      "version": "0.8.0-alpha",
+      "date": "2026-12-21",
+      "title": "Auto transitions and an AI DJ",
+      "notes": [
+        "Transition now: press it at any point and the mix starts on the next phrase (or the next four bars if the phrase is far off). A countdown shows on the button; press it again to cancel. Shift-click or Shift-Enter starts on the very next bar.",
+        "Mix at the end: switch it on for a deck and the next song comes in by itself when this one reaches its mix-out point. The mix-in and mix-out markers show on each song's overview and waveform, and you can drag them (they snap to bars and are remembered per song).",
+        "An AI DJ plans each transition. For every pair of songs, Cloak's smart model reads both songs' tempo, key, phrases, energy and where the vocals are, and plans the moves: which stems come in when, where the basslines swap, filters, echo, key move and length. It works in the background and is saved per pair; a transition never waits for it, and every plan is checked before it plays. Pro shows the reason for each choice. You can switch it off in settings.",
+        "New transitions built around stems: vocal handoff (one singer hands over to the next, never both at once), drum swap, bass swap, filter build, echo out, cut on the one, spinback and brake. The built-in planner picks between them from the songs themselves.",
+        "Better listening: tempo, beat and key detection rewritten. Songs with a live drummer are followed beat by beat, so a synced deck stays locked instead of drifting. Fewer wrong keys (it no longer mistakes minor keys for their relative major), and it leaves the key alone when it isn't sure.",
+        "Quiet and loud recordings now play at about the same level (Even out loudness, on by default).",
+        "Fixed: tempo glides, the brake and delayed starts in 0.7.1 still jumped straight to the end instead of moving smoothly. They glide now."
+      ]
+    },
+    {
+      "version": "0.7.1-alpha",
+      "date": "2026-12-20",
+      "title": "DJ mode makes sound",
+      "notes": [
+        "DJ mode now plays audio. In 0.7.0 the decks moved and the waveforms scrolled, but nothing came out of the speakers. Tempo glides, the brake transition and delayed starts in mashups now happen when they should, too."
+      ]
+    },
+    {
+      "version": "0.7.0-alpha",
+      "date": "2026-12-20",
+      "title": "DJ mode",
+      "notes": [
+        "New DJ mode (the DJ button at the top). Two decks, a mixer and a crossfader. Encore measures each song's tempo, beat grid, phrases and key itself, lines the beats of both decks up, and moves the second song's tempo and key to fit the first, smoothly, without wrecking the vocals.",
+        "Simple, for anyone: pick two songs, press play on one, choose a transition and press Mix. Pro, for DJs: sync and master tempo, key lock and pitch, eight hot cues, loops and beat jump, three-band EQ with kills, a filter, gain, stems on their own faders, beat-synced echo, reverb, flanger, phaser and gate, waveforms of both decks lined up by beat, grid editing, keyboard shortcuts for everything (press ?), MIDI controller mapping, and headphone pre-listen on a second output where the browser allows it.",
+        "Mashups: one song's beat under another song's vocals. The beat sets the tempo and key (or the vocals do, your choice), and the vocals come in on a downbeat. Slide them by bars, loop the beat, then save the mashup to your library, where it plays like any song and can go in playlists, or download it as audio.",
+        "Transitions: blend, echo out, filter sweep, cut, brake, vocal handoff and stem swap, each 4 to 32 beats and on the beat. Or record your own once and reuse it on any two songs.",
+        "Auto DJ: press Mix it on a playlist and it plays as one continuous mix, with a transition picked for every gap at the right phrase. Change any of them, move a mix point by phrases, or let Harmonic order sort the songs for smooth keys and tempos (your playlist stays as it is).",
+        "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab.",
+        "A new now playing bar, made like Apple's mini player: bigger cover, title over artist, larger play and next buttons. Inside it, the song's own colours (your custom colours if you set them) drift slowly like a small version of the now playing background, and hold still when the song is paused."
+      ]
+    },
+    {
+      "version": "0.6.5-alpha",
+      "date": "2026-12-20",
+      "title": "Space in menus",
+      "notes": [
+        "In an open song menu, Space picks the highlighted item again instead of playing or pausing, and moving around with the arrow keys counts as using the keyboard."
+      ]
+    },
+    {
+      "version": "0.6.4-alpha",
+      "date": "2026-12-20",
+      "title": "Space plays and pauses, everywhere",
+      "notes": [
+        "Space now plays and pauses from anywhere in Encore, not just the player, unless you're typing. It no longer presses the last button you clicked, and clicked buttons don't stay highlighted. If you move around with Tab, Space still presses the button you're on.",
+        "The now playing page starts higher: the close arrow and drag handle sit in the space above the song instead of taking a row of their own."
+      ]
+    },
+    {
+      "version": "0.6.3-alpha",
+      "date": "2026-12-20",
+      "title": "The player moves with the sidebar",
+      "notes": [
+        "When you open or close the sidebar, the Lyrics, Stems, speed and volume controls now move with it frame by frame instead of catching up afterwards. They drop below the title as the space closes in, then slide into place, and the player and stems below move with them, so nothing passes over anything. Reverse the sidebar mid-way and everything reverses with it."
+      ]
+    },
+    {
+      "version": "0.6.2-alpha",
+      "date": "2026-12-20",
+      "title": "Smooth when the sidebar moves",
+      "notes": [
+        "Opening or closing the sidebar no longer makes the player jump. When the Lyrics, Stems, speed and volume controls move between beside the title and under it, they glide to their new place along with the player and stems below, and they turn around with you if you change your mind mid-way. The same goes for resizing the window or turning your phone.",
+        "Songs scrolling up under the Playlists and Your songs labels now fade out cleanly at the label's edge, so nothing shows through, and the labels still match the sidebar over album art. One label slides in as the other fades away."
+      ]
+    },
+    {
+      "version": "0.6.1-alpha",
+      "date": "2026-12-20",
+      "title": "Covers in your library",
+      "notes": [
+        "Every song in your library now shows its cover. Songs still loading, or without a cover yet, show a quiet placeholder until it arrives.",
+        "The Playlists and Your songs labels no longer sit on dark bands. They take the sidebar's own colour, including over album art, and only frost over when songs scroll under them.",
+        "Over album art, the top bar and the sidebar now share the same tint."
+      ]
+    },
+    {
+      "version": "0.6.0-alpha",
+      "date": "2026-12-20",
+      "title": "A calmer, sharper Encore",
+      "notes": [
+        "New type: song and playlist titles keep Encore's own face, and everything you read and tap is set in a cleaner text face that's easier on the eyes at small sizes.",
+        "Motion that feels like one app: buttons dip when you press them and spring back, menus and Up next spring open from where you tapped and slip away when they close instead of vanishing.",
+        "Lists move instead of jumping: when you reorder Up next or a playlist, remove a song or add one, the other songs glide into place.",
+        "One light for what's playing: the playhead and the playing bars glow in Encore's amber, and nothing else does.",
+        "Quieter surfaces: flatter controls, softer shadows only on things that float, and a single focus ring when you use the keyboard.",
+        "With Reduce Motion on, things fade in place instead of moving."
+      ]
+    },
+    {
+      "version": "0.5.0-alpha",
+      "date": "2026-12-20",
+      "title": "Now playing, a sidebar that tucks away, and the right version",
+      "notes": [
+        "Now playing bar: while you browse a playlist or anything else, the song you're listening to sits in a bar at the bottom with play, pause and next. Tap it and the now playing page rises out of it; close it with the arrow at the top, Escape, or drag the handle down. You can turn it around mid-way.",
+        "While the now playing page is open, the lyrics background fills all of Encore, behind the player, the sidebar and the top bar, for Stems as well as Lyrics. It fades away when you leave the page.",
+        "Not correct version: in the player, or with ⋯ on any song, Encore moves to the next version it found, or searches again without the wrong ones. Tap Yes, this one and Encore remembers it, so the next time anyone looks up that song, the right version plays first.",
+        "On a computer, the menu button at the top left hides your library and brings it back. The sidebar glides out with its edge while the player grows into the room, and you can reverse it mid-way. Encore remembers your choice.",
+        "Your playlists and songs now scroll together as one list, with the Playlists and Your songs labels staying at the top as you scroll.",
+        "On phones, the library drawer opens and closes more smoothly.",
+        "Encore is now just Encore in the Ludo Store."
+      ]
+    },
+    {
+      "version": "0.4.0-alpha",
+      "date": "2026-12-20",
+      "title": "Up next, playlists and Similar songs",
+      "notes": [
+        "Up next: use ⋯ on any song to play it next or add it to the queue. Songs play one after another; open Up next at the top to drag them into order, remove one or clear the list.",
+        "Playlists: make one with + in the sidebar, name it, and add songs from ⋯ on any song. Each playlist has its own page: play it, add it to the queue, drag songs into order or remove them.",
+        "Similar: every playlist suggests more songs like the ones in it, each checked against a music catalogue and shown with its cover. Tap + to add one; a song you don't have yet loads into the playlist by itself."
+      ]
+    },
+    {
       "version": "0.3.0-alpha",
       "date": "2026-12-12",
       "title": "In the Ludo Store: lyrics, visualizer, stems on a button",

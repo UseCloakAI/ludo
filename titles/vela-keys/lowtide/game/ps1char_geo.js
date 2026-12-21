@@ -160,7 +160,7 @@ export function computeMetrics(p) {
 /* ============================================================================
    SKINNED LOW-POLY MESH BUILDER WITH AUTOMATIC OUTWARD-NORMAL WINDING!
    ============================================================================ */
-class MeshBuilder {
+export class MeshBuilder {
   constructor() {
     this.seams = [];
     this.pos = []; this.uv = []; this.si = []; this.sw = []; this.idx = [];

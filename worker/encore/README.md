@@ -71,6 +71,17 @@ When `stream: true` (or `Accept: text/event-stream`), streams SSE `event: status
 }
 ```
 
+Optional `"exclude": ["<result id>", "<audio sha256>", ...]` (at most 24): a "Not correct version" retry. It skips the
+query cache, leaves those versions out of every pass (a Brain pull that comes back with one of them falls through to the
+web sources), and is never cached under the query.
+
+### `POST /api/encore/prefer`
+Body `{ "id": "<result id>" }`: this search result is the right version of its song (`prefs.js`). Stored in KV at
+`encore:pref:v1:<hash(artist|title)>` for a year, keyed by the identified title and artist. One vote per person (salted
+IP hash) per song; the first pick counts at once, and replacing a pick needs more votes than the current one has.
+Later searches for the song return the pick first (from cache, or straight after identifying the song, skipping the
+pulls). Returns `{ ok, shared, votes, needed }`. Rate-limited 30/min/IP (`CLOAK_RL_HIGH`).
+
 ### `GET /api/encore/audio/:sha256.mp3`
 Verified `audio/mpeg` bytes with HTTP `Range` (`206 Partial Content`), `Accept-Ranges: bytes`, `Cache-Control: public, max-age=31536000, immutable`, CORS `*`.
 

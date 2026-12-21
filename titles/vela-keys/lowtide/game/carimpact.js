@@ -1,3 +1,4 @@
+import { stroke, sample } from "./structure.js?v=dev";
 // Game-scale crash calibration. Distances in metres, normal velocities in m/s.
 // Convert closing speed to an equivalent barrier hit before any damage work.
 // Off-centre contacts divert energy into yaw, and two moving cars share the load.
@@ -27,9 +28,10 @@ export function impactLoad(m, point, normal, closing, share=1, width=0) {
   // Plastic bending absorbs energy first. Progressive rails stiffen as the
   // available crush distance runs out. Narrow objects load less panel area.
   const energy=(speed*speed-yieldSpeed*yieldSpeed)/(strength*(1+.18*half));
-  const depth=Math.min(side ? .29 : vertical ? .19 : .69, energy/(760+24*speed)*(side ? .86 : 1));
+  const depth=stroke(energy,side,vertical,half)*(.33+.67*ramp(speed,5,11));
+  const duration=Math.min(.12,Math.max(.025,2*depth/speed));
   const spread=(side ? .34 : .38)+Math.min(.78,speed*.035);
-  return {speed,depth,face,side,vertical,sign,along,half,center,spread,x:point.x,y:point.y,z:point.z};
+  return {speed,depth,duration,face,side,vertical,sign,along,half,center,spread,x:point.x,y:point.y,z:point.z};
 }
 
 // Bound repeated contacts in a solver burst. Allow a harder secondary blow
@@ -48,8 +50,8 @@ export function acceptImpact(c, hit, time) {
 export function mechanicalLoad(m,hit) {
   const {face,depth,center,side,z,y}=hit;
   const nose=face==="front" && y<m.cab.belt+.12;
-  const radiator=nose ? center*Math.max(0,depth-.105)*198 : 0;
-  const engine=nose ? center*Math.max(0,depth-.205)*168 : 0;
+  const radiator=nose ? center*Math.max(0,depth-.155)*198 : 0;
+  const engine=nose ? center*Math.max(0,depth-.426)*168 : 0;
   const tank=face==="rear" ? Math.max(0,depth-.42)*center :
     side && Math.abs(z-m.axle[1]-.25)<.5 ? Math.max(0,depth-.26) : 0;
   return {radiator,engine,tank,body:Math.min(65,depth*84)};
@@ -95,6 +97,7 @@ export function deformPanel(g, kind, m, h) {
   const low=h.along-h.half-h.spread, high=h.along+h.half+h.spread;
   const a=kind.startsWith("rear") ? cab.zB2 ?? Math.max(cab.zr+.14,m.axle[1]+.12) : cab.zB;
   const b=kind.startsWith("rear") ? cab.zB : cab.zf;
+  const delta=h.changes ? [] : null;
   let moved=false, scraped=false;
   for (const range of ranges) {
     if (range.removed) continue;
@@ -114,7 +117,7 @@ export function deformPanel(g, kind, m, h) {
       const across=(h.side?z:x)-h.along;
       const edge=Math.max(0,Math.abs(across)-h.half);
       if (edge>=h.spread) continue;
-      const w=1-ramp(edge,0,h.spread);
+      const w=h.sections ? sample(h.sections,.5+(h.side?z/m.L:x/m.W)) : 1-ramp(edge,0,h.spread);
       let dx=0, dy=0, dz=0, wear=0;
       if (longitudinal) {
         // Compression between the nose and firewall (or rear crossmember).
@@ -140,15 +143,19 @@ export function deformPanel(g, kind, m, h) {
           const rib=Math.max(0,1-Math.abs(t-crest)*3.25);
           const lip=Math.max(0,1-Math.abs(t-.81)*7);
           const upper=ramp(y,m.clear+.2,cab.belt-.08);
-          const fold=gate ? .14 : lid ? 1-.55*ramp(Math.abs(x),hw*.45,hw*.82) : .45;
-          dy=w*buckle*upper*fold*(.33*rib+.083*lip-.058*ramp(t,.85,1));
+          const fold=gate ? .14 : lid ? 1-.35*ramp(Math.abs(x),hw*.45,hw*.82) : .45;
+          dy=w*buckle*upper*fold*(.399*rib+.107*lip-.058*ramp(t,.85,1));
           dx=Math.sign(x)*ramp(Math.abs(x),hw*.64,hw)*flare*crush*.18;
         }
         wear=crush*(1-ramp(Math.abs(y-h.y+.046*Math.abs(across)),.027,.145));
       } else if (h.side) {
         // The intrusion bar spreads load along the door. Window frames,
         // latch posts and sills have much less travel than the outer skin.
-        if (h.sign*x<hw*.52 || y>cab.belt+.075) continue;
+        if (h.sign*x<hw*.52) continue;
+        // Intrusion pulls the beltline and loaded pillar inward. The
+        // roof rail carries only a fraction of the load at the sill.
+        const frame=w*ramp(h.depth,.035,.27)*ramp(y,m.clear,cab.belt)
+          * (1-.52*ramp(y,cab.belt,cab.roof))*ramp(h.sign*x,hw*.52,hw*.8);
         const crease=Math.abs(y-h.y+.095*across);
         const band=1-ramp(crease,.035,.34);
         const sill=ramp(y,m.clear,m.clear+.24);
@@ -156,8 +163,8 @@ export function deformPanel(g, kind, m, h) {
         let support=1;
         if (door) support=.08+.92*ramp(Math.min(z-a,b-z),0,.19);
         const pressure=w*support*sill*belt;
-        dx=-h.sign*h.depth*pressure*(.24+.76*band);
-        dy=-.12*flare*pressure*band;
+        dx=-h.sign*h.depth*(pressure*(.24+.76*band)+frame*(.55+.45*(1-ramp(h.half,.14,.8))));
+        dy=-.12*flare*pressure*band-.085*frame*ramp(y,cab.belt,cab.roof);
         wear=pressure*(1-ramp(crease,.025,.16));
       } else {
         const surface=h.sign>0?ramp(y,cab.belt,cab.roof):1-ramp(y,m.clear,m.clear+.22);
@@ -167,11 +174,13 @@ export function deformPanel(g, kind, m, h) {
       // Repeated hits have diminishing travel. Bound the displacement from
       // the factory shape even when vehicles remain wedged together.
       const axis=longitudinal?j+2:h.side?j:j+1;
-      const cap=longitudinal?limit:h.side ? .3 : .2;
+      const cap=longitudinal?limit:h.side ? .4 : .2;
       const scale=sat(1-Math.abs(A[axis]-rest[axis])/cap);
-      A[j]=Math.max(rest[j]-.31,Math.min(rest[j]+.31,A[j]+dx*scale));
-      A[j+1]=Math.max(.04,rest[j+1]-.22,Math.min(rest[j+1]+.33,A[j+1]+dy*scale));
+      const ox=A[j],oy=A[j+1],oz=A[j+2];
+      A[j]=Math.max(rest[j]-.4,Math.min(rest[j]+.4,A[j]+dx*scale));
+      A[j+1]=Math.max(.04,rest[j+1]-.22,Math.min(rest[j+1]+.41,A[j+1]+dy*scale));
       A[j+2]+=dz*scale;
+      if (delta) delta.push(j,A[j],A[j+1],A[j+2],A[j]-ox,A[j+1]-oy,A[j+2]-oz);
       moved=true;
       if (wear>.27 && h.depth>.055 && paint[i]>.1) {
         const fraction=wear*ramp(h.depth,.055,.32);
@@ -182,6 +191,7 @@ export function deformPanel(g, kind, m, h) {
     }
   }
   // Car paint uses flat shading, so the GPU derives normals from the new faces.
+  if (moved && delta) h.changes.push({attr:position,delta});
   if (moved) position.needsUpdate=true;
   if (scraped) aPaint.needsUpdate=color.needsUpdate=true;
 }

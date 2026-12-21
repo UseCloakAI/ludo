@@ -90,11 +90,21 @@ export const Pulse = {
     while (this.live.size > this.slots) { const f = this.farthest(); if (!f) break; f.demote(); }
   },
   dist(c) { const e = this.ear, h = c.r.p[0]; return e ? Math.hypot(h.x - e.x, h.z - e.z) : 0; },
-  farthest() { let f = null, fd = -1; for (const c of this.live) { const d = this.dist(c); if (d > fd) { fd = d; f = c; } } return f; },
+  // Evict lower-priority bodies first, then use distance within a class.
+  farthest() {
+    let far = null, distance = -1, rank = Infinity;
+    for (const c of this.live) {
+      const priority = c.priority || 0;
+      if (priority > rank) continue;
+      const d = this.dist(c);
+      if (priority < rank || d > distance) { far = c; distance = d; rank = priority; }
+    }
+    return far;
+  },
   // a slot for c: free, or taken from someone farther away
   claim(c) {
     // a body the game stopped stepping (dropped, culled, handed back to animation) gives its slot back
-    if (!this.canClaim(c.r.p[0])) return false;
+    if (!this.canClaim(c.r.p[0], c.priority)) return false;
     if (this.live.size >= this.slots) this.farthest().demote();
     this.live.add(c);
     return true;
@@ -102,9 +112,10 @@ export const Pulse = {
   prune() {
     for (const c of this.live) if (!c.on || this.frames - c.seen > 20) c.demote();
   },
-  canClaim(point) {
+  canClaim(point, priority = 0) {
     if (this.free()) return true;
     const f = this.farthest(), e = this.ear;
+    if (f && priority !== (f.priority || 0)) return priority > (f.priority || 0);
     return !!(e && f && this.dist(f) > Math.hypot(point.x - e.x, point.z - e.z) + 2);
   },
   free() { this.prune(); return this.live.size < this.slots; },
@@ -237,6 +248,7 @@ export class Active {
   constructor(rag, o = {}) {
     this.r = rag;
     this.seen = Pulse.frames;
+    this.priority = o.priority || 0;
     this.on = Pulse.claim(this);
     if (!this.on) return;
     rag.ctl = this;

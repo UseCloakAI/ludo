@@ -24,6 +24,7 @@ import { findLyrics } from './lyrics.js';
 import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
 import { blobs } from './store.js';
+import { preferredVersion, withPreferred, handlePrefer } from './prefs.js';
 import { cloakRaw } from '../cloak.js';
 import { err, send, originOk } from '../http.js';
 
@@ -145,19 +146,27 @@ function defaultClientSplitInfo(audio) {
   };
 }
 
-async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipStems = false } = {}) {
+async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipStems = false, exclude = [] } = {}) {
   const nq = norm(q);
   if (nq.length < 2) throw err(400, 'bad_query', 'query must be at least 2 characters');
+  // exclude: result ids and audio hashes the player marked "Not correct version". Such a retry looks again from
+  // scratch, skips them, and is never cached under the query (the usual search for it stays as it was).
+  const retry = exclude.length > 0;
+  const excluded = (r) => Boolean(r) && (exclude.includes(r.id) || (r.audio?.sha256 && exclude.includes(r.audio.sha256)));
+  const usable = (pick) => pick && !(skipStems && pick.split === 'source') && !excluded(pick);
 
   // skipStems: the player chose the original audio over studio stem recordings (Pass 1 is skipped)
   const key = `encore:q:v${VERSION}:${skipStems ? 'audio:' : ''}${await hash(nq)}`;
-  const cached = await env.KV.get(key, 'json');
+  const cached = retry ? null : await env.KV.get(key, 'json');
   if (cached) {
-    if (!skipStems && cached.results?.[0]?.split === 'source') {
-      emit('pull', 'Found studio stem recordings', { packs: cached.results.length, canSkip: true });
+    // the version players agreed on for this song (prefs.js) goes first
+    const pick = await preferredVersion(env, cached.target).catch(() => null);
+    const results = usable(pick) ? withPreferred(cached.results, pick) : cached.results;
+    if (!skipStems && results?.[0]?.split === 'source') {
+      emit('pull', 'Found studio stem recordings', { packs: results.length, canSkip: true });
     }
     emit('done', 'Found it');
-    return { ...cached, results: cached.results.slice(0, limit), cached: true };
+    return { ...cached, results: results.slice(0, limit), cached: true };
   }
 
   if (env.CLOAK_RL_LOW) {
@@ -195,6 +204,16 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
       durationSec: official.durationSec, official: official.via };
   }
 
+  // A version players already agreed on for this song (prefs.js): play it, no need to look any further.
+  const agreed = retry ? null : await preferredVersion(env, target).catch(() => null);
+  if (usable(agreed)) {
+    const { _error, urls, ...pub } = target;
+    const out = { version: VERSION, query: q, target: pub, ai: aiOk, results: [agreed], model: 'preferred version', at: new Date().toISOString() };
+    ctx.waitUntil(env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }).catch(() => {}));
+    emit('done', 'Found it', { found: true });
+    return { ...out, cached: false };
+  }
+
   const song = `${target.title}${target.artist ? ` by ${target.artist}` : ''}`;
   emit('search', `Searching for ${song}`, { title: target.title, artist: target.artist || null });
 
@@ -208,7 +227,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
     emit('pull', `Verifying ${rawPacks[0].files.length} isolated stems`, { packs: rawPacks.length, canSkip: true });
     for (const pk of rawPacks.slice(0, 2)) {
       const prepared = await prepareVerifiedStemPack(env, pk).catch(() => null);
-      if (prepared && !(target.official && target.durationSec && prepared.durationSec
+      if (prepared && !excluded(prepared) && !(target.official && target.durationSec && prepared.durationSec
         && Math.abs(prepared.durationSec - target.durationSec) > LENGTH_SLACK)) verifiedPacks.push(prepared);
     }
   }
@@ -241,7 +260,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
       at: new Date().toISOString(),
     };
     ctx.waitUntil(Promise.all([
-      env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
+      retry ? null : env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
       ...results.map((res) => env.KV.put(`encore:song:${res.id}`, JSON.stringify({ ...res, target: pub }), { expirationTtl: 90 * DAY })),
     ]));
     emit('done', 'Ready', { found: true });
@@ -252,7 +271,9 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   const brainTried = Boolean(env.BLINKS);
   if (env.BLINKS) {
     emit('retry', 'Pulling the song');
-    const brainResult = await brainPullAndSplit(env, { rawQuery: q, target, split: false }, emit).catch(() => null);
+    let brainResult = await brainPullAndSplit(env, { rawQuery: q, target, split: false }, emit).catch(() => null);
+    // a retry that got the same upload back goes on to the other sources below
+    if (excluded(brainResult)) brainResult = null;
     if (brainResult) {
       const { _error, urls, ...pub } = target;
       const out = {
@@ -265,7 +286,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
         at: new Date().toISOString(),
       };
       ctx.waitUntil(Promise.all([
-        env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
+        retry ? null : env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
         env.KV.put(`encore:song:${brainResult.id}`, JSON.stringify({ ...brainResult, target: pub }), { expirationTtl: 90 * DAY }),
       ]));
       emit('done', 'Ready', { found: true });
@@ -274,7 +295,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   }
 
   /* ---------- Pass 3: Brain PC offline → Strictly verified full-mix MP3 fallback ---------- */
-  emit('retry', 'Looking for the full audio track', { problem: 'brain_offline' });
+  emit('retry', retry ? 'Looking for another version' : 'Looking for the full audio track', retry ? {} : { problem: 'brain_offline' });
   const verifiedMp3s = [];
   const [archAudio, webAudio] = await Promise.all([
     archiveMp3s(env, target).catch(() => []),
@@ -287,7 +308,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   const audioQueue = [...archAudio, ...webAudio]
     .filter((c) => c.url && !seenUrls.has(c.url) && seenUrls.add(c.url))
     .sort((a, b) => (b.score || 0) - (a.score || 0))
-    .slice(0, 5);
+    .slice(0, retry ? 8 : 5);
 
   if (audioQueue.length) {
     let done = 0;
@@ -299,7 +320,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
         const cand = audioQueue[cursor++];
         const loaded = await loadMp3(env, cand);
         done++;
-        if (loaded && isVerifiedMatch(target, loaded) && !shas.has(loaded.audio.sha256) && shas.add(loaded.audio.sha256)) {
+        if (loaded && !excluded(loaded) && isVerifiedMatch(target, loaded) && !shas.has(loaded.audio.sha256) && shas.add(loaded.audio.sha256)) {
           verifiedMp3s.push(loaded);
         }
         emit('progress', null, { done, total: audioQueue.length });
@@ -309,7 +330,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   }
 
   if (!verifiedMp3s.length) {
-    emit('done', `Couldn’t find ${target.title}. Try adding the artist.`, { found: false });
+    emit('done', retry ? `Couldn’t find another version of ${target.title}.` : `Couldn’t find ${target.title}. Try adding the artist.`, { found: false });
     return {
       version: VERSION,
       query: q,
@@ -355,7 +376,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
     at: new Date().toISOString(),
   };
   ctx.waitUntil(Promise.all([
-    env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
+    retry ? null : env.KV.put(key, JSON.stringify(out), { expirationTtl: 7 * DAY }),
     ...results.map((res) => env.KV.put(`encore:song:${res.id}`, JSON.stringify({ ...res, target: pub }), { expirationTtl: 90 * DAY })),
   ]));
 
@@ -423,6 +444,10 @@ function stream(run) {
   return { readable, done };
 }
 
+// result ids (16 hex) and audio hashes (64 hex) only, at most 24
+const cleanExclude = (x) => (Array.isArray(x) ? x : [])
+  .map((v) => String(v).toLowerCase()).filter((v) => /^([0-9a-f]{16}|[0-9a-f]{64})$/.test(v)).slice(0, 24);
+
 export async function handleEncore(req, env, ctx, url) {
   const path = url.pathname.slice('/api/encore'.length);
 
@@ -446,15 +471,17 @@ export async function handleEncore(req, env, ctx, url) {
     const b = await req.json().catch(() => ({}));
     const limit = Math.max(1, Math.min(10, +b.limit || 5));
     if (b.stream || (req.headers.get('accept') || '').includes('text/event-stream')) {
-      const opts = { skipStems: b.skipStems === true };
+      const opts = { skipStems: b.skipStems === true, exclude: cleanExclude(b.exclude) };
       const { readable, done } = stream((emit) => search(req, env, ctx, url.origin, b.q, limit, emit, opts));
       ctx.waitUntil(done);
       return new Response(readable, {
         headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', 'x-accel-buffering': 'no' },
       });
     }
-    return send(await search(req, env, ctx, url.origin, b.q, limit, undefined, { skipStems: b.skipStems === true }), 200, { 'cache-control': 'no-store' });
+    return send(await search(req, env, ctx, url.origin, b.q, limit, undefined, { skipStems: b.skipStems === true, exclude: cleanExclude(b.exclude) }), 200, { 'cache-control': 'no-store' });
   }
+
+  if (path === '/prefer') return handlePrefer(req, env);
 
   if (path === '/split') {
     if (req.method !== 'POST') throw err(405, 'method', 'POST only');

@@ -1,9 +1,91 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "People on the street feel more alive. They breathe harder after running or when scared or hurt, shift their weight, glance around and fidget while they wait.",
+      "Hits that don't knock someone down still land. The body twists and rocks the way the hit came from, a shot leg buckles and a bump makes them sway.",
+      "Hurt people hunch, favour a bad leg, hold an injured arm in and press a hand to a body wound. Scared people crouch slightly and scan around them.",
+      "Settings > Ragdolls now offers LGE: Pulse or Classic. Pulse Instinct Light is gone, and anyone using it moves to LGE: Pulse."
+    ]
   },
   "releases": [
+    {
+      "version": "0.17.0",
+      "date": "2026-12-20",
+      "title": "Crush Zones",
+      "notes": [
+        "Hard impacts compress the body over several physics steps. A crushed corner has less room to give on the next hit.",
+        "Hoods buckle over the front wheels, doors cave in around narrow posts and bent pillars can break nearby glass.",
+        "Wide barriers catch the stronger sections around a dent. A post can push deeper into the same spot.",
+        "High uses a finer mesh for damaged cars. Low and Very Low use fewer samples while keeping the same collision response."
+      ]
+    },
+    {
+      "version": "0.16.0",
+      "date": "2026-12-20",
+      "title": "Closing In",
+      "notes": [
+        "Check your mirrors. Dispatch sends cruisers down your last reported route, even when the first officers are on foot.",
+        "Cruisers line up a rear-quarter hit, pull back and try again. A glancing blow no longer forces a healthy cruiser to stop before it can rejoin the chase.",
+        "Break sight and police follow your last known speed and direction for a moment. Take a turn under cover to shake them.",
+        "Side impacts can lift a car, roll it onto its roof or send it all the way around. The result depends on weight, height and where the cars hit.",
+        "Sliding sideways into a kerb can catch the outside wheels. Cars carry their forward momentum through the roll and lose spin as they hit the road."
+      ]
+    },
+    {
+      "version": "0.15.0",
+      "date": "2026-12-18",
+      "title": "Cross Traffic",
+      "notes": [
+        "Drivers watch the sidewalk and slow down when someone is about to cross their path. A walker heading away can clear the lane without holding up the whole street.",
+        "Cars wait for people in the road and check for pedestrians and parked cars before passing. Drivers and police cruisers check behind them while reversing.",
+        "Rain gives traffic a longer stopping distance. Drivers leave more room behind the car ahead and take bends more slowly.",
+        "Watch for flashing hazard lights during emergency stops. You can hear which side the tyre squeal came from, with more spray on wet roads.",
+        "Fixed cars swerving around a stopped player as if they were driving head-on. Traffic can no longer hit someone on the other side of a bridge deck."
+      ]
+    },
+    {
+      "version": "0.14.0",
+      "date": "2026-12-18",
+      "title": "Out of Sight",
+      "notes": [
+        "Break sight while an officer is on the radio and the search starts where they last saw you. Watch the amber line to see when they’re about to call it in.",
+        "Switch cars out of sight to draw less attention. Officers remember vehicles they’ve identified, even if you change clothes. A witness who only saw the scene can still report its location.",
+        "At one star, officers need a clear path to arrest you. Walls, floors and fallen officers won’t trigger the surrender prompt.",
+        "Hollis plants each foot on curbs and braces for a landing. Severe falls can knock you down or injure you. Grass and sand soften the impact.",
+        "Each wheel responds to curbs and drops independently. Lock the rear wheels with the handbrake or spin the driven wheels to see where smoke and skid marks start.",
+        "People keep walking in the distance with lighter models. High and Ultra bring out more detail in nearby faces and clothing.",
+        "City windows light up in different patterns after dark. On High and Ultra, look for the surrounding skyline in the glass.",
+        "Bellwether has new porch details and planting. The island has clearer storefronts, moving cloud cover, reflected light, street shadows and foam along the tide line.",
+        "Footsteps follow the surface. Jump presses just before landing now count, and Hollis turns and reaches when entering a building.",
+        "At the wheel, see speed and gear, hear the tyres and feel changes in grip on grass, wet boards and beach sand.",
+        "Story Mode starts as soon as the world is ready. Auto adjusts detail and render size, and the retro filter is optional.",
+        "A new save now receives the intended starting cash. Existing balances are preserved."
+      ]
+    },
+    {
+      "version": "0.13.1",
+      "date": "2026-12-18",
+      "title": "From the Top",
+      "notes": [
+        "The opening film plays in full from the very start every time the game loads."
+      ]
+    },
+    {
+      "version": "0.13.0",
+      "date": "2026-12-17",
+      "title": "Right of Way",
+      "notes": [
+        "Take a Safety Cruiser or MKPD Tactical and press J or D-pad right to switch on the lights and siren. Drivers ahead look for room to pull over, and cross traffic waits for you to pass.",
+        "Sound the horn with H or the left stick. Pedestrians react to approaching cars and try to dodge out of their path.",
+        "Each tyre grips the surface beneath it. Brake with two wheels on sand and you’ll feel the car pull toward the pavement. Look back for individual tyre tracks.",
+        "Police drivers have to balance braking and steering through turns. Rain and flat tyres make it harder for them to keep up.",
+        "Hollis braces during falls and pushes back to standing. A second impact carries the first hit’s momentum through the tumble. Landing sounds change with speed and surface.",
+        "Blood pools spread on the ground and can leave a trail as a body moves.",
+        "High and Ultra add moving sunlight shadows for people, cars and buildings. Low and Very Low keep lighter shadows. All settings get sharper brickwork, steadier windows and worn street markings.",
+        "Updated the menus, footsteps and siren sounds. Auto quality can ease the graphics load during busy scenes."
+      ]
+    },
     {
       "version": "0.12.7",
       "date": "2026-12-15",

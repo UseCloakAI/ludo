@@ -534,17 +534,27 @@ export class Hud {
   // wanted: the stars flash while they've lost sight of you; the search area on the radar; cop blips
   searching(on) { this.starsEl.classList.toggle("search", !!on); }
   searchArea(a) { this.search = a; }
-  policeStatus(text) {
+  policeStatus(text,progress=0) {
     if (!this.polEl) {
-      this.polEl = document.createElement("div");
-      this.polEl.style.cssText = "position:fixed;left:50%;bottom:74px;transform:translateX(-50%);padding:6px 14px;background:rgba(10,14,22,.82);border:1px solid rgba(255,255,255,.22);color:#f7f2ea;font:700 13px/1.2 Archivo,sans-serif;letter-spacing:.08em;text-transform:uppercase;pointer-events:none;z-index:18;display:none;";
+      if (!text) return;
+      this.polEl=document.createElement("div");
+      this.polEl.className="dispatch-status";
+      this.polLabel=document.createElement("span");
+      this.polMeter=document.createElement("i");
+      this.polEl.append(this.polLabel,this.polMeter);
       this.root.appendChild(this.polEl);
     }
-    if (this._polText === text) return;
-    this._polText = text;
-    if (!text) { this.polEl.style.display = "none"; return; }
-    this.polEl.textContent = text;
-    this.polEl.style.display = "block";
+    if (this._polText!==text) {
+      this._polText=text;
+      this.polEl.hidden=!text;
+      this.polLabel.textContent=text;
+    }
+    // Quantize updates so an unchanged status does no DOM work.
+    const percent=Math.round(Math.max(0,Math.min(1,progress))*100);
+    if (this._polProgress!==percent) {
+      this._polProgress=percent;
+      this.polMeter.style.transform="scaleX("+(percent*.01)+")";
+    }
   }
   /* Lightweight street-graph GPS router from world.map.roads */
   _buildRoadGraph() {

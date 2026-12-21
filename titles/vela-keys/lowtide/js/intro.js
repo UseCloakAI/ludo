@@ -276,17 +276,10 @@
   function playFilm() {
     state = "intro"; show("film");
     var v = V.intro, started = false;
-    // Alternate entry points use the same encode and synchronized soundtrack.
-    // A server without byte ranges can always play the full cut.
-    try {
-      var starts = [0, C.keys + 0.8, 116 / 30];
-      var index = Number(localStorage.getItem("vela.pursuit.entry")) || 0;
-      var start = starts[index] || 0;
-      if (start && v.seekable.length && v.seekable.start(0) <= start && v.seekable.end(0) >= start) {
-        v.currentTime = start;
-      }
-      localStorage.setItem("vela.pursuit.entry", String((index + 1) % starts.length));
-    } catch (e) { /* private browsing or sequential media */ }
+    // Always the full cut, from frame 0, on every load. Clear the old entry-point rotation.
+    try { localStorage.removeItem("vela.pursuit.entry"); } catch (e) { /* private browsing */ }
+    v.playbackRate = 1;
+    if (v.currentTime) { try { v.currentTime = 0; } catch (e) { /* not seekable yet: it starts at 0 anyway */ } }
     // ChromeOS hardware decode rejects H.264 above level 4.1 and never fires "playing",
     // which used to leave this black frame up forever.
     var giveUp = setTimeout(function () { if (started) return; started = true; beginLive(); }, 8000);

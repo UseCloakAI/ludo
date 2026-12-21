@@ -2,6 +2,7 @@
    that keeps out of walls, and the character: a rigged model (Michelle, from
    Mixamo) blending idle, walk and run by speed. If the model can't load, a
    stand-in figure with a procedural walk cycle takes her place. */
+import { Footing } from "./footing.js?v=dev";
 import { Motion, gait } from "./motion.js?v=dev";
 import * as THREE from "three";
 
@@ -68,7 +69,8 @@ function makeFigure() {
 
 const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
 // swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
-const SWIM = 1.6, SWIM_FAST = 2.8, FLOAT = 1.3, WADE = 0.45;
+export const FLOAT = 1.3, SWIM_DEPTH = FLOAT + 0.15;
+const SWIM = 1.6, SWIM_FAST = 2.8, WADE = 0.45;
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------- controller ---------- */
@@ -79,7 +81,15 @@ export class Player {
     this.pos = new THREE.Vector3(world.spawn.x, world.heightAt(world.spawn.x, world.spawn.z), world.spawn.z);
     this.vel = new THREE.Vector3(); this.yaw = world.spawn.yaw; this.ground = true; this.phase = 0; this.lean = 0;
     this.speed = 0; this.sprinting = false; this.onStep = null; this.surface = "stone";
+    this.resetLanding();
     this.aimYaw = null; this.afterPose = null;   // set by the weapons while aiming; afterPose runs IK after the clips
+  }
+  resetLanding() {
+    this.impactSpeed = this.compression = this.brace = this._fallV = 0;
+    this.landingAge = 1;
+    this._queuedJump = this._grace = 0;
+    this.footing?.left.reset();
+    this.footing?.right.reset();
   }
   update(dt, input, camYaw) {
     let f = (input.down("KeyW", "ArrowUp") ? 1 : 0) - (input.down("KeyS", "ArrowDown") ? 1 : 0);
@@ -97,7 +107,7 @@ export class Player {
     // water here: the sea, the marina, a pool (null on dry land)
     const wt = this.w.waterAt ? this.w.waterAt(this.pos.x, this.pos.z) : null;
     const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
-    this.swim = !!wt && deep > FLOAT + 0.15 && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
+    this.swim = !!wt && deep > SWIM_DEPTH && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
     this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
     if (this.swim) this.sprinting = wl > 0 && input.down("ShiftLeft", "ShiftRight");
     let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
@@ -125,6 +135,7 @@ export class Player {
     }
     this._jumpHeld = input.down("Space");
     const p = this.pos;
+    const startY = p.y, startVy = this.vel.y;
     if (this.swim) {
       // afloat: the water holds you at the surface, with a slow bob; a fall in sinks you a little first
       this.swimT = (this.swimT || 0) + dt;
@@ -139,9 +150,12 @@ export class Player {
     this._fallV = Math.max(0, -this.vel.y);
 
     // Sweep in intervals shorter than the capsule radius at sprint speed.
+    // Midpoint integration keeps jump height and touchdown energy consistent
+    // at 30, 60 and 120 Hz, including steps that end below the floor.
+    const vertical = this.swim ? this.vel.y : (startVy + this.vel.y)*.5;
     const sx=p.x, sz=p.z, steps=Math.max(1,Math.ceil(this.speed*dt/(R*.84)));
     for(let i=0;i<steps;i++) {
-      p.x+=this.vel.x*dt/steps;p.z+=this.vel.z*dt/steps;p.y+=this.vel.y*dt/steps;
+      p.x+=this.vel.x*dt/steps;p.z+=this.vel.z*dt/steps;p.y+=vertical*dt/steps;
       this.w.grid.resolve(p,R,p.y+.35,TALL);
     }
     if(dt>.0001 && this.ground) {
@@ -154,14 +168,32 @@ export class Player {
     const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
     // over water the floor is the bottom of it (a pool's deck reads as solid ground otherwise)
     const g = w2 ? Math.min(this.w.heightAt(p.x, p.z), w2.bed) : this.w.heightAt(p.x, p.z);
+    this.surface = w2 ? "water" : this.w.surfaceAt?.(p.x,p.z) || "stone";
+    let contact = 0;
+    this.brace = 0;
     if (this.swim && w2 && p.y > g + 0.05) { this.ground = false; }
     else if (p.y <= g + (this.ground ? 0.4 : 0)) {   // stick to the ground and step up curbs
-      if (!this.ground && this.vel.y < -6 && this.onLand) this.onLand(-this.vel.y);
+      if (!this.ground && !this.swim && this.vel.y < 0) {
+        contact = Math.sqrt(Math.max(0, startVy*startVy + 2*GRAV*(startY-g)));
+        if (contact < 2.6 || (w2 && w2.y - w2.bed > SWIM_DEPTH)) contact = 0;
+      }
       p.y = g; this.vel.y = Math.max(0, this.vel.y); this.ground = this.vel.y === 0;
       if (this.vel.y > 0) this.ground = false;
     } else this.ground = false;
-    this.surface = w2 ? "water" : this.w.surfaceAt?.(p.x,p.z) || "stone";
+    if (!this.ground && !w2 && this.vel.y < 0) {
+      const time = 2*(p.y-g) / (Math.sqrt(this.vel.y*this.vel.y + 2*GRAV*(p.y-g)) - this.vel.y);
+      this.brace = 1 - THREE.MathUtils.smoothstep(time, 0, .19);
+    }
+    if (contact) {
+      this.impactSpeed = contact;
+      // animate advances the clock by dt. Start it at minus the time of contact.
+      this.landingAge = -Math.min(dt, Math.max(0, (startVy + contact)/GRAV));
+      const loss = THREE.MathUtils.clamp((contact - 6)*.065, 0, .48);
+      this.vel.x *= 1-loss; this.vel.z *= 1-loss; this.speed *= 1-loss;
+    }
     this.animate(dt);
+    // Hand the posed body to the active ragdoll at the actual contact point.
+    if (contact) this.onLand?.(contact, this.surface);
   }
   // swimming, at a wall: if there's dry footing just ahead and not too high, climb up onto it
   climbOut() {
@@ -182,6 +214,7 @@ export class Player {
   }
   rig(scene, { scene: obj, clips, human }) {
     this.motion = human ? new Motion(human) : null;
+    this.footing = this.motion ? new Footing(this.motion) : null;
     this.model = obj;
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     scene.add(obj);
@@ -205,42 +238,52 @@ export class Player {
       const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
       if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
     }
+    this.motion?.restoreClip();
     this.mixer.update(dt);
+    this.motion?.saveClip();
     this.motion?.pose(this, dt);
     const loco = this.wt[2] > this.wt[1] ? A.run : A.walk, ph = (loco.time / loco.getClip().duration) % 1;
     const crossed = (a, b, x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
     const contact = this.motion ? .23 + .08*this.wt[2] : .02;
-    if (v > 0.4 && this.ground && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
+    if (v > 0.4 && this.ground && this.landingAge > .11 && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
     this.lastPh = ph;
     if(this.reachDoor && Number.isFinite(this.doorFacing))this.yaw+=ang(this.doorFacing-this.yaw)*(1-Math.exp(-dt*14));
     this.model.position.copy(this.pos);
     // in the water: lie forward into a stroke when moving, upright and treading when still
     if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
     this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
+    this.footing?.apply(this, dt, ph, this.wt[2]);
     if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
   }
   animate(dt) {
+    // A short compression followed by a slower push back to standing.
+    this.landingAge += dt;
+    if (!this.ground || this.swim) this.impactSpeed = 0;
+    const load = THREE.MathUtils.clamp((this.impactSpeed-2)/10, 0, 1);
+    const u = this.landingAge / (.063 + .04*load);
+    this.compression = load && u < 10 ? load*u*Math.exp(1-u) : 0;
     this.swimLay = (this.swimLay || 0) + (((this.swim ? (this.speed > 0.4 ? 1 : 0.25) : 0)) - (this.swimLay || 0)) * Math.min(1, dt * 4);
     if (this.mixer) return this.animateRig(dt);
     const F = this.fig, n = Math.min(1, this.speed / SPRINT), moving = this.speed > 0.25;
     const prev = Math.sin(this.phase);
     this.phase += dt * (moving ? 4.2 + this.speed * 1.05 : 0);
     const sw = Math.sin(this.phase), amp = moving ? 0.25 + n * 0.75 : 0;
-    if (moving && this.ground && Math.sign(prev) !== Math.sign(sw) && this.onStep) this.onStep(n, this.surface);
+    if (moving && this.ground && this.landingAge > .11 && Math.sign(prev) !== Math.sign(sw) && this.onStep) this.onStep(n, this.surface);
     const ease = Math.min(1, dt * 14), set = (o, v) => { o.rotation.x += (v - o.rotation.x) * ease; };
     if (!this.ground) {   // airborne: knees up, arms out
       set(F.legL, -0.5); set(F.legR, 0.2); set(F.kneeL, 0.9); set(F.kneeR, 0.4); set(F.armL, -0.6); set(F.armR, -0.3);
     } else {
-      set(F.legL, sw * amp * 0.85); set(F.legR, -sw * amp * 0.85);
-      set(F.kneeL, Math.max(0, Math.sin(this.phase + 1.7)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0));
-      set(F.kneeR, Math.max(0, Math.sin(this.phase + 1.7 + Math.PI)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0));
+      const bend = .61*this.compression;
+      set(F.legL, sw * amp * 0.85 - bend); set(F.legR, -sw * amp * 0.85 - bend);
+      set(F.kneeL, Math.max(0, Math.sin(this.phase + 1.7)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0) + 2*bend);
+      set(F.kneeR, Math.max(0, Math.sin(this.phase + 1.7 + Math.PI)) * (0.25 + n * 1.2) + (moving ? 0.05 : 0) + 2*bend);
       set(F.armL, -sw * amp * 0.75); set(F.armR, sw * amp * 0.75);
     }
     set(F.elbowL, -(0.15 + n * 1.1)); set(F.elbowR, -(0.15 + n * 1.1));
     const t = performance.now() / 1000;
     F.torso.rotation.x = 0.03 + n * 0.22 + (moving ? 0 : Math.sin(t * 1.6) * 0.012);
     F.torso.rotation.y = moving ? -sw * 0.12 * amp : 0;
-    F.hips.position.y = 0.96 - n * 0.05 + (moving ? Math.abs(Math.cos(this.phase)) * (0.03 + n * 0.05) : Math.sin(t * 1.6) * 0.004);
+    F.hips.position.y = 0.96 - .18*this.compression - n * 0.05 + (moving ? Math.abs(Math.cos(this.phase)) * (0.03 + n * 0.05) : Math.sin(t * 1.6) * 0.004);
     F.root.position.copy(this.pos); F.root.position.y += this.swimLay * 0.85;
     F.root.rotation.set(this.swimLay * 1.15, this.yaw, this.lean, "YXZ");
   }

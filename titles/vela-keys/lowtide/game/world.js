@@ -15,7 +15,7 @@ import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
 import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
-import { streetTile, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
+import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat } from "./ps1.js?v=dev";
@@ -431,7 +431,7 @@ export async function buildWorld(scene, opts = {}) {
     const zx = z.x + Math.cos(z.ang) * k, zz = z.z - Math.sin(z.ang) * k;
     zeb.push({ x: zx, y: terrainY(zx, zz) + ZEBRA_Y, z: zz, a: z.ang });
   }
-  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ color: 0xc8c2b4, ...flat(-2) }), zeb);
+  instanced(scene, new THREE.PlaneGeometry(0.6, 2.6).rotateX(-Math.PI / 2), L({ map: crossingPaint(), alphaTest: .43, ...flat(-2) }), zeb);
   await breathe();
 
   /* ---- Reserve Marlowe Central Park footprint so buildings never intrude ---- */
@@ -536,8 +536,8 @@ export async function buildWorld(scene, opts = {}) {
     else solid(F, 0, W, 0, D, r.h, drop);
     if (r.platforms) for (const pl of r.platforms) platformOBB(F, ...pl);
 
-    if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, d });
-    else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, d });
+    if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, base:F.o[1], d });
+    else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, base:F.o[1], d });
     if (r.lot) lotsToPaint.push({ F, ...r.lot, cars: true });
     if (r.pool) { const P = [F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })); map.pools.push(P); addPool(P, F.o[1] + (r.pool.y ?? 0.19)); }
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
@@ -1460,7 +1460,7 @@ export async function buildWorld(scene, opts = {}) {
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
   return {
-    materials: kit.M, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
+    materials: kit.M, skyline:kit.skyline, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
     chunks, surfaces, shade, surfaceAt, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
     // the garage at home, in the house's frame (o, t along the street, n into the lot): homegarage.js

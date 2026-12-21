@@ -674,7 +674,19 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   const lampBox = fascia(m, S, P, { fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02;
   // liveries: the cruiser's bar mount, push bar and door shields (on D so they swing with the doors), the cab's roof sign and door stripe
   if (police) {
-    P.box(1.3, 0.06, 0.28, 0, c.roof + 0.05, (roofF + roofR) / 2, TRIM);
+    const barZ=(roofF+roofR)/2;
+    P.box(1.3, .06, .28, 0, c.roof+.05, barZ, TRIM);
+    // Smoked lens housings remain visible between flashes. Raised ribs
+    // on the close model divide each bank into individual LED modules.
+    P.box(1.19,.112,.20,0,c.roof+.131,barZ,[.09,.104,.13]);
+    if (near) {
+      P.box(1.23,.018,.25,0,c.roof+.197,barZ,TRIM);
+      for (let i=-3;i<=3;i++) P.box(.018,.115,.233,i*.185,c.roof+.133,barZ,TRIM);
+      for (const side of [-1,1]) {
+        P.box(.1,.035,.035,side*.54,c.roof+.027,barZ-.12,CHROME);
+        P.box(.12,.05,.235,side*.075,c.roof+.13,barZ,[.7,.76,.81]);
+      }
+    }
     for (const h of [.21,.42]) P.box(m.W-.36,.063,.078,0,m.clear+h,zEnd+BO+.12,TRIM); for (const s of [-1, 1]) P.box(0.08, 0.36, 0.16, s * 0.5, m.clear + 0.34, zEnd + BO + 0.05, [0.04, 0.04, 0.045]);
     const badgeY = swat ? c.belt - 0.19 : c.belt - 0.32, badgeH = swat ? 0.18 : 0.22;
     D.box(0.02, badgeH, 0.26, S.sx(badgeY) + 0.012, badgeY, Math.min(dz1 - 0.22, Math.max(dz0 + 0.22, zDoor + 0.42)), [0.78, 0.62, 0.2]);

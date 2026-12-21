@@ -610,8 +610,9 @@ export class Gore {
   pool(at) {
     const M = this.M; if (M.off || M.pool <= 0) return;
     const mesh = new THREE.Mesh(this.poolGeo, M.conf ? this.confPoolMat : this.poolMat); mesh.scale.setScalar(0.01); mesh.renderOrder = 2; this.scene.add(mesh);
+    mesh.visible = false;
     mesh.rotation.y = Math.random()*Math.PI*2;
-    this.pools.push({ mesh, at, t: 0, size: (0.9 + Math.random() * 0.65) * M.pool });
+    this.pools.push({ mesh, at, marks: 0, t: 0, size: (0.9 + Math.random() * 0.65) * M.pool });
     if (this.pools.length > 24) { const o = this.pools.shift(); this.scene.remove(o.mesh); }
   }
 
@@ -622,7 +623,7 @@ export class Gore {
       const e = m.elements, sc = Math.hypot(e[0], e[1], e[2]);
       if (sc > 1e-4 && Math.hypot(p.x - x, p.z - z) < r) splats.push(m.clone());
     }
-    for (const P of this.pools) { const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) pools.push({ x: q.x, y: q.y, z: q.z, angle: P.mesh.rotation.y, s: P.size }); }
+    for (const P of this.pools) { if (!P.mesh.visible) continue; const q = P.mesh.position; if (Math.hypot(q.x - x, q.z - z) < r) pools.push({ x: q.x, y: q.y, z: q.z, angle: P.mesh.rotation.y, s: P.size }); }
     return { splats, pools };
   }
 
@@ -778,14 +779,43 @@ export class Gore {
       if (P.rest > 0.4 && !P.pooled) { P.pooled = true; const at = P.a.clone(); this.pool(() => at); }
     }
 
-    // 6. spreading blood pools
+    this.updatePools(dt);
+  }
+
+  updatePools(dt) {
     for (const P of this.pools) {
       if (P.t >= 12.2) continue;
-      P.t += dt; const p = P.at && P.at();
+      P.t += dt;
+      const p = P.at && P.at();
       if (P.t >= 3) P.at = null;
-      if (p && P.t < 3.0) P.mesh.position.set(p.x, this.world.heightAt(p.x, p.z) + 0.03, p.z);
-      const k = Math.max(0, Math.min(1, (P.t - 1.2) / 11)); const radius = .01 + P.size*Math.sqrt(k);
-      P.mesh.scale.set(radius,1,radius*(.75+.25*k));
+      const mesh = P.mesh, last = mesh.position;
+      if (p) {
+        const ground = this.world.heightAt(p.x, p.z);
+        const dx = p.x - last.x, dz = p.z - last.z;
+        const distance = Math.hypot(dx,dz);
+        // Leave fixed contact marks while a body slides. Never connect
+        // teleports, airborne motion or two different street levels.
+        if (p.y - ground < .85 && p.y - ground > -.45) {
+          if (!mesh.visible) {
+            last.set(p.x,ground+.03,p.z);
+            mesh.visible = true;
+          } else if (distance > .24) {
+            if (distance > 3 || Math.abs(ground-last.y) > .45) P.at = null;
+            else {
+              if (P.marks < 8 && mesh.material === this.poolMat && this.M.pool === 1) {
+                this.splat(last, _tmpS.set(0,1,0), Math.min(1.15,distance+.24),
+                  {x:2*dx/distance,z:2*dz/distance});
+                P.marks++;
+              }
+              last.set(p.x,ground+.03,p.z);
+            }
+          }
+        }
+      }
+      if (!mesh.visible) continue;
+      const k = Math.max(0, Math.min(1, (P.t - 1.2) / 11));
+      const radius = .01 + P.size*Math.sqrt(k);
+      mesh.scale.set(radius,1,radius*(.75+.25*k));
     }
   }
 }

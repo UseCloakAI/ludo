@@ -16,8 +16,26 @@ const CACHE_NAME = 'encore-media-v1';
  * Calls onStatus(statusEvent) for each live status/progress update.
  * Resolves with the final search result payload.
  */
-export function searchSongs(query, { limit = 5, signal, onStatus, skipStems = false } = {}) {
-  return postStream('/api/encore/search', { q: query, limit, stream: true, ...(skipStems ? { skipStems: true } : {}) }, { signal, onStatus });
+// exclude: result ids and audio hashes marked "Not correct version"; the search looks again without them.
+export function searchSongs(query, { limit = 5, signal, onStatus, skipStems = false, exclude = null } = {}) {
+  return postStream('/api/encore/search', { q: query, limit, stream: true, ...(skipStems ? { skipStems: true } : {}),
+    ...(exclude?.length ? { exclude } : {}) }, { signal, onStatus });
+}
+
+/**
+ * Tells Encore's server this search result is the right version of its song (POST /api/encore/prefer), so later
+ * searches for the song play it first. Resolves { shared, votes, needed }: shared is false while the song already
+ * has a version more people agreed on.
+ */
+export async function preferVersion(id) {
+  const res = await fetch('/api/encore/prefer', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ id }),
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(j.message || `Encore prefer ${res.status}`), { status: res.status });
+  return j;
 }
 
 /**

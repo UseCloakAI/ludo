@@ -1,3 +1,4 @@
+import { compress, advanceCrush, spreadImpact, recess } from "./structure.js?v=dev";
 import { impactLoad, acceptImpact, suspensionHit, yieldSpeed } from "./carimpact.js?v=dev";
 /* Stage 5: the cars of Vela Keys and you in them.
 
@@ -19,8 +20,9 @@ import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { MODEL, MODELS, pickModel, pickPaint, carName } from "./carmodels.js?v=dev";
 import { advancePanels, nearestPanel, setPanel, windshieldLaunch } from "./carpanels.js?v=dev";
+import { TyreTracks } from "./tyretracks.js?v=dev";
 import { Fleet } from "./carrender.js?v=dev";
-import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, crash } from "./carphys.js?v=dev";
+import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, tumble } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
@@ -29,7 +31,8 @@ import { Boom } from "./boom.js?v=dev";
 
 const _xAxis = new THREE.Vector3(1,0,0), _yAxis = new THREE.Vector3(0,1,0);
 const UP = new THREE.Vector3(0, 1, 0), _v = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4(), _mi = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(1, 1, 1), _p = new THREE.Vector3();
-import { DriverSurface, steerToward } from "./handling.js?v=dev";
+import { tyreScrub, DriverSurface, steerToward } from "./handling.js?v=dev";
+const PAVED = ["road","road","road","road"];
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
@@ -53,6 +56,7 @@ export class Vehicles {
   constructor({ world, player, rig, camera, hud, peds, sfx, prompt, scene, fx, traffic, low }) {
     Object.assign(this, { world, player, rig, camera, hud, peds, sfx: sfx || {}, prompt, scene, fx, traffic });
     this.fleet = new Fleet(scene, { range: low ? 170 : 270 });
+    this.tracks = new TyreTracks(scene,low ? 256 : 640);
     this.seats = new Seats({ fleet: this.fleet, world });
     this.driverEnv=new DriverSurface();
     this.nextI = 0; this.env = { surface: (x, z) => (world.heightAt(x, z) < -0.05 ? 0.6 : 1) };
@@ -85,7 +89,7 @@ export class Vehicles {
   }
   // a car's model, paint and physical state
   init(c, m, paint) {
-    c.panels = null; c.door2 = 0; c.lastImpact=null;
+    c.panels = null; c.door2 = 0; c.lastImpact=null; c.structure=null; c.airPitchV=0; c.righting=false; c.rockT=0;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
     c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
@@ -134,7 +138,7 @@ export class Vehicles {
     this.hit(c, [x, z], [dx / l, dz / l], v, null, y);
   }
   /* a hit on car c at world point p ([x, z]), normal n ([x, z], into the car), closing speed v, from `other` (a car) */
-  hit(c, p, n, v, other, y, width=0) {
+  hit(c, p, n, v, other, y, width=0, structural=false) {
     if (!c.m || c.hidden || c.charred) return;
     const share=other?.S ? other.S.mass/(other.S.mass+c.S.mass) : 1;
     // Do this before promoting an instance to a private dentable mesh.
@@ -146,6 +150,7 @@ export class Vehicles {
     const ln=_u.set(n[0],0,n[1]).transformDirection(_mi);
     const load=impactLoad(c.m,lp,ln,v,share,width);
     if (!load || !acceptImpact(c,load,this.crashClock||0)) return;
+    if (structural) compress(c,load);
     const d=this.fleet.detail(c);
     if (this.damage) this.damage.crash(c,load,p[0],p[1]);
     else this.hurt(c,load.depth*32);
@@ -404,6 +409,11 @@ export class Vehicles {
     for (const c of this.dyn) list.push(c);
     if (!list.length) return;
     const n = Math.min(8, Math.ceil(dt * HZ)), h = dt / n, near = this.nearCars(list);
+    // All loose cars use the same suspension and roll timestep. Keep
+    // destructive landing effects once per frame, including after ejection.
+    for (const c of list) c.landing=0;
+    this.crushPulses ||= [];
+    this.crushStep=h;
     for (let k = 0; k < n; k++) {
       for (const c of list) {
         let ctl;
@@ -416,45 +426,45 @@ export class Vehicles {
         } else if (c.occ && !c.occ.dead) ctl = { thr: 0, brk: c.stun > 0 ? 0.5 : 0.25, steer: 0 };
         else ctl = c.wreck ? WRECK : c.coast ? COAST : REST;
         if (c.flood) ctl = FLOODED;   // water in the engine: nothing answers
-        if (Math.abs(c.flip || 0) > 1.1) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
-          const floor=this.world.surfaceAt(c.x,c.z);
-          this.driverEnv.apply(c,floor,this.env.wetness,h);
+        if (!c.airT && Math.abs(c.flip || 0) > .7) this.slide(c, h); else if(c===this.car && this.world.surfaceAt) {
+          this.driverEnv.apply(c,this.world.surfaceAt,this.env.wetness,h);
           step(c,ctl,h,this.driverEnv);
         } else step(c, ctl, h, this.env);
         if (c !== this.car) c.brake = ctl.brk > 0.15;
       }
+      if (this.crushPulses.length) advanceCrush(this.crushPulses,h);
       const driver = this.car;
       const before = driver ? fwdSpeed(driver) : 0;
-      this.frontal = 0;
+      this.frontal = 0; this.crashLoss=0;
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
+      // Both bodies must integrate active crush pulses together. Ordinary
+      // traffic already took its full bicycle step before light contact.
+      if (this.crushPulses.length && this.dyn.size+(driver && !this.act ? 1 : 0)>list.length)
+        for (const c of this.dyn) if (!list.includes(c)) { c.landing=0; list.push(c); }
+      for (const c of list) {
+        const land=ride(c,h,this.world.heightAt);
+        c.landing=Math.max(c.landing,land);
+        tumble(c,h,land);
+      }
       if (driver && driver===this.car && this.frontal && !this.act && !this.life?.down) {
-        const launch = windshieldLaunch(before,fwdSpeed(driver),this.frontal,driver.flip);
+        const launch = windshieldLaunch(before,Math.min(fwdSpeed(driver),before-this.crashLoss),this.frontal,driver.flip);
         if (launch) this.eject(driver,launch);
       }
     }
     for (const c of list) {
       if (c !== this.car && this.peds && Math.hypot(c.vx, c.vz) > 3) this.runDown(c, false);
       this.water(c, dt);
-      const land = ride(c, dt, this.world.heightAt);
-      // tumbling: still rolling hard when it comes down, it bounces and goes over again
-      if (land > 0.5 && Math.abs(c.flipV || 0) > 3 && Math.hypot(c.vx, c.vz) > 6) { c.vy = Math.min(4, Math.abs(c.flipV) * 0.5); c.airT = 0.01; c.flipV *= 0.6; c.vx *= 0.85; c.vz *= 0.85; }
-      // rolling over in the air; on the ground it falls onto whichever is nearest: wheels, a side, or the roof (and stays there)
+      const land=c.landing;
       // on its side or roof with you in it: hold the throttle (or rock the wheel) and it rolls back onto its wheels
       if (c === this.car && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && !c.righting && Math.hypot(c.vx, c.vz) < 1.5) {
         const k = this.ctl; c.rockT = (k.thr > 0.2 || Math.abs(k.steer) > 0.3 || k.rev) ? (c.rockT || 0) + dt : Math.max(0, (c.rockT || 0) - dt);
         if (c.rockT > 1.1) { c.righting = true; c.rockT = 0; c.flipV = 0; if (this.sfx.crash) this.sfx.crash(0.25); }
       }
-      if (c.flipV || c.flip) {
-        if (c.airT > 0) c.flip = (c.flip || 0) + (c.flipV || 0) * dt;
-        else if (c.righting) {   // the shortest way back to upright
-          const T = Math.PI * 2, tgt = Math.round(c.flip / T) * T;
-          c.flip += (tgt - c.flip) * Math.min(1, dt * 3.2);
-          if (Math.abs(tgt - c.flip) < 0.02) { c.flip = 0; c.flipV = 0; c.righting = false; c.hv = (c.hv || 0) - 1.2; if (this.sfx.crash) this.sfx.crash(0.35); }
-        } else {
-          const q = Math.PI / 2, tgt = Math.round(c.flip / q) * q;
-          c.flip += (tgt - c.flip) * Math.min(1, dt * 7);
-          c.flipV = Math.abs(c.flipV || 0) < 0.3 ? 0 : c.flipV * 0.3;
-          if (!c.flipV && Math.abs(tgt - c.flip) < 0.003) c.flip = Math.abs(Math.sin(tgt)) < 0.5 && Math.abs(Math.cos(tgt) - 1) < 0.5 ? 0 : Math.atan2(Math.sin(tgt), Math.cos(tgt));
+      if (c.righting && !c.airT) {
+        c.flip*=Math.exp(-dt*3.2);
+        if (Math.abs(c.flip)<.02) {
+          c.flip=c.flipV=0; c.righting=false; c.hv-=1.2;
+          this.sfx.crash?.(.35);
         }
       }
       if (land>3 && c.m) {
@@ -470,7 +480,20 @@ export class Vehicles {
       c.lift = (c.lift || 0) + (this.liftAt(c.x, c.z) - (c.lift || 0)) * Math.min(1, dt * 4);
       if (c !== this.car) {
         c.dynT += dt; if (c.stun > 0) c.stun -= dt;
-        const still = Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0);
+        // Once the tyres have caught and the driver is pointing down
+        // the road again, retain speed instead of stopping after a nudge.
+        if (c.pursue && c.wasAi && c.ai && c.occ && !c.occ.dead && !c.wreck && !c.stalled &&
+            c.health>25 && !c.dmg?.efire && !c.dmg?.tfire && !c.flip && !c.airT &&
+            c.dynT>.42 && Math.abs(c.om)<.65 && fwdSpeed(c)>2 &&
+            Math.abs(c.vx*Math.cos(c.a)-c.vz*Math.sin(c.a))<1.5 && this.traffic?.resume(c)) {
+          this.dyn.delete(c);
+          c.wasAi=false;
+          c.speed=c._u=fwdSpeed(c);
+          c.stun=c.rev=0;
+          c.regroup=1.45;
+          continue;
+        }
+        const still = !c.flipV && Math.hypot(c.vx, c.vz) < 0.15 && Math.abs(c.om) < 0.06 && !(c.airT > 0);
         c.restT = still ? c.restT + dt : 0;
         if (c.restT > 0.7 && c.dynT > 1) this.settle(c);
       }
@@ -533,20 +556,28 @@ export class Vehicles {
       if (o.car) continue;
       if ((o.h ?? 50) < (c.y || 0) + 0.3 || (o.y0 || -10) > top) continue;   // under the bumper, or overhead
       const ct = o.r ? circleBox(c, o.x, o.z, o.r) : gridBox(c, o); if (!ct) continue;
+      ct.depth-=recess(c,ct);
+      if (ct.depth<=0) continue;
       const sp = Math.max(0,-c.vx*ct.n[0]-c.vz*ct.n[1]);
       if (o.lamp && !o.lamp.broken && sp > 4) { this.breakLamp(o.lamp, c.vx, c.vz, sp); c.vx *= 0.8; c.vz *= 0.8; this.hit(c, ct.p, ct.n, sp * 0.45, null); continue; }
       if (o.hydrant && !o.hydrant.broken && sp > 1.5) { this.breakHydrant(o.hydrant); c.vx *= 0.9; c.vz *= 0.9; this.hit(c, ct.p, ct.n, Math.min(sp, 5), null, (c.y || 0) + 0.3); continue; }
       c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
-      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5);
-      if (v > 1.5) this.contact(c, null, ct, v);
+      const v = impulse(c, null, ct.n, ct.p, 0.12, 0.5, ct.width,ct);
+      if (v > 1.5) {
+        const travel=this.contact(c,null,ct,v);
+        if (travel) spreadImpact(this.crushPulses,c,null,ct,v,travel,this.crushStep);
+      }
     }
   }
   collideCars(c, near) {
     for (const o of near) {
       if (o === c || o.hidden || (o === this.car && this.act)) continue;
       if (Math.abs(o.x - c.x) > c.S.hl + o.S.hl + 1 || Math.abs(o.z - c.z) > c.S.hl + o.S.hl + 1) continue;
-      if (Math.abs((o.y || 0) - (c.y || 0)) > 1.6 && !(o.flip || c.flip)) continue;
+      const dy=(o.y||0)-(c.y||0);
+      if (dy>(c.m?.cab?.roof ?? 1.5) || -dy>(o.m?.cab?.roof ?? 1.5)) continue;
       const ct = boxBox(c.x, c.z, c.a, c.S.hw, c.S.hl, o.x, o.z, o.a, o.S.hw, o.S.hl); if (!ct) continue;
+      ct.depth-=recess(c,ct)+recess(o,ct,-1);
+      if (ct.depth<=0) continue;
       const free = this.dyn.has(o) || o === this.car;
       // closing speed at the contact
       const rv = (c.vx + c.om * (ct.p[1] - c.z) - (free || o.ai ? o.vx + o.om * (ct.p[1] - o.z) : 0)) * ct.n[0] + (c.vz - c.om * (ct.p[0] - c.x) - (free || o.ai ? o.vz - o.om * (ct.p[0] - o.x) : 0)) * ct.n[1];
@@ -555,8 +586,12 @@ export class Vehicles {
       if (this.dyn.has(o) || o === this.car) {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
-        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35);
-        if (v > 1.5) { this.contact(c, o, ct, v); this.contact(o, c, { n: [-ct.n[0], -ct.n[1]], p: ct.p, width:ct.width }, v); }
+        const v = impulse(c, o, ct.n, ct.p, 0.2, 0.35, ct.width,ct);
+        if (v>1.5) {
+          const first=this.contact(c,o,ct,v);
+          const second=this.contact(o,c,{n:[-ct.n[0],-ct.n[1]],p:ct.p,width:ct.width,jx:-ct.jx,jz:-ct.jz},v);
+          if (first || second) spreadImpact(this.crushPulses,c,o,ct,v,(first||0)+(second||0),this.crushStep);
+        }
       } else {
         c.x += ct.n[0] * ct.depth; c.z += ct.n[1] * ct.depth;
         const v = impulse(c, null, ct.n, ct.p, 0.15, 0.4);
@@ -567,17 +602,19 @@ export class Vehicles {
   contact(c, o, ct, v) {
     if (c===this.car && v>12) {
       const sn=Math.sin(c.a), cs=Math.cos(c.a);
-      if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22)
+      if ((ct.p[0]-c.x)*sn+(ct.p[1]-c.z)*cs > c.m.L*.22) {
         this.frontal=Math.max(this.frontal,-ct.n[0]*sn-ct.n[1]*cs);
+        if (ct.jx!=null) this.crashLoss=Math.max(this.crashLoss,-(ct.jx*sn+ct.jz*cs)/c.S.mass);
+      }
     }
-    const load=this.hit(c,ct.p,ct.n,v,o,undefined,ct.width);
-    if (o?.S && load) crash(c,ct.n,load.speed);
+    const load=this.hit(c,ct.p,ct.n,v,o,undefined,ct.width,true);
     // you ran into them: some drivers get out about it
     if (o && o === this.car && c.occ && !c.occ.player && v > 2 && v < 12) c.rage = true;
-    if (o && o.ai && v > 3) { o.stun = 3; o.panic = Math.max(o.panic || 0, 0); }
+    if (o && o.ai && v > 3) { o.stun = o.pursue ? .4 : 3; o.panic = Math.max(o.panic || 0, 0); }
     // the sound, once a hit (not every substep)
     const now = performance.now();
     if (now - (c.crashT || 0) > 180 && v > 2) { c.crashT = now; const d = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 22) / (1 + d / 25)); }
+    return load?.travel;
   }
   // boxes for ragdolls to land on: near (x, z), each car as a box with its roofline
   boxesNear(x, z, rag) {
@@ -626,6 +663,7 @@ export class Vehicles {
     else if (this.car) used = this.drive(dt, input);
     else used = this.onFoot(dt, input);
     this.physics(dt);
+    this.tracks.update(this.car,this.driverEnv,dt,this.fleet.veryLow);
     if (this.car && !this.act) this.sitIn(dt);
     this.people(dt);
     if ((this.unparkT -= dt) <= 0) { this.unparkT = 5 + Math.random() * 6; this.unpark(); }
@@ -773,12 +811,15 @@ export class Vehicles {
     this.skid = this.sfx.skid ? this.sfx.skid() : null;
     if (this.rig) { this.rig.yaw = c.a + Math.PI; this.rig.pitch = 0.22; }
     if (this.on) this.on("in-car");
+    if (c.m.livery==="police" || c.m.livery==="swat")
+      this.hud?.tipOnce?.("siren", "{J} toggles the lights and siren. Traffic will give you room.");
   }
   // out: thrown (dying, or the car blowing up) puts you beside it at once; otherwise the animation
   exit(thrown) {
     this.leaving = false;
     const c = this.car; if (!c) return;
     if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
+    this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl.thr = this.ctl.brk = 0;
     if (thrown) {
       const d = this.door(c), P = this.player, x = d.x + d.lx * 0.6, z = d.z + d.lz * 0.6;
@@ -805,6 +846,7 @@ export class Vehicles {
     this.leaving = false;
     const c = this.car; if (!c || !this.you) return this.exit(true);
     if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
+    this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
     this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true;
     this.act = this.seats.start("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door(), onLaunch: () => this.launch(c) });
@@ -828,6 +870,7 @@ export class Vehicles {
     for (let i=0;i<rag.p.length;i++) rag.kick(i,lift);
     rag.skip=c; rag.skipT=.65; rag.spin(speed*.36);
     this.engine?.stop(); this.skid?.stop(); this.engine=this.skid=null;
+    this.stopSignals(c);
     this.car=null; this.lastCar=c; this.leaving=false; c.occ=null;
     this.ctl={thr:0,brk:0,steer:0,hand:false,rev:false};
     this.dyn.add(c); c.restT=c.dynT=0; c.coast=true;
@@ -854,10 +897,35 @@ export class Vehicles {
     if (a.c && a.c !== this.car && a.kind !== "bail") { a.c.vx = a.c.vz = a.c.om = 0; a.c.speed = 0; }
     if (a.kind === "bail" && this.dyn.has(a.c)) { /* the car carries on under its own physics */ }
   }
+  stopSignals(c) {
+    this.driverSiren?.stop();
+    this.driverSiren = null;
+    c.siren = false;
+    this.hornDelay = 0;
+  }
+  signals(c,input,dt) {
+    this.hornDelay = Math.max(0,(this.hornDelay || 0)-dt);
+    if (c.wreck || c.flood) { this.stopSignals(c); return; }
+    if (input.hit("KeyH") && !this.hornDelay) {
+      this.hornDelay = .38;
+      this.sfx.horn?.(0, c.m.phys?.mass);
+      this.peds?.horn?.(c);
+    }
+    if ((c.m.livery==="police" || c.m.livery==="swat") && input.hit("KeyJ")) {
+      if (c.siren) this.stopSignals(c);
+      else {
+        c.siren = true;
+        this.driverSiren = this.sfx.siren?.();
+      }
+      this.hud?.tip?.(c.siren ? "Siren on" : "Siren off", 900);
+    }
+    this.driverSiren?.set(6,true);
+  }
   // you at the wheel
   drive(dt, input) {
     const c = this.car, u = fwdSpeed(c), sp = Math.hypot(c.vx || 0, c.vz || 0);   // sp: a car sliding sideways is still moving
     if (input.hit("KeyE")) { if (this.leaving) this.leaving = false; else if (sp > 3.2) { this.bail(); return true; } else this.leaving = true; }   // E again cancels
+    this.signals(c,input,dt);
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
     const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
@@ -893,28 +961,43 @@ export class Vehicles {
     if (this.peds && Math.hypot(c.vx, c.vz) > 2) this.runDown(c, true);
     // the engine note: a stutter when it misfires, gone when it's dead
     if (this.engine) { if (c.stalled) { this.engine.stop(); this.engine = null; if (this.sfx.crash) this.sfx.crash(0.15); } else this.engine.set(Math.max(0, (c.rpm - 850) / 5650) * 0.9 * (c.miss > 0 ? 0.35 : 1), c.miss > 0 ? 0 : ctl.thr, sp, this.driverEnv.kind, this.env.wetness); }
-    if (this.fx && this.env.wetness>.24 && sp>8 && !c.inWater && !c.airT && !c.flip) {
+    const patches=this.driverEnv?.kinds || PAVED;
+    const wet=this.env?.wetness || 0;
+    if (this.fx && sp>5 && !c.inWater && !c.airT && !c.flip) {
       c.sprayT=(c.sprayT||0)-dt;
       if(c.sprayT<=0) {
-        c.sprayT=Math.max(.07,1.35/sp);
+        c.sprayT=Math.max(this.fleet.veryLow ? .12 : .07,1.35/sp);
         const sn=Math.sin(c.a), cs=Math.cos(c.a), lz=c.m.axle[1];
-        for(const side of [-1,1]){
-          const lx=side*c.S.track*.5;
-          const pos=new THREE.Vector3(c.x+lx*cs+lz*sn,c.y+.09,c.z-lx*sn+lz*cs);
-          const vel=new THREE.Vector3(lx*cs-c.vx*.13,.53,-lx*sn-c.vz*.13);
-          this.fx.puff(pos,vel,.52,.57,0xb7c9d1,.22*this.env.wetness);
+        for(let i=2;i<4;i++){
+          if (c.lifted & (1 << i)) continue;
+          const sand=patches[i]==="sand";
+          if(!sand && (wet<.24 || sp<8)) continue;
+          const lx=c.S.wx[i];
+          _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.09,c.z-lx*sn+lz*cs);
+          _v.set(lx*cs-c.vx*.13,sand?.8:.53,-lx*sn-c.vz*.13);
+          if(sand) this.fx.puff(_p,_v,.95,.82,0xdeb77f,.3*(1-.75*wet));
+          else this.fx.puff(_p,_v,.52,.57,0xb7c9d1,.22*wet);
         }
       }
     }
-    if (this.skid) {
-      // the tyres: squeal on the limit, a howl sideways, a chirp of ABS, wheelspin
-      const spd = Math.min(1, Math.hypot(c.vx, c.vz) / 6), sk = Math.max(0, Math.max(c.slipR || 0, c.slipF || 0) - 0.18) * spd + (c.spinR || 0) * 0.7 + (c.drift || 0) * 0.35 * spd;
-      this.skid.set(Math.min(1, sk * 2.2));
-      // smoke off the rear tyres (off the front ones in a front-driver's burnout)
-      if (sk > 0.25 && this.fx) for (const side of [1, -1]) if (Math.random() < dt * 9 * Math.min(2, sk * 2)) {
-        const sn = Math.sin(c.a), cs = Math.cos(c.a), lx = side * c.S.track / 2, lz = c.m.axle[ctl.burn && c.S.fwd ? 0 : 1];
-        this.fx.puff(new THREE.Vector3(c.x + lx * cs + lz * sn, c.y + 0.2, c.z - lx * sn + lz * cs), new THREE.Vector3(-c.vx * 0.08, 0.6, -c.vz * 0.08), 1.1 + sk * 0.6, 1.4 + sk, 0xb8b4ac, 0.22 + 0.12 * Math.min(1, sk));
+    if (this.skid || this.fx) {
+      // Resolve each tyre separately so sliding on a shoulder doesn't
+      // leave smoke on both sides or make a free wheel squeal.
+      const dry=1-.8*wet, speedGain=Math.min(1,sp/6);
+      let loudest=0;
+      for(let i=0;i<4;i++){
+        const sk=tyreScrub(c,i);
+        if(!sk || patches[i]==="water") continue;
+        const loose=patches[i]==="sand" || patches[i]==="grass";
+        const strength=Math.min(1,sk*Math.max(speedGain,c.spin?.[i] || 0));
+        loudest=Math.max(loudest,strength*(loose?.14:1));
+        if(loose || strength<.3 || !this.fx || Math.random()>=dt*12*dry*strength) continue;
+        const sn=Math.sin(c.a), cs=Math.cos(c.a), lx=c.S.wx[i], lz=c.m.axle[i>>1];
+        _p.set(c.x+lx*cs+lz*sn,(c.wy?.[i] ?? c.y)+.2,c.z-lx*sn+lz*cs);
+        _v.set(-c.vx*.08,.6,-c.vz*.08);
+        this.fx.puff(_p,_v,1.1+strength*.6,1.4+strength,0xb8b4ac,dry*(.22+.12*strength));
       }
+      this.skid?.set(loudest*dry);
     }
     return true;
   }

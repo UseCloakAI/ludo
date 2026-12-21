@@ -12,6 +12,7 @@ import { readFileSync } from "node:fs";
 import { seeded } from "../lowtide/lge/index.js?v=dev";
 import { Pulse as Core, Active, buoy } from "../lowtide/lge/pulse/ragdoll.js?v=dev";
 import { Pulse } from "../lowtide/game/pulse.js?v=dev";
+import { hollisLife } from "./hollis-fixture.mjs";
 import { Ragdoll } from "../lowtide/game/rig.js?v=dev";
 import { makeRag } from "./lge-test/fixture.mjs";
 
@@ -726,4 +727,133 @@ test("Pulse animation on bones the clips don't animate stays put", () => {
   for (let n = 0; n < 600; n++) { A.update(1 / 60, calmS()); peak = Math.max(peak, angle(a.B.chest.quaternion)); }   // no rest(): nothing rewrites the bones
   assert.ok(peak < 0.6, "piled up to " + peak);
   assert.ok(angle(a.B.chest.quaternion) < 0.2);
+});
+
+test("player priority survives crowd pressure and a tier drop without adding slots", () => {
+  const crowd = new Active(rag());
+  const focus = new Active(rag(7), {priority:1});
+  Pulse.setTier(2);
+  assert.equal(crowd.on,false);
+  assert.equal(focus.on,true);
+  assert.equal(new Active(rag()).on,false);
+  focus.release();
+  const near = new Active(rag());
+  assert.equal(near.on,true);
+  assert.equal(new Active(rag(5),{priority:1}).on,true);
+  assert.equal(near.on,false);
+  assert.equal(Core.live.size,1);
+});
+
+test("Hollis takes a second hit on the same rig and blends back at 30 and 60 Hz on every tier", t => {
+  t.mock.method(Math,"random",seeded(32));
+  for (const tier of [0,1,2]) for (const fps of [30,60]) {
+    Pulse.setTier(tier);
+    const life = hollisLife(), p = life.player, dt = 1/fps;
+    life.fling({dir:new Vector3(1,0,0),force:6},2.5);
+    const r = life.rag, c = Pulse.ctl(life);
+    assert.ok(c?.on);
+    life.update(dt);
+    const prev = r.o[0].clone();
+    life.fling({dir:new Vector3(0,0,1),force:4},1);
+    assert.equal(life.rag,r);
+    assert.equal(Pulse.ctl(life),c);
+    assert.ok(prev.distanceTo(r.o[0])>0);
+    assert.ok(life.knock>2);
+    const states = new Set();
+    let elapsed=dt;
+    while (life.down && elapsed<4) {
+      states.add(c.state);
+      life.update(dt);
+      elapsed+=dt;
+      assert.ok(Number.isFinite(p.pos.length()));
+    }
+    assert.ok(states.has("ground") && states.has("rise"), [...states].join());
+    assert.ok(Math.abs(elapsed-2.5) < dt*1.1);
+    assert.equal(p.ground,true);
+    assert.equal(p.pos.y,0);
+    assert.ok(p.blend);
+    assert.equal(Core.live.size,0);
+    for (let n=0;n<fps;n++) Pulse.settle(p,p.model,dt);
+    assert.equal(p.blend,null);
+  }
+});
+
+test("airborne and submerged knockdowns do not snap Hollis to the terrain", t => {
+  t.mock.method(Math,"random",seeded(32));
+  const air = hollisLife(70);
+  air.player.vel.y = 5;
+  air.fling({force:2},.1);
+  assert.ok(air.rag.p[0].y > air.rag.o[0].y);
+  air.update(.1);
+  assert.ok(air.down);
+  for (let i=0;i<85 && air.down;i++) air.update(1/60);
+  assert.ok(!air.down && !air.player.ground && air.player.pos.y > 10);
+  const sea = hollisLife();
+  sea.world.waterAt = () => ({y:2, bed:0});
+  sea.fling({force:2},.1);
+  sea.update(.1);
+  assert.ok(!sea.down && !sea.player.ground);
+  assert.equal(sea.player.pos.y,.7);
+  assert.equal(Core.live.size,0);
+});
+
+test("death and arrest interrupt an active get-up and surrender the slot", () => {
+  for (const end of ["bust","die"]) {
+    const life = hollisLife();
+    life.fling({force:4},1);
+    life[end]({});
+    life.update(.1);
+    assert.equal(Core.live.size,0);
+    assert.ok(life.down && !life.player.blend);
+  }
+});
+
+test("a hard landing produces a surface cue once, with no chatter at rest", t => {
+  t.mock.method(Math,"random",seeded(32));
+  for (const fps of [30,60]) {
+    const life = hollisLife(2);
+    const sounds = [];
+    life.world.surfaceAt = () => "wood";
+    life.sfx.bodyFall = (...args) => sounds.push(args);
+    life.fling({force:2},3);
+    for (let i=0;i<fps*2;i++) life.update(1/fps);
+    assert.equal(sounds.length,1,JSON.stringify(sounds));
+    assert.ok(sounds[0][0] > 3);
+    assert.deepEqual(sounds[0].slice(1),["wood",0]);
+    Pulse.reset(life);
+  }
+});
+
+test("Classic mode stays passive and uses the same knockdown timer", t => {
+  t.mock.method(Math,"random",seeded(32));
+  const oldWindow = globalThis.window;
+  try {
+    globalThis.window = {LT_SET:{ get:()=>"off" }};
+    Pulse.frame(0,null,[]);
+    const life = hollisLife();
+    life.fling({force:5},2);
+    assert.equal(Pulse.ctl(life),null);
+    for (let i=0;i<59;i++) life.update(1/30);
+    assert.ok(life.down);
+    for (let i=0;i<2;i++) life.update(1/30);
+    assert.ok(!life.down && life.player.blend);
+  } finally {
+    if (oldWindow === undefined) delete globalThis.window;
+    else globalThis.window = oldWindow;
+    Pulse.frame(0,null,[]);
+  }
+});
+
+test("joint limits cannot propel a folded body without an external force", () => {
+  const r = rag();
+  r.p[12].z = .68;
+  r.p[16].z = -.56;
+  r.p[6].z = .42;
+  r.p[9].z = -.45;
+  r.p[1].z = .28;
+  const com = () => r.p.reduce((v,p,i) => v.addScaledVector(p,1/r.im[i]), new Vector3());
+  const start = com();
+  for (let n=0;n<8;n++) r.joints();
+  assert.ok(r.p[12].z < .67);
+  assert.ok(com().distanceTo(start)<1e-10);
 });

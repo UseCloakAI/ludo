@@ -328,7 +328,7 @@ export class Customs {
       if (!r.price) { this.hud.subtitle("She's running fine. Nothing to fix."); return; }
       if (this.hud.cash < r.price) { this.hud.subtitle("Not enough cash."); if (this.sfx.dry) this.sfx.dry(); return; }
       this.hud.addCash(-r.price);
-      c.health = 100; c.dmg = null; c.lastImpact = null; c.miss = 0; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
+      c.health = 100; c.dmg = null; c.lastImpact = null; c.structure = null; c.miss = 0; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
       this.vehicles.fleet.refit(c);
       this.hud.subtitle("Good as new. Mostly.");
       O.rows = this.rows(c); O.sel = 0; this.render(); return;   // fixed: the mods open up
