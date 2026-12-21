@@ -113,7 +113,7 @@ Stealing a cruiser leaves its officers on foot. With the siren running, drivers 
 
 The player car samples terrain under all four tyres. Braking on mixed surfaces pulls the car toward the higher-grip wheels. Sand adds rolling resistance and leaves tracks behind individual wheels. The controls and tyre simulation are shared across graphics presets.
 
-Hollis uses Pulse Reflex for knockdowns. A second hit adds momentum to the existing body. The get-up starts during the stun and blends into locomotion after the animation pass. The player gets first use of one of the existing 6 / 3 / 1 active body slots. Classic mode keeps passive falls and the same stun timer. Torso impacts trigger a sound based on vertical speed and the material under the body.
+Hollis uses LGE: Pulse for knockdowns. A second hit adds momentum to the existing body. The get-up starts during the stun and blends into locomotion after the animation pass. The player gets first use of one of the existing 6 / 3 / 1 active body slots. Classic mode keeps passive falls and the same stun timer. Torso impacts trigger a sound based on vertical speed and the material under the body.
 
 `tools/carlab/index.html` renders every model side by side for checking them.
 

@@ -2,7 +2,7 @@
 
    Owns:
    - hit reactions: a punch rocks a person (head snaps, torso twists, a step back) and they keep their feet.
-     No ragdoll for a plain punch any more; LGE: Pulse Reflex still takes bats, blades, rounds and cars.
+     No ragdoll for a plain punch any more; LGE: Pulse still takes bats, blades, rounds and cars.
    - the get-up after a brawl knockdown (a kick, a takedown, a tackle, a haymaker): an authored, eased move from
      where the ragdoll came to rest, chosen by how they lie. On their back: sit up, tuck a leg, roll onto one knee,
      stand. Face down: push up, hands and knees, one knee, stand. The clip blends in from the ragdoll's pose first.
@@ -14,7 +14,7 @@ import * as THREE from "three";
 import { Body, ss } from "./body.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";
 import { findBones, wpos } from "./rig.js?v=dev";
-import { blendIn } from "../lge/pulse/reflex.js?v=dev";
+import { blendIn } from "../lge/pulse/ragdoll.js?v=dev";
 
 const X = new THREE.Vector3(1, 0, 0), Y = new THREE.Vector3(0, 1, 0), Z = new THREE.Vector3(0, 0, 1), UP = new THREE.Vector3(0, 1, 0);
 const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _c = new THREE.Vector3(), _d = new THREE.Vector3(), _e = new THREE.Vector3();

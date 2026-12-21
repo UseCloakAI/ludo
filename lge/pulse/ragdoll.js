@@ -1,6 +1,8 @@
-/* LGE: Pulse Reflex — the procedural active ragdoll of the Ludo Games Engine (LGE).
+/* LGE: Pulse — active ragdolls (pulse/ragdoll.js). Pulse is the Ludo Games Engine's (LGE) procedural
+   animation system: this module is its physics half; pulse/animate.js layers idle and reaction animation on
+   top of a game's clips. No trained models anywhere: every movement is computed.
 
-   A body that fights to stay up. Pulse Reflex sits on top of a passive point-mass ragdoll (the 19-point
+   A body that fights to stay up. Pulse sits on top of a passive point-mass ragdoll (the 19-point
    skeleton below) and drives it with muscles every physics substep. Nothing here plays an animation:
    every reaction comes out of the simulation, from what the body senses (where its weight is, which feet
    are on the ground, how fast it is falling, what is in reach) and what state it is in (how hurt, how
@@ -29,13 +31,13 @@
    Injuries (per body part: damage, fracture, bleeding; plus pain, blood loss, adrenaline, shock) are the
    one input that changes how the muscles behave, both while ragdolled and while walking (limp strength).
 
-   Quality tiers: a fixed number of bodies get Reflex at a time (the closest ones), with a frame-time
+   Quality tiers: a fixed number of bodies get an active controller at a time (the closest ones), with a frame-time
    governor on top; the rest stay on the passive ragdoll. Low tiers also solve the ragdoll with fewer
    constraint passes and drop the costlier reflexes.
 
    It is optional for a game: it needs only a ragdoll exposing p/o (current/previous positions), im (inverse
    masses), pen (ground penetration per point), gone (cut points), cars (nearby boxes), w.heightAt(x, z) and
-   the point layout PTS below. LGE: Pulse Instinct (the trained one) is a separate module. */
+   the point layout PTS below. */
 import * as THREE from "three";
 
 // The 19-point skeleton (same order as the game's ragdoll)
@@ -65,7 +67,7 @@ const SEGS = { head: [["neck", "top"]], neck: [["chest", "neck"]], chest: [["spi
 const H = 1 / 90, G = 9.8 * H * H;
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 const sm = (x) => { x = clamp(x); return x * x * (3 - 2 * x); };
-const R = () => Reflex.random();
+const R = () => Pulse.random();
 
 /* ---------------- quality tiers ---------------- */
 const TIERS = [
@@ -73,9 +75,9 @@ const TIERS = [
   { name: "low",     slots: 3, iter: 6, grab: true,  flail: true,  spasm: true,  budget: 1.4 },
   { name: "verylow", slots: 1, iter: 5, grab: false, flail: false, spasm: false, budget: 0.8 }
 ];
-export const Reflex = {
+export const Pulse = {
   random: Math.random,
-  label: "LGE: Pulse Reflex",
+  label: "LGE: Pulse",
   tier: 0, cfg: TIERS[0], slots: TIERS[0].slots, live: new Set(), ear: null,
   poseCost: 0, steps: 0, sleeping: 0,
   cost: 0, costAvg: 0, frames: 0,
@@ -117,7 +119,7 @@ export const Reflex = {
     return !!(e && f && this.dist(f) > Math.hypot(point.x - e.x, point.z - e.z) + 2);
   },
   free() { this.prune(); return this.live.size < this.slots; },
-  // once per frame: keep the time Reflex takes inside the tier's budget (ms) by giving up slots, and take them back when there's room
+  // once per frame: keep the time the controllers take inside the tier's budget (ms) by giving up slots, and take them back when there's room
   frame() {
     this.frames++;
     this.prune();
@@ -129,7 +131,7 @@ export const Reflex = {
     if (this.costAvg > b && this.slots > 1) { this.slots--; while (this.live.size > this.slots) { const f = this.farthest(); if (!f) break; f.demote(); } }
     else if (this.costAvg < b * 0.5 && this.slots < this.cfg.slots) this.slots++;
   },
-  stats() { return { ...this.last, brains: [...this.live].filter(c => c.r.brain === c).length, tier: this.cfg.name, slots: this.slots, live: this.live.size, ms: +this.costAvg.toFixed(3) }; }
+  stats() { return { ...this.last, tier: this.cfg.name, slots: this.slots, live: this.live.size, ms: +this.costAvg.toFixed(3) }; }
 };
 
 
@@ -245,9 +247,9 @@ export class Active {
   /* rag: the ragdoll; o: { inj, state, alive, hard (impact speed), dying (secs), owner } */
   constructor(rag, o = {}) {
     this.r = rag;
-    this.seen = Reflex.frames;
+    this.seen = Pulse.frames;
     this.priority = o.priority || 0;
-    this.on = Reflex.claim(this);
+    this.on = Pulse.claim(this);
     if (!this.on) return;
     rag.ctl = this;
     this.inj = o.inj || new Injuries(); this.alive = o.alive !== false; this.owner = o.owner || null;
@@ -285,7 +287,7 @@ export class Active {
   // what holds the trunk up: the back and core, weakened by a wound there but far less than the wound's own muscles
   trunk() { if (!this.alive) return 0; const p = this.inj.part; return this.tone * (1 - 0.35 * Math.max(p.chest.dmg, p.pelvis.dmg)) * (p.pelvis.frac ? 0.3 : 1); }
   go(s) { if (this.state === s) return; this.state = s; this.st = 0; if (s === "balance") { this.steps = 0; this.swing = null; } if (s !== "balance") this.swing = null; this.r.sleep = 0; }
-  demote() { this.on = false; Reflex.live.delete(this); }
+  demote() { this.on = false; Pulse.live.delete(this); }
   release() { this.demote(); }
   awake() { return this.on && this.state !== "limp"; }
   // the game asks them to get up (or not)
@@ -346,7 +348,7 @@ export class Active {
   }
   // every physics substep, from the ragdoll's step
   sub() {
-    const r = this.r; this.t += H; this.st += H; this.seen = Reflex.frames;
+    const r = this.r; this.t += H; this.st += H; this.seen = Pulse.frames;
     const tone = this.tone;
     if (!this.alive || tone < 0.06) this.go("limp");
     // limp in the air is still nothing to do: give the slot to someone who can use it
@@ -368,7 +370,7 @@ export class Active {
       case "rise": this.rising(tone); break;
       case "stood": this.balance(tone, true); break;
     }
-    if (Reflex.cfg.grab && (this.state === "balance" || this.state === "fall" || this.state === "air")) this.grab(tone);
+    if (Pulse.cfg.grab && (this.state === "balance" || this.state === "fall" || this.state === "air")) this.grab(tone);
     else this.letGo();
   }
 
@@ -655,7 +657,7 @@ export class Active {
     // ground coming: brace for it
     const vy = this.vcom.y, ttg = vy < -0.1 ? this.hh / -vy : 9;
     if (this.contacts > 0 || ttg < 0.28) { this.go("fall"); return; }
-    if (!Reflex.cfg.flail || tone < 0.25) return;
+    if (!Pulse.cfg.flail || tone < 0.25) return;
     const w = this.t * (9 + this.seed % 3), k = tone;
     for (let s = 0; s < 2; s++) {
       const sh = s ? I.shR : I.shL, ha = s ? I.haR : I.haL, sa = this.str(s ? "armR" : "armL"), S = P[sh], ph = w + s * Math.PI, L = this.arm * 0.85;
@@ -723,7 +725,7 @@ export class Active {
       this.motor(I.top, I.neck, NaN, P[I.neck].y + 0.1, NaN, 0.02 * prop * this.str("neck"), 0.25, 0.8 * prop * this.str("neck"));
     }
     // pain comes in waves: a spasm arches the back and kicks the good legs
-    if (Reflex.cfg.spasm && pain > 0.2) {
+    if (Pulse.cfg.spasm && pain > 0.2) {
       const n = Math.sin(this.t * 2.3 + this.seed) * Math.sin(this.t * 0.9 + this.seed * 1.7);
       if (n > 0.55) {
         const k = (n - 0.55) * 2.2 * pain * tone;
@@ -767,7 +769,7 @@ export class Active {
 const CORE = [I.hips, I.spine, I.chest, I.neck, I.top, I.shL, I.shR, I.thL, I.thR, I.elL, I.elR, I.haL, I.haR];
 const _c1 = new THREE.Vector3(), _c2 = new THREE.Vector3(), _c3 = new THREE.Vector3(), _c4 = new THREE.Vector3();
 
-// car boxes: (x, z, y, a, S {hw, hl}, m {clear, ...}); roof height comes from the game (Reflex.roofAt) or a flat box
+// car boxes: (x, z, y, a, S {hw, hl}, m {clear, ...}); roof height comes from the game (Pulse.roofAt) or a flat box
 function carLocal(c, p, out) { const sn = Math.sin(c.a), cs = Math.cos(c.a), dx = p.x - c.x, dz = p.z - c.z; return out.set(dx * cs - dz * sn, p.y - (c.y || 0), dx * sn + dz * cs); }
 function carPoint(c, lx, ly, lz, out) { const sn = Math.sin(c.a), cs = Math.cos(c.a); return out.set(c.x + lx * cs + lz * sn, (c.y || 0) + ly, c.z - lx * sn + lz * cs); }
 function carTop(c, p, out) {
@@ -776,7 +778,7 @@ function carTop(c, p, out) {
   const lx = clamp(l.x, -hw, hw), lz = clamp(l.z, -hl, hl);
   // an edge to hold: the nearer of the side edge and the end edge
   const ex = hw - Math.abs(lx), ez = hl - Math.abs(lz), gx = ex < ez ? Math.sign(lx || 1) * hw : lx, gz = ex < ez ? lz : Math.sign(lz || 1) * hl;
-  const y = Reflex.roofAt && c.m ? Reflex.roofAt(c.m, gz) : 1.3;
+  const y = Pulse.roofAt && c.m ? Pulse.roofAt(c.m, gz) : 1.3;
   return carPoint(c, gx, y, gz, out);
 }
 

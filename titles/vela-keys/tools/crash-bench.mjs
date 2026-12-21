@@ -1,4 +1,4 @@
-// node --import ./titles/vela-keys/tools/pulse-instinct/three-loader.mjs titles/vela-keys/tools/crash-bench.mjs
+// node --import ./titles/vela-keys/tools/lge-test/three-loader.mjs titles/vela-keys/tools/crash-bench.mjs
 // Warm geometry, then time a fresh car's impact through the final panel
 // position. Includes private mesh creation, excludes rendering and disposal.
 import {Scene,Vector3} from "three";

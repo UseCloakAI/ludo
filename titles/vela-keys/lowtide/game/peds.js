@@ -80,10 +80,9 @@ const _eye = new THREE.Vector3(), _to = new THREE.Vector3(), _splatPt = new THRE
 const _qPt = { x: 0, z: 0 }, _arriveOut = { x: 0, z: 0 };
 const _utilCtx = { dNorm: 0, d: 0, severity: 0, brave: 0.5, hpNorm: 1, allies: 0, armed: false, kind: "gun", aura: 0, canFight: false };
 import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
-import { Instinct, pickModel, injuryOf } from "../lge/pulse/instinct.js?v=dev";   // LGE: Pulse Instinct: trained balance brains
 import { Body } from "./body.js?v=dev";
 import { crunch } from "./ps1.js?v=dev";
-import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse Reflex: active ragdolls, injuries, get-ups
+import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse: active ragdolls, injuries, get-ups, idle and reaction animation
 import { hitReact, react, lying, startGetup, getupStep, heldStep } from "./brawl.js?v=dev";   // fist fights: hit reactions, the get-up, chokeholds
 // the same diet main.js puts everyone on at startup, for people made after it (the street's sleepers): no sheen or clearcoat
 // (left on, they were the only people on the big physical shader, which some GPUs at high quality turned into a smear across the screen)
@@ -357,7 +356,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.dead = false;
     pd.hp = Math.max(18, Math.min(pd.hp, 38));
     const hadRag = !!pd.rag;
-    // LGE: Pulse Reflex: a round or a blade doesn't throw them; the legs or the pain take them down (to the knees first)
+    // LGE: Pulse: a round or a blade doesn't throw them; the legs or the pain take them down (to the knees first)
     const soft = !!(hit && !hit.car && !hit.blast && (!hit.melee || hit.blade)) && !!(Pulse.ctl(pd) || (!pd.rag && Pulse.can(pd)));
     if (!pd.rag) {
       pd.h.group.updateMatrixWorld(true);
@@ -397,7 +396,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.dead = true; pd.fear = null;
     if (!pd.B) { pd.h.group.visible = false; return; }
     const hadRag = !!pd.rag, mv = deathMove(pd, hit, hadRag);
-    // LGE: Pulse Reflex: the body fights on while it goes (a wound to the body: staggering, holding it, sagging
+    // LGE: Pulse: the body fights on while it goes (a wound to the body: staggering, holding it, sagging
     // down; a car or a blast: the reflexes for the second it takes); a headshot just drops them
     const zone = (hit && hit.zone) || "chest", hard = hit && hit.car ? hit.speed || 0 : hit && hit.blast ? 8 : 0;
     const secs = !hit || zone === "head" || hit.decap || pd.headless ? 0 : hit.car || hit.blast ? 0.5 + R() * 0.6 : hit.melee && !hit.blade ? 0.8 + R() * 0.8 : Pulse.dyingSecs(zone);
@@ -686,6 +685,8 @@ export async function spawnPeds(scene, world, o = {}) {
     for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0);
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - (pd.gest ? pd.gW : 0)));
     pd.mixer.update(dt); pd.mixed = true;
+    // LGE: Pulse: breathing, weight shifts, a wandering eye, fidgets, hurt and scared posture, reactions
+    Pulse.animate(pd, g, dt, d, { speed: 0, fear: pd.fear ? 1 : 0, looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.gp || pd.gW > 0.15, busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
     const facing = glance(pd, g, toPx, toPz, d, dt);
     // a gun on them: the hands go up (and when it's lowered they break off and run); a phone to the ear
     gunpoint(pd, g, px, pz, d, dt);
@@ -703,37 +704,6 @@ export async function spawnPeds(scene, world, o = {}) {
   let clock = 0, frameN = 0, lod = false;
   const pick = (L) => L[(R() * L.length) | 0];
   const A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(0, 1, 0), RT = new THREE.Vector3(), POLE = new THREE.Vector3(), _lq = new THREE.Quaternion();
-  /* LGE: Pulse Instinct (Settings > Ragdolls: LGE: Pulse Instinct Light): a trained brain keeps a hit person
-     on their feet. Caught and settled: they walk on. Can't: it lets go mid-fall and Pulse Reflex takes the fall,
-     the ground and the get-up. Any other setting: nothing here runs. */
-  let instinct = null, instinctKey = "";
-  let modelRequest = 0;
-  function brainSetting() {
-    const value = window.LT_SET?.get("ragdoll"), key = String(value);
-    if (key === instinctKey) return;
-    instinctKey = key;
-    instinct = null;
-    const request = ++modelRequest;
-    async function load(attempt) {
-      if (request !== modelRequest) return;
-      const pending = pickModel(value);
-      if (!pending) return;
-      const model = await pending;
-      if (request !== modelRequest) return;
-      instinct = model;
-      if (!model && attempt < 3) setTimeout(() => load(attempt + 1), 2000 * 2 ** attempt);
-    }
-    load(0);
-  }
-  if (window.LT_SET) LT_SET.on((k) => { if (!k || k === "ragdoll") brainSetting(); });
-  // the brain let go: Pulse Reflex takes the fall; either way they stay down a while (no snap back up off the floor)
-  function fell(pd) { pd.down = Math.max(pd.down, 1.8 + R()); if (pd.rag && Pulse.can(pd)) Pulse.drive(pd, { state: "fall" }); }
-  // put a brain on pd.rag (true) or leave it to Pulse Reflex (false)
-  function think(pd, zone, hard) {
-    if (!instinct || hard || pd.homeless || !pd.rag) return false;
-    const brain = new Instinct(instinct, pd.rag, { budget: Pulse.budget, injuries: pd.inj || null, injury: injuryOf(pd.inj, zone), onFall: () => { fell(pd); } });
-    return brain.on;
-  }
   // knocked off their feet: a ragdoll that gets back up after a moment
   function knock(pd, hit) {
     if (pd.dead || pd.incap || pd.down > 0) return;
@@ -748,17 +718,17 @@ export async function spawnPeds(scene, world, o = {}) {
     if (hit && hit.sweep) pd.rag.impulse(pd.rag.p[17].clone(), hit.sweep, 4.2, "legR");   // a takedown: the legs go out from under them
     // a fist fight's knockdown (a kick, a takedown, a tackle): down a moment, then the authored get-up (brawl.js), back into it
     if (hit && hit.brawl) { pd.brawl = { fight: wasFighting }; pd.down = 1.3 + R() * 0.7; if (Pulse.can(pd)) Pulse.drive(pd, { hard: 6 }); return; }
-    if (Pulse.can(pd) && !think(pd, hit && hit.zone, hit && (hit.car || hit.blast))) Pulse.drive(pd, { hard: hit && hit.car ? hit.speed || 0 : hit && hit.blast ? 8 : 0 });   // LGE: Pulse Reflex: they try to keep their feet, and brace if they can't
+    if (Pulse.can(pd)) Pulse.drive(pd, { hard: hit && hit.car ? hit.speed || 0 : hit && hit.blast ? 8 : 0 });   // LGE: Pulse: they try to keep their feet, and brace if they can't
   }
-  // hit but not floored: LGE: Pulse Reflex takes the body for a moment (they stagger, step, catch themselves, or go down)
+  // hit but not floored: LGE: Pulse takes the body for a moment (they stagger, step, catch themselves, or go down)
   function stumble(pd, hit, zone) {
     if (pd.dead || pd.incap || pd.ko || pd.down > 0 || pd.rag || pd.cop || pd.npc || pd.inCar || pd.carried || !pd.h.group.visible) return false;
-    pd.B = pd.B || findBones(pd.h.group); if (!pd.B || !Pulse.can(pd, NEAR * 0.6)) return false;
+    pd.B = pd.B || findBones(pd.h.group); if (!pd.B || !Pulse.can(pd, NEAR * 0.6)) { Pulse.react(pd, hit, zone); return false; }   // no room for a ragdoll: the body still takes it
     if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
     pd.h.group.updateMatrixWorld(true);
     pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), { calm: true });
     Pulse.shove(pd, hit, zone);   // the hit's momentum on the part it struck: a round moves a limb, not the body; the flinch and stagger are the muscles'
-    if (!think(pd, zone, false) && !Pulse.drive(pd, { state: "balance", hard: hit.car ? hit.speed || 0 : 0 })) { pd.rag = null; return false; }
+    if (!Pulse.drive(pd, { state: "balance", hard: hit.car ? hit.speed || 0 : 0 })) { pd.rag = null; Pulse.react(pd, hit, zone); return false; }
     pd.down = 1.0; pd.downT = 0; pd.free = null; pd.stagger = 0;
     return true;
   }
@@ -875,6 +845,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW));
     gait(pd.act, Math.hypot(pd.vx, pd.vz), pd.rW, pd.h.height);
     pd.mixer.update(dt); pd.mixed = true;
+    Pulse.animate(pd, g, dt, dp, { speed: Math.hypot(pd.vx || 0, pd.vz || 0), exert: f.mode === "fight" ? 0.6 : pd.rW, fear: pd.fear ? 1 : 0, looking: true, busy: f.mode === "fight" });
     if (pd.limp || pd.blend) poseExtras(pd, g, dt);
     if (pd.react) react(pd, g, dt, world);   // a punch landing: rocked, a step back, then the guard comes back up
     // fists up, telegraph windup, and punch (armHurt slows swing & lowers damage)
@@ -938,7 +909,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (pd.limp && pd.mixed !== false) {
       const sgn = pd.limp === "L" ? 1 : -1;
       const ph = (pd.act && pd.act.walk ? pd.act.walk.time * 5.2 : clock * 5.2);
-      // how bad: from the leg's injuries (LGE: Pulse Reflex), a fixed limp where there are none
+      // how bad: from the leg's injuries (LGE: Pulse), a fixed limp where there are none
       const lk = Pulse.limpOf(pd), kk = lk && lk.side === pd.limp ? 0.45 + 0.85 * lk.k : 1;
       const st = Math.max(0, Math.sin(ph)) * kk;
       _lq.setFromAxisAngle(F, sgn * (0.14 + st * 0.18)); turnWorld(B.spine, _lq);
@@ -994,6 +965,7 @@ export async function spawnPeds(scene, world, o = {}) {
     }
     if (clock - pd.bumpT < 0.7) return; pd.bumpT = clock;
     const g = pd.h.group.position, ax = g.x - fromX, az = g.z - fromZ, al = Math.hypot(ax, az) || 1;
+    Pulse.bump(pd, ax / al, az / al, Math.min(1, 0.25 + speed / 5));   // LGE: Pulse: rocked by it
     if (speed < 1.2) { pd.anger += 0.25; nudge(pd, ax, az, 0.3); return; }   // brushed past: a glance, a step aside
     const hard = speed > 5.2;
     pd.anger += hard ? 1.5 : 0.8;
@@ -1117,7 +1089,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag) {
-            if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);   // LGE: Pulse Reflex holds the wounds itself
+            if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);   // LGE: Pulse holds the wounds itself
             if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           }
           pd.incap.t -= dt;
@@ -1165,10 +1137,8 @@ export async function spawnPeds(scene, world, o = {}) {
         }
         if (pd.down > 0) {   // on the floor; then up again
           pd.down -= dt; if (!pd.rag) { pd.down = 0; continue; } if (Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
-          if (pd.brawl && pd.down <= 0 && !pd.rag.brain) { if (lying(pd, world)) { startGetup(pd, world); continue; } if (pd.downT > 6) pd.brawl = null; }
-          const br = pd.rag.brain;   // LGE: Pulse Instinct: caught themselves and settled -> straight back to walking
-          if (br) { if (br.settled) { getUp(pd); continue; } if (br.t > 4) { br.detach(); if (br.standing()) { getUp(pd); continue; } fell(pd); } else { pd.down = Math.max(pd.down, 0.001); continue; } }
-          // LGE: Pulse Reflex: up when they've got their feet back, a try at getting up when it's time, down for good with a leg that can't hold them
+          if (pd.brawl && pd.down <= 0) { if (lying(pd, world)) { startGetup(pd, world); continue; } if (pd.downT > 6) pd.brawl = null; }
+          // LGE: Pulse: up when they've got their feet back, a try at getting up when it's time, down for good with a leg that can't hold them
           const pv = Pulse.down(pd, dt);
           if (pv === "up") getUp(pd);
           else if (pv === "incap") incapacitate(pd, { zone: Pulse.worst(pd) });
@@ -1323,6 +1293,9 @@ export async function spawnPeds(scene, world, o = {}) {
             pd.acc=0;
           }
           if (d >= NEAR) continue;
+          Pulse.animate(pd, g, dt, d, { speed: vs, exert: pd.rW, fear: pd.fear || pd.cower > 0 ? 1 : 0,
+            looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.waiting || !!pd.gp || pd.stagger > 0 || pd.gW > 0.15,
+            busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
           const facing = glance(pd, g, toPx, toPz, d, dt);
           poseExtras(pd, g, dt);
           if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
@@ -1363,7 +1336,7 @@ export async function spawnPeds(scene, world, o = {}) {
       }
 
       if (gore && hit.point) gore.hit(hit.point, hit.dir || new THREE.Vector3(0, 0, 1), hit.blunt ? hit.blunt : hit.decap ? 3.4 : isHead ? 2.8 : (hit.force || 0) > 6 ? 1.9 : 1.1, this.fx);
-      if (!pd.dead) Pulse.hurt(pd, hit, zone);   // LGE: Pulse Reflex: the body part takes it (damage, a break, bleeding, pain)
+      if (!pd.dead) Pulse.hurt(pd, hit, zone);   // LGE: Pulse: the body part takes it (damage, a break, bleeding, pain)
 
       // the machete: aimed at the neck it takes the head clean off; limbs sever progressively; torso bisects at the waist; repeated chops hack bodies to pieces
       if (hit.blade && pd.B) {
@@ -1582,7 +1555,7 @@ export async function spawnPeds(scene, world, o = {}) {
       }
       if (pd.ko && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "ko"; }
       if (pd.cop) { pd.stagger = pd.swat ? 0.18 : 0.35; if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd)); return "hurt"; }   // police.js decides what they do about it
-      if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); if (pd.rag.brain) pd.rag.brain.hurt(zone); return "hurt"; }
+      if (pd.down > 0 && pd.rag) { pd.rag.impulse(hit.point, hit.dir, hit.force || 2.5, zone); pd.rag.sleep = 0; pd.down = Math.max(pd.down, 1.5); return "hurt"; }
       if (sfx.grunt) sfx.grunt(pd.voice, distTo(pd));
       // a car puts a sleeper on the ground; they get back up from the ragdoll and run, or fight if they're angry enough
       if (pd.homeless && hit.car) {
@@ -1597,7 +1570,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (!hit.melee && Math.random() < 0.55) setTimeout(() => scream(pd, true), 180);
       if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
       pd.stagger = 0.7; pd.cower = 0; pd.pause = 0.4;
-      // LGE: Pulse Reflex: a car takes their feet; a round or a punch rocks them (they step, catch themselves, or go down)
+      // LGE: Pulse: a car takes their feet; a round or a punch rocks them (they step, catch themselves, or go down)
       if (hit.car && (hit.speed || 0) > 3 && Pulse.can(pd)) { knock(pd, { point: hit.point, dir: hit.dir, force: hit.force || 4, zone, car: true, speed: hit.speed }); if (pd.rag) pd.rag.carry(hit.car); }
       else if (hit.fist && !hit.knock) hitReact(pd, hit, zone);   // a punch rocks them; they keep their feet (no ragdoll)
       else if (!(hit.melee && hit.knock)) stumble(pd, hit, zone);
@@ -1654,6 +1627,7 @@ export async function spawnPeds(scene, world, o = {}) {
     bump(pd, x, z) {
       if (pd.dead || pd.incap || pd.ko || pd.stagger > 0) return;
       const g = pd.h.group.position; pd.stagger = 1.2; nudge(pd, g.x - x, g.z - z, 0.5);
+      { const ax = g.x - x, az = g.z - z, al = Math.hypot(ax, az) || 1; Pulse.bump(pd, ax / al, az / al, 0.8); }   // LGE: Pulse: rocked off it
       if (quiet <= 0) say(BUMP[(R() * BUMP.length) | 0], pd, "angry");
     },
     // kind: what happened ("gun", or "car" when someone's been hit by one) picks what they shout
