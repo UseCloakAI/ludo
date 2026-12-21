@@ -16,7 +16,7 @@ exports.serve=(port,o={})=>new Promise(r=>{const s=http.createServer((q,a)=>{let
  if(p==='/apps/encore/ludo.json'){const d=path.join(ROOT,'apps/encore');const F={};walk(d).filter(f=>!/releases/.test(f)).forEach(f=>F[f]=fs.readFileSync(path.join(d,f)));const R=JSON.parse(fs.readFileSync(path.join(d,'releases.json')));const H=(R.releases||R);return send('application/json',man('encore',H[0].version,F,H))}
  if(p==='/ludo.json'&&o.shell){const F={};['index.html','sw.js'].forEach(f=>F[f]=fs.readFileSync(path.join(ROOT,f)));for(const d of ['src','brand','games'])walk(path.join(ROOT,d)).forEach(f=>F[d+'/'+f]=fs.readFileSync(path.join(ROOT,d,f)));const R=JSON.parse(fs.readFileSync(path.join(ROOT,'releases.json')));return send('application/json',man('ludo',R.releases[0].version,F,R.releases))}
  if(p.endsWith('/'))p+='index.html';const f=path.join(ROOT,p);if(!f.startsWith(ROOT)||!fs.existsSync(f)||fs.statSync(f).isDirectory()){a.writeHead(404);return a.end()}
- let b=fs.readFileSync(f);if(p==='/src/games.js')b=Buffer.from(b.toString().replaceAll('https://usecloakai.github.io/Red-Light-Riviera/',`http://localhost:${port}/vk/`));
+ let b=fs.readFileSync(f);if(p==='/src/games.js')b=Buffer.from(b.toString().replaceAll('https://usecloakai.github.io/Red-Light-Riviera/',`http://localhost:${s.address().port}/vk/`));
  send(T[path.extname(f)]||'application/octet-stream',b)}).listen(port,()=>r(s))});
 const ago=(m)=>new Date(Date.now()-m*60e3).toISOString();
 const U=(u,d)=>({username:u,display_name:d});

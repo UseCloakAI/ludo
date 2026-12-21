@@ -37,7 +37,7 @@
 /* conversations: two half discs, facing away from each other */
 .thread { display: flex; flex-direction: column; min-height: 0; min-width: 0; height: 100%; }
 .thh { display: flex; align-items: center; gap: .8em; padding: .8em 1em; flex: none; }
-.msgs { flex: 1; min-height: 0; padding: .5em 1.1em 1em; } .msgs.none { display: grid; place-items: center; } .msgs .col { display: flex; flex-direction: column; min-height: 100%; } .msgs .col > :first-child { margin-top: auto; }
+.msgs { flex: 1; min-height: 0; padding: .5em 1.1em 1em; } .msgs.none { display: grid; place-items: center; color: inherit; } .msgs .col { display: flex; flex-direction: column; min-height: 100%; } .msgs .col > :first-child { margin-top: auto; }
 .msgs h4 { align-self: center; margin: 1.6em 0 .6em; font-size: var(--fs-s); font-weight: 500; color: var(--ink3); }
 .m { position: relative; align-self: flex-start; display: flex; flex-direction: column; align-items: flex-start; max-width: min(76%, 38em); margin-top: .85em; } .m.join { margin-top: .25em; }
 .m .b { padding: .6em .95em .65em 1.25em; border-radius: 1.35em .3em .3em 1.35em; background: var(--s3); overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; line-height: 1.4; }
@@ -106,7 +106,7 @@ dl.keys { display: grid; grid-template-columns: 1fr 1fr; gap: .8em 1.6em; } dl.k
 /* ---------- Console ---------- */
 .cpage { display: grid; grid-template-rows: auto minmax(0, 1fr); padding: 0 var(--px); min-height: 0; } .fill { min-height: 0; }
 .cpage > .fill, .cpage .two > .fill { margin: 0 calc(-1.6 * var(--u)); padding: calc(.8 * var(--u)) calc(1.6 * var(--u)) calc(5 * var(--u)); mask-image: linear-gradient(#0000, #000 calc(1 * var(--u)), #000 calc(100% - 4 * var(--u)), #0000); }
-.con .colw { max-width: calc(58 * var(--u)); } .con .flt.big { background: color-mix(in oklab, var(--s3) 80%, transparent); }
+.con .colw { max-width: calc(58 * var(--u)); } .con .cat { height: calc(4.55 * var(--u)); } .con .cat + .cat { margin-top: calc(.12 * var(--u)) !important; } .cset .two > .fill:first-child { padding-bottom: calc(1 * var(--u)); mask-image: none; } .con .flt.big { background: color-mix(in oklab, var(--s3) 80%, transparent); }
 .con :is(.pr, .st, .cat, .ev, .res) + :is(.pr, .st, .cat, .ev, .res) { margin-top: calc(.3 * var(--u)); }
 .con :is(.evi, .av) { box-shadow: none; } .con [data-on] .evi { background: var(--s4); color: var(--ink); } .con .cat.on { background: color-mix(in oklab, var(--s4) 60%, transparent); }
 :is([data-mod=pad], [data-mod=key]) .con [data-on] :is(.i:not(.evi .i), time, .pickv, .hot) { color: inherit; } :is([data-mod=pad], [data-mod=key]) .con [data-on] :is(.track, .steps) s { background: #c9c4bd; } :is([data-mod=pad], [data-mod=key]) .con [data-on] :is(.track, .steps) s.on { background: var(--dark); } :is([data-mod=pad], [data-mod=key]) .con [data-on] .sw:not(.on) { background: #b9b4ad; } :is([data-mod=pad], [data-mod=key]) .con [data-on] .sw:not(.on)::after { background: var(--dark); } :is([data-mod=pad], [data-mod=key]) .con .danger[data-on] b { color: #a52a14; }

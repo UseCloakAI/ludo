@@ -14,7 +14,7 @@ export function html(parts, ...vals) {
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-const LIVE = new Set(['data-on', 'data-from', 'data-live']);
+const LIVE = new Set(['data-on', 'data-from', 'data-word', 'data-bad']);
 const tpl = document.createElement('template');
 const drawn = new WeakMap();
 // Patch `root`'s children to `content`. Returns true if anything could have changed.

@@ -97,7 +97,7 @@ export const CATS = () => [
   { id: 'sound', name: 'Sound', icon: 'sound', rows: [
     { id: 'sound', label: 'Sound', sub: 'Everything Ludo plays. Games have their own settings.', sw: !prefs.muted, set: set('muted', (v) => !v) },
     { id: 'volume', label: 'Volume', step: prefs.volume, off: prefs.muted, set: set('volume') },
-    { id: 'uisounds', label: 'Menu sounds', sub: 'Clicks and moves as you get around. Notifications still make a sound.', sw: prefs.uiSounds !== false, set: set('uiSounds') },
+    { id: 'uisounds', label: 'Menu sounds', sub: 'Clicks and moves in the Console layout. Notifications still make a sound.', sw: prefs.uiSounds !== false, set: set('uiSounds') },
   ] },
   { id: 'controllers', name: 'Controllers', icon: 'pad', rows: [
     ...pads().map((p, i) => ({ id: 'pad' + i, label: padName(kindOf(p.id)), sub: p.id.replace(/\s*\(.*\)\s*/g, '').trim(), value: 'Connected' })),

@@ -79,6 +79,7 @@ em { font-style: normal; }
 .logo { display: block; }
 .logo i { display: block; font: 600 .3em/1 var(--display); font-style: normal; font-stretch: 100%; letter-spacing: .02em; margin-bottom: .35em; }
 .logo img { width: 100%; height: auto; }
+.logo[data-word] :is(img, i) { display: none; } .logo[data-word]::after { content: attr(data-word); font: 800 .9em/1 var(--display); font-stretch: 120%; } img[data-bad] { visibility: hidden; }   /* art that couldn't load (offline, not saved yet) */
 .logo.word { font-family: var(--display); font-weight: 800; font-stretch: 128%; line-height: .98; letter-spacing: -.02em; }
 .facts { display: flex; flex-wrap: wrap; column-gap: 1.1em; font-family: var(--text); font-weight: 400; color: var(--ink2); }
 .facts span + span::before { content: ''; display: inline-block; width: .22em; height: .85em; margin-right: 1.1em; border-radius: 1em; background: var(--ink3); vertical-align: -.08em; }
@@ -141,7 +142,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 .box { position: relative; display: flex; flex-direction: column; gap: .9em; width: min(88vw, 150vh); animation: rise .22s var(--ease); }
 .box img { width: 100%; max-height: 80vh; object-fit: contain; border-radius: var(--r) 3em 3em var(--r); }
 .box figcaption { display: flex; gap: 1em; align-items: baseline; } .box figcaption span { color: var(--ink2); flex: 1; } .box em { color: var(--ink2); }
-.boxn { position: absolute; top: 45%; background: var(--s2); } .boxn.p { left: 1.2vw; } .boxn.n { right: 1.2vw; }
+.boxn { position: absolute; top: 45%; background: var(--s2); } .boxn.pv { left: 1.2vw; } .boxn.nx { right: 1.2vw; }
 .boxx { position: absolute; top: max(1.2em, env(safe-area-inset-top)); right: max(1.2em, env(safe-area-inset-right)); background: var(--s2); }
 
 #alerts { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
@@ -156,7 +157,8 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 .notice .ib { align-self: center; margin-right: .5em; }
 .fuse { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink3); transform-origin: left; animation: fuse linear forwards; }
 @keyframes fuse { to { transform: scaleX(0); } }
-.toast { position: absolute; left: 50%; bottom: calc(var(--toast, 2em) + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 92vw; padding: .75em 1.4em .75em 1.1em; font-weight: 500; background: var(--ink); color: var(--dark); border-radius: var(--r) 1.6em 1.6em var(--r); animation: rise2 .22s var(--ease); }
+:root:has(.box) .toast { left: 50% !important; right: auto; bottom: auto !important; top: 1.4em; transform: translateX(-50%); }
+.toast { position: absolute; left: 50%; width: max-content; bottom: calc(var(--toast, 2em) + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 92vw; padding: .75em 1.4em .75em 1.1em; font-weight: 500; background: var(--ink); color: var(--dark); border-radius: var(--r) 1.6em 1.6em var(--r); animation: rise2 .22s var(--ease); }
 @keyframes rise2 { from { opacity: 0; transform: translate(-50%, 1em); } }
 .ingame .notice:not(.sev-critical), .launching .notice { display: none; }
 

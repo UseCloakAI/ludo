@@ -87,7 +87,7 @@ onRoute((how, from) => {
   if (S.route.name === 'settings') { if (['storage', 'about'].includes(S.route.arg)) measure(); if (S.route.arg !== 'network') leaveNet(); }
   if (S.route.name === 'search') { S.text.search = ''; people.search(''); }
   if (S.route.name === 'social' && S.route.arg === 'find') people.search(S.text.find || '');
-  queueMicrotask(() => { const n = pageEl(); if (n && restore != null) n.scrollTop = restore; restore = null; });
+  queueMicrotask(() => { const n = pageEl(); if (n && restore != null) n.scrollTop = restore; restore = null; $('#app [data-tabs] .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); });
 });
 
 /* ---------- Changing shell ----------
@@ -204,8 +204,17 @@ function shortcut(k, ev) {
   if (k === 'PageDown' || k === 'PageUp') { tab(k === 'PageDown' ? 1 : -1); return true; }
   return false;
 }
+/* Automatic performance: 14 frames are timed after a move (never while nothing's happening). Four slow moves in a
+   row and Ludo goes Lite until it's next started. */
+let slow = 0, timing = false;
+function pace() {
+  if (timing || prefs.perf === 'full' || isLite()) return;
+  timing = true; const T = []; let l = 0;
+  requestAnimationFrame(function f(t) { if (l) T.push(t - l); l = t; if (T.length < 14) return requestAnimationFrame(f); timing = false; slow = T.sort((a, b) => a - b)[7] > 26 ? slow + 1 : 0; if (slow > 3) { autoLite.on = true; applyPrefs(); } });
+}
 focus.setHooks({
   moved(el, dir, rep) {
+    pace();
     if (S.shell === 'console') sfx.move(dir);
     if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
     const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = el.getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
@@ -232,6 +241,9 @@ document.addEventListener('click', (e) => {
   twice = el.dataset.dbl && e.pointerType === 'mouse' ? { act: el.dataset.dbl, t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
   run(el.dataset.act, el, e);
 });
+// Art that can't load (offline, never downloaded) leaves its name, or a gap, never a broken picture
+addEventListener('error', (e) => { const n = e.target; if (n.nodeName !== 'IMG') return; const l = n.closest('.logo'); if (l) l.setAttribute('data-word', n.alt); else n.setAttribute('data-bad', ''); }, true);
+addEventListener('load', (e) => { const n = e.target; if (n.nodeName === 'IMG') { n.removeAttribute('data-bad'); n.closest('.logo')?.removeAttribute('data-word'); } }, true);
 document.addEventListener('focusin', (e) => { if (S.mod === 'key') focus.follow(e.target); });
 document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') focus.follow(e.target); }, { passive: true });
 addEventListener('contextmenu', (e) => {

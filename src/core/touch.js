@@ -42,7 +42,7 @@ export function initGestures({ tab, eat }) {
       const s = document.querySelector('#app .shelf'); s.classList.remove('drag'); s.style.removeProperty('--drag');
       const L = [...shelf().map((x) => x.id), 'store'], n = L[L.indexOf(S.sel) + d];
       if (far && n) { S.sel = n; remember('t:' + n); sfx.move(d); redrawNow(); } else if (far) sfx.bump(d);
-    } else if (kind === 'box' && far) { const b = document.querySelector(d > 0 ? '.boxn.n' : '.boxn.p'); b && !b.disabled && setTimeout(() => { eatOff(); b.click(); }); }
+    } else if (kind === 'box' && far) { const b = document.querySelector(d > 0 ? '.boxn.nx' : '.boxn.pv'); b && !b.disabled && setTimeout(() => { eatOff(); b.click(); }); }
     else if (kind === 'sheet') {
       if (dy > (fast ? 40 : 110)) { sfx.back(); closeLayer(topLayer()); }
       else { sheet.style.transition = 'transform .2s'; sheet.style.transform = ''; }
