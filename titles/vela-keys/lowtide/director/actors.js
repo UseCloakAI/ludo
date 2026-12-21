@@ -183,7 +183,8 @@ class Autopilot {
     else { pad.r2 = 0.12; pad.l2 = 0; }
     if (this.drift && this.host.film.time >= this.drift.at && this.host.film.time < this.drift.at + (this.drift.hold || 0.7)) this.host.film.rt.input.keys.add("Space");
     if ((this.o.stopAtEnd === false && this.i >= this.pts.length - 2 && dEnd < 4) || (dEnd < 2.5 && sp < 1.2) || (this.brake && sp < 0.4)) {
-      if (this.o.stopAtEnd !== false) { pad.r2 = 0; pad.l2 = this.brake || dEnd < 2.5 ? 0.6 : 0; }
+      if (this.brake) pad.r2 = pad.l2 = pad.lx = 0;
+      else if (this.o.stopAtEnd !== false) { pad.r2 = 0; pad.l2 = dEnd < 2.5 ? 0.6 : 0; }
       this.host.task = null; this.done();
     }
   }

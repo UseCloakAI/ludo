@@ -129,8 +129,10 @@ const has = (f) => fs.existsSync(f);
 let fc = "", idx = 0;
 const add = (f) => { inputs.push("-i", f); return idx++; };
 const iD = has(dlg) ? add(dlg) : -1, iS = has(sfx) ? add(sfx) : -1, iM = has(path.join(out, "music.wav")) ? add(path.join(out, "music.wav")) : -1;
-if (iM >= 0 && iD >= 0) { fc += `[${iD}:a]asplit=2[d1][dk];[${iM}:a][dk]sidechaincompress=threshold=0.02:ratio=${mus.duckRatio || 6}:attack=15:release=400[m];`; mix.push("[d1]", "[m]"); }
-else { if (iD >= 0) mix.push(`[${iD}:a]`); if (iM >= 0) mix.push(`[${iM}:a]`); }
+if (iD >= 0 && mus && mus.dialogueGain) { fc += `[${iD}:a]volume=${mus.dialogueGain},alimiter=limit=0.9[dl];`; }
+const dIn = iD >= 0 && mus && mus.dialogueGain ? "[dl]" : `[${iD}:a]`;
+if (iM >= 0 && iD >= 0) { fc += `${dIn}asplit=2[d1][dk];[${iM}:a][dk]sidechaincompress=threshold=0.02:ratio=${mus.duckRatio || 6}:attack=15:release=400[m];`; mix.push("[d1]", "[m]"); }
+else { if (iD >= 0) mix.push(dIn); if (iM >= 0) mix.push(`[${iM}:a]`); }
 if (iS >= 0) { fc += `[${iS}:a]volume=${(endInfo && endInfo.sfxGain) || 0.7}[s];`; mix.push("[s]"); }
 if (mix.length) {
   fc += `${mix.join("")}amix=inputs=${mix.length}:normalize=0,alimiter=limit=0.93,apad[a]`;

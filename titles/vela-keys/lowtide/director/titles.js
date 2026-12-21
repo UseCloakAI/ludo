@@ -34,9 +34,12 @@ export function caption(text, o = {}) {
   return (ctx, k, W, H, s, dur) => {
     const a = fadeIO(s, dur, 0.18, 0.22), u = Math.min(W, H) / 1080;
     ctx.globalAlpha = a; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#F7F2EA";
-    ctx.font = `700 ${Math.round((o.size || 58) * u)}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
-    ctx.shadowColor = "rgba(7,9,12,.7)"; ctx.shadowBlur = 18 * u; ctx.shadowOffsetY = 3 * u;
-    spaced(ctx, text.toUpperCase(), W / 2, H * (o.y ?? 0.8), 4 * u);
+    let size = (o.size || 58) * u; const T = text.toUpperCase();
+    ctx.font = `700 ${Math.round(size)}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
+    const w = ctx.measureText(T).width + T.length * 4 * u;
+    if (w > W * 0.88) { size *= W * 0.88 / w; ctx.font = `700 ${Math.round(size)}px 'Barlow Condensed', 'Arial Narrow', sans-serif`; }   // long lines shrink to fit the frame
+    ctx.shadowColor = "rgba(7,9,12,.85)"; ctx.shadowBlur = 22 * u; ctx.shadowOffsetY = 3 * u;
+    spaced(ctx, T, W / 2, H * (o.y ?? 0.8), 4 * u * size / ((o.size || 58) * u));
   };
 }
 

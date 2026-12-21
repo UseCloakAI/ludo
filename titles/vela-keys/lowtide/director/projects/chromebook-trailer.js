@@ -4,7 +4,7 @@
 import { caption, endCard, loadWordmark, loadFonts } from "../titles.js?v=dev";
 
 export default async function (Director) {
-  const film = await Director.create({ quality: "ultra", fps: 30, resolution: [1080, 1920], supersample: 1.5, seed: 42, duration: 44.5, peds: 34, cars: 28 });
+  const film = await Director.create({ quality: "ultra", fps: 30, resolution: [1080, 1920], supersample: 1.5, seed: 42, duration: 44.5, peds: 34, cars: 28, gore: "none" });
   await Promise.all([loadWordmark(), loadFonts()]);
   const api = film.api, S = api.world.spawn;
   api.debug.flags.god = true;   // a trailer, not a game over
@@ -20,7 +20,7 @@ export default async function (Director) {
   // the Snapper, parked at the curb in front of the house, facing south
   const car = await film.spawnVehicle("marlin", { at: [160.7, 159.5], yaw: Math.PI, paint: 0x2f6f8f });
   const house = [S.x - 5, 3.2, S.z];
-  film.setMusic("media/theme.mp3", { at: 0, offset: 0, gain: 0.85, fadeOut: 2.5, duckRatio: 5 });
+  film.setMusic("media/theme.mp3", { at: 0, offset: 0, gain: 0.55, fadeOut: 2.5, duckRatio: 8, dialogueGain: 2.4 });
   const say = (t, text, pronunciation) => { film.at(t, () => host.say(pronunciation ? { text, pronunciation } : text)); film.title(t, Math.max(1.3, text.length * 0.065 + 0.6), caption(text)); };
 
   /* ---- 1. on the front walk ---- */
@@ -62,14 +62,14 @@ export default async function (Director) {
   /* ---- 5. in the car, waving; the welcoming committee ---- */
   // the run: pull out, then north up the avenue past Bellwether, flat out; a roadblock waits at the junction
   const RUN = [[161.5, 156], [164.8, 149], ...film.route([165.4, 120], [175, -330], Math.PI).slice(0, -1)];
-    film.at(18.0, () => film.police.startPursuit(car, { level: 2 }));
+    film.at(15.5, () => film.police.startPursuit(car, { level: 2 }));
   film.at(19.05, () => { host.sitIn(car); host.lookAtCamera(); host.waveFromWindow({ duration: 2.6 }); });
   film.shot(19.1, film.camera("mount", { target: car, offset: [-2.3, 1.25, 0.6], look: [-0.3, 1.05, -0.2], focal: 35, dof: { focus: host, fstop: 2.2 }, handheld: 0.5 }));
   say(19.6, "And that's the local welcoming committee.");
   film.at(21.6, () => host.lookAway());
   // the nearest cruiser, lights going, from low by the Snapper's back bumper
   const cop = () => { const n = film.police.nearest(car); return n ? n.car : car.car; };
-  film.shot(21.9, film.camera("follow", { target: car, offset: [1.3, 0.5, -3.2], look: () => ({ x: cop().x, y: 0.9, z: cop().z }), stiffness: 8, focal: 45, handheld: 0.45 }));
+  film.shot(20.75, film.camera("follow", { target: car, offset: [-1.8, 0.9, -3.4], look: () => ({ x: cop().x, y: 0.9, z: cop().z }), stiffness: 8, focal: 45, handheld: 0.45 }));
   film.at(21.85, () => { film.traffic.clear(car, 45); film.traffic.clearRoute(RUN, 9, { parked: 3.2 }); });   // on the cut: room to pull out
   film.at(22.6, () => host.drive(RUN, { speed: 7, stopAtEnd: false }));
 
@@ -95,8 +95,9 @@ export default async function (Director) {
   const BLOCK = [177, -5];
   film.speed(33.95, 0.22, { ramp: 0.25 });
   film.speed(37.2, 1, { ramp: 0.5 });
-  film.shot(33.95, film.camera("still", { at: [170.8, 0.85, -17], look: [180.5, 0.9, 7], focal: 26, handheld: 0.25 }));
-  film.record("crash-wide", film.camera("still", { at: [192, 7.5, 8], look: [178, 0.5, -5], focal: 30 }), { from: 33.8, to: 38 });
+  film.shot(33.95, film.camera("still", { at: [172.2, film.ground(172.2, -16) + 1.1, -16], look: [180, film.ground(180, 4) + 0.9, 4], focal: 30, handheld: 0.25 }));
+  film.record("crash-wide", film.camera("still", { at: [191, film.ground(191, 6) + 2.4, 6], look: [179, film.ground(179, -4) + 1.2, -4], focal: 32 }), { from: 33.8, to: 38 });
+  film.onImpact(car, { min: 12, after: 33 }, () => host.brake(1));   // the hit is real; the driver just stops trying
   film.shot(37.3, film.camera("orbit", { target: car, radius: 8.5, height: 2.4, speed: 0.2, start: 1.2, focal: 30, dof: { focus: car, fstop: 3.2 } }));
   film.grade(37.3, "dusk", { blend: 1 });
 

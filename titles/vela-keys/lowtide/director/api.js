@@ -44,10 +44,24 @@ export class Film {
     };
     // impacts shake nearby cameras and get logged for the edit
     const V = this.api.vehicles, hit0 = V.hit.bind(V);
-    V.hit = (c, p, n, v, ...rest) => { if (v > 4 && p) this.impacts.push({ t: this.time, x: p[0], z: p[1], v }); return hit0(c, p, n, v, ...rest); };
+    this.impactWatch = [];
+    V.hit = (c, p, n, v, ...rest) => {
+      if (v > 4 && p) {
+        this.impacts.push({ t: this.time, x: p[0], z: p[1], v });
+        for (const W of this.impactWatch) if (!W.fired && v >= W.min && this.time >= W.after && Math.hypot(W.car.x - p[0], W.car.z - p[1]) < W.radius) { W.fired = true; W.fn({ t: this.time, x: p[0], z: p[1], v }); }
+      }
+      return hit0(c, p, n, v, ...rest);
+    };
   }
   /* ---- the world ---- */
   ground(x, z) { return this.api.world.heightAt(x, z); }
+  /* runs fn once, inside the simulation, the first time the car takes a hit of at least o.min m/s (after film time o.after) */
+  onImpact(target, o, fn) {
+    if (typeof o === "function") { fn = o; o = {}; }
+    const car = target.car || target;
+    this.impactWatch.push({ car, fn, min: o.min ?? 8, after: o.after ?? 0, radius: o.radius ?? 4.5, fired: false });
+    return this;
+  }
   setTime(clock) { const m = parseClock(clock); this.rt.g.clock = m; this.api.setTime(m); return Promise.resolve(); }
   setWeather(name) { this.api.setWeather(name, true); return Promise.resolve(); }
   // a route along the city's lanes (the traffic's own route planner), as points a car can follow
@@ -77,7 +91,7 @@ export class Film {
   // real pedestrians from the game near a point, nearest first
   locals(near, n = 4) { const P = where(near, this, new THREE.Vector3()); const peds = (this.api.peds?.peds || []).filter((p) => p.h.group.visible && !p.dead && !p.inCar); return peds.sort((a, b) => a.h.group.position.distanceTo(P) - b.h.group.position.distanceTo(P)).slice(0, n); }
   /* ---- the timeline ---- */
-  at(t, fn) { this.events.push({ t, fn, i: this.events.length }); this.events.sort((a, b) => a.t - b.t || a.i - b.i); return this; }
+  at(t, fn) { (this.scheduled = this.scheduled || []).push(t); this.events.push({ t, fn, i: this.events.length }); this.events.sort((a, b) => a.t - b.t || a.i - b.i); return this; }
   wait(sec, cb) { const p = new Promise((r) => this.waits.push({ t: this.time + sec, r })); if (cb) p.then(cb); return p; }
   once(fn) { this.onces.push(fn); }
   camera(kind, o = {}) { const R = RIGS[kind]; if (!R) throw new Error("Director: no camera kind " + kind + " (" + Object.keys(RIGS).join(", ") + ")"); const r = new R(this, o); r.kind = kind; return r; }
@@ -128,6 +142,7 @@ export class Film {
   }
   // film the current frame with the active shot (or a given rig) and finish it
   draw(rig) {
+    rig = rig || this.override;   // the editor's free camera
     const t = this.time, A = rig ? { cur: { rig, t0: 0 }, prev: null, k: 1 } : this.activeShot(t);
     if (!A) return;
     if (A.cur !== this._lastShot) { this.op.cut = !A.prev; this._lastShot = A.cur; }
@@ -165,8 +180,11 @@ export class Film {
         this.draw(); await host.frame("main", f, b64(this.rt.readPixels()));
         for (const rec of this.recorders) { if (this.time < rec.from || this.time > rec.to) continue; const rig = typeof rec.rig === "function" && !rec.rig.solve ? rec.rig(this.time) : rec.rig; this.draw(rig); await host.frame(rec.name, f, b64(this.rt.readPixels())); }
       } else {
-        // preview: draw as fast as the machine allows, and let the page breathe between frames
+        // preview (the editor): run to where it was asked to start without drawing, then play, pause and step
+        if (this.skipTo && this.time < this.skipTo) { if (f % 30 === 0) await new Promise((r) => R.setTimeout(r, 0)); continue; }
         this.draw();
+        while (this.paused && !this.stepOnce && !(o.signal && o.signal.aborted)) await new Promise((r) => R.setTimeout(r, 50));
+        this.stepOnce = false;
         if (o.onFrame) o.onFrame(f, N);
         const wait = Math.max(0, 1000 / this.fps - (R.now() - lastPaint)); await new Promise((r) => R.setTimeout(r, wait)); lastPaint = R.now();
         if (o.signal && o.signal.aborted) break;
@@ -213,6 +231,7 @@ export const Director = {
   async create(o = {}) {
     const opts = Object.assign({ quality: "ultra", fps: 30, resolution: [1920, 1080], seed: 42, supersample: 1, cinematic: true }, o);
     if (window.__directorHost && window.__directorHost.opts) Object.assign(opts, window.__directorHost.opts);
+    if (opts.gore) window.LT_SET.set("gore", opts.gore);   // full | medium | low | confetti | none (the game's own setting)
     const rt = new Runtime({ resolution: opts.resolution, fps: opts.fps, seed: opts.seed, supersample: opts.supersample, cinematic: opts.cinematic, character: opts.host || HOST, peds: opts.peds, cars: opts.cars, quality: opts.quality });
     await rt.boot(opts.mount || document.getElementById("viewport") || document.body, opts.progress);
     const film = new Film(rt, opts);
