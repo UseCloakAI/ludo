@@ -156,8 +156,8 @@ export const Pulse = {
   /* right after the mixer, before the game's own posing (glance, hands up, phone): d is how far from the camera,
      o: { speed, exert, fear, looking, busy } */
   animate(pd, g, dt, d, o) {
-    if (!enabled || pd.dead || pd.rag || pd.down > 0 || pd.incap || pd.ko || !g.visible) return false;
-    const T = ANIM[animTier]; if (d > T.near || animN >= T.max) return false;
+    const T = ANIM[animTier];
+    if (!enabled || pd.dead || pd.rag || pd.down > 0 || pd.incap || pd.ko || !g.visible || d > T.near || animN >= T.max) { pd.anim?.release(); return false; }
     const a = this.anim(pd, g); if (!a) return false;
     const t0 = now(); animN++;
     S.speed = o.speed || 0; S.exert = o.exert || 0; S.fear = o.fear || 0; S.looking = !!o.looking; S.busy = !!o.busy;

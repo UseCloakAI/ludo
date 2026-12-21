@@ -75,6 +75,17 @@ export class Animator {
     this.gy = 0; this.gp = 0; this.gyV = 0; this.gpV = 0; this.gyTo = 0; this.gpTo = 0; this.gzT = 0.5 + this.rnd() * 2;
     this.fid = -1; this.fidT = 0; this.fidS = 1; this.fidIn = (5 + this.rnd() * 10) / this.restless;
   }
+  // leaving the layer (out of range, over the cap, Pulse switched off): take back what is still applied, so a bone
+  // the clips don't animate isn't left holding the last pose
+  release() {
+    if (!this.wrote) return;
+    const Q = this.base, W = this.res;
+    for (let b = 0; b < NB; b++) {
+      const q = this.bones[b].quaternion, k = b * 4;
+      if (q.x === W[k] && q.y === W[k + 1] && q.z === W[k + 2] && q.w === W[k + 3]) q.set(Q[k], Q[k + 1], Q[k + 2], Q[k + 3]);
+    }
+    this.wrote = false;
+  }
   // into the person's own frame: (dx, dz) a direction in the world, returns the lateral (x, left) and forward (z) parts
   local(dx, dz) {
     const y = this.g.rotation.y, s = Math.sin(y), c = Math.cos(y);

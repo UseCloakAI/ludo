@@ -857,3 +857,14 @@ test("joint limits cannot propel a folded body without an external force", () =>
   assert.ok(r.p[12].z < .67);
   assert.ok(com().distanceTo(start)<1e-10);
 });
+
+test("Pulse animation hands the pose back when a person leaves the layer", () => {
+  Pulse.setTier(0);
+  const r = miniRig(), pd = { h: { group: r.g }, B: r.B, mixed: true };
+  r.rest(); Pulse.frame(0, { x: 0, z: 0 }, []);
+  Pulse.react(pd, { dir: new Vector3(0, 0, -1), force: 4, damage: 30 }, "legL");
+  for (let n = 0; n < 6; n++) { Pulse.frame(1 / 60, { x: 0, z: 0 }, []); Pulse.animate(pd, r.g, 1 / 60, 5, {}); }   // nothing rewrites these bones
+  assert.ok(angle(r.B.legL[1].quaternion) > 0.05);
+  assert.equal(Pulse.animate(pd, r.g, 1 / 60, 60, {}), false);   // walked out of range
+  r.g.traverse((o) => { if (o.isBone) assert.ok(angle(o.quaternion) < 1e-6); });
+});
