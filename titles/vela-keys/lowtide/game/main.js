@@ -63,6 +63,7 @@ async function loadCharacter(params) {
 const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 export async function start(o) {
+  const D = o.director || null;   // Director Mode (director/): fixed steps, its own camera and render size. Absent in normal play.
   let tp = performance.now(); const TIMING = /[?&]timing/.test(location.search);
   const step = async (p, what) => { if (TIMING) { console.info("offshore load", what || p, Math.round(performance.now() - tp), "ms"); tp = performance.now(); } if (o.progress) o.progress(p); await frame(); };
   await step(0.04);
@@ -112,7 +113,7 @@ export async function start(o) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
   o.mount.appendChild(renderer.domElement);
   // Render target matched 1:1 to display on High (no wasted 2.25x Retina supersampling) and scaled down on Low/Very Low
-  const {w:rtW,h:rtH} = renderSize(innerWidth,innerHeight,initialTier,0,software);
+  const {w:rtW,h:rtH} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,initialTier,0,software);
   // HDR target when the framebuffer is actually complete. Advertising EXT_color_buffer_float
   // is not enough: a half-float target that fails the completeness check draws black.
   const halfFloat = (() => {
@@ -196,7 +197,7 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: veryLowLoad ? 10 : lowLoad ? 14 : 18, sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : 18), sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
@@ -487,16 +488,16 @@ export async function start(o) {
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
   const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
-  const refreshView = () => {
+  const refreshView = (cam = camera) => {
     const detail = 1 - budget.pressure*.09;
-    if((!interiors.inside || homeLife.outsideShot) && !customs.inBay && !travel.active)world.shade.update(camera.position,
+    if((!interiors.inside || homeLife.outsideShot) && !customs.inBay && !travel.active)world.shade.update(cam.position,
       lightDir.subVectors(sky.sun.position,sky.sun.target.position).normalize(),sky.rainLevel,sky.nightFactor);
-    world.surfaces.update(camera,tier,travel.active,detail);
-    props.update(world.surfaces.frustum,camera.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
+    world.surfaces.update(cam,tier,travel.active,detail);
+    props.update(world.surfaces.frustum,cam.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
   };
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
-  const draw = () => {
-    refreshView();
+  const draw = (cam = camera) => {
+    refreshView(cam);
     updateMouths(performance.now());
     if(contact){
       const p=player.pos, lift=interiors.inside ? 0 : Math.max(0,p.y-world.heightAt(p.x,p.z));
@@ -509,8 +510,9 @@ export async function start(o) {
     const now=performance.now(), drawTime=Math.max(0,(now-(draw.t || now))/1000);
     draw.t=now;
     world.skyline.update(Math.min(.1,drawTime));
-    vehicles.draw(drawTime);
-    NIGHT.update(camera, world.heightAt);
+    const simCam = vehicles.camera; vehicles.camera = cam;   // car detail follows the view being drawn
+    try { vehicles.draw(drawTime); } finally { vehicles.camera = simCam; }
+    NIGHT.update(cam, world.heightAt);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
     const post=blit.mat.uniforms;
@@ -528,8 +530,8 @@ export async function start(o) {
     timer?.begin();
     renderer.setRenderTarget(rt);
     try {
-      if (peds) crowdView.begin(peds.peds,camera,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
-      renderer.render(scene, camera);
+      if (peds) crowdView.begin(peds.peds,cam,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
+      renderer.render(scene, cam);
     } finally {
       crowdView.restore();
     }
@@ -537,17 +539,17 @@ export async function start(o) {
     seen.compactWalkers = crowdView.compact;
     seen.culledWalkers = crowdView.culled;
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
-    if (local) localSun.draw(renderer,camera,lightDir,post,world,player,peds,vehicles);
+    if (local) localSun.draw(renderer,cam,lightDir,post,world,player,peds,vehicles);
     seen.sunCalls = local ? localSun.calls : 0;
     seen.sunTris = local ? localSun.triangles : 0;
-    post.uClip.value.set(camera.near,camera.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
+    post.uClip.value.set(cam.near,cam.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
     const ssr=Math.max(0,Math.min(1,((boulevard.wet||0)-.35)/.5));
     if (post.uClip.value.z && ssr>.01) {
-      const m=camera.projectionMatrix.elements;
-      post.uUp.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
+      const m=cam.projectionMatrix.elements;
+      post.uUp.value.set(0,1,0).transformDirection(cam.matrixWorldInverse);
       post.uStreet.value.set(m[0],m[5],0,ssr);
     } else post.uStreet.value.w=0;
-    renderer.setRenderTarget(null); renderer.render(blit.scene, blit.cam);
+    renderer.setRenderTarget(D?.output || null); renderer.render(blit.scene, blit.cam);   // Director Mode grades and finishes the frame after this
     timer?.end(); seen.frame++;
   };
   await step(0.96, "people");
@@ -584,7 +586,7 @@ export async function start(o) {
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
     const asp = innerWidth / Math.max(1, innerHeight);
-    const {w,h} = renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
+    const {w,h} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
@@ -698,17 +700,17 @@ export async function start(o) {
   };
   SET.on((k, v, S) => { if (k && k !== "fps") return; fpsEl.style.display = S.fps ? "block" : "none"; fpsN = 0; fpsT0 = 0; fpsEl.textContent = "-- FPS"; });
 
-  const syncAtmosphere = (dt, indoors) => {
+  const syncAtmosphere = (dt, indoors, cam = camera, visualOnly = false) => {
     if(homeLife.outsideShot)indoors=false;
     if (customs.inBay) indoors = true;   // the garage's bay: a room's light, no sky or sea
     const inLight = customs.inBay ? customs.bay.light : indoors && interiors && interiors.inside ? interiors.inside.light : null;
-    sky.update(t, homeLife.outsideShot ? camera.position : player.pos, camera.position, clockMin, dt, inLight);
+    sky.update(t, homeLife.outsideShot ? cam.position : player.pos, cam.position, clockMin, dt, inLight);
     FOG0 = sky.fogDensity * (veryLow ? 1.9 : low ? 1.4 : 1);
     setFog(travel.active ? travel.alt : 0);   // after sky.update, which resets the fog every frame
     blit.mat.uniforms.uTime.value = t;
     breeze.value.set(t,.043+.115*sky.rainLevel);
     const ultra = SET.get("quality")==="ultra";
-    boulevard.update(dt,camera.position,sky,clockMin/60,tier,budget.pressure,ultra,
+    boulevard.update(dt,cam.position,sky,clockMin/60,tier,budget.pressure,ultra,
       indoors || travel.active || customs.inBay,vehicles);
     streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
@@ -722,13 +724,13 @@ export async function start(o) {
       blit.mat.uniforms.uBlurRad.value = rig.blurRad || 0;
     }
     if (!veryLow && !vehicles.driving && !travel.active) {
-      camera.updateMatrixWorld(false);
-      const pDist = Math.max(0.8, camera.position.distanceTo(player.pos));
-      const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(camera);
+      cam.updateMatrixWorld(false);
+      const pDist = Math.max(0.8, cam.position.distanceTo(player.pos));
+      const pBot = _flashDir.set(player.pos.x, player.pos.y + 0.28, player.pos.z).project(cam);
       blit.mat.uniforms.uPlayerBot.value.set(pBot.x * 0.5 + 0.5, pBot.y * 0.5 + 0.5);
-      const pTop = _flashDir.set(player.pos.x, player.pos.y + 1.78, player.pos.z).project(camera);
+      const pTop = _flashDir.set(player.pos.x, player.pos.y + 1.78, player.pos.z).project(cam);
       blit.mat.uniforms.uPlayerTop.value.set(pTop.x * 0.5 + 0.5, pTop.y * 0.5 + 0.5);
-      blit.mat.uniforms.uPlayerRad.value = Math.min(0.28, Math.max(0.06, 0.42 / (pDist * Math.tan(THREE.MathUtils.degToRad(camera.fov * 0.5)))));
+      blit.mat.uniforms.uPlayerRad.value = Math.min(0.28, Math.max(0.06, 0.42 / (pDist * Math.tan(THREE.MathUtils.degToRad(cam.fov * 0.5)))));
     } else {
       blit.mat.uniforms.uPlayerRad.value = 0;
     }
@@ -741,8 +743,8 @@ export async function start(o) {
     vehicles.env.wetness = streetWet;
     if (vehicles.fleet && vehicles.fleet.setNight) vehicles.fleet.setNight(sky.nightFactor);
     NIGHT.night = sky.nightFactor; NIGHT.indoors = !!(interiors && interiors.inside);   // street lamps and headlights (nightlights.js)
-    if (o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
-    if (o.sfx && o.sfx.ambience) {
+    if (!visualOnly && o.sfx && o.sfx.weather) o.sfx.weather(sky.rainLevel, indoors);
+    if (!visualOnly && o.sfx && o.sfx.ambience) {
       const px = player.pos.x, pz = player.pos.z;
       const dSouth = Math.max(0, promenade(px) + 18 - pz);
       const dNorth = Math.max(0, pz + 386);
@@ -779,6 +781,10 @@ export async function start(o) {
     if (!pacer.due(now, manual || fpsCap)) return;
     const elapsed = last ? now-last : 0;
     const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
+    tick(now, dt, elapsed, manual);
+  }
+  // one frame of the game: Director Mode calls this itself with a fixed step
+  function tick(now, dt, elapsed, manual) {
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -873,7 +879,10 @@ export async function start(o) {
       if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
-    draw(); const workTime = performance.now() - w0; work.ms += workTime; work.n++;
+    if (D?.beforeDraw) D.beforeDraw(dt);
+    if (!D?.skipDraw) draw();
+    const workTime = performance.now() - w0; work.ms += workTime; work.n++;
+    if (D) return;   // Director Mode holds its quality fixed
     if (!manual) adapt(dt);
     if (!["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
       applyRes();
@@ -947,9 +956,20 @@ export async function start(o) {
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
     __gfx: { renderer, scene, camera, THREE, crowdView },   // for tests and map shots
   };
+  if (D) {   // Director Mode drives the frames, the clock and the post pass itself
+    Object.assign(api, { heist, encounters, boulevard, customs, bulletcam, travel, homeGarage, voiceOf: voice });
+    api.__director = {
+      tick(dt) { t += dt; tick(performance.now(), dt, dt * 1000, 0); },
+      // draw one view of the current frame; any number of cameras can film the same step
+      draw(cam, before) { syncAtmosphere(0, !!interiors.inside, cam, true); if (before) before(blit.mat.uniforms); draw(cam); },
+      blit, rt, sky, renderer, camera, applyRes,
+      get clock() { return clockMin; }, set clock(m) { clockMin = ((m % 1440) + 1440) % 1440; },
+      get time() { return t; }
+    };
+  }
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };
   if (lost()) throw new Error("WebGL context lost");
-  api.resume();
+  if (!D) api.resume();
   return api;
 }

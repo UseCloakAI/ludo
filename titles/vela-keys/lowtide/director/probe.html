@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Director probe</title>
+<script src="clock.js?v=dev"></script>
+<script src="settings.js?v=dev"></script>
+<link rel="stylesheet" href="../fonts/fonts.css?v=dev"><link rel="stylesheet" href="../css/offshore.css?v=dev">
+<style>html,body{margin:0;background:#000;overflow:hidden}.director-game{position:fixed;inset:0}.director-game .hud{display:none}</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.min.js", "three/addons/": "../vendor/three/addons/" } }</script>
+</head><body>
+<script type="module">
+import { Runtime } from "./runtime.js?v=dev";
+const q = new URLSearchParams(location.search);
+const rt = new Runtime({ resolution: [+q.get("w") || 640, +q.get("h") || 360], supersample: +q.get("ss") || 1, seed: 42, cinematic: true });
+window.__rt = rt;
+await rt.boot(document.body, (p) => { window.__progress = p; });
+window.__ready = true;
+</script>
+</body></html>
