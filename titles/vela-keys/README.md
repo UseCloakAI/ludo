@@ -20,6 +20,10 @@ python3 tools/build_vela.py --beta
 
 Each command writes a separate self-contained game to `_private/<channel>/vela-keys/`. Packaging copies the engine runtime, stamps asset URLs, checks syntax and generates a hashed install manifest. The public site build includes only Store artwork from `games/vela-keys/` for this title. Keep the private packages out of `_site/`.
 
+## Director Mode
+
+`lowtide/director/` films trailers and ads from the real engine with cinematic cameras, a scripting API and an offline renderer. It is an internal agent tool, never packaged or linked. See the [Director Mode guide](lowtide/director/README.md); render with `node titles/vela-keys/tools/director-render.mjs <project>`.
+
 ## Release and migration
 
 Keep the product ID, installed path and `lowtide_` save keys stable. Record player-facing changes in `lowtide/releases.json`. Use `python3 tools/release.py titles/vela-keys/lowtide/releases.json <version> "<title>"` from the Ludo root to cut a release. Existing installations need a new release version to receive an update.

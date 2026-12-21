@@ -8,7 +8,10 @@ const name = q.get("project") || PROJECTS[0].id;
 document.body.classList.toggle("dm-headless", headless);
 
 async function run() {
-  const mod = await import(`./projects/${name}.js?v=dev`);
+  const entry = PROJECTS.find((p) => p.id === name) || {};
+  const mod = entry.json
+    ? { default: async (D) => { const { runJSON } = await import("./json.js?v=dev"); return runJSON(D, await (await fetch(`./projects/${name}.json?v=dev`)).json()); } }
+    : await import(`./projects/${name}.js?v=dev`);
   const progress = (p) => { const b = document.querySelector(".dm-load-bar i"); if (b) b.style.transform = `scaleX(${p})`; };
   let editor = null;
   if (!headless) { const E = await import("./editor.js?v=dev"); editor = new E.Editor({ projects: PROJECTS, current: name }); }

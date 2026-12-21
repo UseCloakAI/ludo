@@ -1,1 +1,65 @@
-/* Director Mode editor styles */
+/* Director Mode editor styles: a dark production layout around the game's own canvas. */
+:root {
+  --dm-bg: #0d0f12; --dm-panel: #15181d; --dm-panel2: #1b1f26; --dm-line: #262b33;
+  --dm-text: #d9dde3; --dm-dim: #8a929e; --dm-accent: #ff9f43; --dm-cam: #3e7bfa; --dm-talk: #33b38a; --dm-ttl: #c46bff;
+}
+html, body.dm { margin: 0; height: 100%; background: var(--dm-bg); color: var(--dm-text); font: 13px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; }
+.dm button, .dm select, .dm input, .dm .dm-load { font: inherit; color: var(--dm-text); background: var(--dm-panel2); border: 1px solid var(--dm-line); border-radius: 6px; padding: 4px 9px; cursor: pointer; }
+.dm button:hover, .dm .dm-load:hover { border-color: #3a414c; background: #222731; }
+.dm button.on { background: var(--dm-accent); color: #111; border-color: var(--dm-accent); }
+.dm input { cursor: text; width: 86px; }
+
+.dm-app { display: grid; height: 100vh; grid-template: "top top top" 44px "left view right" 1fr "tl tl tl" 150px / 230px 1fr 260px; }
+.dm-top { grid-area: top; display: flex; align-items: center; gap: 14px; padding: 0 12px; background: var(--dm-panel); border-bottom: 1px solid var(--dm-line); }
+.dm-brand { letter-spacing: .08em; text-transform: uppercase; font-size: 12px; color: var(--dm-accent); }
+.dm-transport, .dm-tools { display: flex; align-items: center; gap: 6px; }
+.dm-tools { margin-left: auto; }
+.dm-time { min-width: 110px; font-variant-numeric: tabular-nums; color: var(--dm-dim); padding-left: 6px; }
+
+.dm-left, .dm-right { background: var(--dm-panel); overflow: auto; padding: 8px 10px; }
+.dm-left { grid-area: left; border-right: 1px solid var(--dm-line); }
+.dm-right { grid-area: right; border-left: 1px solid var(--dm-line); }
+.dm h3 { margin: 10px 0 6px; font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--dm-dim); font-weight: 600; }
+.dm-tree, .dm-lib { list-style: none; margin: 0; padding: 0; }
+.dm-tree li, .dm-lib li { padding: 5px 7px; border-radius: 5px; cursor: pointer; display: flex; flex-direction: column; }
+.dm-tree li:hover, .dm-lib li:hover { background: var(--dm-panel2); }
+.dm-tree li.sel { background: #23344f; }
+.dm-tree small, .dm-lib small { color: var(--dm-dim); font-size: 11px; }
+.dm-kind { color: var(--dm-dim); margin: 0 0 8px; }
+.dm-hint { color: var(--dm-dim); }
+.dm-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.dm-row span { color: var(--dm-dim); }
+.dm-btn { display: block; width: 100%; margin-top: 8px; }
+
+/* the viewport holds the game's own shell; its HUD stays hidden because the film draws its own titles */
+.dm-view { grid-area: view; position: relative; display: flex; align-items: center; justify-content: center; background: #050607; overflow: hidden; }
+#viewport { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; }
+.dm #game.director-game { position: relative; inset: auto; width: auto; height: auto; display: block; background: none; }
+.dm #game.director-game > :not(#gl) { display: none !important; }
+.dm #gl { position: relative; inset: auto; }
+.dm #gl canvas { position: static !important; display: block; max-width: calc(100vw - 510px); max-height: calc(100vh - 210px); width: auto !important; height: auto !important; }
+.dm-load-bar { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); width: 260px; text-align: center; color: var(--dm-dim); }
+.dm-load-bar i { display: block; height: 3px; background: var(--dm-accent); width: 0; margin-bottom: 6px; transition: width .2s; }
+.dm-ready .dm-load-bar { display: none; }
+
+.dm-timeline { grid-area: tl; position: relative; background: var(--dm-panel); border-top: 1px solid var(--dm-line); padding: 0 10px 0 90px; cursor: crosshair; user-select: none; }
+.dm-ruler { position: relative; height: 20px; border-bottom: 1px solid var(--dm-line); }
+.dm-ruler i { position: absolute; top: 3px; font-style: normal; font-size: 10px; color: var(--dm-dim); transform: translateX(-50%); }
+.dm-tracks { position: relative; }
+.dm-lane { position: relative; height: 28px; border-bottom: 1px solid #1d2128; }
+.dm-lane em { position: absolute; left: -82px; top: 6px; font-style: normal; font-size: 11px; color: var(--dm-dim); }
+.dm-lane b { position: absolute; top: 4px; height: 20px; border-radius: 4px; background: var(--dm-cam); font-weight: 500; font-size: 10px; line-height: 20px; padding: 0 4px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; box-shadow: inset -1px 0 #0d0f12; cursor: pointer; box-sizing: border-box; }
+.dm-lane b.sel { outline: 2px solid var(--dm-accent); }
+.dm-lane b.talk { background: var(--dm-talk); }
+.dm-lane b.ttl { background: var(--dm-ttl); }
+.dm-lane i { position: absolute; top: 9px; width: 8px; height: 8px; background: var(--dm-accent); transform: translateX(-50%) rotate(45deg); }
+.dm-timeline > .dm-head { position: absolute; top: 0; bottom: 0; width: 2px; background: #ff4d4d; pointer-events: none; left: 90px; }
+
+/* Hide UI (H): the viewport alone */
+.dm-bare .dm-app { grid-template: "view" 1fr / 1fr; }
+.dm-bare .dm-top, .dm-bare .dm-left, .dm-bare .dm-right, .dm-bare .dm-timeline { display: none; }
+.dm-bare #gl canvas { max-width: 100vw; max-height: 100vh; }
+
+/* headless renders: nothing but the canvas */
+.dm-headless .dm-top, .dm-headless .dm-left, .dm-headless .dm-right, .dm-headless .dm-timeline, .dm-headless .dm-load-bar { display: none; }
+.dm-headless .dm-app { display: block; }

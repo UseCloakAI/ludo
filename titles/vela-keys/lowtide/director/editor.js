@@ -154,7 +154,7 @@ export class Editor {
     for (const e of (f.scheduled || [])) { const k = el("i", "", ""); k.style.left = (e / T * 100) + "%"; ev.appendChild(k); }
     $(".dm-timeline").onclick = (e) => { if (e.target.closest("b")) return; const r = tr.getBoundingClientRect(); const t = Math.max(0, (e.clientX - r.left) / r.width * T); this.seek(t); };
   }
-  playhead() { if (!this.film || !this.T) return; $(".dm-head").style.left = `calc(${(this.film.time / this.T * 100)}% )`; $(".dm-time").textContent = fmt(this.film.time) + (this.film.paused ? " · paused" : ""); if (this.film.lines !== this.film.audio.lines.length) { this.film.lines = this.film.audio.lines.length; this.timeline(); } }
+  playhead() { if (!this.film || !this.T) return; $(".dm-head").style.left = `calc(90px + (100% - 100px) * ${this.film.time / this.T})`; $(".dm-time").textContent = fmt(this.film.time) + (this.film.paused ? " · paused" : ""); if (this.film.lines !== this.film.audio.lines.length) { this.film.lines = this.film.audio.lines.length; this.timeline(); } }
   /* ---- edits: undo, redo, save, load ---- */
   push(op) { this.undo.push(op); this.redo.length = 0; }
   history(from, to) {
