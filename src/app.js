@@ -92,6 +92,7 @@ function scrolled() {
   tabOn = t;
 }
 onRoute((how, from) => {
+  if (S.route.name === 'game' && how !== 'back') sfx.detailsIn();
   motion.route(how, from);
   const el = pageEl(); if (el) spots[spot(routeKey(from))] = el.scrollTop;
   startAt = how === 'back' ? spots[spot()] || 0 : how === 'replace' && S.shell !== 'mobile' && from.name === S.route.name ? null : 0;
@@ -145,7 +146,8 @@ function back() {
   if (topLayer()) return backLayer();
   const a = document.activeElement;
   if (a && a.matches('input, textarea') && S.mod !== 'pad') { a.blur(); return; }
-  if (goBack()) return sfx.back();
+  const leavingGame = S.route.name === 'game';
+  if (goBack()) return leavingGame ? sfx.detailsOut() : sfx.back();
   const L = shelf();
   if (S.route.name === 'home' && L[0] && S.sel !== L[0].id) { sfx.back(); S.sel = L[0].id; focus.remember('t:' + S.sel); return redrawNow(); }
   if (S.route.name === 'home' && focus.keyMode() && !String(focus.keyNow()).startsWith('t:')) { sfx.back(); focus.set('t:' + S.sel); return; }
@@ -178,7 +180,7 @@ function key(name, ev) {
     case 'ok': return press(cur, ev);
     case 'enter': { const f = ev.target && ev.target.dataset.field; if (f) { const [n, a] = split(f); fields[n]?.enter?.(a, ev.target.value, ev.target); } return; }
     case 'back': return back();
-    case 'options': if (l && l.kind !== 'dock') return; if (!menuFor(cur)) sfx.bump(0); else sfx.select(); return;
+    case 'options': if (l && l.kind !== 'dock') return; if (!menuFor(cur)) sfx.bump(0); else sfx.open('select'); return;
     case 'alt': if (S.note?.open) return openNote(); if (!l) { sfx.open(); go('search'); } return;
     case 'search': if (!l) run('search:'); return;
     case 'prev': case 'next': {
@@ -274,11 +276,20 @@ document.addEventListener('pointerdown', (e) => {
   held = { el, a: motion.pressIn(el) };
 }, { passive: true });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { motion.pressOut(held.el, held.a); held = null; } }, { passive: true });
-document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') { focus.follow(e.target); if (e.target.closest('.tile:not(.open)')) redraw(); } }, { passive: true });
+let hoverAt = 0;
+document.addEventListener('pointerover', (e) => {
+  if (e.pointerType !== 'mouse' || S.mod !== 'mouse') return;
+  const tile = e.target.closest('.tile:not(.open)');
+  if (tile && !tile.contains(e.relatedTarget) && e.timeStamp - hoverAt > 50) {
+    hoverAt = e.timeStamp;
+    sfx.hover();
+  }
+  if (S.shell === 'console') { focus.follow(e.target); if (tile) redraw(); }
+}, { passive: true });
 addEventListener('contextmenu', (e) => {
   if (S.phase === 'game' || e.target.closest('input, textarea')) return;
   e.preventDefault(); if (S.mod === 'touch') return;
-  if (menuFor(e.target, { x: e.clientX, y: e.clientY })) sfx.select();
+  if (menuFor(e.target, { x: e.clientX, y: e.clientY })) sfx.open('select');
 });
 document.addEventListener('input', (e) => {
   const f = e.target.dataset.field; if (!f) return;
@@ -303,7 +314,7 @@ on({
   clearnotes: () => { sfx.back(); clearNotes(); },
   quickgo: (a) => { game.closeQuick(); setTimeout(() => run(a), 60); },
   keys: () => { sfx.open(); dialog({ title: 'Keyboard shortcuts', body: html`<dl class="keys">${[['1 to 4', 'Home, Library, Store, Social'], ['/ or Ctrl K', 'Search and commands'], ['Arrows, Enter', 'Move and open'], ['Esc', 'Back'], ['Menu or Shift F10', 'Options'], ['C', 'People and chat'], [',', 'Settings'], ['N', 'Open the notification'], ['[ and ]', 'Previous and next section'], ['F', 'Full screen'], ['M', 'Mute'], ['`', 'Quick menu, in a game too']].map(([k, d]) => html`<div><dt><kbd>${k}</kbd></dt><dd>${d}</dd></div>`)}</dl>`, buttons: [{ label: 'Done' }] }); },
-  go: (r) => { const i = r.indexOf('/'); sfx.select(); closeDialogs(); go(i < 0 ? r : r.slice(0, i), i < 0 ? '' : r.slice(i + 1)); },
+  go: (r) => { const i = r.indexOf('/'); if (!r.startsWith('game/')) sfx.select(); closeDialogs(); go(i < 0 ? r : r.slice(0, i), i < 0 ? '' : r.slice(i + 1)); },
   back: () => back(),
   mute: () => { prefs.muted = !prefs.muted; save(); applyPrefs(); },
   full: () => { sfx.select(); game.toggleFullscreen(); },
@@ -312,7 +323,9 @@ on({
   libsort: (s) => { S.lib.flip = S.lib.sort === s ? !S.lib.flip : false; S.lib.sort = s; redrawNow(); },
   me: () => { sfx.select(); account.signedIn ? go('profile') : signIn(); },
   dock: (v) => { if (v === 'notes' && S.note) dismissNote(true);
-    sfx.select();
+    if (v === 'back') sfx.back();
+    else if (S.shell === 'desktop' && (S.dock === v || (v === 'people' && S.dock === 'chat'))) sfx.close('select');
+    else sfx.open('select');
     if (v === 'back') { const d = layer('dock'); if (d) d.view = 'people'; else S.dock = 'people'; return redrawNow(); }
     if (S.shell !== 'desktop') { const d = layer('dock'); if (d) { d.view = v; redrawNow(); } else openLayer({ kind: 'dock', view: v }); }
     else { S.dock = S.dock === v || (v === 'people' && S.dock === 'chat') ? null : v; S.dockTouched = !!S.dock; prefs.dock = S.dock === 'chat' ? 'people' : S.dock; save(); redrawNow(); }

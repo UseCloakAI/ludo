@@ -151,7 +151,13 @@
     "artDecoded": true,
     "heardSeconds": 48,
     "verdict": "Guitar and conga riff at 0:48 matched the original Apple preview. The rejected remix had synth bass at 1:01.",
-    "targetKey": "F# minor"
+    "targetKey": "F# minor",
+    "stems": {
+      "vocals": "35719fd9cf99a17b3c3cee0b47444c6bd29df5c32396608db63a632bd9af8fd6",
+      "drums": "cf359872f3eea049b372bd3c54830d9e73903dee12882ed509a07064e1c33099",
+      "bass": "19e0e8d2c5826769e4adb9c60ab560a02412645487833ee5dbe1ca6808a69aa7",
+      "other": "96d7f58dff78a0e797168a4f3cadcf6a4e04cbb6742569e052d1b63f64853af4"
+    }
   },
   "1.6": {
     "request": {
@@ -177,7 +183,13 @@
     "artDecoded": true,
     "heardSeconds": 102,
     "verdict": "Requested performance heard. No alternate take identified in the reviewed excerpts.",
-    "targetKey": "F# minor"
+    "targetKey": "F# minor",
+    "stems": {
+      "vocals": "fb1e6c6f6e46325b6b788d29bf4fe498e818113ad7b98d441e4cc5f44f4bcd3f",
+      "drums": "d7ab206986653f516a9728d75d235ae338853371a9445030e8ce6634c30405ef",
+      "bass": "29de228770655cb70e2994b353e656b60c4dc4dbf7efb81ab7347bb97fc308c2",
+      "other": "c590eafab94aacc032e962e51bd3338a15a8e5a5798a3584a7dec675d63e7719"
+    }
   },
   "2.1": {
     "request": {
@@ -299,7 +311,13 @@
     "artDecoded": true,
     "heardSeconds": 7,
     "verdict": "Requested performance heard. No alternate take identified in the reviewed excerpts.",
-    "targetKey": null
+    "targetKey": null,
+    "stems": {
+      "vocals": "2e5a671237d6c4c99b09f3edfda09cf378ac288299bde7023596270b3fa92a67",
+      "drums": "96fa3b1846592525681758a36d9e8009c19f96a2493d278ca5c4ea66e96bc831",
+      "bass": "f9cab2f8547036d3b287855c653c0d5b4629fbe343be890f87288c5b9635f3cc",
+      "other": "383f4bf1f83b92bf44821226110d84a89bf4cc8dd0fd2e42583426b71f4575a8"
+    }
   },
   "2.5": {
     "request": {
@@ -473,7 +491,13 @@
     "artDecoded": true,
     "heardSeconds": 65,
     "verdict": "Requested performance heard. No alternate take identified in the reviewed excerpts.",
-    "targetKey": "F minor"
+    "targetKey": "F minor",
+    "stems": {
+      "vocals": "494962200d31955b5446bc2471a3e1a27af07ea0ba8df69d00f98a7eb278528b",
+      "drums": "c1bda7e6ba988f52f205ffb7b4fa6d82e4175895da1dfafae0ef594b40691cfb",
+      "bass": "f654404fc09b58094fc0a81b60e4864fc6942bca82c4267dd370bc1cd6a61f3e",
+      "other": "050f0e027afed53174ed91f04f0bcbc77aff869fd737d6c32c324921094a0969"
+    }
   },
   "3.5": {
     "request": {
@@ -629,7 +653,13 @@
     "artDecoded": true,
     "heardSeconds": 64,
     "verdict": "Requested performance heard. No alternate take identified in the reviewed excerpts.",
-    "targetKey": "C# minor"
+    "targetKey": "C# minor",
+    "stems": {
+      "vocals": "f80382f6df095864f47a3478e124436201d137d7c5f0e4d2633b944fb0f99269",
+      "drums": "b2582ed7274dac5a4b37bf8beec13f8c3a1aa2417f59d3e7c25b8d29cc62afbd",
+      "bass": "c2d41606be14d3b60ad1eb9cfdb79f05a396b93ad77ef07c6245b381abb74a77",
+      "other": "45ef99cd72eb0bbc316facb7c345ed6bb1ffeabfa909953b0d38aaf55b649939"
+    }
   },
   "4.5": {
     "request": {
@@ -687,7 +717,13 @@
     "artDecoded": true,
     "heardSeconds": 55,
     "verdict": "Requested performance heard. No alternate take identified in the reviewed excerpts.",
-    "targetKey": "B minor"
+    "targetKey": "B minor",
+    "stems": {
+      "vocals": "1b2c571f50b3b25039dc6d4f5b586de3ba53211dffc60a8e29709a39b8a106aa",
+      "drums": "4a73fb52a3f93b460d5dad5d6192c550fadd1d9f4c5aecc8f817bb9dd60f68b2",
+      "bass": "bf0a888e0caaa0b4a433cb11bf83de987f07fe971ac2c20baa3d20acbaa26006",
+      "other": "07b1553f672279993741cadd961a958891e66e837bc3a9fba6ef2b421e5a3529"
+    }
   },
   "5.1": {
     "request": {

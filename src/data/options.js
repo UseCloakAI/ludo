@@ -150,7 +150,7 @@ on({
 onMenu({ opts: (s) => { const r = find(s); return r && { title: r.label, items: r.opts.map(([v, label]) => ({ label, on: v === r.cur, run: () => { if (v !== r.cur) r.set(v); redraw(); } })) }; } });
 export function volume(v) {
   v = Math.max(0, Math.min(10, v)); if (v === prefs.volume && !prefs.muted) return sfx.bump(v ? 1 : -1);
-  const up = v > prefs.volume; prefs.volume = v; prefs.muted = false; apply(); sfx.tab(); return up;
+  const up = v > prefs.volume; prefs.volume = v; prefs.muted = false; apply(); sfx.slider(v); return up;
 }
 onAdjust({ volume: (_, d) => volume((prefs.muted ? 0 : prefs.volume) + d) });
 export const current = () => resolve();

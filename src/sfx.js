@@ -1,18 +1,14 @@
-/* Ludo's own sounds, made live with WebAudio (no files). Two voices: a tick, short and dry like a good switch, and a
-   tone, round and warm with a little room around it. The notes come from the intro's: D, A and F sharp. Each sound
-   matches a motion: the tick lands as the focus ring arrives, a sheet rises on two notes and falls on the same two
-   back down, a switch clicks up or down as its knob springs across, a sent message lifts away.
-
-   Menu sounds play in every layout, quieter on Desktop and Mobile than across the room on Console; Settings › Sound
-   turns them off on their own and the volume there sets them all. Notices, launching and errors sound everywhere. */
+// UI cues respect the menu sound switch and play more quietly on desktop and mobile.
+// Notices, errors and launch use the system volume in every layout.
+import { Cues } from './cues.js';
 import { S } from './core/state.js';
 import { prefs } from './core/prefs.js';
 import { haptics } from './haptics.js';
 import { bootSound } from './bootsound.js';
 
-let ctx, out, wet, crack, muted = false, VOL = 1, netTimer = 0, netBus = null, bootH = null;
+let menu, system, ctx, out, wet, crack, muted = false, VOL = 1, netTimer = 0, netBus = null, bootH = null;
 const level = () => (muted ? 0 : VOL);
-const D3 = 146.8, A3 = 220, D4 = 293.7, FS4 = 370, A4 = 440, D5 = 587.3, E5 = 659.3, FS5 = 740, A5 = 880;
+const D4 = 293.7, A4 = 440, D5 = 587.3, E5 = 659.3, FS5 = 740, A5 = 880;
 
 export function initAudio() {
   if (ctx) { if (ctx.state !== 'running') ctx.resume().catch(() => {}); return; }
@@ -22,6 +18,8 @@ export function initAudio() {
   crack = ctx.createBuffer(1, n * .05, n); const c = crack.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1;
   const ir = ctx.createBuffer(2, n * .55, n); for (let k = 0; k < 2; k++) { const d = ir.getChannelData(k); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / d.length) ** 4; }
   wet = new GainNode(ctx, { gain: .22 }); wet.connect(new ConvolverNode(ctx, { buffer: ir })).connect(out);
+  system = new Cues(ctx, out, wet);
+  menu = new Cues(ctx, out, wet, system.pinkNoiseBuffer);
 }
 const apply = () => out && out.gain.setTargetAtTime(level(), ctx.currentTime, .02);
 export function setMuted(m) { muted = m; apply(); }
@@ -55,33 +53,44 @@ function whoosh(g, from, to2, d) {
   s.connect(b).connect(e).connect(out); s.start(t); s.stop(t + d + .02);
 }
 const seq = (notes, gap, o = {}) => notes.forEach((f, i) => disc(f, { ...o, at: (o.at || 0) + i * gap }));
-const WAY = { up: [1.09, 0], down: [.93, 0], left: [1, -.3], right: [1, .3] };
+const direction = dir => ({ up: -1, left: -1, down: 1, right: 1 })[dir] ?? Math.sign(+dir || 0);
+function playMenu(id, feedback, arg) {
+  if (feedback) haptics.menu(feedback);
+  if (!ui()) return;
+  menu.setLevel(near());
+  menu[id](ctx.currentTime + .004, arg);
+}
 
 export const sfx = {
-  move(dir) { haptics.menu('nav'); if (!ui()) return; const [k, pan] = WAY[dir] || [1, (+dir || 0) * .3]; stem({ f: 1420 * k, g: .085, pan }); },
-  section() { haptics.menu('nav'); if (!ui()) return; stem({ f: 1100, g: .07 }); disc(D4, { g: .05, d: .16, room: .6 }); },
-  tab() { haptics.menu('nav'); if (!ui()) return; stem({ f: 1240, g: .08 }); disc(A4, { g: .035 * near(), d: .1, room: .4 }); },
-  // end of a row: a soft knock
-  bump(dir = 0) { if (ui()) disc(118, { g: .16, d: .07, a: .002, room: 0, bend: .7, pan: (+dir || 0) * .3 }); },
-  select() { haptics.menu('select'); if (!ui()) return; const k = near(); stem({ f: 1700, g: .07 }); disc(D5, { g: .11 * k, d: .17, at: .012 }); disc(A5, { g: .03 * k, d: .12, at: .03, room: .5 }); },
-  // a switch: the tick as the knob lands, then a note up for on, down for off
-  toggle(on) { haptics.menu('select'); if (!ui()) return; const k = near(); stem({ f: on ? 1850 : 1300, g: .075, at: .02 }); disc(on ? A4 : FS4, { g: .07 * k, d: .1, room: .3, bend: on ? 1.5 : .67, at: .015 }); },
+  move(dir) { playMenu('nav_tick', 'nav', direction(dir)); },
+  hover() { playMenu('nav_hover'); },
+  section(dir) { playMenu('nav_section', 'nav', direction(dir)); },
+  tab() { playMenu('nav_tab', 'nav'); },
+  bump(dir) { playMenu('nav_edge', null, direction(dir)); },
+  select() { playMenu('confirm', 'select'); },
+  toggle(on) { playMenu('toggle', 'select', on); },
+  slider(value) { playMenu('slider', 'nav', value); },
+  detailsIn() { playMenu('details_in', 'select'); },
+  detailsOut() { playMenu('details_out', 'back'); },
   // a message going out: a breath of air rising, and the two high notes
   send() { haptics.menu('select'); if (!ui()) return; whoosh(.08 * near(), 900, 4200, .16); seq([A5, D5 * 2], .06, { g: .05 * near(), d: .14, at: .07, room: .5 }); },
   key() { haptics.menu('nav'); if (ui()) stem({ f: 1750 + Math.random() * 160, g: .06, d: .022 }); },
-  back() { haptics.menu('back'); if (!ui()) return; stem({ f: 980, g: .06 }); disc(A4, { g: .09 * near(), d: .13, bend: .67 }); },
-  open() { if (!ui()) return; whoosh(.035 * near(), 500, 2600, .2); seq([D4, A4], .055, { g: .06 * near(), d: .16 }); },
-  close() { if (!ui()) return; whoosh(.03 * near(), 2400, 500, .16); seq([A4, D4], .055, { g: .05 * near(), d: .14 }); },
-  error() { if (ready()) seq([185, 175], .11, { g: .13, d: .13, room: .3 }); },
-  launch() { if (!ready()) return; disc(D3, { g: .13, a: .12, d: 1.1 }); disc(A3, { g: .09, a: .16, d: 1, pan: -.3 }); disc(FS4, { g: .06, a: .22, d: .95, pan: .3 }); seq([D5, A5], .12, { at: .1, g: .045, d: .5 }); },
+  back() { playMenu('cancel', 'back'); },
+  open(feedback) { playMenu('control_open', feedback); },
+  close(feedback) { playMenu('control_close', feedback); },
+  error() { if (ready()) system.error(ctx.currentTime + .004); },
+  launch() { if (ready()) system.game_launch(ctx.currentTime + .004); },
   // the start-up sound (src/bootsound.js), scored to the boot intro; bootStop() fades it when the intro is skipped
   boot(o) { if (ready()) bootH = bootSound(ctx, out, o); },
   bootStop() { if (bootH) { bootH.stop(); bootH = null; } },
   powerOff() { if (ready()) seq([FS5, E5, A4], .1, { g: .07, d: .3 }); },
-  notify() { if (ready()) seq([D5, A5], .1, { g: .085, d: .32 }); },
-  // admin announcements: 'info' | 'general' | 'status' | 'critical'
-  announce(sev) { if (!ready()) return; if (sev === 'critical') { seq([FS5, D5, FS5, D5], .13, { g: .14, d: .16 }); disc(D3, { g: .12, d: .5 }); } else seq(sev === 'info' ? [A4, D5] : [D5, FS5, A5], .1, { g: .09, d: .34 }); },
-  pad() { if (ready()) seq([A4, E5, FS5], .075, { g: .065, d: .24 }); },       // the intro's three notes
+  notify() { if (ready()) system.notification(ctx.currentTime + .004); },
+  announce(sev) {
+    if (!ready()) return;
+    const kind = ['info', 'status', 'critical'].includes(sev) ? sev : 'general';
+    system['announce_' + kind](ctx.currentTime + .004);
+  },
+  pad() { if (ready()) system.controller_connect(ctx.currentTime + .004); },
   // Settings › Network › Test. The pulses go through their own gain, so stopping cuts them off.
   netStart() {
     this.netStop(); if (!ready()) return;
