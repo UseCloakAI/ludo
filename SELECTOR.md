@@ -1,3 +1,16 @@
+# The selector since Ludo 0.8.1-alpha
+
+Weston asked (Dec 22) for the selector's old look and behaviour from before the 0.5.0 redesign, in the new colours. `src/core/ring.js` is a port of the pre-0.5.0 cursor (`moveCursor`/`follow` in `src/app.js` at 7bda1a2):
+
+- A ring of light that turns slowly (a compositor rotation of a conic square behind a stroke mask, 4 s a turn) with a soft glow. Old palette: white and ice blue. Now: white and the art's tint (`--h`, and `--h` + 80), as in 0.6.0-0.8.0.
+- Stroke `max(2px, .22u)`, gap `max(2px, .34u)` on Console, as before; corners concentric with the item.
+- A real move jumps: nudge toward the next item while fading out along the move (110 ms), then appear on it easing in from the side it came from (170 ms), a light sweeping through toward it. Moves under 24 px glide (exponential, k = 10) with a speed stretch and lean. Focus changing in place (a row sliding under it) leans 6 px toward the move and back (380 ms).
+- A press tightens it to .955 and brightens it 1.6x (420 ms); a bump at the end of a row moves it with the item.
+- Lite: no mask or glow, the whole ring fades on a jump. Reduce Motion: on the item at once, light still.
+- A field inside a search box (`.flt`) gets the ring around the whole box, and fields drop their own outline while the ring shows.
+
+The 0.7.0 notes below describe the selector that this replaced.
+
 # Focus motion on Ludo 0.7.0-alpha
 
 ## Reference measurements

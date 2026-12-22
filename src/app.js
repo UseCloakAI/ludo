@@ -12,6 +12,7 @@ import { initInput, use, refresh as refreshShell } from './core/input.js';
 import * as pad from './core/pad.js';
 import { setArt, preload, lite as isLite } from './core/art.js';
 import * as motion from './core/motion.js';
+import * as ring from './core/ring.js';
 import * as game from './core/game.js';
 import { dialog, layersView, layerViews, lightbox, alertsView, place, toast, notify, openNote, dismissNote, backLayer, menuFor, stepBox, closeDialogs } from './core/overlays.js';
 import { quickView, launchView } from './shells/quick.js';
@@ -202,7 +203,7 @@ function press(el, ev) {
   if (!el) return focus.ensure(true);
   if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else el.focus(); return; }
   motion.caused(el);
-  if (pressable(el)) { const a = motion.pressIn(el); setTimeout(() => motion.pressOut(el, a), 70); }
+  if (pressable(el)) { const a = motion.pressIn(el); setTimeout(() => motion.pressOut(el, a), 70); ring.press(); }
   if (el.dataset.act) run(el.dataset.act, el, ev);
 }
 function shortcut(k, ev) {
@@ -243,7 +244,8 @@ focus.setHooks({
     if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
     if (calm() || edgeFeedback?.playState === 'running') return;
     const x = { left: -5, right: 5 }[dir] || 0, y = { up: -4, down: 4 }[dir] || 0;
-    edgeFeedback = el.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' });
+    const k = [{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], o = { duration: 220, easing: 'ease-out' };
+    edgeFeedback = el.animate(k, o); ring.shove(k, o);
   },
 });
 
