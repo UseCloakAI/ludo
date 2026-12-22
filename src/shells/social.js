@@ -18,8 +18,8 @@ export const signedOut = (why) => empty({ icon: 'social', title: 'Sign in to see
 const failed = (m) => empty({ icon: navigator.onLine ? 'warn' : 'offline', title: navigator.onLine ? 'Couldn’t load this' : 'You’re offline', text: navigator.onLine ? m : 'Messages and friends come back when you’re connected.', act: 'repeople:', label: 'Try Again' });
 
 /* ---------- the feed: messages, requests, new friends, releases, announcements and what you've played ---------- */
-export function feed(n, g = 'feed') {
-  const L = events().slice(0, n);
+export function feed(n, g = 'feed', skip) {      // skip: a kind to leave out (Home already says what you've played)
+  const L = events().filter((e) => e.kind !== skip).slice(0, n);
   if (account.signedIn && !P.ov && !P.err) return bones(Math.min(n, 5));
   if (!L.length) return html`<p class="none">Nothing yet. New versions, messages and friends show up here.</p>`;
   return html`<div class="feed" ${flow(g)} data-g="${g}" data-dir="y">${L.map((e) => e.kind === 'request' ? request(e.user, e.at, 'e') : html`<button class="ev ${e.kind}" ${at('e:' + e.id, e.act, e.user ? { menu: 'person:' + e.user.username } : e.g ? { menu: 'title:' + e.g.id } : {})}>

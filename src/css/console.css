@@ -16,27 +16,29 @@
 .con .offline { padding: 0 var(--px); }
 
 /* what's focused */
-:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.slot, .ix, .shot, .slab, input, textarea, .range),
+:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.tile, .ix, .shot, .slab, input, textarea, .range),
 :is([data-mod=pad], [data-mod=key]) .layer [data-on]:not(input, textarea, .k) { background: var(--ink); color: var(--dark); }
-:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.slot) :is(small, em, .facts, .ink2) { color: #55504a; }
+:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.tile) :is(small, em, .facts, .ink2) { color: #55504a; }
 :is([data-mod=pad], [data-mod=key]) .layer [data-on] :is(small, em) { color: #55504a; }
 [data-mod=mouse] .con :is(.btn, .ib, .tabs button, .cnav button, .brief, .me):hover { background: var(--s3); }
 
-/* ---------- Home ---------- */
-.chome { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; } .chome > .now { grid-row: 3; }
-.con .shelf { grid-row: 2; --spine: calc(5.6 * var(--u)); --disc: 0; gap: calc(.8 * var(--u)); padding: calc(1 * var(--u)) var(--px); overflow: hidden; }
-.con .slot.open .pane { right: auto; width: var(--spine); opacity: 0; }   /* the open title is the screen itself (core/art.js); its cover fades where it stood */
-.con .slot.open { flex: 1 0 calc(60 * var(--u)); }
-.con .slot .pane { transition: opacity var(--t2) var(--ease); }
-.con .slot:not(.open) { opacity: .92; }
-.con .face { padding: 0 0 calc(1 * var(--u)); gap: calc(1.5 * var(--u)); }
-.con .logo { width: calc(37 * var(--u)); font-size: calc(5.6 * var(--u)); }
-.con .logo.word { width: calc(48 * var(--u)); }
-.con .face .facts { font-size: calc(1.6 * var(--u)); color: var(--ink); }
-.con .face .tag { margin-bottom: calc(-.4 * var(--u)); }
-.con .slot:not([data-on]) .pb { color: var(--ink); }
-.con .slot:not([data-on]) .pb-disc { background: color-mix(in oklab, var(--s4) 88%, transparent); }
-.now { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(2 * var(--u)); padding: calc(.6 * var(--u)) var(--px); }
+.con .logo { width: calc(37 * var(--u)); font-size: calc(5.6 * var(--u)); } .con .logo.word { width: calc(48 * var(--u)); }
+
+/* ---------- Home ----------
+   The cover you're on is the screen (core/art.js). Its play button is lit whenever A would press it. */
+.chome { display: grid; grid-template: auto minmax(min-content, 1fr) auto / minmax(0, 1fr); min-height: 0; } .chome > .ctitle { grid-row: 2; align-self: end; min-width: 0; display: flex; flex-direction: column-reverse; } .chome > .now { grid-row: 3; }
+.chero { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.1 * var(--u)); padding: calc(.8 * var(--u)) var(--px) calc(1.2 * var(--u)); }
+.chero .logo { width: calc(30 * var(--u)); font-size: calc(4.6 * var(--u)); } .chero .logo.word { width: calc(48 * var(--u)); }
+.chero .blurb { max-width: 36em; font-size: var(--fs-b); line-height: 1.35; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .chero .facts { font-size: var(--fs-b); color: var(--ink); }
+.chero .gacts { gap: calc(1.4 * var(--u)); } .con .chero .btn { --bh: calc(5.2 * var(--u)); }
+.chero .pb .btnk, .chero .pb kbd { display: none; } .chome:has(.tile[data-on]) .chero .pb :is(.btnk, kbd) { display: inline-block; } .chome:has(.tile[data-on]) .chero .pb .i { display: none; }
+.chome:has(.tile[data-on]) .chero .pb { color: var(--dark); } .chome:has(.tile[data-on]) .chero .pb .pb-disc { background: var(--ink); }
+.chero .pb kbd { background: rgb(0 0 0 / .12); color: inherit; } .chero .pb .btnk > circle:first-child { fill: rgb(0 0 0 / .14); }
+.tiles { display: flex; gap: calc(1.4 * var(--u)); overflow: auto hidden; scrollbar-width: none; padding: calc(.8 * var(--u)) var(--px); }
+.tile { flex: none; width: calc(14 * var(--u)); text-align: left; color: var(--ink2); }
+.tile .cv { aspect-ratio: 16 / 9; margin-bottom: calc(.9 * var(--u)); background: var(--s3); } .tile.shop .cv { display: grid; place-items: center; background: color-mix(in oklab, var(--s3) 88%, transparent); color: var(--ink); font-size: calc(2.6 * var(--u)); }
+.tile b, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tile b { font: 600 var(--fs-b)/1.3 var(--display); color: var(--ink); } .tile small { font-size: var(--fs-s); color: color-mix(in oklab, var(--ink) 84%, var(--bg)); }
+.now { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(2 * var(--u)); padding: calc(.6 * var(--u)) var(--px); margin-left: calc(-1 * var(--u)); }
 .brief { position: relative; display: flex; align-items: center; gap: calc(1.1 * var(--u)); min-width: 0; padding: calc(.9 * var(--u)) calc(1.8 * var(--u)) calc(.9 * var(--u)) calc(1 * var(--u)); border-radius: var(--r); }
 .brief > span:nth-child(2) { min-width: 0; flex: 1; }
 .brief b, .brief small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -95,8 +97,7 @@
 [data-compact] .cnav { min-width: 0; } [data-compact] .cnav > .mark { display: none; }
 @media (orientation: landscape) {
   [data-compact] .con .logo { width: 300px; font-size: 44px; } [data-compact] .con .logo.word { width: 400px; }
-  [data-compact] .con .face { gap: 10px; } [data-compact] .still { display: none; } [data-compact] .ix { font-size: 38px; } [data-compact] .clib { grid-template-columns: minmax(0, 1fr) 320px; }
-  [data-compact] .con .slot.open { flex-basis: 440px; }
+  [data-compact] .chero { gap: 8px; padding-bottom: 8px; } [data-compact] .chero .blurb { display: none; } [data-compact] .chero .logo { width: 230px; font-size: 34px; } [data-compact] .still { display: none; } [data-compact] .ix { font-size: 38px; } [data-compact] .clib { grid-template-columns: minmax(0, 1fr) 320px; }
   [data-compact] .now { grid-auto-columns: minmax(200px, 1fr); overflow: hidden; }
   [data-compact] .brief:nth-child(n + 4) { display: none; }
   [data-compact] .cgame .ghead { min-height: calc(100vh - 120px); }
@@ -104,7 +105,6 @@
 @media (orientation: portrait) {
   [data-compact] .ctop { flex-direction: column-reverse; align-items: stretch; gap: 2px; } [data-compact] .cnav { justify-content: space-between; } [data-compact] .cnav button { padding: 0 6px; } [data-compact] .ctools { justify-content: flex-end; } [data-compact] .ctools time { order: -1; margin: 0 auto 0 0; } [data-compact] .chints .hint:nth-child(n + 4) { display: none; }
   [data-compact] .con .logo, [data-compact] .con .logo.word { width: 280px; font-size: 40px; }
-  [data-compact] .con .slot.open { flex-basis: 285px; }
   [data-compact] .now { grid-auto-flow: row; gap: 4px; } [data-compact] .brief:nth-child(n + 4) { display: none; }
   [data-compact] .clib { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); } [data-compact] .cbar { grid-column: 1; }
   [data-compact] .con .gbody { grid-template-columns: minmax(0, 1fr); } [data-compact] .ix { font-size: 40px; } [data-compact] .ghead > div { width: auto; }

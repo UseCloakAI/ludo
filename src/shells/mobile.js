@@ -1,10 +1,10 @@
 /* Mobile: thumbs. Sections along the bottom (down the side when the phone is turned), sheets from the bottom edge,
-   the shelf opens under a swipe, and Play stays where a thumb already is. */
+   and Play stays where a thumb already is. */
 import { S, sectionOf, routeKey } from '../core/state.js';
 import { html, raw } from '../core/dom.js';
 import { ico, mark } from '../core/glyphs.js';
 import { shelf as shelfList, library, info, byId, primary, size, span, ago, FILTERS, SORTS } from '../data/titles.js';
-import { at, facts, lineFor, attr, pic, logo, play, shelf, face, count, ib, empty, tabs, stage, offlineBar, pane, flow, carry, pageKey } from './parts.js';
+import { at, facts, lineFor, attr, pic, logo, play, hero, card, storeCard, face, count, ib, empty, tabs, stage, offlineBar, pane, flow, carry, pageKey } from './parts.js';
 import { unread } from '../data/brief.js';
 import { account } from '../account.js';
 import { pages } from './pages.js';
@@ -20,10 +20,11 @@ export const head = (title, tools, back) => html`<header class="mtop">${back ? i
 const tools = () => { const n = unread(); return html`${ib('search', 'Search', 'nav:search', 'go:search')}${ib('bell', 'Notifications', 'nav:notes', 'dock:notes', { n: n.notes })}`; };
 
 function home() {
-  const L = shelfList();
-  return html`${head(html`${mark()}Ludo`, tools())}${offlineBar()}
-    <section class="shelf" ${flow('shelf')} data-g="shelf" data-dir="x" data-swipe="shelf" aria-label="Your titles">${shelf(L, { act: (t) => play(t, { still: true }), room: 4, tail: true })}</section>
-    <section class="mlist"><header class="sh"><h2>Latest</h2><button class="more" ${at('allsocial', 'go:social')}>See all</button></header>${feed(4)}</section>`;
+  const [now, ...rest] = shelfList();
+  return html`${head(html`${mark()}Ludo`, tools())}${offlineBar()}${now && hero(now)}
+    <section class="hs"><header class="sh"><h2>${rest.some((t) => t.ready) ? 'Your library' : 'More to play'}</h2><button class="more" ${at('alllib', 'go:library')}>See all</button></header>
+      <div class="cards" ${flow('cards')} data-g="cards" data-dir="y">${rest.slice(0, 4).map(card)}${storeCard()}</div></section>
+    <section class="hs"><header class="sh"><h2>Friends and updates</h2><button class="more" ${at('allsocial', 'go:social')}>See all</button></header>${feed(4, 'feed', 'played')}</section>`;
 }
 function lib() {
   const v = S.lib, L = library({ ...v, q: '' });   // the text filter is Desktop's; it has no field here
@@ -44,7 +45,7 @@ const gameBar = () => { const g = byId(S.route.arg), t = g && info(g); return t 
 const pageOf = (r) => 'p:' + ((r.name === 'messages' || r.name === 'settings') && r.arg ? routeKey(r) : pageKey(r));
 const VIEWS = { home, library: lib, game: gamePage };
 export const mobileShell = {
-  art: () => [S.route.name === 'game' ? S.route.arg : S.sel === 'store' ? null : S.sel, 'off'],
+  art: () => [S.route.name === 'game' ? S.route.arg : S.route.name === 'home' ? shelfList()[0]?.id : S.sel === 'store' ? null : S.sel, 'off'],
   view() {
     const r = S.route, n = r.name, v = VIEWS[n] ? { body: VIEWS[n]() } : pages[n]('mobile');
     return html`<div class="mob r-${n}"><main class="page ${v.fixed ? 'fixed' : ''}" data-scroll="y" ${pane('page', pageOf(r))}>${v.body}</main>${n === 'game' ? gameBar() : v.foot || ''}${bar()}</div>`;

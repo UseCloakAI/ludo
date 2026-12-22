@@ -171,5 +171,5 @@ dl.keys { display: grid; grid-template-columns: 1fr 1fr; gap: .8em 1.6em; } dl.k
 ::view-transition-old(*), ::view-transition-new(*) { animation-duration: var(--t2); height: 100%; object-fit: cover; }
 ::view-transition-group(*) { animation-duration: var(--t2); animation-timing-function: var(--glide); }
 .turn #app { view-transition-name: app; } [data-shell=console]::view-transition-group(app), :root:not([data-shell=console])::view-transition-group(hero) { z-index: 1; }   /* the cover sits under Console's page, over the others' */
-.turn[data-shell=console] #art[data-mode=full], .turn:not([data-shell=console]) .slot.open { view-transition-name: hero; } ::view-transition-group(hero) { overflow: clip; }
+.turn[data-shell=console] #art[data-mode=full], .turn:not([data-shell=console]) .hero { view-transition-name: hero; } ::view-transition-group(hero) { overflow: clip; }
 .turn :is(#app, #art, #art *, #app *) { animation: none !important; transition: none !important; }

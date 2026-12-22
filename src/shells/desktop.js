@@ -3,8 +3,8 @@
 import { S, SECTIONS, sectionOf, routeKey } from '../core/state.js';
 import { html, raw } from '../core/dom.js';
 import { ico, mark } from '../core/glyphs.js';
-import { shelf as shelfList, library, info, byId, primary, size, span, ago, all, FILTERS, SORTS } from '../data/titles.js';
-import { at, facts, lineFor, attr, pic, logo, play, shelf, face, count, ib, empty, tabs, stage, offlineBar, pane, flow, carry, pageKey } from './parts.js';
+import { shelf as shelfList, library, info, byId, primary, size, span, ago, FILTERS, SORTS } from '../data/titles.js';
+import { at, facts, lineFor, attr, pic, logo, play, hero, card, storeCard, face, count, ib, empty, tabs, stage, offlineBar, pane, flow, carry, pageKey } from './parts.js';
 import { briefs, unread } from '../data/brief.js';
 import { account } from '../account.js';
 import { pages } from './pages.js';
@@ -30,10 +30,11 @@ const strip = () => {
 };
 
 function home() {
-  const L = shelfList();
-  return html`${offlineBar()}<section class="shelf" ${flow('shelf')} data-g="shelf" data-dir="x" aria-label="Your titles">${shelf(L, { act: (t) => html`<span class="fx">${play(t, { still: true })}</span>`, room: 7, tail: true })}</section>
-    <div class="split" ${flow('split')}><section><header class="sh"><h2>Latest</h2><button class="more" ${at('allsocial', 'go:social')}>See all</button></header>${feed(5)}</section>
-      <section><header class="sh"><h2>From the Store</h2><button class="more" ${at('allstore', 'go:store')}>Open Store</button></header><div class="picks" ${flow('picks')} data-g="picks" data-dir="y">${all().slice(0, 4).map((t) => html`<button class="pick" ${at('s:' + t.id, 'go:game/' + t.id, { menu: 'title:' + t.id })}><span class="thumb" ${carry('art', t.id)}>${pic(t, true)}</span><span><b>${t.name}</b><small>${t.g.genre}</small></span><em>${t.ready ? 'Installed' : t.get ? 'Free' : t.status}</em></button>`)}</div></section></div>`;
+  const [now, ...rest] = shelfList();
+  return html`${offlineBar()}${now && hero(now)}
+    <section class="hs"><header class="sh"><h2>${rest.some((t) => t.ready) ? 'Your library' : 'More to play'}</h2><button class="more" ${at('alllib', 'go:library')}>See all</button></header>
+      <div class="cards" ${flow('cards')} data-g="cards" data-dir="grid">${rest.slice(0, 5).map(card)}${storeCard()}</div></section>
+    <section class="hs"><header class="sh"><h2>Friends and updates</h2><button class="more" ${at('allsocial', 'go:social')}>See all</button></header>${feed(5, 'feed', 'played')}</section>`;
 }
 
 function lib() {
@@ -60,7 +61,7 @@ function gamePage() {
 
 const VIEWS = { home, library: lib, game: gamePage };
 export const desktopShell = {
-  art: () => [S.route.name === 'game' ? S.route.arg : S.sel === 'store' ? null : S.sel, 'off'],
+  art: () => [S.route.name === 'game' ? S.route.arg : S.route.name === 'home' ? shelfList()[0]?.id : S.sel === 'store' ? null : S.sel, 'off'],
   view: () => html`<div class="desk r-${S.route.name} ${S.dock && !people() ? 'docked' : ''}">${side()}
     <main class="page" data-scroll="y" data-key="p:page">${strip()}<div class="in" ${pane('page', 'pg:' + pageKey())}>${VIEWS[S.route.name] ? VIEWS[S.route.name]() : pages[S.route.name]('desktop').body}</div></main>
     ${people() ? '' : dock()}</div>`,
