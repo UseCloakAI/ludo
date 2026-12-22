@@ -18,6 +18,7 @@ const fold = (s) => String(s || '')
   .trim();
 
 const firstArtist = (a) => String(a || '')
+  .replace(/\[[^\]]*\]/g, ' ')   // an uploader's tag: "[Drum & Bass] Netsky"
   .split(/\s*(?:&|,|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i)[0]
   .trim();
 
