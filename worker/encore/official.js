@@ -11,6 +11,8 @@ const NOT_ORIGINAL = /\b(covers?|karaoke|tribute|originally performed|in the sty
 
 // "(Afterlife Mix)", "(Solo Version)", " - Radio Edit": one edition of a song, not its plain release
 const EDITION = /(?:[([]|\s[-–—]\s)([^()[\]]*\b(?:mix|version|edit|dub|rework|extended|remaster(?:ed)?|re-?recorded)\b[^()[\]]*)/i;
+// editions that are the plain release under a longer name: "(Original Version)", "(Album Version)"
+const PLAIN = /^(?:original|album|single|main|explicit) (?:mix|version)$/;
 
 const titleOk = (want, got) => { const a = fold(want), b = fold(got);
   return Boolean(a) && (a === b || b.startsWith(`${a} `) || a.replace(/ /g, '') === b.replace(/ /g, '')); };
@@ -150,7 +152,7 @@ function pickTyped(q, planArtist, asked, entries) {
     const planned = Boolean(planArtist) && artistOk(planArtist, r.artist);
     // the edition they typed, then the plain release, then an edition they never asked for
     const edition = fold(full.match(EDITION)?.[1]);
-    const fits = !edition ? 1 : edition.split(' ').every((w) => said.has(w)) ? 2 : 0;
+    const fits = !edition || PLAIN.test(edition) ? 1 : edition.split(' ').every((w) => said.has(w)) ? 2 : 0;
     const c = { song: r, fits, credit: credit ? 1 : 0, spell: new Map([[r.title, e.votes]]), order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
     seen.set(id, c);
     cands.push(c);

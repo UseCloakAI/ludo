@@ -365,6 +365,8 @@ test('finder: the plain release beats a duet, a mix or another edition nobody ty
   assert.equal(await pick('Roger Sanchez - Another Chance (Afterlife Mix)', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Afterlife Mix)');
   list = [['Just Dance (Solo Version)', 'Lady Gaga', 240], ['Just Dance (feat. Colby O\'Donis)', 'Lady Gaga', 242]];
   assert.equal(await pick('Lady Gaga - Just Dance', 'Lady Gaga', 'Just Dance'), 'Lady Gaga: Just Dance (feat. Colby O\'Donis)');
+  list = [['California Love (Long Radio Edit)', '2Pac', 280], ['California Love (Original Version) [feat. Dr. Dre & Roger]', '2Pac', 285]];
+  assert.equal(await pick('2Pac - California Love', '2Pac', 'California Love'), '2Pac: California Love (Original Version) [feat. Dr. Dre & Roger]');
   // the only credit there is still wins
   list = [['Ferrari (Extended Version)', 'James Hype', 300], ['Ferrari', 'James Hype & Miggy Dela Rosa', 186]];
   assert.equal(await pick('James Hype - Ferrari', 'James Hype', 'Ferrari'), 'James Hype & Miggy Dela Rosa: Ferrari');
