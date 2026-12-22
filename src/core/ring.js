@@ -128,8 +128,8 @@ export function track(n, moved = true, dir = '') {
   else if (moved && was !== n && !calm()) {
     jumpNext = true;
     // the new item sits where the old one was (a row sliding under a fixed focus): lean toward the move and back
-    const a = partOf(was.isConnected ? was : n).getBoundingClientRect(), b = partOf(n).getBoundingClientRect(), x = { left: -1, right: 1 }[dir] || 0;
-    if (x && Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)) < 24) {
+    const x = { left: -1, right: 1 }[dir] || 0, a = x && was.isConnected && partOf(was).getBoundingClientRect(), b = a && partOf(n).getBoundingClientRect();
+    if (a && Math.abs(a.left + a.width / 2 - (b.left + b.width / 2)) < 24) {
       lean?.cancel(); lean = ring.animate([{ translate: '0 0', scale: '1 1', opacity: 1 }, { translate: `${x * 6}px 0`, scale: '1.05 .975', opacity: .7, offset: .45 }, { translate: '0 0', scale: '1 1', opacity: 1 }],
         { duration: 380, easing: 'cubic-bezier(.45, .05, .3, 1)', composite: 'add' });
     }
