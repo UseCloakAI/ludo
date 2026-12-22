@@ -19,7 +19,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url)), GAME = path.join(HERE
 const TYPE = { js: "text/javascript", mjs: "text/javascript", html: "text/html", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png", jpg: "image/jpeg", webp: "image/webp", woff2: "font/woff2", wasm: "application/wasm", mp3: "audio/mpeg", ogg: "audio/ogg", glb: "model/gltf-binary" };
 
 export function pipe(net, to) {   // one way of a link
-  let last = 0; return (b) => { let at = performance.now() + net.rtt / 2 + Math.random() * net.jitter; if (Math.random() * 100 < net.loss) at += net.rtt + 50; last = at = Math.max(at, last); setTimeout(to, at - performance.now(), b); };
+  let last = 0; const q = []; return (b) => { let at = performance.now() + net.rtt / 2 + Math.random() * net.jitter; if (Math.random() * 100 < net.loss) at += net.rtt + 50; last = at = Math.max(at, last); q.push(b); setTimeout(() => to(q.shift()), at - performance.now()); };   // (always in order, whichever timer goes off first)
 }
 export async function serve({ port = 8200, rtt = 0, jitter = 0, loss = 0, max = 16, grace = 45, here = false, log = console.log } = {}) {
   const net = { rtt, jitter, loss }, links = new Map(); let next = 1, info = null, up, version;

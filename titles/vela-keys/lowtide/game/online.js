@@ -308,7 +308,7 @@ export function createOnline(G, on = {}) {
   });
   mirror.baseline("car", V.cars); mirror.baseline("lamp", world.props.lamps); mirror.baseline("hydrant", world.props.hydrants);
   const mineNow = new Set(["crash", "glass"]);
-  showOn({ sfx: G.sfx, fx: arsenal.fx, ear: () => ({ x: camera.position.x, z: camera.position.z, yaw: rig.yaw }), heard: (name, x, z) => mineNow.has(name) && me._car && Math.hypot(x - me._car.x, z - me._car.z) < 5 });
+  gore.fx = arsenal.fx; showOn({ sfx: G.sfx, fx: arsenal.fx, ear: () => ({ x: camera.position.x, z: camera.position.z, yaw: rig.yaw }), heard: (name, x, z) => mineNow.has(name) && me._car && Math.hypot(x - me._car.x, z - me._car.z) < 5 });
   const stats = { err: 0, worst: 0, jumps: 0, forced: 0, fps: 0 };
 
   const blips = [], pool = [];
