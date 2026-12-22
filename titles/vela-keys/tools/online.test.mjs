@@ -56,6 +56,15 @@ step("someone who joins later finds the wreck where it was left", async () => {
   dee.quit(); L.bots.splice(L.bots.indexOf(dee), 1); await L.run(0.5);
 });
 
+step("shooting someone shows blood on every screen nearby, with that screen's own effects", async () => {
+  quiet(); const s = I.world.spawn, mine = { puff() {} }; put(ann, s.x, s.z); put(ben, s.x + 6, s.z); put(cat, s.x + 3, s.z + 8); await L.run(0.6);
+  for (const b of [ben, cat]) { b.refs = b.cues.refs; b.cues.refs = { ...b.refs, find: (d) => (d === "fx" ? mine : b.refs.find(d)) }; b.played.length = 0; }
+  const at = ben.hero.player.pos.clone(), dir = at.clone().set(0, 0, 1);
+  for (const fx of [I.peds.fx, ann.hero.arsenal.fx]) { assert.ok(fx); I.gore.hit(at, dir, 1, fx); }   // hits on the street, and hits from a player's own gun
+  await L.run(0.6); await L.settle();
+  for (const b of [ben, cat]) { b.cues.refs = b.refs; const got = b.played.filter((p) => p[0] === "gore.hit" && Math.abs(p[1][0].x - at.x) < 0.01).map((p) => p[1][3]); assert.equal(got.length, 2, b.name + " sees each hit once"); assert.ok(got.every((fx) => fx === mine), b.name + " can draw it"); }
+});
+
 step("two players shooting each other always agree on who died, and it happens once", async () => {
   for (let round = 0; round < 3; round++) {
     quiet(); const s = I.world.spawn, H = ann.hero, K = ben.hero; H.arsenal.slots[1].ammo = 14; H.life.iframes = K.life.iframes = 0;

@@ -241,7 +241,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   }
   const info = { scene, world, peds, traffic, vehicles, threats, gore, weather, crew, force, state: W, get clock() { return clock; } };
   return {
-    schema, cues, keys: KEYS, tickHz: 30, snapHz: 15, max, host: { near: T.near, mid: T.mid, name: (o) => (o === noFx ? "fx" : undefined) },
+    schema, cues, keys: KEYS, tickHz: 30, snapHz: 15, max, host: { near: T.near, mid: T.mid, name: (o) => (o === noFx || o === fx ? "fx" : undefined) },
     join, leave, run, step, collect, own, at: (p) => p.entity.player.pos,
     action: (p, name, args) => (actions[name] && Object.hasOwn(actions, name) ? actions[name](p.entity, ...args) : undefined),
     welcome: (p) => ({ cash: p.entity.progress.cash, stats: p.entity.progress.stats, x: p.entity.player.pos.x, z: p.entity.player.pos.z, spawnGuard: T.spawnGuard }), card: (p) => ({ look: p.entity ? p.entity.look : null }),

@@ -45,7 +45,7 @@ export function writeAny(w, v, refs, depth = 0) {
     return w.u8(T.num).f32(v);
   }
   if (typeof v === "string") return w.u8(T.str).str(v);
-  if (v.isVector3) return w.u8(T.vec).f32(v.x).f32(v.y).f32(v.z);
+  if (v.isVector3 === true) return w.u8(T.vec).f32(v.x).f32(v.y).f32(v.z);
   if (Array.isArray(v) || ArrayBuffer.isView(v)) { w.u8(T.arr).uint(v.length); for (const x of v) writeAny(w, x, refs, depth + 1); return w; }
   const r = refs && refs.name(v);
   if (r !== undefined) { w.u8(T.ref); return writeAny(w, r, null, depth + 1); }
