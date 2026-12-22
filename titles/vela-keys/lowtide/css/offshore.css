@@ -257,6 +257,10 @@ body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-web
 .area{position:absolute;right:36px;bottom:36px;text-align:right;opacity:0}
 .area b{display:block;font:italic 900 34px/1 var(--fd);text-transform:uppercase;color:#FFF5EA;text-shadow:0 3px 0 rgba(0,0,0,.5)}
 .area span{font-size:12px;letter-spacing:.3em;text-transform:uppercase;opacity:.8}
+/* the phone (game/phone.js): bottom right; the district name steps aside while it's out */
+.phone{position:absolute;display:none;z-index:3;will-change:transform}
+.phone-body{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hud.phone-out .area,.hud.motoring.phone-out .area{right:var(--phone,190px)}
 .help{position:absolute;left:28px;top:26px;max-width:360px;background:rgba(7,9,12,.8);padding:13px 16px;font-size:14px;line-height:1.75;border-left:4px solid var(--gold);opacity:0;translate:-12px 0;transition:opacity .35s var(--e-out),translate .45s var(--e-out)}
 .help.on{opacity:1;translate:0 0}
 .help b{display:block;font:italic 800 15px/1.1 var(--fd);text-transform:uppercase;margin-bottom:4px}
