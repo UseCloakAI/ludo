@@ -41,12 +41,14 @@
 [data-shell=mobile] .dialog { padding: 26px 22px calc(22px + env(safe-area-inset-bottom)); } [data-shell=mobile] .dialog .btns { flex-direction: column; } [data-shell=mobile] .dialog .btn { width: 100%; --bh: 52px; }
 [data-shell=mobile] { --toast: 84px; } [data-shell=mobile] .boxn { display: none; }
 
+@media (max-width: 359px) { .mob .card > .cv { width: 72px; } .mob .card { gap: 10px; padding-right: 10px; } .mob .hero .gacts { gap: 8px; } .mob .hero .gacts > .btn { width: 52px; padding: 0; font-size: 0; } .mob .hero .gacts > .btn .i { font-size: 18px; } }
+
 /* turned on its side: sections go down the left */
 @media (orientation: landscape) {
   .mob { grid-template: minmax(0, 1fr) auto / auto minmax(0, 1fr); }
   .mnav { grid-area: 1 / 1 / 3 / 2; flex-direction: column; justify-content: center; width: calc(76px + env(safe-area-inset-left)); padding: 6px 0 6px env(safe-area-inset-left); } .mnav button { flex: 0 1 62px; width: 100%; height: auto; }
   .mob .page { grid-area: 1 / 2; padding-right: env(safe-area-inset-right); } .playbar { grid-area: 2 / 2; padding: 8px max(var(--px), env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) var(--px); } .playbar .pb { flex: 0 1 340px; --bh: 48px; }
-  .mob .hero { height: calc(100vh - 112px); min-height: 230px; } .mob .hero .logo { width: 260px; } .mob .hero .pb { flex: 0 1 260px; } .mob .cards { display: grid; grid-template-columns: 1fr 1fr; } .r-home .mtop { height: 58px; }
+  .mob .hero { height: calc(100vh - 112px); min-height: 230px; } .mob .hero .logo { width: 260px; } .mob .hero .pb { flex: 0 1 260px; } .mob .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); } .r-home .mtop { height: 58px; }
   .mrows { display: grid; grid-template-columns: 1fr 1fr; } .mob .ghead { height: 72vh; } .mob .gbody { display: grid; grid-template-columns: 1fr 1fr; }
 }
-@media (min-width: 700px) and (min-height: 560px) { .mrows { display: grid; grid-template-columns: 1fr 1fr; } .mob .gbody { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; } .mob .hero .logo { width: 380px; font-size: 56px; } .mob .hero .pb { flex: 0 1 300px; } .mob .cards { display: grid; grid-template-columns: 1fr 1fr; } }
+@media (min-width: 700px) and (min-height: 560px) { .mrows { display: grid; grid-template-columns: 1fr 1fr; } .mob .gbody { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; } .mob .hero .logo { width: 380px; font-size: 56px; } .mob .hero .pb { flex: 0 1 300px; } .mob .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); } }
