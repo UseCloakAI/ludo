@@ -1,6 +1,6 @@
 /* Drives the real app the way a player would: controller only (a simulated gamepad), keyboard only, touch only, and
    switching between them half-way through things. Nothing leaves the machine: the account server is mocked.
-     node tools/shelltest/run.js            all of it (under a minute)
+     node tools/shelltest/run.js            all of it (about a minute)
      node tools/shelltest/run.js pad switch  only the tests whose name has one of these in it
    Needs Playwright with Chromium. Failures leave a screenshot in the temp folder. */
 const M = require('./mock'), B = M.B, os = require('os'), path = require('path');
@@ -191,11 +191,48 @@ tests['focus: under 100 ms, repeats speed up, rows remember'] = [{ ...TV }, asyn
   await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('settings', 'interface'))); await p.waitForTimeout(150); await p.press(B.right); await p.press(B.down); await p.press(B.down); const was = await at(p); await p.press(B.left); ok((await at(p)).startsWith('cat:'), 'left to the list'); await p.press(B.right); is(await at(p), was, 'back to the same row');
 }];
 
+/* ---------- motion: only what changed moves ---------- */
+const TOUR = [['library'], ['store'], ['game', 'vela-keys'], ['social', 'friends'], ['messages', 'rae_k'], ['settings', 'sound'], ['home']];
+const SHELLS = { console: TV, desktop: {}, mobile: PHONE };
+for (const shell of ['console', 'desktop', 'mobile']) {
+  tests[`motion: ${shell}: what stays is never drawn again, and nothing replays`] = [{ ...SHELLS[shell], prefs: { perf: 'full', ambient: false } }, async (p) => {
+    await home(p); if (shell === 'console') { await p.evaluate(() => __pad.on()); await p.press(B.up); await until(p, async () => (await st(p)).shell === 'console', 'Console'); } await p.waitForTimeout(600);
+    const r = await p.evaluate(async (TOUR) => {
+      const s = await import('/src/core/state.js'), people = await import('/src/data/people.js'), w = (t) => new Promise((r) => setTimeout(r, t)), out = [], A = Element.prototype.animate; let n = [];
+      const note = (x) => { if (x.closest && !x.closest('#ring, .toast')) n.push(x); }, title = (x) => x.dataset.key || x.className || x.nodeName;
+      Element.prototype.animate = function (...a) { note(this); return A.apply(this, a); }; document.addEventListener('animationstart', (e) => note(e.target), true);   // from a script or from CSS
+      const nav = [...document.querySelectorAll('[data-key^="nav:"]')].filter((x) => x.offsetWidth && !x.closest('[data-pane=page]'));   // a page's own header goes with its page
+      if (nav.length < 4) out.push('no sections to watch');
+      for (const [name, arg] of TOUR) {
+        n = []; s.go(name, arg || ''); await w(560);
+        const still = n.filter((x) => nav.some((v) => v.contains(x) || (x.contains(v) && x.id !== 'app'))); if (still.length) out.push(`the sections moved on ${name}: ${still.slice(0, 3).map(title)}`);
+        if (nav.some((x) => !x.isConnected)) out.push(`the sections were drawn again on ${name}`);
+        n = []; for (let i = 0; i < 3; i++) { s.redraw(); await w(20); } await people.load(); await people.loadFriends(); await w(60);
+        if (n.length) out.push(`${name} replayed on a refresh: ${n.slice(0, 4).map(title)}`);
+      }
+      return out;
+    }, TOUR);
+    is(r, [], 'replays');
+  }];
+  tests[`motion: ${shell}: hammered, it settles as if nothing happened`] = [{ ...SHELLS[shell], prefs: { perf: 'full', ambient: false } }, async (p) => {
+    await home(p); if (shell === 'console') { await p.evaluate(() => __pad.on()); await p.press(B.up); await until(p, async () => (await st(p)).shell === 'console', 'Console'); }
+    const r = await p.evaluate(async (TOUR) => {
+      const s = await import('/src/core/state.js'), o = await import('/src/core/overlays.js'), a = await import('/src/core/actions.js'), w = (t) => new Promise((r) => setTimeout(r, t)), live = (q) => [...document.querySelectorAll(q)].filter((n) => !n.closest('[data-ghost]'));
+      const DO = [() => s.goBack(), () => live('.shelf .slot:not(.open)[data-act^="sel:"]')[0]?.click(), () => { const n = live('[data-menu]')[0]; if (n) o.menuFor(n); }, () => s.closeLayer(), () => a.run('dock:people'), () => s.closeLayer(), () => o.dialog({ title: 'Sure?', text: 'Really?', buttons: [{ label: 'OK' }] }), () => s.closeLayer()];
+      for (let i = 0; i < 56; i++) { if (i % 3) DO[i % DO.length](); else s.go(TOUR[(i / 3) % TOUR.length][0], TOUR[(i / 3) % TOUR.length][1] || ''); await w([10, 30, 70, 130, 20][i % 5]); }
+      while (s.S.layers.length) s.closeLayer(); s.go('library'); await w(1700);
+      const shown = live('#app [data-pane=page]').map((n) => { const c = getComputedStyle(n); return [c.opacity, c.translate, c.visibility].join(' '); });
+      return { left: document.querySelectorAll('[data-ghost], [data-drag]').length, shown, layers: s.S.layers.length };
+    }, TOUR);
+    is(r, { left: 0, shown: ['1 none visible'], layers: 0 }, 'at rest');
+  }];
+}
+
 /* ---------- running them ---------- */
 (async () => {
   const want = process.argv.slice(2), names = Object.keys(tests).filter((n) => !want.length || want.some((w) => n.includes(w)));
   const port = 9000 + Math.floor(Math.random() * 900), srv = await M.serve(port, { shell: true }), br = await M.launch();
-  let bad = 0; const q = [...names], t0 = Date.now();
+  let bad = 0; const timed = (n) => n.includes('under 100 ms'), q = names.filter((n) => !timed(n)), t0 = Date.now();
   const worker = async () => { for (let n; (n = q.shift());) {
     const [o, f] = tests[n], p = await M.page(br, `http://localhost:${port}`, o), t = Date.now(); let e = null; p.setDefaultTimeout(5000);
     await Promise.race([f(p), new Promise((_, r) => setTimeout(() => r(new Error('took over 55 s')), 55e3))]).catch((x) => { e = x; });
@@ -205,6 +242,7 @@ tests['focus: under 100 ms, repeats speed up, rows remember'] = [{ ...TV }, asyn
     await p.context().close();
   } };
   await Promise.all(Array.from({ length: 4 }, worker));
+  q.push(...names.filter(timed)); await worker();     // it measures time, so nothing else runs beside it
   console.log(bad ? `${bad} of ${names.length} failed` : `all ${names.length} passed`, `in ${Math.round((Date.now() - t0) / 1000)} s`);
   await br.close(); srv.close(); process.exit(bad ? 1 : 0);
 })();

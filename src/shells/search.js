@@ -4,7 +4,7 @@ import { S, layer, openLayer, closeLayer, go, redrawNow } from '../core/state.js
 import { html, raw } from '../core/dom.js';
 import { ico, key } from '../core/glyphs.js';
 import { on, onField, run } from '../core/actions.js';
-import { at, face, pic, ib, wait } from './parts.js';
+import { at, face, pic, ib, wait, carry } from './parts.js';
 import { all, shelf, primary } from '../data/titles.js';
 import { P, conversations, friends, search as searchPeople } from '../data/people.js';
 import { CATS } from '../data/options.js';
@@ -38,11 +38,11 @@ export function results() {
   }
   return out.filter(([, L]) => L.length);
 }
-const item = (x, on) => html`<button class="res ${on ? 'on' : ''}" ${at('r:' + x.k, 'found:' + x.act, { menu: x.menu })}>${x.t ? html`<span class="thumb">${pic(x.t)}</span>` : x.u ? face(x.u) : html`<span class="evi">${ico(x.icon)}</span>`}<span class="tx"><b>${x.title}</b>${x.text && html`<small>${x.text}</small>`}</span>${x.hint && S.shell === 'desktop' ? html`<kbd>${x.hint}</kbd>` : x.tail ? html`<em>${x.tail}</em>` : ''}</button>`;
+const item = (x, on) => html`<button class="res ${on ? 'on' : ''}" ${at('r:' + x.k, 'found:' + x.act, { menu: x.menu })}>${x.t ? html`<span class="thumb" ${carry('art', x.t.id)}>${pic(x.t)}</span>` : x.u ? face(x.u) : html`<span class="evi">${ico(x.icon)}</span>`}<span class="tx"><b>${x.title}</b>${x.text && html`<small>${x.text}</small>`}</span>${x.hint && S.shell === 'desktop' ? html`<kbd>${x.hint}</kbd>` : x.tail ? html`<em>${x.tail}</em>` : ''}</button>`;
 const none = (q) => html`<p class="none big">Nothing for “${q}”. Try a title, a username or a setting.</p>`;
 export function searchView(l) {
   const R = results(), q = (S.text.search || '').trim(); let n = 0;
-  const list = R.length ? R.map(([h, L]) => html`<h3>${h}</h3><div class="rs" data-g="rs:${h}" data-dir="y">${L.map((x) => item(x, l && n++ === l.i))}</div>`) : P.searching ? wait('Searching') : none(q);
+  const list = R.length ? R.map(([h, L]) => html`<h3 data-key="h:${h}">${h}</h3><div class="rs" data-key="g:${h}" data-g="rs:${h}" data-dir="y">${L.map((x) => item(x, l && n++ === l.i))}</div>`) : P.searching ? wait('Searching') : none(q);
   return { q, list, n, field: html`<label class="flt big">${ico('search')}<input ${at('search', '', { first: true })} data-field="search" value="${S.text.search || ''}" placeholder="Titles, people, settings" aria-label="Search Ludo" maxlength="40" autocomplete="off" autocapitalize="off" spellcheck="false">${q ? ib('close', 'Clear', 'sclr', 'clear:search') : ''}</label>` };
 }
 export const paletteView = (l) => { const v = searchView(l); return html`<div class="scrim" data-act="shut:"></div><section class="palette" role="dialog" aria-label="Search">${v.field}<div class="pl" data-scroll="y">${v.list}</div><footer><span class="hint"><kbd>↑</kbd><kbd>↓</kbd>Move</span><span class="hint"><kbd>Enter</kbd>Open</span><span class="hint"><kbd>Esc</kbd>Close</span></footer></section>`; };

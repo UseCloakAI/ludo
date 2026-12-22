@@ -87,13 +87,13 @@ export const layerViews = {
   lightbox: (l) => {
     const c = l.items[l.i], many = l.items.length > 1;
     return html`<div class="scrim deep" data-act="shut:"></div>
-      <figure class="box" data-swipe="box"><img src="${c.img}" alt="${c.cap || ''}" data-key="i${l.i}">
+      <figure class="box" data-swipe="box"><img src="${c.img}" alt="${c.cap || ''}" data-pane="shot" data-key="i${l.i}">
         <figcaption><b>${c.cap}</b><span>${l.title}</span>${many && html`<em>${l.i + 1} of ${l.items.length}</em>`}</figcaption></figure>
       ${many && html`<button class="ib boxn pv" data-act="boxstep:-1" aria-label="Previous" ${l.i ? '' : raw('disabled')}>${ico('back')}</button><button class="ib boxn nx" data-act="boxstep:1" aria-label="Next" ${l.i < l.items.length - 1 ? '' : raw('disabled')}>${ico('next')}</button>`}
       <button class="ib boxx" data-act="shut:" data-f data-key="x" data-first aria-label="Close">${ico('close')}</button>`;
   },
 };
-export const layersView = () => html`${S.layers.filter((l) => l.kind !== 'quick').map((l) => html`<div class="layer ${l.kind}-l" data-key="${l.id}" data-layer="${l.id}">${layerViews[l.kind](l)}</div>`)}`;
+export const layersView = () => html`${S.layers.filter((l) => l.kind !== 'quick' && (l.kind !== 'form' || l.step)).map((l) => html`<div class="layer ${l.kind}-l" data-key="${l.id}" data-layer="${l.id}">${layerViews[l.kind](l)}</div>`)}`;
 
 /* ---------- the line at the bottom ---------- */
 let toastT = 0;
@@ -131,6 +131,6 @@ export const alertsView = () => html`
   ${S.note && html`<div class="notice sev-${S.note.sev || 'none'}" data-key="${S.note.id}" role="status"><button class="nbody" data-act="note:">${ico(noteIcon(S.note.icon))}<span><b>${S.note.title}</b><small>${S.note.text}</small>
     ${S.note.open && S.phase === 'home' ? html`<em>${S.mod === 'pad' || S.mod === 'key' ? key('alt') : ''}${cap(S.note.action || 'to open')}</em>` : ''}</span></button>
     <button class="ib" data-act="notex:" aria-label="Dismiss">${ico('close')}</button><i class="fuse" style="animation-duration:${S.note.ms}ms"></i></div>`}
-  ${S.toast && html`<div class="toast" data-key="t${S.toast.id}" role="status">${S.toast.text}</div>`}`;
+  ${S.toast && html`<div class="toast" data-key="toast" role="status">${S.toast.text}</div>`}`;
 // "to restart now" reads "Restart now" next to a pointer, "(Y) to restart now" next to a button
 const cap = (s) => S.mod === 'pad' || S.mod === 'key' ? s : (s = s.replace(/^to /, ''), s[0].toUpperCase() + s.slice(1));

@@ -3,6 +3,7 @@
    decoded, so moving along the shelf swaps pictures that are already there. */
 import { byId } from '../data/titles.js';
 import { calm } from './prefs.js';
+import { time, curve } from './motion.js';
 
 const box = () => document.getElementById('art');
 const seen = {};                      // id -> { h, c } sampled hue and how colourful it is
@@ -38,10 +39,11 @@ export function setArt(id, mode = 'full', from = null) {
   const el = box(), g = byId(id); el.dataset.mode = g ? mode : 'off';
   if (id === cur) return;
   cur = id;
-  const old = [...el.children].filter((n) => !n.dataset.out);
+  const old = [...el.querySelectorAll('.pic')].filter((n) => !n.dataset.out);
   const now = performance.now(), quick = now - lastAt < 240; lastAt = now;
   const leave = (ms) => old.forEach((n) => { n.dataset.out = '1'; setTimeout(() => n.remove(), ms); });
-  if (!g || !g.image) { tint(null); old.forEach((n) => n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 260, fill: 'forwards' })); return leave(260); }
+  const soft = time(quick ? 't1' : 't2');
+  if (!g || !g.image) { tint(null); old.forEach((n) => n.animate([{ opacity: 1 }, { opacity: 0 }], { duration: soft, easing: curve('ease'), fill: 'forwards' })); return leave(soft); }
   preload([id]);
   const n = document.createElement('div'); n.className = 'pic';
   const img = imgs[id].cloneNode(); img.alt = ''; img.style.objectPosition = g.focus || '50% 50%'; n.append(img); el.append(n);
@@ -50,8 +52,8 @@ export function setArt(id, mode = 'full', from = null) {
   if (mode === 'off' || calm() || !old.length) return leave(0);
   if (from && !quick && !lite() && mode === 'full') {
     const r = from, W = innerWidth, H = innerHeight;
-    n.animate([{ clipPath: `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round ${r.width / 2}px)` }, { clipPath: 'inset(0 0 0 0 round 0)' }], { duration: 420, easing: 'cubic-bezier(.3,.7,.1,1)' });
-    leave(420);
-  } else { n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: quick ? 120 : 260, easing: 'ease-out' }); leave(quick ? 120 : 260); }
+    n.animate([{ clipPath: `inset(${r.top}px ${W - r.right}px ${H - r.bottom}px ${r.left}px round ${r.rad || 0}px)` }, { clipPath: 'inset(0 0 0 0 round 0)' }], { duration: time('t3'), easing: curve('glide') });
+    leave(time('t3'));
+  } else { n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: soft, easing: curve('ease') }); leave(soft); }
 }
 export const artId = () => cur;
