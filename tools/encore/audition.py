@@ -86,8 +86,11 @@ async def render(browser, args, pair, mode):
         raise ValueError('Invalid master')
     meta.update(peak=float(np.max(np.abs(samples))), rms=float(np.sqrt(np.mean(samples ** 2))),
                 keys=keys, review='unreviewed')
+    if meta['peak'] > 0.9375:
+        raise ValueError(f"Master exceeded the sample ceiling ({meta['peak']:.6f})")
     subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-f', 'f32le', '-ar', '44100', '-ac', '2',
                     '-i', '-', '-b:a', '192k', str(name) + '.mp3'], input=pcm, check=True)
+    meta['sha256'] = hashlib.sha256(Path(str(name) + '.mp3').read_bytes()).hexdigest()
     Path(str(name) + '.json').write_text(json.dumps(meta, indent=2))
     print(name, meta['plan']['type'], meta['plan'].get('fallback') or '', flush=True)
 

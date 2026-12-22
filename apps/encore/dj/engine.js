@@ -697,12 +697,22 @@ export class DJEngine extends EventTarget {
     this.bus = ctx.createGain();
     this.masterG = ctx.createGain();
     this.masterG.gain.value = 0.9;
-    this.limiter = ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -5.5;
-    this.limiter.knee.value = 2;
-    this.limiter.ratio.value = 20;
-    this.limiter.attack.value = 0.0005;
-    this.limiter.release.value = 0.12;
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -5.5;
+    compressor.knee.value = 2;
+    compressor.ratio.value = 20;
+    compressor.attack.value = 0.0005;
+    compressor.release.value = 0.12;
+    // The compressor has automatic makeup gain and can overshoot on attacks.
+    // Leave ~2 dB headroom, then round exceptional peaks without buffering.
+    // WaveShaper clamps outside [-1, 1], so even an isolated spike is bounded.
+    const trim = ctx.createGain();
+    trim.gain.value = 0.8;
+    this.limiter = ctx.createWaveShaper();
+    this.limiter.curve = Float32Array.from({ length: 4097 }, (_, i) => {
+      const x = i / 2048 - 1, over = Math.abs(x) - 0.875;
+      return over <= 0 ? x : Math.sign(x) * (0.875 + over * (1 - 4 * over));
+    });
     if (split) {
       this.merger = ctx.createChannelMerger(4);
       this.merger.connect(ctx.destination);
@@ -712,7 +722,7 @@ export class DJEngine extends EventTarget {
         g.connect(sp); sp.connect(this.merger, 0, i * 2); sp.connect(this.merger, 1, i * 2 + 1);
         return g;
       });
-    } else this.bus.connect(this.masterG).connect(this.limiter).connect(ctx.destination);
+    } else this.bus.connect(this.masterG).connect(compressor).connect(trim).connect(this.limiter).connect(ctx.destination);
     this.cueBus = ctx.createGain();
     this.analyser = ctx.createAnalyser();
     this.analyser.fftSize = 1024;
