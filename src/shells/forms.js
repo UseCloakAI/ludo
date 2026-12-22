@@ -121,7 +121,7 @@ function create2(d) {
     } }] });
 }
 function welcome(isNew) {
-  const p = account.profile; sfx.notify();
+  const p = account.profile; sfx.ready();
   if (!isNew && mode !== 'setup') { toast(`Signed in as ${p.display_name}`); return closeForm(); }
   step({ who: p, title: `${isNew ? 'Welcome to Ludo' : 'Welcome back'}, ${p.display_name}`, text: isNew ? 'Your account is ready. Friends and messages are unlocked.' : p.has_email ? 'You’re signed in.' : 'You’re signed in. Add an email in Settings so you can always get back in.', btns: [{ label: 'Continue', run: closeForm }] });
 }
@@ -154,24 +154,24 @@ const FORMS = {
     step({ icon: 'mail', title: p.has_email ? 'Change your email' : 'Add an email', text: 'Only used to get you back in if you forget your password. Leave it empty to remove it.', back: closeForm, fields: [{ id: 'email', label: 'Email', type: 'email', auto: 'email', max: 254, value: '' }, cur],
       btns: [{ label: 'Save', busy: 'Saving', run: async () => {
         const e = val('email').trim(); if (!e && !p.has_email) throw new Error('Enter an email.'); if (!e && !p.questions.length) throw new Error('Set security questions before removing your email.');
-        await call('set-email', { email: e, current: val('cur') }, true); toast(e ? 'Email saved' : 'Email removed'); closeForm();
+        await call('set-email', { email: e, current: val('cur') }, true); sfx.ready(.7); toast(e ? 'Email saved' : 'Email removed'); closeForm();
       } }] });
   },
   password() {
     step({ icon: 'key', title: 'Change your password', back: closeForm, fields: [cur, ...newPw], btns: [{ label: 'Save', busy: 'Saving', run: async () => {
       pwOk(val('pass'), val('pass2')); await call('set-password', { password: val('pass'), current: val('cur') }, true);
       await call('login', { username: account.profile.username, password: val('pass') });          // a fresh session for the new password
-      toast('Password changed'); closeForm();
+      sfx.ready(.7); toast('Password changed'); closeForm();
     } }] });
   },
   questions() {
     step({ icon: 'shield', title: 'Security questions', text: 'Pick two questions and answers you’ll remember.', back: closeForm, fields: [...QF(), cur], btns: [{ label: 'Save', busy: 'Saving', run: async () => {
       const q = qa(); if (q.some((x) => x.a.length < 2)) throw new Error('Answer both questions (2 characters or more).');
-      await call('set-questions', { questions: q, current: val('cur') }, true); toast('Security questions saved'); closeForm();
+      await call('set-questions', { questions: q, current: val('cur') }, true); sfx.ready(.7); toast('Security questions saved'); closeForm();
     } }] });
   },
   delete() {
-    step({ icon: 'warn', title: 'Delete your account?', text: 'Your account, friends and messages go for good. Games and saves on this device stay.', back: closeForm, fields: [cur], btns: [{ label: 'Delete Account', danger: true, busy: 'Deleting', run: async () => { await call('delete', { current: val('cur') }, true); signOut(); toast('Account deleted'); closeForm(); } }, { label: 'Keep It', ghost: true, run: closeForm }] });
+    step({ icon: 'warn', title: 'Delete your account?', text: 'Your account, friends and messages go for good. Games and saves on this device stay.', back: closeForm, fields: [cur], btns: [{ label: 'Delete Account', danger: true, busy: 'Deleting', run: async () => { await call('delete', { current: val('cur') }, true); signOut(); sfx.remove(); toast('Account deleted'); closeForm(); } }, { label: 'Keep It', ghost: true, run: closeForm }] });
   },
   announce() { announceStep({}); },
 };
@@ -190,7 +190,7 @@ async function sentAnn() {
   step({ icon: 'horn', title: 'Sent announcements', text: live.length ? 'Pick one to take it down. Players who already saw it keep it in their history.' : 'Nothing live right now.', back: announceStep, list: true,
     btns: live.length ? live.map((a) => ({ label: a.title, value: (SEVERITY.find((x) => x.id === a.severity) || SEVERITY[0]).label, run: () => takeDown(a) })) : [{ label: 'Back', run: announceStep }] });
 }
-const takeDown = (a) => step({ icon: 'warn', title: 'Take this down?', text: [a.title, a.body].filter(Boolean).join('. '), back: () => sentAnn().catch(() => announceStep()), btns: [{ label: 'Take Down', danger: true, busy: 'Removing', run: async () => { await call('withdraw', { id: a.id }, true); toast('Announcement taken down'); await sentAnn(); } }] });
+const takeDown = (a) => step({ icon: 'warn', title: 'Take this down?', text: [a.title, a.body].filter(Boolean).join('. '), back: () => sentAnn().catch(() => announceStep()), btns: [{ label: 'Take Down', danger: true, busy: 'Removing', run: async () => { await call('withdraw', { id: a.id }, true); sfx.remove(); toast('Announcement taken down'); await sentAnn(); } }] });
 
 export const accountForm = (id) => { mode = 'manage'; return openForm(FORMS[id]); };
 export function signInFlow(m = 'manage') {

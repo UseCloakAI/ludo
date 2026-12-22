@@ -16,11 +16,11 @@ const val = (l) => S.text[l.field] || '';
 function put(l, v) { S.text[l.field] = v; const [n, a] = split(l.field); fields[n]?.input?.(a, v, null); redrawNow(); }
 function type(l, c) {
   const v = val(l); if (v.length >= l.max) return sfx.bump(1);
-  sfx.key(); l.at = Math.min(l.at, v.length);
+  sfx.key(c === ' ' ? 'space' : ''); l.at = Math.min(l.at, v.length);
   const s = l.shift ? c.toUpperCase() : c; if (l.shift === 1) l.shift = 0;
   const nv = v.slice(0, l.at) + s + v.slice(l.at); l.at += s.length; put(l, nv);
 }
-function del(l) { const v = val(l); if (!l.at) return sfx.bump(-1); sfx.key(); const nv = v.slice(0, l.at - 1) + v.slice(l.at); l.at--; put(l, nv); }
+function del(l) { const v = val(l); if (!l.at) return sfx.bump(-1); sfx.key('delete'); const nv = v.slice(0, l.at - 1) + v.slice(l.at); l.at--; put(l, nv); }
 const shift = (l) => { sfx.key(); l.shift = ((l.shift || 0) + 1) % 3; redrawNow(); };
 function done(l) { closeLayer(l); const [n, a] = split(l.field); fields[n]?.enter?.(a, S.text[l.field] || '', null); }
 export const oskOpen = () => layer('osk');
@@ -29,7 +29,7 @@ on({
     if (layer('osk')) return;
     sfx.open();
     const l = openLayer({ kind: 'osk', field: f, label: el.getAttribute('aria-label') || '', type: el.type, max: +el.maxLength > 0 ? +el.maxLength : 200, at: (S.text[f] || '').length, plain: el.type !== 'text' || el.getAttribute('autocapitalize') === 'off', go: el.getAttribute('enterkeyhint') === 'send' ? 'Send' : 'Done',
-      shift: 0, page: 0, back: () => { sfx.back(); closeLayer(l); },
+      shift: 0, page: 0, back: () => { sfx.close('back', 0); closeLayer(l); },
       key: (name, ev) => {
         const d = { options: () => del(l), alt: () => type(l, ' '), pageup: () => shift(l), pagedown: () => { l.page ^= 1; sfx.key(); redrawNow(); }, prev: () => { l.at = Math.max(0, l.at - 1); sfx.key(); redrawNow(); }, next: () => { l.at = Math.min(val(l).length, l.at + 1); sfx.key(); redrawNow(); }, menu: () => done(l), enter: () => done(l) }[name];
         if (!d) return false; d(); return true;

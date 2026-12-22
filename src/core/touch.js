@@ -19,7 +19,7 @@ export function initGestures({ tab, eat }) {
     end(); if (e.touches.length > 1 || S.phase !== 'home') return;
     const t = e.touches[0], el = e.target; if (el.closest('input, textarea, .range')) return;
     g = { x: t.clientX, y: t.clientY, t: performance.now(), el, kind: '' };
-    if (el.closest('[data-menu]')) g.press = setTimeout(() => { if (!g || g.kind) return; const n = g.el; end(); if (menuFor(n)) { eat(); sfx.select(); navigator.vibrate?.(12); } }, 420);
+    if (el.closest('[data-menu]')) g.press = setTimeout(() => { if (!g || g.kind) return; const n = g.el; end(); sfx.from(n); if (menuFor(n)) { eat(); sfx.open('select'); navigator.vibrate?.(12); } }, 420);
   }, { passive: true });
   addEventListener('touchmove', (e) => {
     if (!g) return;
@@ -52,7 +52,7 @@ export function initGestures({ tab, eat }) {
       end(); setTimeout(() => { eatOff(); b.click(); });
     } else if (kind === 'sheet') {
       if (dy <= (fast ? 40 : 110)) return drop();
-      end(); sfx.back(); closeLayer(topLayer());
+      end(); sfx.close('back'); closeLayer(topLayer());
     } else if (kind === 'tab') {
       if (!far) return drop();
       end(); tab(d); if (held && held.el.isConnected && !held.el.hasAttribute('data-ghost')) motion.release(held.el);   // a filter: the same list, so it only settles

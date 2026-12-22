@@ -22,13 +22,14 @@ function pick(l, i) {
 const layerOf = (el) => S.layers.find((l) => l.id === el.closest('[data-layer]')?.dataset.layer) || topLayer();
 on({
   pick: (i, el) => pick(layerOf(el), i),
-  shut: (_, el) => { sfx.back(); closeLayer(layerOf(el)); },
+  shut: (_, el) => { const l = layerOf(el); away(l); closeLayer(l); },
 });
+// panels, menus and pictures slide away; a question is only answered
+const away = (l) => /^(dock|menu|lightbox|palette|cam|snap)$/.test(l?.kind) ? sfx.close('back') : sfx.back();
 export function backLayer() {
   const l = topLayer(); if (!l) return false;
   if (l.back) { l.back(); return true; }
-  if (l.kind === 'dock' || l.kind === 'menu') sfx.close('back');
-  else sfx.back();
+  away(l);
   if (l.kind === 'dialog') { const c = l.buttons.find((b) => /^(cancel|not now|later)$/i.test(b.label) && b.run); closeLayer(l); c && c.run(); return true; }
   closeLayer(l); return true;
 }
@@ -68,7 +69,7 @@ export function lightbox(items, i = 0, title = '') {
 export function stepBox(d) {
   const l = topLayer(); if (!l || l.kind !== 'lightbox') return;
   const j = l.i + d; if (j < 0 || j >= l.items.length) return sfx.bump(d);
-  l.i = j; l.dir = d; sfx.move(d); redrawNow();
+  l.i = j; l.dir = d; sfx.page(d); redrawNow();
 }
 on({ boxstep: (d) => stepBox(+d) });
 
@@ -125,7 +126,7 @@ function next() {
 export function dropPersonal() { for (let i = q.length - 1; i >= 0; i--) if (q[i].personal) q.splice(i, 1); if (S.note?.personal) dismissNote(); }
 export function dismissNote(all) { clearTimeout(noteT); if (all) q.length = 0; S.note = null; redraw(); if (q.length) setTimeout(() => !S.note && next(), 450); }
 export function openNote() { const o = S.note; if (!o) return false; if (!o.open) { dismissNote(); return true; } if (S.phase !== 'home') return false; dismissNote(); sfx.select(); o.open(); return true; }
-on({ note: () => openNote(), notex: () => dismissNote() });
+on({ note: () => openNote(), notex: () => { sfx.close('back', 1); dismissNote(); } });
 const NICO = { update: 'update', social: 'chat', input: 'pad', info: 'info', general: 'horn', status: 'pulse', critical: 'warn', friend: 'adduser', game: 'play' };
 export const noteIcon = (n) => NICO[n] || 'bell';
 export const alertsView = () => html`
