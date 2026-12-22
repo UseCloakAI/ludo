@@ -1,0 +1,180 @@
+/* A person's body from their sliders: numbers in, positions, joints and skin weights out. No scene, no textures, so it
+   runs in a worker or a test.
+
+   The body is one base mesh plus shapes. Clothes, hair, eyes and brows hang off triangles of that mesh, so anything fits
+   anybody. Levels of detail are shorter triangle lists over the same vertices: a person is shaped once for all of them.
+
+   The rig keeps the game's rules (a T-pose with every bone unturned, arms along x, legs straight down, z forward), but the
+   mesh is bound where it was sculpted, arms hanging. Shoulders and hips then bend least in the poses people spend their
+   time in. */
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+const TYPES = { f32: Float32Array, i16: Int16Array, u16: Uint16Array, u32: Uint32Array, u8: Uint8Array, i8: Int8Array };
+
+export class Pack {
+  constructor(meta, buffer) {
+    this.meta = meta; this.buffer = buffer; this.n = meta.nVerts;
+    this.base = this.get(meta.base); this.macro = this.get(meta.macro.data);
+    this.macroAt = Object.fromEntries(meta.macro.names.map((k, i) => [k, i]));
+    this.items = {}; for (const p of meta.proxies) (this.items[p.kind] ||= {})[p.id] = p;
+    this.sliders = Object.fromEntries(meta.local.map((l) => [l.key, l]));
+  }
+  get(d) { return d.view ||= new TYPES[d.t](this.buffer, d.o, d.n); }
+}
+
+export function heightMeters(p) { return 1.57 + clamp(p.height ?? 0.55, 0, 1) * 0.39; }
+
+// how much of each whole-body shape goes in: everything is a product of sex, age, build and ancestry
+export function macroWeights(p) {
+  const out = {}, male = clamp(p.sex ?? 0.5, 0, 1), old = clamp(((p.age ?? 30) - 25) / 65, 0, 1);
+  const split = (v) => { v = clamp(v ?? 0.5, 0, 1); return v > 0.5 ? [0, 2 - 2 * v, 2 * v - 1] : [1 - 2 * v, 2 * v, 0]; };
+  const mus = split(p.muscle), wt = split(p.weight), tall = clamp(((p.height ?? 0.5) - 0.5) * 1.2, -1, 1), pr = clamp((p.proportions ?? 0.6) * 2 - 1, -1, 1);
+  let race = [p.african || 0, p.asian || 0, p.caucasian || 0], sum = race[0] + race[1] + race[2];
+  race = sum > 0 ? race.map((r) => r / sum) : [0, 0, 1];
+  const M = ["minmuscle", "averagemuscle", "maxmuscle"], W = ["minweight", "averageweight", "maxweight"], R = ["african", "asian", "caucasian"];
+  for (const [sx, s] of [["female", 1 - male], ["male", male]]) for (const [ag, a] of [["young", 1 - old], ["old", old]]) {
+    const k = s * a; if (k <= 0) continue;
+    M.forEach((m, i) => W.forEach((w, j) => { const v = k * mus[i] * wt[j]; if (v > 1e-4) out[`universal-${sx}-${ag}-${m}-${w}`] = v; }));
+    R.forEach((r, i) => { if (race[i] > 1e-4) out[`${r}-${sx}-${ag}`] = k * race[i]; });
+    if (tall) out[`height-${sx}-${ag}-${tall > 0 ? "max" : "min"}height`] = k * Math.abs(tall);
+    if (pr) out[`proportions-${sx}-${ag}-${pr > 0 ? "ideal" : "uncommon"}proportions`] = k * Math.abs(pr);
+  }
+  return out;
+}
+
+function addSparse(V, pack, end, w) {
+  const idx = pack.get(end.idx), d = pack.get(end.d), n = idx.length, k = w * end.scale;
+  for (let i = 0; i < n; i++) { const v = idx[i] * 3; V[v] += d[i] * k; V[v + 1] += d[n + i] * k; V[v + 2] += d[2 * n + i] * k; }
+}
+
+// the face someone wears when nothing is happening. Lids always rest a little low: wide open reads as a stare
+const MOODS = { neutral: {}, slight_smile: { smile: 0.5, squint: 0.25 }, smirk: { smile: 0.28, squint: 0.3, press: 0.2, browDown: 0.12 }, serious: { browDown: 0.45, press: 0.25, squint: 0.2 } };
+const LIDS = { sharp: 0.17, almond: 0.12, wide: 0.0, hooded: 0.24, narrow: 0.3 };
+export function restFace(p) { const lid = LIDS[p.eyeShape] ?? 0.13; return { blinkL: lid, blinkR: lid, ...MOODS[p.expression], ...p.face }; }
+export function addExpression(V, pack, name, w) { const e = (pack.exprs ||= Object.fromEntries(pack.meta.expr.map((x) => [x.name, x])))[name]; if (e && w) addSparse(V, pack, e, w); }
+
+// the base mesh for these sliders, in metres, soles at y = 0, exactly as tall as they should be
+export function shapeBody(pack, p) {
+  const n = pack.n, V = new Float32Array(pack.base), D = pack.macro;
+  for (const [name, w] of Object.entries(macroWeights(p))) {
+    const t = pack.macroAt[name]; if (t === undefined) continue;
+    const k = w * pack.meta.macro.scale[t], o = t * n * 3;
+    for (let i = 0, v = 0; i < n; i++, v += 3) { V[v] += D[o + i] * k; V[v + 1] += D[o + n + i] * k; V[v + 2] += D[o + 2 * n + i] * k; }
+  }
+  for (const [key, v] of Object.entries(p.detail || {})) {
+    const s = pack.sliders[key], x = clamp(+v || 0, -1, 1); if (s && x) addSparse(V, pack, x < 0 ? s.lo : s.hi, Math.abs(x));
+  }
+  for (const [k, w] of Object.entries(restFace(p))) addExpression(V, pack, k, w);
+  const rv = pack.get(pack.meta.body.rv); let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < rv.length; i++) { const y = V[rv[i] * 3 + 1]; if (y < lo) lo = y; if (y > hi) hi = y; }
+  const k = heightMeters(p) / (hi - lo);
+  for (let i = 0; i < V.length; i += 3) { V[i] *= k; V[i + 1] = (V[i + 1] - lo) * k; V[i + 2] *= k; }
+  return V;
+}
+
+// positions of something worn, from the body under it
+export function wear(pack, item, V) {
+  const refs = pack.get(item.refs), w = pack.get(item.w), off = pack.get(item.off), n = refs.length / 3, P = new Float32Array(n * 3);
+  const s = item.scale.map((q, a) => (q ? Math.abs(V[q[0] * 3 + a] - V[q[1] * 3 + a]) / q[2] : 1));
+  for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) {
+    const j = i * 3;
+    P[j + a] = w[j] * V[refs[j] * 3 + a] + w[j + 1] * V[refs[j + 1] * 3 + a] + w[j + 2] * V[refs[j + 2] * 3 + a] + off[j + a] * s[a];
+  }
+  return P;
+}
+
+// smooth normals over welded vertices, so a texture seam never shows as a crease
+export function normals(P, rv, index) {
+  const N = new Float32Array(P.length);
+  for (let i = 0; i < index.length; i += 3) {
+    const a = rv[index[i]] * 3, b = rv[index[i + 1]] * 3, c = rv[index[i + 2]] * 3;
+    const x1 = P[b] - P[a], y1 = P[b + 1] - P[a + 1], z1 = P[b + 2] - P[a + 2], x2 = P[c] - P[a], y2 = P[c + 1] - P[a + 1], z2 = P[c + 2] - P[a + 2];
+    const x = y1 * z2 - z1 * y2, y = z1 * x2 - x1 * z2, z = x1 * y2 - y1 * x2;
+    for (const v of [a, b, c]) { N[v] += x; N[v + 1] += y; N[v + 2] += z; }
+  }
+  for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+  return N;
+}
+
+/* ---- the rig ---- */
+const SIDES = ["L", "R"];
+// game bone: [parent, joint it starts at (source bone), source bones whose skin it carries]. Order is parents first, and
+// the first 26 are the skeleton every system in the game is written against.
+const CORE = [
+  ["root", null, "root", ["root", "spine05", "pelvis_L", "pelvis_R"]], ["spine04", "root", "spine04", ["spine04", "spine03"]], ["spine03", "spine04", "spine02", ["spine02"]],
+  ["spine02", "spine03", "spine01", ["spine01"]], ["neck01", "spine02", "neck01", ["neck01", "neck02"]], ["head", "neck01", "head", ["head", "neck03"]]
+];
+for (const s of SIDES) CORE.push(
+  ["clavicle_" + s, "spine02", "clavicle_" + s, ["clavicle_" + s, "shoulder01_" + s]], ["upperarm01_" + s, "clavicle_" + s, "upperarm01_" + s, ["upperarm02_" + s]],
+  ["lowerarm01_" + s, "upperarm01_" + s, "lowerarm01_" + s, ["lowerarm01_" + s]], ["wrist_" + s, "lowerarm01_" + s, "wrist_" + s, ["wrist_" + s, "metacarpal1_" + s, "metacarpal3_" + s, "metacarpal4_" + s]],
+  ["metacarpal2_" + s, "wrist_" + s, "metacarpal2_" + s, ["metacarpal2_" + s]], ["finger3-1_" + s, "metacarpal2_" + s, "finger3-1_" + s, ["finger3-1_" + s]]);
+for (const s of SIDES) CORE.push(
+  ["upperleg01_" + s, "root", "upperleg01_" + s, ["upperleg02_" + s]], ["lowerleg01_" + s, "upperleg01_" + s, "lowerleg01_" + s, ["lowerleg01_" + s, "lowerleg02_" + s]],
+  ["foot_" + s, "lowerleg01_" + s, "foot_" + s, ["foot_" + s]], ["toe1-1_" + s, "foot_" + s, "toe1-1_" + s, ["toe1-1_" + s]]);
+const ROLLS = [], HANDS = [], FACE = [["jaw", "head", "jaw", ["jaw"]]];
+for (const s of SIDES) {
+  ROLLS.push(["upperarmroll_" + s, "upperarm01_" + s, "upperarm01_" + s, ["upperarm01_" + s]], ["lowerarmroll_" + s, "lowerarm01_" + s, "lowerarm01_" + s, ["lowerarm02_" + s]],
+    ["upperlegroll_" + s, "upperleg01_" + s, "upperleg01_" + s, ["upperleg01_" + s]]);
+  for (let f = 1; f <= 5; f++) for (let k = 1; k <= 3; k++) if (f !== 3 || k > 1) HANDS.push([`finger${f}-${k}_${s}`, k > 1 ? `finger${f}-${k - 1}_${s}` : "wrist_" + s, `finger${f}-${k}_${s}`, [`finger${f}-${k}_${s}`]]);
+  FACE.push(["eye_" + s, "head", "eye_" + s, ["eye_" + s]], ["lidtop_" + s, "head", "orbicularis03_" + s, ["orbicularis03_" + s]], ["lidlow_" + s, "head", "orbicularis04_" + s, ["orbicularis04_" + s]]);
+}
+export const RIGS = { core: CORE, hands: [...CORE, ...ROLLS, ...HANDS], full: [...CORE, ...ROLLS, ...HANDS, ...FACE] };
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], len = (a) => Math.hypot(...a), unit = (a) => { const l = len(a) || 1; return a.map((x) => x / l); };
+// rotations here are 3x3, row major
+const I3 = [1, 0, 0, 0, 1, 0, 0, 0, 1], T3 = (m) => [m[0], m[3], m[6], m[1], m[4], m[7], m[2], m[5], m[8]];
+const mul = (a, b) => { const o = []; for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) o.push(a[r * 3] * b[c] + a[r * 3 + 1] * b[c + 3] + a[r * 3 + 2] * b[c + 6]); return o; };
+const app = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+const cols = (x, y, z) => [x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]];
+function between(a, b) {   // the shortest turn from a to b
+  const v = cross(a, b), c = dot(a, b), k = 1 / (1 + c);
+  return [v[0] * v[0] * k + c, v[0] * v[1] * k - v[2], v[0] * v[2] * k + v[1], v[0] * v[1] * k + v[2], v[1] * v[1] * k + c, v[1] * v[2] * k - v[0], v[0] * v[2] * k - v[1], v[1] * v[2] * k + v[0], v[2] * v[2] * k + c];
+}
+
+/* where every joint is. Returns for each bone: parent, at (T-pose position), rest (its turn in the T-pose, relative to its
+   parent: only fingers have one, so that local x curls them into the palm), and the bind (position and turn in the pose
+   the mesh was sculpted in). */
+export function buildRig(pack, V, kind = "full") {
+  const S = pack.meta.skeleton, jv = pack.get(S.jointVerts), jo = pack.get(S.jointOffsets), joint = (j) => {
+    const o = [0, 0, 0]; for (let k = jo[j]; k < jo[j + 1]; k++) for (let a = 0; a < 3; a++) o[a] += V[jv[k] * 3 + a]; return o.map((x) => x / (jo[j + 1] - jo[j]));
+  };
+  const src = Object.fromEntries(S.bones.map((b) => [b.name.replace(".", "_"), b])), at = (n) => joint(src[n].head), end = (n) => joint(src[n].tail);
+  const defs = RIGS[kind], index = Object.fromEntries(defs.map((d, i) => [d[0], i])), bones = defs.map(([name, parent, from]) => ({ name, parent: parent ? index[parent] : -1, bindAt: at(from), tail: end(from), bind: I3, world: I3, rest: I3, at: null }));
+  const B = (n) => bones[index[n]], turn = (names, m) => { for (const n of names) if (n in index) B(n).bind = m; };
+  for (const s of SIDES) {
+    const x = [s === "L" ? 1 : -1, 0, 0], down = [0, -1, 0], P = (n) => B(n + "_" + s).bindAt;
+    const hand = between(x, unit(sub(P("finger3-1"), P("wrist"))));
+    turn(["upperarm01_" + s, "upperarmroll_" + s], between(x, unit(sub(P("lowerarm01"), P("upperarm01"))))); turn(["lowerarm01_" + s, "lowerarmroll_" + s], between(x, unit(sub(P("wrist"), P("lowerarm01")))));
+    turn(["wrist_" + s, "metacarpal2_" + s, "finger3-1_" + s], hand);
+    turn(["upperleg01_" + s, "upperlegroll_" + s], between(down, unit(sub(P("lowerleg01"), P("upperleg01"))))); turn(["lowerleg01_" + s], between(down, unit(sub(P("foot"), P("lowerleg01")))));
+    if (kind === "core") continue;
+    // fingers: x across the palm. The knuckle line gives it for the four; the thumb folds across it
+    const across = unit(sub(at("finger2-1_" + s), at("finger5-1_" + s)));
+    for (let f = 1; f <= 5; f++) for (let k = 1; k <= 3; k++) {
+      const n = `finger${f}-${k}_${s}`; if (!(n in index)) continue;
+      const d = unit(sub(end(n), at(n))), palm = unit(cross(across, d)), want = f === 1 ? unit(cross(d, unit(sub(at("finger5-1_" + s), at("finger1-2_" + s))))) : across.map((q) => q * (s === "L" ? 1 : 1));
+      const cx = unit(sub(want, d.map((q) => q * dot(want, d)))); B(n).bind = cols(cx, d, cross(cx, d)); B(n).finger = true; B(n).palm = palm;
+    }
+  }
+  // stand the T-pose up: each bone's offset from its parent, taken out of the parent's bind turn
+  const straight = (b) => (b.finger ? null : I3);
+  bones.forEach((b, i) => {
+    const p = b.parent < 0 ? null : bones[b.parent];
+    if (!p) { b.at = [...b.bindAt]; b.offset = b.at; return; }
+    b.offset = app(T3(p.bind), sub(b.bindAt, p.bindAt));
+    b.world = straight(b) || mul(p.world, mul(T3(p.bind), b.bind)); b.rest = mul(T3(p.world), b.world);
+    b.at = app(p.world, b.offset).map((q, a) => q + p.at[a]);
+  });
+  // straight legs are a touch longer than relaxed ones: lift the hips so the soles still meet the ground
+  const up = B("foot_L").bindAt[1] - B("foot_L").at[1]; for (const b of bones) b.at[1] += up; bones[0].offset = bones[0].at;
+  return { bones, index, kind };
+}
+
+// which game bone carries each source bone's skin, for a rig (bones it lacks fold into the nearest one it has)
+export function boneMap(pack, kind) {
+  const defs = RIGS[kind], idx = {}, src = pack.meta.skeleton.bones, name = (b) => b.name.replace(".", "_");
+  for (const [i, d] of defs.entries()) for (const s of d[3]) idx[s] = i;
+  const full = {}; for (const d of RIGS.full) for (const s of d[3]) full[s] = d[0];
+  const parent = Object.fromEntries(RIGS.full.map((d) => [d[0], d[1]])), own = Object.fromEntries(defs.map((d, i) => [d[0], i]));
+  return src.map((b) => { let n = name(b); if (n in idx) return idx[n]; n = full[n] || "root"; while (!(n in own)) n = parent[n]; return own[n]; });
+}
