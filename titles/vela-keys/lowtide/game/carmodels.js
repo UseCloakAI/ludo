@@ -1060,23 +1060,6 @@ export function wheelGeometry(style = "alloy") {
   WHEEL[style] = bake(P.list, 0); return WHEEL[style];
 }
 
-/* someone at the wheel, seen through the glass from a distance: a seated torso, head, arms to the wheel.
-   aPaint marks the clothes (the colour per instance); in car space for a model's driver's seat */
-const DRIVERS = new Map();
-export function driverGeometry(m) {
-  if (DRIVERS.has(m.id)) return DRIVERS.get(m.id);
-  const P = new Parts(), [sx, sy, sz] = m.seat, [wx, wy, wz] = m.wheelAt, SKIN = [0.62, 0.45, 0.34], HAIR = [0.12, 0.09, 0.07];
-  const V = (x, y, z) => new THREE.Vector3(x, y, z), lean = -0.18;
-  const torso = new THREE.BoxGeometry(0.38, 0.56, 0.22).rotateX(lean).translate(sx, sy + 0.34, sz - 0.18); P.add(torso, [1, 1, 1], 1);
-  P.box(0.15, 0.2, 0.17, sx, sy + 0.73, sz - 0.25, SKIN); P.box(0.16, 0.06, 0.18, sx, sy + 0.84, sz - 0.27, HAIR);
-  for (const s of [-1, 1]) {
-    const sh = V(sx + s * 0.2, sy + 0.55, sz - 0.2), hand = V(wx + s * 0.15, wy + 0.04, wz - 0.06), el = sh.clone().lerp(hand, 0.5).add(V(s * 0.06, -0.12, 0));
-    P.bar(sh, el, 0.09, [1, 1, 1], 1); P.bar(el, hand, 0.07, [1, 1, 1], 1); P.box(0.06, 0.06, 0.08, hand.x, hand.y, hand.z, SKIN);
-  }
-  for (const s of [-1, 1]) P.bar(V(sx + s * 0.1, sy + 0.04, sz - 0.05), V(sx + s * 0.1, sy + 0.1, sz + 0.42), 0.15, [0.2, 0.22, 0.28]);
-  const g = bake(P.list, 0); DRIVERS.set(m.id, g); return g;
-}
-
 // shared 64x64 clean PS1 automotive paint sheen texture (uniform subtle vertical shading, no noisy stripes)
 let CAR_TEX = null;
 function carTex() {

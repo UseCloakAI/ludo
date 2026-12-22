@@ -117,7 +117,7 @@ const CRUISE = { avenue: 13.5, ring: 8.5, street: 10, port: 8.5 };
 const PHASE = [14, 9], CLEAR = 2, AMBER = 2.6;   // green for the through road and for the side road (its last seconds amber), all-red between
 const STYLE = {   // v0, headway T, accel, patience (s) before honking or passing, cornering (lateral m/s^2), comfortable braking
   calm: [0.9, 1.5, 1.0, 5, 3.0, 1.7], hurried: [1.04, 1.15, 1.2, 3, 3.5, 2.1], aggro: [1.16, 0.85, 1.45, 1.4, 4.2, 2.6] };
-const UP = new THREE.Vector3(0, 1, 0), PARK = 0.03, NAVY = 0x1d2a4a;
+const UP = new THREE.Vector3(0, 1, 0), PARK = 0.03;
 const _cA = new THREE.Vector3(), _cB = new THREE.Vector3(), _cC = new THREE.Vector3();
 const _hitTmp = { t: 1, nx: 0, ny: 0, nz: 0 };
 const _usedLanes = new Map();
@@ -279,7 +279,7 @@ export class Traffic {
       const v = Math.min(l.cruise * 0.7, Math.sqrt(2 * 1.2 * Math.max(0, l.L - s - 8)));
       Object.assign(c, { active: true, ai: true, w: l, next: null, s, x: p.x, z: p.z, y: this.world.heightAt(p.x, p.z), a: Math.atan2(p.dx, p.dz), speed: v, steer: 0,
         wait: 0, still: 0, honk: 0, stun: 0, panic: 0, health: 100, wreck: false, go: false, bend: 0, lift: 0, taken: false });
-      this.driver(c); this.uncop(c); c.flats = false; c.occ = { shirt: c.shirt };
+      this.driver(c); this.uncop(c); c.flats = false; c.occ = {};
       this.place(c);
       return true;
     }
@@ -1090,7 +1090,7 @@ export class Traffic {
         wait: 0, still: 0, honk: 0, stun: 0, panic: 0, health: opt.swat ? 210 : 115, wreck: false, go: false, bend: 0, lift: 0, taken: false });
       c.vx=p.dx*c.speed; c.vz=p.dz*c.speed; c.om=0;
       this.driver(c); c.v0 = opt.patrol ? 0.92 : (opt.swat ? 1.12 : 1.24); c.patience = 0.55;
-      Object.assign(c, { cop: true, swat: !!opt.swat, patrol: !!opt.patrol, role: opt.role || "lead", pursue: !opt.patrol, siren: !opt.patrol, deployed: false, target, mode: "road", ramSide: 0, regroup: 0, losT: 0, slow: 0, chaseTarget: null, roadCap: 0, stopT: 0, investigateSpot: null, lastSight: null, maneuver: null, occ: { shirt: opt.swat ? 0x181b20 : NAVY, own: true } });
+      Object.assign(c, { cop: true, swat: !!opt.swat, patrol: !!opt.patrol, role: opt.role || "lead", pursue: !opt.patrol, siren: !opt.patrol, deployed: false, target, mode: "road", ramSide: 0, regroup: 0, losT: 0, slow: 0, chaseTarget: null, roadCap: 0, stopT: 0, investigateSpot: null, lastSight: null, maneuver: null, occ: { own: true } });
       this.place(c);
       return c;
     }

@@ -2,7 +2,7 @@
    Pure functions over Float32Arrays, so the same code runs in the analysis worker and under Node for tests.
    Everything assumes a steady tempo (true for nearly all produced music); the grid can be nudged by hand. */
 
-export const ANALYSIS_VERSION = 5;
+export const ANALYSIS_VERSION = 6;
 const SR = 11025;          // analysis rate: plenty for rhythm, key up to ~4 kHz and the waveform colours
 const HOP = 128;           // ~11.6 ms per onset frame
 const N = 1024;            // onset/waveform frame
@@ -535,7 +535,26 @@ export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {}, fu
   const introBars = Math.round(((sections.find((x) => (x.vocal ?? 0) > 0.25 || x.level > 0.72)?.t ?? mixIn) - mixIn) / bar);
   const outroBars = Math.max(0, Math.round((duration - mixOut) / bar));
   const r3 = (x) => Math.round(x * 1000) / 1000;
+  const lows = energyPerBar(fullSpec.low, beats, down);
+  const peakBass = Math.max(1e-6, ...lows.map(x => x.e));
+  const loops = [];
+  for (const [i, sec] of sections.entries()) {
+    const j = (sec.beat - down) / 4;
+    const bass = lows.slice(j, j + 8);
+    sec.bass = r3(bass.reduce((v, x) => v + x.e, 0) / (peakBass * Math.max(1, bass.length)));
+    sec.kind = i === 0 ? 'intro' : sec.level > 0.7 && sec.jump > 3 && sec.bass > 0.25 ? 'drop'
+      : sec.level < 0.6 || sec.jump < -4 ? 'breakdown' : 'phrase';
+    sec.confidence = r3(Math.min(1, Math.abs(sec.jump) / 8 + tempo.confidence * 0.4));
+    if (drifting || sec.vocal == null || sec.vocal > 0.1 || sec.level < 0.65) continue;
+    for (const k of [j, j + 4]) {
+      if (!bars[k + 4]) continue;
+      const energy = bars.slice(k, k + 4).map(x => x.e);
+      const confidence = tempo.confidence * Math.min(...energy) / Math.max(...energy, 1e-6);
+      if (confidence > 0.7) loops.push({ start: bars[k].t, end: bars[k + 4].t, confidence: r3(confidence) });
+    }
+  }
   return {
+    loops, confidence: { grid: tempo.confidence, key: keyConf, vocals: vocal ? 1 : 0, drift: Math.min(1, tracked.length / 64) },
     v: ANALYSIS_VERSION,
     duration,
     bpm: Math.round(tempo.bpm * 1000) / 1000,
@@ -548,7 +567,7 @@ export function analyze({ rhythm, tonal, full, vocal = null, rate, hint = {}, fu
     drift: r3(dev.p90),
     beatConfidence: tempo.confidence,
     key: { tonic: keyPick.tonic, mode: keyPick.mode, name: keyName(keyPick.tonic, keyPick.mode), confidence: Math.round(keyConf * 100) / 100 },
-    sections: sections.map((x) => ({ t: r3(x.t), level: Math.round(x.level * 100) / 100, jump: Math.round(x.jump * 10) / 10, vocal: x.vocal != null ? Math.round(x.vocal * 100) / 100 : null })),
+    sections: sections.map((x) => ({ t: r3(x.t), bass: x.bass, kind: x.kind, confidence: x.confidence, level: Math.round(x.level * 100) / 100, jump: Math.round(x.jump * 10) / 10, vocal: x.vocal != null ? Math.round(x.vocal * 100) / 100 : null })),
     mixIn: Math.max(0, mixIn),
     mixOut: Math.max(0, mixOut),
     introBars, outroBars,

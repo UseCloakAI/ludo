@@ -15,8 +15,8 @@ import { impactLoad, deformPanel } from "./carimpact.js?v=dev";
    - Wheels sit on the road under each corner and turn with the steering and the speed; the body rides above them. */
 import * as THREE from "three";
 import { upload } from "./graphics.js?v=dev";
-import { distantBody, distantWheel, MODELS, STYLE, buildModel, wheelGeometry, driverGeometry, bodyMaterial, glassMaterial, wheelMaterial, kitGeometry, partGeometry, PART_KINDS } from "./carmodels.js?v=dev";
-let _seat, _seatM;
+import { distantBody, distantWheel, MODELS, STYLE, buildModel, wheelGeometry, bodyMaterial, glassMaterial, wheelMaterial, kitGeometry, partGeometry, PART_KINDS } from "./carmodels.js?v=dev";
+const _seat = new THREE.Matrix4(), _seatM = new THREE.Matrix4();
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 
@@ -460,10 +460,8 @@ export class Fleet {
     this.halos.setColorAt(0,_c.set(0xffffff));
     this.halos.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.barR = inst(box, B({ color: 0xff2030 }), 24); this.barB = inst(box, B({ color: 0x2060ff }), 24);
-    // the people at the wheel of the cars too far for a real one
-    const dmat = bodyMaterial(true); _seat = new THREE.Matrix4(); _seatM = new THREE.Matrix4();
-    this.dummies = MODELS.map((m) => { const im = inst(driverGeometry(m), dmat, 24); im.setColorAt(0, _c.set(0xffffff)); im.instanceColor.setUsage(THREE.DynamicDrawUsage); return { m, im, n: 0, cap: 24 }; });
-    this.dummyBy = Object.fromEntries(this.dummies.map((d) => [d.m.id, d]));
+    // the people in cars nobody is animating (riders.js): added once the characters have loaded
+    this.riders = []; this.riderMat = new THREE.MeshLambertMaterial({ vertexColors: true });
     // instanced soft-edged dark contact shadow beneath every car (1 draw call, flat no-snap)
     let shTex = null;
     if (typeof document !== "undefined") {
@@ -480,7 +478,14 @@ export class Fleet {
     this.shadows = inst(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), shMat, 256, 1);
     this.meshes = this.meshList();
   }
-  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.halos, this.barR, this.barB, ...this.dummies.map((d) => d.im)]; }
+  meshList() { return [...this.batches.flatMap((b) => [b.body, b.glass, b.bodyF, b.glassF, b.distant]), ...Object.values(this.wheelSets).map((w) => w.im), this.shadows, this.brakes, this.inds, this.halos, this.barR, this.barB, ...this.riders.flatMap((r) => [r.far, ...r.near].map((d) => d.im))]; }
+  // someone to put in cars: kind "driver", "police" or "swat" (see seated() in riders.js)
+  addRider(kind, model) {
+    const lot = (geometry, material, name) => { const im = this.inst(geometry, material, 8); im.name = name; im.userData.rider = true; return { im, n: 0, cap: 8 }; };
+    this.riders.push({ kind, far: lot(model.far, this.riderMat, "outfit"), near: model.near.map((p) => lot(p.geometry, p.material, p.name)) });
+    this.meshes = this.meshList(); return this.riders.length - 1;
+  }
+  ride(r, M, close) { for (const d of close ? r.near : [r.far]) { if (d.n >= d.cap) { const nm = d.im.name; d.cap *= 2; this.grow(d, "im", d.cap); d.im.name = nm; d.im.userData.rider = true; } d.im.setMatrixAt(d.n++, M); } }
   setNight(nf) {
     this.nf = nf || 0;
     const g = 0.55 + 1.15 * Math.max(0, Math.min(1, nf || 0));
@@ -555,13 +560,13 @@ export class Fleet {
     this.halos.setColorAt(n,_c.set(rgb).multiplyScalar(power));
     this.haloCount++;
   }
-  /* draw. cars: every car; cam: the camera; opts.real: a set of cars whose driver is a real person (no dummy) */
+  /* draw. cars: every car; cam: the camera */
   render(cars, cam, dt) {
     this.t += dt;
     this.shards?.tick(dt);
     cam.updateMatrixWorld(); _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); _fr.setFromProjectionMatrix(_pm);
     const cx = cam.position.x, cz = cam.position.z, R2 = this.range * this.range;
-    for (const b of this.batches) b.n = b.nF = b.nD = 0; for (const d of this.dummies) d.n = 0;
+    for (const b of this.batches) b.n = b.nF = b.nD = 0; for (const r of this.riders) { r.far.n = 0; for (const d of r.near) d.n = 0; }
     this.haloCount=0;
     let ns = 0, nb = 0, ni = 0, nbar = 0;
     for (const k in this.wheelSets) this.wheelSets[k].n = 0;
@@ -611,13 +616,14 @@ export class Fleet {
         _l.compose(_p.set(c.x, gy + 0.04, c.z), _q, _v.set(m.W * 1.18, 1, m.L * 1.08));
         this.shadows.setMatrixAt(ns++, _l);
       }
-      // someone at the wheel, far off
-      if (!distant && c.dummy && (!vlow || d2 < 40 * 40)) { const d = this.dummyBy[m.id]; if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); } d.im.setMatrixAt(d.n, M); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++;
+      // whoever's inside
+      if (!distant && c.riders && (!vlow || d2 < 60 * 60)) {
+        const near = (vlow ? 14 : 24) * lens, close = d2 < near * near;
         // a police crew: the partner in the passenger seat (and a third in the back), so the count matches who gets out
-        for (let k = 1; k < Math.min(3, c.crew || 1); k++) {
-          if (d.n >= d.cap) { d.cap *= 2; d.im = this.grow(d, "im", d.cap); }
-          _seat.makeTranslation(-2 * m.seat[0] * (k === 1 ? 1 : 0.5), 0, k === 1 ? 0 : -0.9); _seatM.multiplyMatrices(M, _seat);
-          d.im.setMatrixAt(d.n, _seatM); d.im.setColorAt(d.n, _c.set(c.shirt ?? 0x405060)); d.n++;
+        for (let k = 0; k < c.riders.length; k++) {
+          const r = this.riders[c.riders[k]]; if (!r) continue;
+          _seat.makeTranslation(m.seat[0] * (k === 0 ? 1 : k === 1 ? -1 : 0), m.seat[1], m.seat[2] - (k === 2 ? 0.9 : 0));
+          this.ride(r, _seatM.multiplyMatrices(M, _seat), close);
         }
       }
       // the wheels, on the road under each corner
@@ -705,7 +711,7 @@ export class Fleet {
       finish(b.bodyF,b.nF); finish(b.glassF,b.nF);
       finish(b.distant,b.nD);
     }
-    for (const d of this.dummies) finish(d.im,d.n);
+    for (const r of this.riders) { finish(r.far.im,r.far.n); for (const d of r.near) finish(d.im,d.n); }
     for (const k in this.wheelSets) finish(this.wheelSets[k].im, this.wheelSets[k].n); finish(this.shadows, ns); finish(this.brakes, nb); finish(this.inds, ni); finish(this.barR, nbar); finish(this.barB, nbar);
     finish(this.halos,this.haloCount);
   }

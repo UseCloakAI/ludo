@@ -3,6 +3,8 @@
    Resolves null only when the catalogue answered and has no confident match, so the UI never shows wrong cover
    art; throws when the catalogue couldn't be reached, so callers (covers.js) can ask again. */
 
+import { recordingFor } from './dj/recordings.js';
+
 const ART_CACHE_KEY = 'encore_art_v1';
 const MAX_CACHE = 240;
 
@@ -294,6 +296,15 @@ export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } =
   if (memCache.has(key)) return memCache.get(key);
   if (inFlight.has(key)) return inFlight.get(key);
 
+  const verified = recordingFor({ title, artist });
+  if (verified) {
+    const { thumbUrl } = verified;
+    const ready = extractPaletteFromUrl(thumbUrl).catch(() => null).then(palette => ({
+      thumbUrl, url: thumbUrl.replace('100x100bb.', '600x600bb.'), palette,
+    }));
+    memCache.set(key, ready);
+    return ready;
+  }
   const disk = loadDiskCache();
   if (Object.prototype.hasOwnProperty.call(disk, key)) {
     const entry = disk[key];

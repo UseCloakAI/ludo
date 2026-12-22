@@ -41,7 +41,7 @@ Use Story Mode with `?scene=menu&timing` and the [frame sampler](tools/frame-sam
 | Downtown near (48, -182) | Drive through traffic at night | Moving headlights and brake reflections, local encounters on foot, smooth changes in street detail |
 | Return to Tideline | Repeat after ten minutes | Compare frame times, texture and geometry counts against the first pass |
 
-`walkerLimit` counts available interactive pedestrian slots. `distantExtras` counts supplemental figures submitted around the camera, including those behind the player. Both are separate from the market NPCs. The frame sampler records these values alongside frame percentiles and pressure changes. Check median and 1% low on a physical Chromebook before reporting device performance.
+`walkerLimit` counts available pedestrian slots, separate from the market NPCs. Everyone on the street is one of these: there are no stand-in figures. People come and go only where no camera can see them (`lowtide/game/sight.js`). The frame sampler records these values alongside frame percentiles and pressure changes. Check median and 1% low on a physical Chromebook before reporting device performance.
 
 ### Pedestrian rendering
 

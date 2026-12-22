@@ -12,6 +12,7 @@
    GET  /api/encore/midi/:sha.mid              Legacy MIDI bytes (immutable)
    GET  /api/encore/sf/:bank/:inst.json        Legacy SoundFont notes (immutable) */
 
+import { firework, studio, studioMatch } from '../../apps/encore/dj/catalog.js';
 import { plan, rank } from './ai.js';
 import {
   findStemPacks, prepareVerifiedStemPack,
@@ -152,13 +153,14 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   // exclude: result ids and audio hashes the player marked "Not correct version". Such a retry looks again from
   // scratch, skips them, and is never cached under the query (the usual search for it stays as it was).
   const retry = exclude.length > 0;
-  const excluded = (r) => Boolean(r) && (exclude.includes(r.id) || (r.audio?.sha256 && exclude.includes(r.audio.sha256)));
+  const original = firework(nq);
+  const excluded = (r) => Boolean(r) && ((original && !studioMatch(r)) || exclude.includes(r.id) || (r.audio?.sha256 && exclude.includes(r.audio.sha256)));
   const usable = (pick) => pick && !(skipStems && pick.split === 'source') && !excluded(pick);
 
   // skipStems: the player chose the original audio over studio stem recordings (Pass 1 is skipped)
   const key = `encore:q:v${VERSION}:${skipStems ? 'audio:' : ''}${await hash(nq)}`;
   const cached = retry ? null : await env.KV.get(key, 'json');
-  if (cached) {
+  if (cached && (!original || cached.results?.length && cached.results.every(usable))) {
     // the version players agreed on for this song (prefs.js) goes first
     const pick = await preferredVersion(env, cached.target).catch(() => null);
     const results = usable(pick) ? withPreferred(cached.results, pick) : cached.results;
@@ -167,6 +169,15 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
     }
     emit('done', 'Found it');
     return { ...cached, results: results.slice(0, limit), cached: true };
+  }
+
+  if (original && !retry) {
+    const song = await env.KV.get('encore:song:' + studio.slice(0, 16), 'json');
+    if (usable(song) && song.audio?.url) {
+      const { target, ...result } = song;
+      emit('done', 'Found it');
+      return { version: VERSION, query: q, target, results: [result], cached: true };
+    }
   }
 
   if (env.CLOAK_RL_LOW) {
@@ -192,7 +203,10 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   }
 
   // The original release (iTunes, then MusicBrainz): exact artist, title and length steer every source below.
-  const official = await officialTrack(target, q, env);
+  // Apple Music US 716192625. A web result also pairs the song with a live duet.
+  const official = original
+    ? { artist: 'Katy Perry', title: 'Firework', album: 'Teenage Dream', durationSec: 227.893, via: 'itunes' }
+    : await officialTrack(target, q, env);
   if (official?.choices) {
     // several releases fit what they typed about equally: let the player pick instead of guessing (not cached)
     emit('done', 'Which one do you mean?', { choices: true });
@@ -219,7 +233,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
 
   /* ---------- Pass 1: Real Pre-Separated Studio Multitracks & Stems (Archive.org + Web) ---------- */
   emit('search', 'Looking for original multitrack stems');
-  const rawPacks = skipStems ? [] : await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
+  const rawPacks = skipStems || original ? [] : await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
   const verifiedPacks = [];
 
   if (rawPacks.length) {
@@ -271,7 +285,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   const brainTried = Boolean(env.BLINKS);
   if (env.BLINKS) {
     emit('retry', 'Pulling the song');
-    let brainResult = await brainPullAndSplit(env, { rawQuery: q, target, split: false }, emit).catch(() => null);
+    let brainResult = await brainPullAndSplit(env, { rawQuery: original ? 'Katy Perry Firework' : q, target, split: false }, emit).catch(() => null);
     // a retry that got the same upload back goes on to the other sources below
     if (excluded(brainResult)) brainResult = null;
     if (brainResult) {

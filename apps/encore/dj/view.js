@@ -279,7 +279,7 @@ export function createDJ(host) {
     if (user) return { recorded: user, type: 'yours', reason: '' };
     const stems = out.hasStems() && inn.hasStems();
     const type = presetId(prefs.preset);
-    return checkPlan({ type, beats: prefs.beats }, { stems }) ||
+    return checkPlan({ type, beats: type === 'exchange' ? 32 : prefs.beats }, { stems }) ||
       checkPlan({ type: 'blend', beats: prefs.beats, reason: 'Choose a full-song transition or separate both songs into stems.' });
   }
 

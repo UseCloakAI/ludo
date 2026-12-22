@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { start } from "../game/main.js?v=dev";
 import { HOLLIS } from "../game/human.js?v=dev";
 import { Post } from "./post.js?v=dev";
+import { Extractor, recordSigns } from "./extract.js?v=dev";
 
 const C = window.DIRECTOR_CLOCK;
 
@@ -54,7 +55,8 @@ export class Runtime {
     const shell = await hudMarkup();
     (mountIn || document.body).appendChild(shell);
     const ss = Math.max(1, o.supersample);
-    const W = this.width, H = this.height;
+    const W = o.film ? 64 : this.width, H = o.film ? 64 : this.height;   // the film renderer draws its own frames; the game's own picture is not needed then
+    const signs = o.film ? recordSigns() : null;
     this.D = {
       renderSize: () => ({ w: Math.round(W * ss), h: Math.round(H * ss) }),
       skipDraw: true,
@@ -63,7 +65,7 @@ export class Runtime {
     };
     this.api = await start({
       mount: shell.querySelector("#gl"), hud: shell.querySelector(".hud"),
-      progress, sfx: sfxRecorder(this.sfxLog, () => this.time), character: o.character,
+      progress, sfx: sfxRecorder(this.sfxLog, () => (this.now ? this.now() : this.time)), character: o.character,
       peds: o.peds, cars: o.cars, director: this.D
     });
     this.bootedAt = C.real.now();
@@ -74,6 +76,7 @@ export class Runtime {
     this.renderer.setSize(W, H, false);
     const cv = this.renderer.domElement; cv.style.width = "100%"; cv.style.height = "100%"; cv.style.objectFit = "contain";
     this.D.output = new THREE.WebGLRenderTarget(W * ss, H * ss, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false });
+    if (signs) { signs.stop(); this.extract = new Extractor(this, o.film, signs); }
     this.post = new Post(this.renderer, { width: W, height: H, ss, depth: g.rt.depthTexture });
     this.cam = new THREE.PerspectiveCamera(40, W / H, 0.2, 4200);
     // the input the host is driven through: no real mouse or keyboard reaches the game
@@ -95,7 +98,7 @@ export class Runtime {
     const a = this.api, o = this.opt;
     if (!o.cinematic) return;
     if (a.vehicles.fleet) a.vehicles.fleet.range = 420;
-    if (a.peds) a.peds.lod = 0;
+    if (a.peds) { a.peds.lod = 0; a.peds.sight.all = true; }
   }
   // one simulation step of dt seconds (slow motion passes a smaller dt)
   step(dt) { C.step(() => this._step(dt)); }
@@ -121,7 +124,7 @@ export class Runtime {
         u.uBlurRad.value = look.blurRad || 0;
         if (look.vignette !== undefined) u.uMoodVig.value = look.vignette;
       });
-      this.post.finish(this.D.output.texture, cam, look);
+      this.post.step = this.frame; this.post.finish(this.D.output.texture, cam, look);
     });
   }
   readPixels() { return this.post.read(); }

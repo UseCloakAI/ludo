@@ -3,6 +3,8 @@
    current one plays. Order changes (harmonic order) never touch the playlist itself. */
 
 import { runTransition, checkPlan, presetId } from './transitions.js';
+import { cuesFor } from './recordings.js';
+import { routine, validRoutine } from './routines.js';
 import { choosePlan } from './brain.js';
 import { mixable } from './discovery.js';
 import { harmonicOrder } from './keys.js';
@@ -27,7 +29,7 @@ export function entryCue(inn, plan) {
 
 export class AutoDJ extends EventTarget {
   /* items: [{ entry }]; load(entry, deck, { needStems }) → Promise<track> (loads into the deck) */
-  constructor(engine, items, { load, needStems = false, brain = null, discover = null, genre = null } = {}) {
+  constructor(engine, items, { load, needStems = false, brain = null, discover = null, genre = null, mode = null } = {}) {
     super();
     this.engine = engine;
     this.items = items.map((it, i) => ({ ...it, i, gap: { preset: null, beats: 16, outShift: 0 } }));
@@ -44,6 +46,7 @@ export class AutoDJ extends EventTarget {
     this.brain = brain;
     this.discover = discover;
     this.genre = genre;
+    this.mode = mode;
   }
 
   emit(t) { this.dispatchEvent(new Event(t)); }
@@ -136,7 +139,8 @@ export class AutoDJ extends EventTarget {
       d.set('fader', 1);
       eng.setXfade(d === a ? 0 : 1);
       eng.setMaster(d.id);
-      d.play({ input: offset });
+      if (this.paused) d.seek(offset);
+      else d.play({ input: offset });
     }
     if (!eng.transition) {
       this.emit('change');
@@ -183,7 +187,7 @@ export class AutoDJ extends EventTarget {
 
   async prepareNext(next, up, signal, retry) {
     const current = () => !signal.aborted && this.next === next;
-    const checkFit = !up || (Boolean(this.genre) && !up.queued);
+    const checkFit = !up || (Boolean(this.genre) && !up.queued && !up.curated);
     const load = (entry) => this.load(entry, next.deck, {
       needStems: this.needStems, signal,
       check: (track) => current() && (!checkFit || mixable(this.deck, track)),
@@ -211,7 +215,7 @@ export class AutoDJ extends EventTarget {
           catch { continue; }
           if (!current()) return;
           const i = this.items.length;
-          this.items.push({ entry, i, gap: { preset: null, beats: 16, outShift: 0 } });
+          this.items.push({ entry, i, discovered: true, gap: { preset: null, beats: 16, outShift: 0 } });
           this.order.push(i);
           found = true;
           break;
@@ -258,7 +262,19 @@ export class AutoDJ extends EventTarget {
   // Where the current song hands over (song seconds): its mix-out phrase, moved by whole phrases if edited.
   outAt(item = this.current(), deck = this.deck) {
     if (!deck.track?.analysis) return Infinity;
-    const base = deck.mixOutPos();
+    let base = deck.mixOutPos();
+    if (this.mode && deck.track.mixOutAt == null && deck.track.planOut == null) {
+      const phrase = deck.track.analysis.sections?.filter(s => s.level > 0.35 && s.t <= deck.duration() - 32 * deck.period() - 0.1).at(-1);
+      if (phrase) base = phrase.t + deck.gridShift;
+      // Keep the last complete hook in vocal sets. Finish the exchange
+      // on the phrase line, before the next line of lyrics begins.
+      if (/pop|hip.?hop|rap|reggaeton/i.test(this.genre)) {
+        const end = deck.track.analysis.sections?.filter(s => s.level >= 0.4 && s.t <= deck.duration() - 2).at(-1);
+        if (end) base = deck.barPos(deck.barBeat(end.t + deck.gridShift) - 4);
+      }
+      const cues = cuesFor(deck.track.songKey);
+      base = (deck.track.stemQuality ? cues.stemExit : null) ?? cues.exit ?? base;
+    }
     return Math.min(deck.duration() - 4 * deck.period(), deck.barPos(deck.barBeat(base) + item.gap.outShift * 32));
   }
 
@@ -266,6 +282,20 @@ export class AutoDJ extends EventTarget {
   gapFor(out, inn, item = this.current(), outPos = this.outAt(item, out)) {
     const stems = out.hasStems() && inn.hasStems();
     if (item.gap.preset) { const p = checkPlan({ type: presetId(item.gap.preset), beats: item.gap.beats }, { stems }); if (p) return p; }
+    if (this.mode === 'dj' && this.upcoming()?.discovered) {
+      const advice = this.smart?.get(out, inn);
+      if (advice && ['blend', 'bass', 'filter'].includes(advice.type) && advice.beats <= 16 &&
+          advice.moves.every(m => m.at + m.over <= advice.beats) && !advice.fx.length) {
+        // Constrain untrusted advice to verified presets. Never play arbitrary
+        // curves or change the next track on the model's instructions.
+        const local = routine(this.engine, out, inn, { mode: this.mode, genre: this.genre, outPos });
+        if (['blend', 'bass'].includes(local.type)) return { ...checkPlan({ type: advice.type, beats: advice.beats }),
+          source: 'smart', recordings: local.recordings, fallback: local.fallback, rate: local.rate };
+      }
+    }
+    if (this.mode) return routine(this.engine, out, inn, {
+      mode: this.mode, genre: this.genre || item.entry.target?.genre || '', outPos, previous: item.curated ? null : this.lastPlan?.type,
+    });
     return choosePlan(this.engine, this.brain, out, inn, { outPos, inPos: inn.mixInPos() });
   }
 
@@ -278,7 +308,7 @@ export class AutoDJ extends EventTarget {
     const pos = d.posAt(now);
     if (this.retryAt != null && now >= this.retryAt && d.playing()) {
       this.retryAt = null;
-      if (pos < d.duration() - 10) return this.preload(true);
+      if (this.holding || pos < d.duration() - 10) return this.preload(true);
     }
     if (pos >= d.duration() - 0.02) {
       if (d.playing()) d.stop();
@@ -302,6 +332,7 @@ export class AutoDJ extends EventTarget {
     // eight bars that may lie beyond the end of the recording.
     if (out < earliest) out = d.barPos(Math.ceil(d.barBeat(earliest) / 4) * 4);
     const T = now + (out - pos) / d.rate();
+    if (out >= d.duration() && this.mode) return this.mixFrom(d, n.deck, now + this.engine.lead);
     if (T - now > 1.2 || out >= d.duration()) return;
     this.mixFrom(d, n.deck, T);
   }
@@ -325,11 +356,23 @@ export class AutoDJ extends EventTarget {
     const room = out.beatIndex(out.duration() - 0.05) - out.beatIndex(start);
     if (plan.beats > room) {
       const beats = Math.floor(room / 4) * 4;
-      plan = checkPlan({ type: beats >= 4 ? 'blend' : 'cut', beats, key: plan.key });
+      const short = checkPlan({ type: beats >= 4 ? 'blend' : 'cut', beats, key: plan.key });
+      plan = this.mode ? { ...short, rate: plan.rate, recordings: plan.recordings, fallback: 'Short outgoing phrase' } : short;
+    }
+    let inStart = plan.loop?.start ?? entryCue(inn, plan);
+    if (this.mode && inn.track.mixInAt == null && !inn.track.planIn && !plan.loop && !inn.track.stemQuality) {
+      const { entryBar, entry, drop } = cuesFor(inn.track.songKey);
+      if (entryBar != null) inStart = inn.barPos(entryBar * 4);
+      if (entry != null) inStart = entry;
+      if (this.mode === 'dj' && drop && /drum (and|&) bass/i.test(this.genre)) inStart = drop;
+    }
+    if (this.mode && !validRoutine(plan, out, inn, start, inStart)) {
+      inStart = 0;
+      plan = { ...checkPlan({ type: 'cut' }), rate: 1, recordings: [out.track.songKey, inn.track.songKey],
+        fallback: 'Unsafe or stale cues' };
     }
     this.brain?.noteUsed(plan);
     this.lastPlan = plan;
-    const inStart = entryCue(inn, plan);
     this.handle = runTransition(eng, {
       out, inn, plan, at, inStart, returnTempo: this.returnTempo,
       onEnd: (completed) => {

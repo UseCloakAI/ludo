@@ -10,6 +10,7 @@ import { cues } from "./shared.js?v=dev";
 import { schema, KEYS } from "./components.js?v=dev";
 import { playRules } from "./rules.js?v=dev";
 import { Weather, nightAt, START, MINUTE, DAY } from "./weather.js?v=dev";
+import { CAST, DRIVERS } from "./cast.js?v=dev";
 import { soundsAt, fxAt, noFx } from "./effects.js?v=dev";
 import { ThreatBus } from "../lge/ai.js?v=dev";
 import { buildWorld } from "../game/world.js?v=dev";
@@ -25,7 +26,7 @@ import { createHuman, EXAMPLE_BLONDE_MALE } from "../game/human.js?v=dev";
 
 export const TUNE = {
   peds: 90, pedsEach: 18, cars: 96, carsEach: 13, drivers: 14, cops: 40, copsEach: 8,   // how many the server keeps going, in all and round each player
-  spawnGuard: 12, near: 55, mid: 120, reach: 6, blame: 12, away: 45
+  spawnGuard: 12, near: 55, mid: 120, sight: 130, reach: 6, blame: 12, away: 45
 };
 const NOTHING = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0], pad: null, wheel: 0, locked: true };
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -54,13 +55,14 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
 
   /* ---- the island, for everyone ---- */
   const gore = new Gore(scene, world);
-  const pedHooks = { gore, sfx, count: T.peds, near: world.spawn, at: (p) => { at0 = p; }, onSpeak: () => {} };
+  const pedHooks = { gore, sfx, count: T.peds, reach: T.sight, near: world.spawn, at: (p) => { at0 = p; }, onSpeak: () => {} };
   pedHooks.blind = true;
   const peds = await spawnPeds(scene, world, pedHooks); progress(0.6);
   const force = []; for (let i = 0; i < T.cops; i++) { const pd = await peds.makeCop(); pd.k = i; gearUp(pd, scene); force.push(pd); }
-  for (let i = 0; i < T.drivers; i++) await peds.makeDriver();
+  for (let i = 0; i < T.drivers; i++) { const pd = await peds.makeDriver(i < DRIVERS ? CAST[i].seed : undefined); if (i < DRIVERS) pd.rider = i; }
   const traffic = new Traffic(scene, world, { count: T.carsEach, pool: T.cars, sfx }); traffic.at = (c) => { at0 = c; };
   vehicles = new Vehicles({ world, player: null, rig: null, camera: null, hud: null, peds, sfx, prompt: null, scene, fx, traffic, low: true });
+  vehicles.castSet = true; vehicles.fleet.riders = CAST;   // who can be in a car: only their names here, each screen has the rest
   if (vehicles.damage) vehicles.damage.flames.emit = vehicles.damage.smoke.emit = () => {};   // every screen makes its own smoke
   vehicles.seats.blind = true; vehicles.fleet.detail = () => TIN; peds.fx = fx; peds.crew = crew; traffic.crew = crew; traffic.peds = peds;
   const sky = { get nightFactor() { return nightAt(W.clock); }, get rainLevel() { return weather.at("rain"); } };
@@ -216,14 +218,19 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     for (const H of crew) if (H.ride.ride && !H.ride.act) vehicles.as(H.ride, () => vehicles.after(dt));
     vehicles.people(dt); if ((unpark -= dt) <= 0) { unpark = 5 + Math.random() * 6; vehicles.unpark(); }
     // drivers and people on foot think as often as they're sent out (15 times a second), and take turns so no tick does it all
-    half = !half; at0 = null; if (half) { traffic.update(dt * 2, null, vehicles, peds); gore.update(dt * 2); } else { peds.actor = null; peds.update(dt * 2, null); }
+    half = !half; at0 = null; if (half) { traffic.update(dt * 2, null, vehicles, peds); gore.update(dt * 2); } else { peds.actor = null; for (const H of crew) look(H.camera); peds.update(dt * 2, null); }
     eyes.length = 0; for (const H of crew) for (const pd of H.police.cops) if (pd.active) eyes.push(pd);
     for (const H of crew) { acting = H; at0 = null; peds.focus = H; H.police.eyes = eyes; H.police.quarry = H; try { vehicles.as(H.ride, () => H.police.update(dt)); } finally { acting = null; } for (const u of H.police.units) if (u.car) u.car.quarry = H; }
     at0 = null; remember(t); for (const H of crew) if (H.saveAt && clock >= H.saveAt) keep(H, true);
   }
   const eyes = []; let half = false;
+  // what a player can see right now: nobody turns up or goes away in it (sight.js). Wider than most screens, to be safe
+  const wide = new THREE.PerspectiveCamera(75, 2.2, 0.2, 900);
+  function look(cam) { wide.matrixWorld.copy(cam.matrixWorld); wide.matrixWorldInverse.copy(cam.matrixWorldInverse); peds.sight.note(wide); }
+  const faces = (c) => { if (c.occ && !c.occ.player && !c._crew) vehicles.crewOf(c); };
   function collect(add) {
     add("world", W); for (const H of crew) add("hero", H);
+    for (const c of vehicles.all()) faces(c);
     for (const c of vehicles.cars) add("car", c, !(c.by || c.occ || c.ai || c.panels || c.burning || c.horn || c.stun > 0 || vehicles.dyn.has(c) || performance.now() - (c.byPlayerT || -1e9) < 2000)); for (const c of traffic.cars) if (c.active || c.wreck || c.by || vehicles.dyn.has(c) || (!c.hidden && c.obb)) add("car", c);
     for (const pd of peds.peds) if (!pd.hero && pd.h.group.visible && (pd.cop ? pd.active : true)) add("ped", pd);
     for (const L of world.props.lamps) if (L.broken) add("lamp", L); for (const H of world.props.hydrants) if (H.broken) add("hydrant", H);

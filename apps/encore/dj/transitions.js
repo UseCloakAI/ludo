@@ -16,6 +16,24 @@ const q = (b) => Math.round(b * 4) / 4;   // quarter-beat grid
 
 /* Presets: each makes a plan for L beats. stems: needs stems on both songs. */
 export const PRESETS = {
+  handoff: {
+    label: 'Short handoff', hint: 'One voice at a time.',
+    plan: L => ({ inEnters: L - 1, inStart: { fader: 0 },
+      moves: [['in', 'fader', L - 1, 1, 0.75], ['out', 'fader', L - 0.75, 0, 0.75]] }),
+  },
+  exchange: {
+    label: 'Eight-bar exchange', hint: 'Drums first, bass on bar five.', stems: true,
+    plan: L => ({
+      inStart: { fader: 1, drums: 0, vocals: 0, bass: 0, other: 0 },
+      moves: [
+        ['in', 'drums', 0, 1, 4], ['out', 'drums', 0, 0, 4],
+        ['in', 'other', 4, 1, 12], ['out', 'other', 4, 0, 12],
+        ['out', 'bass', 15.75, 0, 0.5], ['in', 'bass', 15.75, 1, 0.5],
+        ['out', 'vocals', 15, 0, 1], ['in', 'vocals', 16, 1, 0.5],
+        ['out', 'fader', 16, 0, L - 16],
+      ],
+    }),
+  },
   blend: {
     label: 'Blend', hint: 'Both songs play together; the bass swaps halfway.',
     plan: (L) => ({
@@ -176,7 +194,8 @@ export function checkPlan(plan, { stems = true } = {}) {
   if (!plan || typeof plan !== 'object') return null;
   const type = presetId(plan.type);
   const pre = PRESETS[type];
-  if (!pre) return null;
+  if (!Object.hasOwn(PRESETS, type) || !pre) return null;
+  if (type === 'exchange' && plan.beats !== 32) return null;
   if (pre.stems && !stems) return null;
   let L = pre.fixed ?? Math.round(+plan.beats || 16);
   if (pre.fixed == null) {
@@ -187,7 +206,9 @@ export function checkPlan(plan, { stems = true } = {}) {
   const useOwn = Array.isArray(plan.moves) && plan.moves.length;
   const raw = useOwn ? plan.moves : base.moves;
   const moves = [];
+  if (raw.length > 64) return null;
   for (const m of raw) {
+    if (!m || typeof m !== 'object') return null;
     const [deck, target, at, to, over] = Array.isArray(m) ? m : [m.deck, m.target, m.at, m.to, m.over];
     if (deck !== 'in' && deck !== 'out') return null;
     if (!TARGETS.includes(target)) return null;
@@ -207,11 +228,13 @@ export function checkPlan(plan, { stems = true } = {}) {
     inStart[k] = clamp(+v, lo, hi);
   }
   const fx = [];
+  if (plan.fx != null && (!Array.isArray(plan.fx) || plan.fx.length > 4)) return null;
   for (const x of (useOwn && plan.fx ? plan.fx : base.fx) || []) {
     if (!['echo', 'spinback', 'brake'].includes(x?.type)) return null;
     fx.push({ type: x.type, at: q(clamp(+x.at || 0, 0, L)), beats: clamp(+x.beats || 2, 1, 4), beat: [0.5, 0.75, 1].includes(+x.beat) ? +x.beat : 0.75, amount: clamp(+x.amount || 0.75, 0.2, 0.9) });
   }
   const inEnters = q(clamp(useOwn && plan.inEnters != null ? +plan.inEnters : base.inEnters ?? 0, 0, L));
+  if (!Number.isFinite(inEnters)) return null;
   return {
     type, beats: L, inEnters, inStart, moves, fx,
     tail: base.tail || 0,
@@ -302,13 +325,20 @@ export function runTransition(engine, { out, inn, def, plan = null, beats = 16, 
   for (const k of ['low', 'mid', 'high', 'filter', 'trim']) inn.set(k, 0, { auto: true });
   if (!plan) inn.set('fader', 1, { auto: true });
   engine.setMaster(out.id);
-  inn.sync = true;
+  inn.sync = plan?.rate !== 1;
+  if (!inn.sync) inn.tempo = 1;
   if (!plan || plan.key === 'match') engine.matchKey(inn, { atDownbeat: false });
   else if (inn.keyShift) { inn.keyShift = 0; inn.applySemis(); }
   inn.applyRate();
   const startBeat = spec.startBeat || 0;
   const inAt = tB(startBeat);
   if (!innWasPlaying || Math.abs(inn.posAt(inAt) - inStart) > 0.05) inn.play({ at: inAt, input: inStart });
+
+  if (plan?.loop) {
+    const { start, end, beats } = plan.loop;
+    inn.sched(inAt, { input: start, loop: { start, end } });
+    inn.sched(tB(startBeat + beats), { loop: null, input: start });
+  }
 
   const prevCurve = engine.xcurve;
   engine.xcurve = 'dip';
@@ -323,10 +353,14 @@ export function runTransition(engine, { out, inn, def, plan = null, beats = 16, 
     const dur = tB(a.beat + (a.beats || 2)) - when;
     if (a.act === 'brake') brake(out, when, dur);
     else if (a.act === 'spinback') spin = spinback(out, when, dur);
-    else timers.push(setTimeout(() => {
-      if (cancelled) return;
-      if (a.act === 'echoOn' || a.act === 'echo') { out.fx.setType('echo'); out.fx.setBeat(a.beat_ || 3 / 4); out.fx.setAmount(a.amount || 0.75); out.fx.setOn(true); }
-    }, Math.max(0, (when - ctx.currentTime) * 1000)));
+    else if (a.act === 'echoOn' || a.act === 'echo') {
+      out.fx.setType('echo');
+      out.fx.setBeat(a.beat_ || 3 / 4);
+      out.fx.setAmount(a.amount || 0.75);
+      const wet = out.fx.wetGain.gain;
+      wet.setTargetAtTime(out.fx.amount * 0.9, when, 0.012);
+      timers.push(() => { wet.cancelScheduledValues(ctx.currentTime); out.fx.setOn(false); });
+    }
   }
 
   const endBeat = plan ? spec.endBeat : spec.endBeat + (spec.tail || 0);
@@ -358,7 +392,7 @@ export function runTransition(engine, { out, inn, def, plan = null, beats = 16, 
     onEnd?.(true);
     resolve(true);
   };
-  timers.push(setTimeout(finish, Math.max(0, (tB(endBeat) - ctx.currentTime) * 1000 + 60)));
+  timers.push(engine.at(tB(endBeat) + 0.06, finish));
   const handle = {
     at, inAt, out, inn, plan, beats: endBeat, created: ctx.currentTime, label: plan ? planLabel(plan) : def.name,
     reason: plan?.reason || '', source: plan?.source || 'yours',
@@ -374,10 +408,11 @@ export function runTransition(engine, { out, inn, def, plan = null, beats = 16, 
     cancel() {
       if (cancelled) return;
       cancelled = true;
-      timers.forEach(clearTimeout);
+      timers.forEach((cancel) => cancel());
       engine.xcurve = prevCurve;
       const before = ctx.currentTime < at;
       out.stopAutomation(); inn.stopAutomation();
+      if (plan?.loop) inn.sched(ctx.currentTime + engine.lead, { loop: null });
       spin?.cancel();
       if (out.braking) { out.braking = false; }
       if (before) {

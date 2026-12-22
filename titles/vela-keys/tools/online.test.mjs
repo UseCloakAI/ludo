@@ -7,6 +7,8 @@ import { undeclared, complain } from "../../../lge/live/audit.js";
 import { schema } from "../lowtide/sim/components.js?v=dev";
 import { open as openSave, SHAPE, START_CASH, STEPS } from "../lowtide/sim/progress.js?v=dev";
 import { check } from "./online-check.mjs";
+import * as THREE from "three";
+import { Sight } from "../lowtide/game/sight.js?v=dev";
 
 const kept = []; const L = await lab({ event: (e) => kept.push(e), tune: { spawnGuard: 0 }, max: 6, grace: 5 });
 const { I, session } = L, pick = (a) => a[(Math.random() * a.length) | 0];
@@ -54,6 +56,19 @@ step("someone who joins later finds the wreck where it was left", async () => {
   const m = dee.see(wreck); assert.ok(m && m.obj, "the wreck is there"); assert.ok(Math.hypot(m.obj.x - wreck.x, m.obj.z - wreck.z) < 0.1);
   const mine = session.game.cues.marks(wreck).filter((k) => k.d.name === "car.crumple").length; assert.equal(dee.played.filter(([n, a]) => n === "car.crumple" && a[0] === m.obj).length, mine, "with every dent");
   dee.quit(); L.bots.splice(L.bots.indexOf(dee), 1); await L.run(0.5);
+});
+
+step("on a street nobody turns up or vanishes in front of any player, and the same people are at the wheel for everyone", async () => {
+  quiet(); const eye = new THREE.PerspectiveCamera(65, 1.78, 0.1, 500), S = new Sight(I.world), was = new Map(), seen = []; let moved = 0;
+  const inView = (x, z) => I.crew.find((H) => { S.step(); eye.position.copy(H.camera.position); eye.quaternion.copy(H.camera.quaternion); eye.updateMatrixWorld(true); S.note(eye); return S.sees(x, z, 120); });
+  L.watch = () => { for (const pd of I.peds.peds) {
+    if (pd.hero || pd.cop || pd.driver) continue; const g = pd.h.group, p = pd.rag ? pd.rag.p[0] : g.position, now = { on: g.visible, x: p.x, z: p.z, car: pd.inCar }, w = was.get(pd); was.set(pd, now);
+    if (!w || w.car || now.car || (w.on === now.on && !(now.on && Math.hypot(w.x - p.x, w.z - p.z) > 6))) continue;
+    moved++; const H = (w.on && inView(w.x, w.z)) || (now.on && inView(p.x, p.z)); if (H) seen.push(`${H.name} saw someone ${now.on ? "appear" : "vanish"}`);
+  } };
+  await L.run(16, (b) => { if (Math.random() < 0.03) { b.keys = pick([["KeyW", "ShiftLeft"], ["KeyW"], []]); b.yaw += (Math.random() - 0.5) * 1.5; } }); L.watch = null; L.bots.forEach(idle);
+  assert.ok(moved > 0, "people come and go"); assert.deepEqual(seen, []); await L.settle();
+  let n = 0; for (const c of I.vehicles.all()) { if (!c.occ || c.occ.player || c.cop) continue; const faces = [ann, ben, cat].map((b) => b.see(c)).filter(Boolean).map((m) => m.obj.face); n += faces.length; assert.equal(new Set([c.look ?? c.face, ...faces]).size, 1, "one face per car"); } assert.ok(n > 5);
 });
 
 step("shooting someone shows blood on every screen nearby, with that screen's own effects", async () => {

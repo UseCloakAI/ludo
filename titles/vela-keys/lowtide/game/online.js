@@ -19,6 +19,8 @@ import { MODEL } from "./carmodels.js?v=dev";
 import { setPanel } from "./carpanels.js?v=dev";
 import { ride } from "./carphys.js?v=dev";
 import { person } from "./occupants.js?v=dev";
+import { seated } from "./riders.js?v=dev";
+import { CAST } from "../sim/cast.js?v=dev";
 import { Player } from "./player.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
 import { Life } from "./life.js?v=dev";
@@ -150,7 +152,7 @@ export function createOnline(G, on = {}) {
 
   /* ---------- pedestrians, drivers and officers: figures made from their number, kept for next time ---------- */
   const GEAR = ["gun", "shotgun", "carbine", "taser", "baton"], figs = new Map(), asked = new Map(), shownPeds = new Set(); let making = false;
-  const kindOf = (v) => v.type + ":" + v.seed, reach = () => (G.tier() ? 72 : 145);   // how many people this computer can show, and how far off (Graphics)
+  const kindOf = (v) => v.type + ":" + v.seed, reach = () => Math.min(130, peds.reach);   // how many people this computer can show, and how far off (Graphics)
   const away = (p) => Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
   // how many people this computer can show (Graphics). On a weak one, players standing around you count towards it
   function room() {
@@ -179,8 +181,18 @@ export function createOnline(G, on = {}) {
     if (!makeRoom(best.d)) return;
     if (figs.size >= room() + 24) { const old = [...figs].find(([, pd]) => !pd.out2); if (old) { figs.delete(old[0]); const pd = old[1]; scene.remove(pd.h.group); for (const g of GEAR) if (pd[g]) scene.remove(pd[g]); peds.peds.splice(peds.peds.indexOf(pd), 1); if (pd.h.dispose) pd.h.dispose(); } }
     const { v, k } = best; asked.delete(k); making = true;
-    (v.type === "cop" ? peds.makeCop(v.seed) : v.type === "driver" ? peds.makeDriver(v.seed) : peds.make(v, v.seed)).then((pd) => { if (v.type === "cop") gearUp(pd, scene); pd.h.group.visible = false; pd.seatW = person(pd.h.group, pd.mixer, pd.act); G.dress(pd.h.group, pd); pd.fig = pace.figure(pd.h.group, pd.h.skeleton, pd.h.height, pd.h.group.userData.blob); for (const g of GEAR) pace.carry(pd.fig, pd[g]); figs.set(k, pd); scene.remove(pd.h.group); }).catch((e) => console.warn("Vela Keys Online: someone couldn't be drawn", e)).finally(() => { making = false; });
+    (v.type === "cop" ? peds.makeCop(v.seed) : v.type === "driver" ? peds.makeDriver(v.seed) : peds.make(v, v.seed)).then((pd) => { ready1(pd, v.type); pd.fig = pace.figure(pd.h.group, pd.h.skeleton, pd.h.height, pd.h.group.userData.blob); for (const g of GEAR) pace.carry(pd.fig, pd[g]); figs.set(k, pd); scene.remove(pd.h.group); }).catch((e) => console.warn("Vela Keys Online: someone couldn't be drawn", e)).finally(() => { making = false; });
   }
+  function ready1(pd, type) { if (type === "cop") gearUp(pd, scene); pd.h.group.visible = false; pd.seatW = person(pd.h.group, pd.mixer, pd.act); G.dress(pd.h.group, pd); }
+  // the people in cars further off: the same characters, in the same order, on every screen (sim/cast.js)
+  V.castSet = true;
+  (async () => {
+    for (const { kind, seed } of CAST) try {
+      const pd = await (kind === "driver" ? peds.makeDriver(seed) : peds.makeCop(seed)); ready1(pd, kind === "driver" ? "driver" : "cop"); if (kind === "swat") peds.setSwat(pd, true); for (const g of GEAR) if (pd[g]) pd[g].visible = false;
+      pd.h.group.visible = true; const m = seated(V.seats, pd.seatW, pd.h); if (m) V.fleet.addRider(kind, m);
+      scene.remove(pd.h.group); for (const g of GEAR) if (pd[g]) scene.remove(pd[g]); peds.peds.splice(peds.peds.indexOf(pd), 1);
+    } catch (e) { console.warn("Vela Keys Online: nobody to put in the cars", e); }
+  })();
   const props = (pd, id) => { for (const g of GEAR) if (pd[g]) pd[g].visible = g === id; };
   function seatPed(pd, c) { if (pd.inCar === c) return; unseat(pd); pd.inCar = c; V.drivers.push({ pd, w: pd.seatW, car: c, own: true }); }
   function unseat(pd) { const i = V.drivers.findIndex((d) => d.pd === pd); if (i >= 0) { const c = V.drivers[i].car; if (c && c.occ && c.occ.pd === pd) c.occ.pd = null; V.drivers.splice(i, 1); } pd.inCar = null; }

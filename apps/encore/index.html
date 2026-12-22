@@ -131,7 +131,11 @@
     <section class="stage-playlist queue-page" id="upNextPanel" aria-label="Queue" hidden>
       <div class="pl-page">
         <div class="queue-head"><h1>Queue</h1>
-          <button class="ghost-btn is-primary" type="button" id="smartMix" aria-pressed="false">Smart Mix</button>
+          <div class="queue-modes" role="radiogroup" aria-label="Queue playback" aria-describedby="mixStatus">
+            <label><input type="radio" name="queueMode" value="off" checked><span>Off</span></label>
+            <label><input type="radio" name="queueMode" value="mix"><span>Smart Mix</span></label>
+            <label><input type="radio" name="queueMode" value="dj"><span>Smart DJ</span></label>
+          </div>
         </div>
         <p class="queue-caption" id="mixStatus" role="status"></p>
         <section data-id="next">
@@ -151,7 +155,7 @@
           <div class="similar-list" id="queueSuggestions" role="list"></div>
         </section>
         <section class="similar" data-id="sets">
-          <h2 class="similar-title">Start a mix</h2>
+          <h2 class="similar-title" id="setHeading">Play with Smart Mix</h2>
           <div id="queueSets"></div>
         </section>
       </div>

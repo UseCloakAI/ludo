@@ -23,8 +23,8 @@ New to this? Adding a feature? Start with [adding-content.md](adding-content.md)
 | Dents, glass, bullet holes, tyres | your browser | server | cues kept on the car, so someone who joins later sees them |
 | Getting in and out, carjacking, passengers | your browser | server | `hero.car` + `hero.seat`; the `car.moves` cue plays the animation |
 | Parked and abandoned cars, wrecks | your browser | server | the same `car` entity, whoever drove it |
-| Traffic, drivers | each browser made its own | server | `car` fields. Traffic lights come from one shared clock |
-| Pedestrians: who, where, mood, reactions | each browser made its own | server | `ped` fields; bodies are built from a shared seed |
+| Traffic, drivers | each browser made its own | server | `car` fields. `face` says who's at the wheel, from one cast every screen builds alike (`sim/cast.js`). Traffic lights come from one shared clock |
+| Pedestrians: who, where, mood, reactions | each browser made its own | server | `ped` fields; bodies are built from a shared seed. Nobody turns up or goes away where any player can see: the server checks every player's view (`game/sight.js`) |
 | Blood, wounds, severed limbs | your browser | server | cues kept on the person |
 | Police: officers, cars, chases | each browser made its own | server; one force shared by all chases | officers are `ped`s, cruisers are `car`s, wanted level is per player |
 | Time, weather | each browser made its own | server | the `world` entity |

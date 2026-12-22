@@ -16,6 +16,17 @@
   },
   "releases": [
     {
+      "version": "0.17.2",
+      "date": "2026-12-22",
+      "title": "Real Faces",
+      "notes": [
+        "Everyone on the street is a real character now. The blocky stand-in figures that appeared and vanished around you are gone.",
+        "People come and go only where you can't see them, on foot or at speed. Low settings no longer cut the crowd off at 70 metres.",
+        "Drivers and police crews are real characters too, up close and down the street, and keep the same face as you get nearer.",
+        "High and Ultra streets have more people on them. Camps no longer appear or clear away while you watch."
+      ]
+    },
+    {
       "version": "0.17.1",
       "date": "2026-12-21",
       "title": "Planted",

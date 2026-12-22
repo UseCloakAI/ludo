@@ -2065,7 +2065,7 @@ export class Police {
           this.tokens.release(pd.k); this.coverReg.release(pd.k);
           if (pd.unit && pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
-            c.ai = true; c.siren = false; c.pursue = false; c.taken = false; c.occ = { shirt: 0x1d2a4a, own: true };
+            c.ai = true; c.siren = false; c.pursue = false; c.taken = false; c.occ = { own: true };
             this.snapToLane(c); for (const q of pd.unit.cops) if (!q.dead && !q.incap) q.active = false;
           }
         };
@@ -2084,7 +2084,7 @@ export class Police {
           if (pd.unit && pd.unit.cops.every((q) => q.active !== "foot" || q.dead || q.incap)) {
             if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
             c.ai = true; c.pursue = true; c.siren = true; c.deployed = false; c.mode = "direct"; c.taken = false; c.speed = 0; c.stopT = 0; c.planT = 0;
-            c.occ = { shirt: c.swat ? 0x181b20 : 0x1d2a4a, own: true }; this.snapToLane(c);
+            c.occ = { own: true }; this.snapToLane(c);
           }
         };
         if (Math.hypot(goal.x - g.position.x, goal.z - g.position.z) < (door ? 0.55 : 2.5)) { if (!this.climbIn(pd, c, done, 1.5)) done(); continue; }

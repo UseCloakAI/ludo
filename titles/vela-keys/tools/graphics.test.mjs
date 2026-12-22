@@ -209,20 +209,20 @@ test("boulevard light reflections stay off on dry nights and enable smoothly in 
     const eye = new T.Vector3(0, 2, 0);
 
     // Dry night: zero light-spill reflection decals
-    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 0, 0, false, false, cars);
     assert.equal(b.spill.count, 0);
     assert.equal(b.spill.visible, false);
 
     // Wet rainy night: puddle-masked reflections active
     b.wet = null;
     b.next = 0;
-    b.update(0.1, eye, { wetness: 0.85, rainLevel: 0.72, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    b.update(0.1, eye, { wetness: 0.85, rainLevel: 0.72, nightFactor: 1 }, 0, 0, false, false, cars);
     assert.ok(b.spill.count > 0);
     assert.equal(b.spill.visible, true);
 
     // Clearing weather back to dry immediately turns off decals once moisture drops
     b.wet = 0.04;
-    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 23, 0, 0, false, false, cars);
+    b.update(0.1, eye, { wetness: 0, rainLevel: 0, nightFactor: 1 }, 0, 0, false, false, cars);
     assert.equal(b.spill.count, 0);
     assert.equal(b.spill.visible, false);
   } finally {
@@ -290,4 +290,51 @@ test("tyre marks use wheel contacts, break across jumps, wrap and fade", async()
   advance(); advance();
   assert.equal(tracks.count,15);
   assert.ok(tracks.mesh.visible);
+});
+
+test("the street scenery never draws stand-in people", () => {
+  const prevDoc = globalThis.document;
+  const ctxStub = new Proxy({}, { get: () => () => {} });
+  globalThis.document = { createElement: () => ({ width: 0, height: 0, getContext: () => ctxStub }) };
+  try {
+    const lane = { L: 60, pts: [{ x: 0, z: 20 }, { x: 0, z: 80 }], cum: [0, 60] };
+    const world = { districtAt: () => "tideline", heightAt: () => 0, entrances: [], props: { lamps: [] }, lanes: [lane] };
+    const b = new Boulevard(new T.Scene(), world), eye = new T.Vector3(0, 2, 0);
+    for (let i = 0; i < 40; i++) b.update(0.1, eye, { wetness: .5, rainLevel: .4, nightFactor: .5 }, 0, 0, true, false, { all: () => [] });
+    let drawn = 0;
+    b.root.traverse(o => { if (o.isInstancedMesh && !b.market.getObjectById(o.id)) drawn += o.count; });
+    assert.equal(drawn, 0, "an empty pavement stays empty");
+  } finally { globalThis.document = prevDoc; }
+});
+
+import { Sight } from "../lowtide/game/sight.js";
+test("a place counts as in sight only in view, in range and with nothing in the way", () => {
+  const cam = new T.PerspectiveCamera(60, 16/9, .1, 500), look = (x, z) => { cam.position.set(0, 1.7, 0); cam.lookAt(x, 1.2, z); cam.updateMatrixWorld(true); };
+  let wall = null;
+  const grid = { hitInto(a, b, glass, out) { out.t = wall && b.z > wall ? (wall - a.z) / (b.z - a.z) : 1; return out; } };
+  const s = new Sight({ heightAt: () => 0, grid });
+  assert.equal(s.sees(0, 40, 150), false, "nothing has been drawn yet");
+  look(0, 40); s.step(); s.note(cam);
+  assert.equal(s.sees(0, 40, 150), true);
+  assert.equal(s.sees(0, -40, 150), false, "behind the camera");
+  assert.equal(s.sees(0, 160, 150), false, "past the draw distance");
+  wall = 20; assert.equal(s.sees(0, 40, 150), false, "behind a building"); wall = null;
+  // the last picture still counts until the next one; several cameras can share a step
+  s.step(); assert.equal(s.sees(0, 40, 150), true);
+  s.note(cam); look(0, -40); s.note(cam);
+  assert.equal(s.sees(0, 40, 150) && s.sees(0, -40, 150), true);
+  s.step(); s.note(cam); assert.equal(s.sees(0, 40, 150), false);
+});
+
+import { Fleet } from "../lowtide/game/carrender.js";
+test("a car's crew are the game's own characters: full up close, light further off, none without one", () => {
+  const f = new Fleet(new T.Scene()), geo = new T.BoxGeometry(), mat = new T.MeshLambertMaterial();
+  const id = f.addRider("police", { near: [{ name: "head", geometry: geo, material: mat }, { name: "outfit", geometry: geo, material: mat }], far: geo });
+  const cam = new T.PerspectiveCamera(60, 16/9, .1, 900); cam.position.set(0, 2, 0); cam.lookAt(0, 1, 50); cam.updateMatrixWorld(true);
+  const car = (z, riders) => ({ m: MODELS[0], x: 0, y: 0, z, a: 0, active: true, riders, steer: 0, speed: 0, health: 100 });
+  const r = f.riders[id];
+  f.render([car(12, [id, id])], cam, 1/60); assert.deepEqual([r.near[0].im.count, r.near[1].im.count, r.far.im.count], [2, 2, 0]);
+  f.render([car(50, [id])], cam, 1/60); assert.deepEqual([r.near[0].im.count, r.far.im.count], [0, 1]);
+  f.render([car(12, null)], cam, 1/60); assert.deepEqual([r.near[0].im.count, r.far.im.count], [0, 0]);
+  f.render(Array.from({ length: 11 }, () => car(50, [id])), cam, 1/60); assert.equal(r.far.im.count, 11, "a batch grows when it runs out of room");
 });

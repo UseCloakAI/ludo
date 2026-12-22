@@ -568,18 +568,21 @@ export class StreetLife {
   stepHomeless(dt) {
     const P = this.player.pos;
     const driving = !!(this.vehicles && this.vehicles.driving);
+    // camps come and go out of sight, like everyone else
+    const reach = this.peds.reach, seen = (q) => this.peds.sight.sees(q.x, q.z, reach);
+    const gone = (q) => { const d = Math.hypot(q.x - P.x, q.z - P.z); return d > reach + 20 || (d > 110 && !seen(q)); };
     for (const h of this.homeless) {
       const pd = h.pd;
       const grounded = pd.dead || pd.down > 0 || pd.rag;
       // up and gone, or on the ground: the camp stays until you're well away, and the spot can be used again
       if (pd.out || grounded) {
         if (h.spot) { h.spot.pd = null; h.left = h.props; h.props = null; h.spot = null; }
-        if (h.left && Math.hypot(h.left.position.x - P.x, h.left.position.z - P.z) > 110) { this.disposeGroup(h.left); h.left = null; }
+        if (h.left && gone(h.left.position)) { this.disposeGroup(h.left); h.left = null; }
         continue;
       }
-      if (h.spot && Math.hypot(h.spot.x - P.x, h.spot.z - P.z) > 110) { h.spot.pd = null; this.disposeGroup(h.props); h.props = null; h.spot = null; pd.h.group.visible = false; }
+      if (h.spot && gone(h.spot)) { h.spot.pd = null; this.disposeGroup(h.props); h.props = null; h.spot = null; pd.h.group.visible = false; }
       if (!h.spot) {
-        const free = this.spots.filter((s) => !s.pd && Math.hypot(s.x - P.x, s.z - P.z) > 35 && Math.hypot(s.x - P.x, s.z - P.z) < 95);
+        const free = this.spots.filter((s) => !s.pd && Math.hypot(s.x - P.x, s.z - P.z) > 35 && Math.hypot(s.x - P.x, s.z - P.z) < 95 && !seen(s));
         if (!free.length) continue; const s = free[(Math.random() * free.length) | 0];
         if (h.left) { this.disposeGroup(h.left); h.left = null; }
         h.spot = s; s.pd = pd; h.up = 0; h.gifted = false;
@@ -587,10 +590,11 @@ export class StreetLife {
         pd.rise = null; pd.dead = false; pd.hp = 100; pd.fear = null; pd.free = null; pd.anger = 0; pd.down = 0; pd.rag = null; pd.w = null;
         pd.ko = null; pd.incap = false; pd.limp = null; pd.armHurt = 0; pd.calling = null; pd.hands = 0; pd.gp = null;
         pd.defuseTries = 0; pd.talked = 0; if (pd.baseSpeed) pd.speed = pd.baseSpeed;
-        h.t = Math.random() * 20;
+        h.t = Math.random() * 20; h.posed = false;
       }
-      const s = h.spot, g = pd.h.group, d = Math.hypot(s.x - P.x, s.z - P.z); g.visible = d < 80;
-      if (!g.visible) continue;
+      const s = h.spot, g = pd.h.group, d = Math.hypot(s.x - P.x, s.z - P.z); g.visible = d < reach;
+      if (!g.visible || (d > 80 && h.posed)) continue;
+      h.posed = true;
       const waking = !!(pd.fear || pd.free);
       if (waking) h.up = Math.min(1.15, (h.up || 0) + dt); else h.up = 0;
       h.t += dt; this.poseSitter(pd, s, h, dt, d);
