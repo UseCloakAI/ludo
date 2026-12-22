@@ -37,3 +37,29 @@ rewrite; branch claude/encore-dj-brain), 0.8.1-alpha (Codex review fixes on #73:
 ## Not checked
 - A live call to Cloak's model (the gateway isn't reachable from the build sandbox), real songs, real speakers,
   MIDI hardware, Safari/Firefox. Mashup render beat lane can still peak above 1 (no limiter in split mode).
+
+## Web mix (working tree)
+
+In Auto DJ, start from a recording or continue from the live deck. Change source returns to the playlist,
+queue and web choices. Web picks stay in the Auto DJ session. The seed sets the genre for the whole run.
+
+- `dj/discovery.js` searches Cloak for both similar tracks and genre playlists. The fast model extracts
+  candidates. Require the artist and title in a single result, rank for key, tempo and artist variety,
+  and try up to three through Encore search. Check recording identity and genre before decoding. Check
+  the measured tempo, confident key clashes and remaining music before loading the idle deck.
+- `dj/autodj.js` asks for one track ahead. A failed search gets one different query pair after 65 seconds
+  if the mix point is far enough away. A late preload uses the next bar and shortens the blend to fit.
+  If no track is available in time, the song can end before the next recording is ready.
+- Run `node --test tools/encore/dj.test.mjs`. Chromium checks used local MP3s with fixture search responses
+  for 16-beat and late 4-beat handoffs. Live Cloak discovery was checked separately with One More Time.
+  No live recording download or speaker listening test was part of that check.
+
+### Listening pass
+
+Captured Chromium's post-limiter output and auditioned the recordings in both directions for the
+loading/pause pair and SoundHelix examples 1/2 and 2/4. Tested rule plans with no manual mix points.
+The blend lets the percussion ride while the mids trade over two beats. Bass swap trades leads near
+the downbeat. Auto DJ aligns a quiet intro's first strong section with the bass handoff when possible.
+For SoundHelix 2 into 4 the new entry is 20.78 s and for 2 into 1 it is 7.84 s. The model planner and
+user cues keep their own timings. Source recordings from https://www.soundhelix.com/audio-examples
+remain outside the app.

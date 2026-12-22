@@ -4,6 +4,7 @@
 import { DJEngine, STEM_ROLES } from './engine.js';
 import { PRESETS, LENGTHS, runTransition, checkPlan, presetId, planLabel, Recorder } from './transitions.js';
 import { Brain, choosePlan } from './brain.js';
+import { discover } from './discovery.js';
 import { AutoDJ } from './autodj.js';
 import { loadTrack, saveTrackState, songKey, parseKey } from './loader.js';
 import { keyLabel, camelotLabel, fit, fitWord, fitTone, tempoRatio } from './keys.js';
@@ -184,9 +185,13 @@ export function createDJ(host) {
     }
   }
 
-  async function loadInto(d, entry, { needStems = false, keepPlace = false } = {}) {
+  async function loadInto(d, entry, { needStems = false, keepPlace = false, signal, check } = {}) {
+    if (!signal && auto?.running) auto.stop();
+    signal?.throwIfAborted();
     loading.get(d.id)?.abort();
     const ac = new AbortController();
+    const cancel = () => ac.abort();
+    signal?.addEventListener('abort', cancel);
     loading.set(d.id, ac);
     const el = deckEl(d);
     const status = $('.dk-status', el);
@@ -196,8 +201,10 @@ export function createDJ(host) {
     try {
       const track = await loadTrack(host.player, entry, { needStems, signal: ac.signal, onStatus: (t) => say(t) });
       if (ac.signal.aborted) return null;
+      if (check && !check(track)) { say(''); return null; }
       say('Getting it ready');
       await d.load(track);
+      if (ac.signal.aborted) return null;
       if (place) {
         // Same song with stems now: carry on from where it was, on the beat.
         d.seek(place.pos);
@@ -217,7 +224,11 @@ export function createDJ(host) {
       host.toast(err?.message || 'Couldn’t load that song.');
       throw err;
     } finally {
-      if (loading.get(d.id) === ac) loading.delete(d.id);
+      signal?.removeEventListener('abort', cancel);
+      if (loading.get(d.id) === ac) {
+        if (ac.signal.aborted) say('');
+        loading.delete(d.id);
+      }
     }
   }
 
@@ -327,6 +338,11 @@ export function createDJ(host) {
   function transitionNow({ bar = false } = {}) {
     const tr = engine.transition;
     if (tr) { if (tr.pending()) { tr.cancel(); say('Transition cancelled.'); } return; }
+    if (auto?.running && auto.deck?.playing()) {
+      if (!auto.next?.ok) return say(auto.status || 'Waiting for the next song.');
+      const at = startTime(auto.deck, { bar });
+      return auto.mixFrom(auto.deck, auto.next.deck, at);
+    }
     const pair = mixPair();
     if (!pair) {
       // Nothing playing: start whichever deck has a song.
@@ -668,7 +684,7 @@ export function createDJ(host) {
   /* ----- Auto DJ ----- */
 
   function openAuto(playlistId = null) {
-    const lib = host.getLibrary();
+    const live = engine.decks.find((d) => d.playing())?.track?.entry;
     const pls = host.collections.playlists;
     if (auto && !playlistId) return showAuto();
     const sources = [
@@ -681,23 +697,39 @@ export function createDJ(host) {
     }
     showSheet('auto-src', `
       <div class="dj-sheet-head"><h3 class="dj-sheet-title">Auto DJ</h3><button type="button" class="icon-btn" data-sheet="close" aria-label="Close">${ICON.close}</button></div>
-      <p class="dj-note">Plays a playlist as one continuous mix, with a transition between every song. You can change each one before or while it plays.</p>
-      <div class="dj-songs">${sources.length ? sources.map((s) => `<button type="button" class="dj-song" data-src="${esc(s.id)}"><span class="dj-song-txt"><span class="dj-song-t">${esc(s.name)}</span><span class="dj-song-a">${s.songs.length} song${s.songs.length === 1 ? '' : 's'}</span></span></button>`).join('') : '<p class="dj-empty">Make a playlist first, then mix it here.</p>'}</div>`);
+      <p class="dj-note">Web mix searches for songs in the same genre and checks their tempo and key. Picks stay in this mix.</p>
+      <div class="dj-row">
+        ${live ? '<button type="button" class="ghost-btn is-primary" data-web="live">Continue from the playing song</button>' : ''}
+        <button type="button" class="ghost-btn" data-web="pick">Start a web mix from one song</button>
+      </div>
+      <div class="dj-songs">${sources.length ? sources.map((s) => `<button type="button" class="dj-song" data-src="${esc(s.id)}"><span class="dj-song-txt"><span class="dj-song-t">${esc(s.name)}</span><span class="dj-song-a">${s.songs.length} song${s.songs.length === 1 ? '' : 's'}</span></span></button>`).join('') : '<p class="dj-empty">You can also mix a playlist or queue here.</p>'}</div>`);
     $('.dj-sheet-body').addEventListener('click', (e) => {
+      const web = e.target.closest('[data-web]');
+      if (web) {
+        const begin = (entry) => setupAuto([{ entry }], 'Web mix', true);
+        if (web.dataset.web === 'live') begin(live);
+        else openPicker(focusDeck, { title: 'Start a web mix', then: begin });
+        return;
+      }
       const b = e.target.closest('[data-src]');
       if (b) startAutoFrom(sources.find((s) => s.id === b.dataset.src));
     });
-    void lib;
   }
 
   function startAutoFrom(src) {
     const lib = host.getLibrary();
     const items = src.songs.map((id) => lib.find((e) => e.id === id)).filter((e) => e && (e.active?.audio || (e.active?.stems || []).some((s) => s.url)) && !e.active?.mashup).map((entry) => ({ entry }));
     if (items.length < 2) { say('Auto DJ needs at least two songs that are recordings.'); return; }
+    setupAuto(items, src.name);
+  }
+
+  function setupAuto(items, name, web = false) {
     mash = null; root.dataset.mashup = '';
     auto?.stop();
-    auto = new AutoDJ(engine, items, { load: (en, d, o) => loadInto(d, en, o), brain });
-    auto.name = src.name;
+    auto = new AutoDJ(engine, items, {
+      load: (en, d, o) => loadInto(d, en, o), brain, discover: web ? discover : null,
+    });
+    auto.name = name;
     auto.returnTempo = prefs.returnTempo;
     auto.addEventListener('change', () => { if (sheetKind === 'auto') renderAuto(); paint(); });
     showAuto();
@@ -706,13 +738,14 @@ export function createDJ(host) {
   function showAuto() {
     showSheet('auto', `
       <div class="dj-sheet-head"><h3 class="dj-sheet-title">Auto DJ · ${esc(auto.name)}</h3><button type="button" class="icon-btn" data-sheet="close" aria-label="Close">${ICON.close}</button></div>
-      <div class="dj-row"><button type="button" class="ghost-btn is-primary" data-auto="go"></button><button type="button" class="ghost-btn" data-auto="harmonic" title="Reorder so keys and tempos flow (your playlist stays as it is)">Harmonic order</button><button type="button" class="ghost-btn" data-auto="undo">Undo order</button></div>
+      <div class="dj-row"><button type="button" class="ghost-btn is-primary" data-auto="go"></button><button type="button" class="ghost-btn" data-auto="source">Change source</button><button type="button" class="ghost-btn" data-auto="harmonic" title="Reorder so keys and tempos flow (your playlist stays as it is)">Harmonic order</button><button type="button" class="ghost-btn" data-auto="undo">Undo order</button></div>
       <div class="dj-auto-list"></div>`, { wide: true });
     $('.dj-sheet-body').addEventListener('click', (e) => {
       const b = e.target.closest('[data-auto]');
       if (!b) return;
       const a = b.dataset.auto;
       if (a === 'go') { if (auto.running) auto.stop(); else { closeSheet(); auto.start(Math.max(0, auto.pos)); } }
+      else if (a === 'source') { auto.stop(); auto = null; return openAuto(); }
       else if (a === 'harmonic') { auto.harmonic(analysisFor); say('Reordered for smooth keys and tempos. Your playlist is unchanged.'); }
       else if (a === 'undo') auto.undoOrder();
       else if (a === 'out') { const it = auto.items[+b.dataset.i]; it.gap.outShift += +b.dataset.d; }
@@ -737,7 +770,12 @@ export function createDJ(host) {
   function renderAuto() {
     if (!auto) return;
     $('[data-auto="go"]').textContent = auto.running ? 'Stop the mix' : auto.pos > 0 ? 'Carry on' : 'Start the mix';
-    $('[data-auto="undo"]').disabled = !auto.prevOrder;
+    for (const action of ['harmonic', 'undo']) {
+      const button = $('[data-auto="' + action + '"]');
+      button.hidden = Boolean(auto.discover);
+      button.disabled = Boolean(engine.transition);
+    }
+    $('[data-auto="undo"]').disabled = !auto.prevOrder || Boolean(engine.transition);
     const rows = auto.order.map((i, k) => {
       const it = auto.items[i], en = it.entry;
       const now = k === auto.pos, done = k < auto.pos;
@@ -751,7 +789,7 @@ export function createDJ(host) {
       return `<div class="dj-auto-row${now ? ' is-now' : ''}${done ? ' is-done' : ''}">
         <span class="dj-auto-n e-num">${k + 1}</span>
         <span class="dj-song-txt"><span class="dj-song-t">${esc(host.entryTitle(en))}</span><span class="dj-song-a">${esc(host.entryArtist(en))} ${metaFor(en) ? '· ' + esc(metaFor(en)) : ''}</span></span>
-        ${k > auto.pos + 1 ? `<button type="button" class="icon-btn" data-auto="up" data-k="${k}" aria-label="Move up">↑</button>` : ''}
+        ${k > auto.pos + 1 && !auto.discover && !engine.transition ? `<button type="button" class="icon-btn" data-auto="up" data-k="${k}" aria-label="Move up">↑</button>` : ''}
       </div>${gap}`;
     }).join('');
     $('.dj-auto-list').innerHTML = rows + (auto.status ? `<p class="dj-note">${esc(auto.status)}</p>` : '');
@@ -1075,9 +1113,9 @@ export function createDJ(host) {
     pressed($('[data-top="auto"]'), Boolean(auto?.running));
     $('.dj-auto-now').hidden = !auto?.running;
     if (auto?.running) {
-      const cur = auto.current(), up = auto.upcoming();
-      $('.dj-auto-now').textContent = `Auto DJ · ${auto.pos + 1} of ${auto.order.length}${up ? ` · next: ${host.entryTitle(up.entry)}` : ' · last song'}`;
-      void cur;
+      const up = auto.upcoming();
+      const detail = auto.status || (up ? 'Next · ' + host.entryTitle(up.entry) : auto.discover ? 'Web mix' : 'Last song');
+      $('.dj-auto-now').textContent = `Auto DJ · ${auto.pos + 1} of ${auto.order.length} · ${detail}`;
     }
     // Crossfader
     const xf = engine.xfadeNow();
