@@ -19,7 +19,7 @@ export function quickView() {
       <footer>${S.mod === 'touch' || S.mod === 'mouse' ? '' : html`<span class="hint">${key('back')}${live ? `Return to ${noun()}` : 'Close'}</span>`}</footer></aside></div>`;
 }
 export function launchView() {
-  if (!S.launching) return '';
-  const g = byId(S.launching), t = info(g);
-  return html`<div class="launch" data-key="launch" role="status" aria-label="Starting ${t.name}"><span class="bgart">${pic(t)}</span>${logo(t)}${wait('Starting')}</div>`;
+  const on = S.launching, g = byId(on || S.landing); if (!g) return '';
+  const t = info(g);
+  return html`<div class="launch" data-key="launch" ${on ? html`role="status" aria-label="Starting ${t.name}"` : raw('aria-hidden="true"')}><span class="bgart" data-id="${t.id}">${pic(t)}</span>${logo(t)}${on && wait('Starting')}</div>`;
 }

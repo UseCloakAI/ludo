@@ -3,7 +3,7 @@
    and shells/ (Console, Desktop and Mobile, drawn from the same data). */
 import { moved as carried } from './migrate.js';   // first: a save carried in the link is written before anything reads storage
 import { GAMES } from './games.js';
-import { S, SECTIONS, onDraw, redraw, redrawNow, go, goBack, onRoute, routeKey, sectionOf, topLayer, openLayer, closeLayer, onLayerGone, layer } from './core/state.js';
+import { S, SECTIONS, onDraw, redraw, redrawNow, go, goBack, onRoute, routeKey, sectionOf, topLayer, openLayer, closeLayer, layer } from './core/state.js';
 import { html, morph, $, $$ } from './core/dom.js';
 import { prefs, save, calm } from './core/prefs.js';
 import { on, run, adjusts, fields, split, onMenu, onField } from './core/actions.js';
@@ -11,6 +11,7 @@ import * as focus from './core/focus.js';
 import { initInput, use, refresh as refreshShell } from './core/input.js';
 import * as pad from './core/pad.js';
 import { setArt, preload, lite as isLite } from './core/art.js';
+import * as motion from './core/motion.js';
 import * as game from './core/game.js';
 import { dialog, layersView, layerViews, lightbox, alertsView, place, toast, notify, openNote, dismissNote, backLayer, menuFor, stepBox, closeDialogs } from './core/overlays.js';
 import { quickView, launchView } from './shells/quick.js';
@@ -54,35 +55,44 @@ function draw() {
   if (S.compact) d.compact = ''; else delete d.compact;
   if (d.phase !== S.phase) d.phase = S.phase;
   const L = shelf(); if (S.sel !== 'store' && !L.some((t) => t.id === S.sel)) S.sel = L[0]?.id || 'store';
-  const shell = SHELLS[S.shell];
-  morph($('#starting'), startView());
+  const shell = SHELLS[S.shell], put = (id, v) => morph($(id), v, motion.hooks);
+  motion.begin();
+  put('#starting', startView());
   if (S.phase === 'home' || S.phase === 'game') {
     const a = document.activeElement, f = a && a.dataset && a.dataset.field, at = f && a.selectionStart;
     const [id, mode] = shell.art(); setArt(id, mode, artFrom); artFrom = null;
-    if (S.phase === 'home') morph($('#app'), shell.view());
-    if (f && document.activeElement !== a) { const n = $(`[data-field="${CSS.escape(f)}"]`); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(at, at); } catch (e) {} } }
+    if (S.phase === 'home') put('#app', shell.view());
+    if (f && (document.activeElement !== a || a.closest('[data-ghost]'))) { const n = $(`[data-field="${CSS.escape(f)}"]`); if (n) { n.focus({ preventScroll: true }); try { n.setSelectionRange(at, at); } catch (e) {} } }
   }
-  morph($('#over'), layersView());
-  morph($('#quickv'), quickView());
-  morph($('#alerts'), html`${launchView()}${alertsView()}`);
-  place(); people.camVideo(); stick();
+  put('#over', layersView());
+  put('#quickv', quickView());
+  put('#alerts', html`${launchView()}${alertsView()}`);
+  place(); people.camVideo(); stick(); scrolled();
   if (S.phase !== 'game' || topLayer()) focus.sync();
   if (S.want && !topLayer() && S.shell === 'desktop') { const n = $(`[data-field="${CSS.escape(S.want)}"]`); if (n) { S.want = null; n.focus({ preventScroll: true }); } }
+  motion.end();                                        // everything's where it belongs: now what changed can move there
   sentinel();
 }
 onDraw(draw);
 
 /* ---------- Pages remember their place ---------- */
 const spots = {};
-const pageEl = () => $('#app [data-scroll="y"][data-key^="p:"]') || $('#app [data-scroll="y"]');
+const pageEl = () => $('#app [data-scroll="y"][data-key^="p:"]') || $('#app [data-scroll="y"]:not([data-ghost], [data-ghost] *)');
 const spot = (k = routeKey()) => S.shell + '|' + k;
-let restore = null;
-let enterT = 0;
+// Where the page about to be drawn starts: a new one at its top, back where it was left. A tab on Desktop leaves it be.
+let startAt = null, tabOn = null;
+function scrolled() {
+  if (startAt != null) { const n = pageEl(); if (n) n.scrollTop = startAt; startAt = null; }
+  // the open tab stays in view: at once on a new page, gliding there when it's changed by hand
+  const t = $('#app [data-tabs] .on'), box = t && t.parentElement;
+  if (t && (t !== tabOn) && box.scrollWidth > box.clientWidth + 1 && !focus.keyMode()) box.scrollTo({ left: t.offsetLeft - (box.clientWidth - t.offsetWidth) / 2, behavior: box.contains(tabOn) && !calm() ? 'smooth' : 'instant' });
+  tabOn = t;
+}
 onRoute((how, from) => {
-  // the new page comes in (rows one after another; styles in base.css)
-  if (!calm() && !isLite()) { root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => root.classList.remove('enter'), 700); }
+  motion.route(how, from);
   const el = pageEl(); if (el) spots[spot(routeKey(from))] = el.scrollTop;
-  if (how === 'back') restore = spots[spot()]; else if (how === 'replace') focus.carry(routeKey(from)); else if (how === 'go') focus.forgetPage(S.route.name === 'home' ? '' : routeKey());
+  startAt = how === 'back' ? spots[spot()] || 0 : how === 'replace' && S.shell !== 'mobile' && from.name === S.route.name ? null : 0;
+  if (how === 'replace') focus.carry(routeKey(from)); else if (how === 'go') focus.forgetPage(S.route.name === 'home' ? '' : routeKey());
   const d = layer('dock'); if (d) closeLayer(d);
   if (S.route.name === 'messages' && S.route.arg) people.loadThread(S.route.arg);
   if (S.route.name === 'social' && S.route.arg === 'reports') people.loadReports();
@@ -90,7 +100,6 @@ onRoute((how, from) => {
   if (S.route.name === 'settings') { if (['storage', 'about'].includes(S.route.arg)) measure(); if (S.route.arg !== 'network') leaveNet(); }
   if (S.route.name === 'search') { S.text.search = ''; people.search(''); }
   if (S.route.name === 'social' && S.route.arg === 'find') people.search(S.text.find || '');
-  queueMicrotask(() => { const n = pageEl(); if (n && restore != null) n.scrollTop = restore; restore = null; $('#app [data-tabs] .on')?.scrollIntoView({ block: 'nearest', inline: 'center' }); });
 });
 
 /* ---------- Changing shell ----------
@@ -98,7 +107,7 @@ onRoute((how, from) => {
    in S (or found again by key), so it's all still there on the other side. */
 function anchor() {
   const el = pageEl(); if (!el) return null;
-  const box = el.getBoundingClientRect(), n = $$('[data-key]', el).find((x) => { const r = x.getBoundingClientRect(); return r.height && r.top >= box.top - 4 && r.bottom <= box.bottom; });
+  const box = el.getBoundingClientRect(), n = $$('[data-f][data-key]', el).find((x) => { const r = x.getBoundingClientRect(); return r.height && r.top >= box.top - 4 && r.bottom <= box.bottom; });
   return n && el.scrollTop > 8 ? { key: n.dataset.key, y: (n.getBoundingClientRect().top - box.top) / box.height } : null;
 }
 let turning = '', turnN = 0;
@@ -186,16 +195,12 @@ export function tab(d) {
   if (!n) { sfx.bump(d); return false; }
   sfx.tab(); focus.keyMode() && focus.set(n, { quiet: true }); run(n.dataset.act, n); return true;
 }
-/* A press goes in fast and comes back out on a spring, by a size's worth: a small button dips more than a card. */
-const SPRING = 'linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1 27.8%, 1.078 30.1%, 1.002 38.2%, .981 42.4%, .976 46.3%, .984 54.3%, 1.002 70%, 1)';
-const depth = (el) => { const r = el.getBoundingClientRect(); return 1 - Math.min(.045, 7 / Math.max(r.width, r.height, 1)); };
-const pressIn = (el) => el.animate([{ scale: 1 }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' });
-const pressOut = (el, a) => { const k = depth(el); a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: 480, easing: SPRING }); };
 const pressable = (el) => el && !el.disabled && !calm() && !el.matches('.slot, .ix, input, textarea');
 function press(el, ev) {
   if (!el) return focus.ensure(true);
   if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else el.focus(); return; }
-  if (pressable(el)) { const a = pressIn(el); setTimeout(() => pressOut(el, a), 70); }
+  motion.caused(el);
+  if (pressable(el)) { const a = motion.pressIn(el); setTimeout(() => motion.pressOut(el, a), 70); }
   if (el.dataset.act) run(el.dataset.act, el, ev);
 }
 function shortcut(k, ev) {
@@ -246,7 +251,7 @@ document.addEventListener('click', (e) => {
   if (S.phase === 'boot') return skipBoot();
   const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
   if (e.target.closest('input, textarea') && !el.matches('input, textarea')) return;
-  focus.follow(el);
+  focus.follow(el); motion.caused(el, e);
   // a second click on a cover starts it (the first one already opened its page)
   if (twice && e.timeStamp - twice.t < 380 && Math.hypot(e.clientX - twice.x, e.clientY - twice.y) < 6) { const a = twice.act; twice = null; return run(a); }
   twice = el.dataset.dbl && e.pointerType === 'mouse' ? { act: el.dataset.dbl, t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
@@ -254,15 +259,15 @@ document.addEventListener('click', (e) => {
 });
 // Art that can't load (offline, never downloaded) leaves its name, or a gap, never a broken picture
 addEventListener('error', (e) => { const n = e.target; if (n.nodeName !== 'IMG') return; const l = n.closest('.logo'); if (l) l.setAttribute('data-word', n.alt); else n.setAttribute('data-bad', ''); }, true);
-addEventListener('load', (e) => { const n = e.target; if (n.nodeName === 'IMG') { n.removeAttribute('data-bad'); n.closest('.logo')?.removeAttribute('data-word'); } }, true);
+addEventListener('load', (e) => { const n = e.target; if (n.nodeName === 'IMG') { n.removeAttribute('data-bad'); n.closest('.logo')?.removeAttribute('data-word'); motion.loaded(n); } }, true);
 document.addEventListener('focusin', (e) => { if (S.mod === 'key') focus.follow(e.target); });
 let held = null;
 document.addEventListener('pointerdown', (e) => {
   if (e.button || S.phase !== 'home') return;
   const el = e.target.closest('[data-act]'); if (!pressable(el)) return;
-  held = { el, a: pressIn(el) };
+  held = { el, a: motion.pressIn(el) };
 }, { passive: true });
-for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { pressOut(held.el, held.a); held = null; } }, { passive: true });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { motion.pressOut(held.el, held.a); held = null; } }, { passive: true });
 document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') focus.follow(e.target); }, { passive: true });
 addEventListener('contextmenu', (e) => {
   if (S.phase === 'game' || e.target.closest('input, textarea')) return;
@@ -277,12 +282,6 @@ document.addEventListener('input', (e) => {
 const vv = window.visualViewport;
 vv?.addEventListener('resize', () => { const up = S.shell === 'mobile' && innerHeight - vv.height > 120 && vv.scale === 1; root.style.setProperty('--vh', up ? vv.height + 'px' : ''); if (up) scrollTo(0, 0); stick(true); });
 initGestures({ tab, eat: (off) => { eat = off ? -1e4 : performance.now(); } });
-onLayerGone((l) => {                                   // it leaves the way it came
-  if (isLite() || calm()) return;
-  const n = document.querySelector(`[data-layer="${l.id}"]`); if (!n) return;
-  const c = n.cloneNode(true); c.classList.add('gone'); c.removeAttribute('data-layer'); $$('video, [data-f]', c).forEach((x) => x.removeAttribute('data-key'));
-  $(l.kind === 'quick' ? '#quick' : '#ghosts').append(c); setTimeout(() => c.remove(), 190);
-});
 
 /* ---------- Actions that belong to no one page ---------- */
 on({
