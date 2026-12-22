@@ -200,7 +200,7 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 .enter [data-g] > [data-f]:nth-child(5) { animation-delay: 120ms; } .enter [data-g] > [data-f]:nth-child(6) { animation-delay: 150ms; } .enter [data-g] > [data-f]:nth-child(7) { animation-delay: 180ms; }
 .enter [data-g] > [data-f]:nth-child(n + 8) { animation-delay: 210ms; }
 @keyframes rowin { from { opacity: 0; translate: 0 .7em; } }
-.lite .enter *, .enter .slot, .enter .k { animation: none; }
+.enter :is(.slot, .k) { animation: none; }
 
 /* materials: what sits over the page lets it show through, blurred (solid in Lite, where blur costs too much) */
 :root:not(.lite) :is(.menu, .dialog, .notice, .palette, .qp, .dockp) { background: var(--mat); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); }

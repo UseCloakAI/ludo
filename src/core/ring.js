@@ -8,8 +8,8 @@
 import { calm } from './prefs.js';
 
 // what the ring wraps when focus is on something bigger: the play button on an open title, the picture of a shot
-const PART = [['.slot.open', '.pb'], ['.shot', 'img'], ['.cov', '.cv']];
-const K = 560, D = 44;                                 // spring: stiffness, damping (a little under critical: a touch of give)
+const PART = [['.slot.open', '.pb'], ['.shot', 'img'], ['.cov', '.cv'], ['.ix', 'b']];
+const K = 560, D = 36;                                 // spring: stiffness, damping (a little under critical: a touch of give)
 let ring, edge, el = null, raf = 0, last = 0, still = 0, r = null, v = null, sweepAnim = null;
 
 function make() {
@@ -22,13 +22,15 @@ function goal() {
   const t = partOf(el), b = t.getBoundingClientRect(), cs = getComputedStyle(ring), pad = (parseFloat(cs.columnGap) || 3) + (parseFloat(cs.paddingTop) || 2);
   const tr = getComputedStyle(t).borderTopLeftRadius, rad = tr.endsWith('%') ? parseFloat(tr) / 100 * Math.min(b.width, b.height) : parseFloat(tr) || 0;
   // clipped to what scrolls it, so it never hangs over a header
-  const s = t.closest('[data-scroll]'), c = s && s.getBoundingClientRect();
-  return { x: b.left - pad, y: b.top - pad, w: b.width + pad * 2, h: b.height + pad * 2, rad: rad ? rad + pad : Math.min(b.height, b.width) * .14 + pad, clip: c, up: !!t.closest('.layer, #quick'), gone: !b.width && !b.height };
+  const s = t.closest('[data-scroll]'), c = s && s.getBoundingClientRect(), y = s && s.dataset.scroll === 'y';
+  const clip = c && { top: y ? c.top : -1e5, bottom: y ? c.bottom : 1e5, left: y ? -1e5 : c.left, right: y ? 1e5 : c.right };
+  return { x: b.left - pad, y: b.top - pad, w: b.width + pad * 2, h: b.height + pad * 2, rad: rad ? rad + pad : Math.min(b.height, b.width) * .14 + pad, pad, clip, up: !!t.closest('.layer, #quick'), gone: !b.width && !b.height };
 }
 function paint(g) {
   const s = ring.style;
   s.transform = `translate(${r.x}px, ${r.y}px)`; s.width = r.w + 'px'; s.height = r.h + 'px'; s.borderRadius = r.rad + 'px';
-  const c = g.clip; s.clipPath = c ? `inset(${Math.max(0, c.top - r.y - 2)}px ${Math.max(0, r.x + r.w - c.right - 2)}px ${Math.max(0, r.y + r.h - c.bottom - 2)}px ${Math.max(0, c.left - r.x - 2)}px round ${r.rad}px)` : '';
+  const c = g.clip, m = g.pad + 1;                  // the ring may stand out past the scroller by its own width, no more
+  s.clipPath = c ? `inset(${Math.max(0, c.top - m - r.y)}px ${Math.max(0, r.x + r.w - c.right - m)}px ${Math.max(0, r.y + r.h - c.bottom - m)}px ${Math.max(0, c.left - m - r.x)}px)` : '';
   ring.classList.toggle('up', g.up); ring.classList.toggle('on', !g.gone);
 }
 function step(t) {
