@@ -27,7 +27,8 @@ on({
 export function backLayer() {
   const l = topLayer(); if (!l) return false;
   if (l.back) { l.back(); return true; }
-  sfx.back();
+  if (l.kind === 'dock' || l.kind === 'menu') sfx.close('back');
+  else sfx.back();
   if (l.kind === 'dialog') { const c = l.buttons.find((b) => /^(cancel|not now|later)$/i.test(b.label) && b.run); closeLayer(l); c && c.run(); return true; }
   closeLayer(l); return true;
 }
@@ -45,7 +46,7 @@ export function menuFor(el, at) {
   const [n, arg] = split(t.dataset.menu), m = menus[n] && menus[n](arg, t); if (!m) return false;
   menu({ ...m, at, anchor: t }); return true;
 }
-on({ menu: (s, el) => { const [n, a] = split(s), m = menus[n] && menus[n](a, el); if (m) { sfx.select(); menu({ ...m, anchor: el }); } } });
+on({ menu: (s, el) => { const [n, a] = split(s), m = menus[n] && menus[n](a, el); if (m) { sfx.open('select'); menu({ ...m, anchor: el }); } } });
 // after drawing: a pointer menu is measured, then kept inside the window
 export function place() {
   if (S.shell !== 'desktop') return;
