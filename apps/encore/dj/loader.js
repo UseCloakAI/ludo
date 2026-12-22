@@ -3,8 +3,7 @@
    in a worker and is kept in IndexedDB per recording, so a song is only analysed once per device. */
 
 import { inspectStems, aligned } from './separation.js';
-import { splitSong } from '../api.js';
-import { splitAudioBuffer } from '../splitter.js';
+import { brainStems, forgetStems, isOpen, stemsOf } from '../stem-store.js';
 import { ANALYSIS_VERSION } from './analyze.js';
 import { STEM_ROLES } from './engine.js';
 
@@ -92,7 +91,7 @@ function relativeOrFifth(a, b) {
   return same(r, b) || (a.mode === b.mode && ((a.tonic + 7) % 12 === b.tonic || (a.tonic + 5) % 12 === b.tonic));
 }
 
-function roleOf(s) {
+export function roleOf(s) {
   const r = String(s.role || s.id || '').toLowerCase();
   if (/voc|vox|sing|lead|choir/.test(r)) return 'vocals';
   if (/drum|perc|kick|snare|hat|beat/.test(r)) return 'drums';
@@ -138,25 +137,23 @@ function vocalStart(buf, a) {
 
 /* ---------- load ---------- */
 
-/* entry: an Encore library entry. needStems: build stems if the song has none yet. onStatus(text) for the UI. */
+/* entry: an Encore library entry. needStems: get the song's stems from Cloak Brain if there are none yet; when Brain
+   can't, the track is the full song and `stemError` says why. onStatus(text) for the UI. */
 export async function loadTrack(player, entry, { needStems = false, fullOnly = false, verify = null, onStatus = () => {}, signal } = {}) {
   const song = entry.active;
   if (!song.audio && !(song.stems || []).some((s) => s.url)) throw new Error('This song is a MIDI arrangement. DJ mode needs a recording.');
   const ctx = player._ensureDecodeContext();
   const key = songKey(song);
-  let stemList = fullOnly && song.audio?.url ? [] : (song.stems || []).filter((s) => s.url && s.role !== 'mix');
+  const own = (song.stems || []).some((s) => s.url);
+  let stemList = fullOnly && song.audio?.url ? [] : own || needStems || isOpen(song) ? stemsOf(song) : [];
   let stems = [];
-  let mix = null;
-  let split = null;
+  let stemError = null;
 
-  if (!stemList.length && song.audio?.url && needStems && song.audio.sha256) {
+  const askBrain = async () => {
     onStatus('Separating stems');
-    const res = await splitSong(song.audio.sha256, { signal, onStatus: () => onStatus('Separating stems') }).catch(() => null);
-    if (res?.stems?.some((s) => s.url)) { stemList = res.stems.filter((s) => s.url); split = res; }
-  }
-  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-
-  if (stemList.length) {
+    return brainStems(song, { signal }).catch((e) => { stemError = e.message; return []; });
+  };
+  const decode = async () => {
     onStatus('Loading stems');
     const groups = new Map();
     let i = 0;
@@ -171,18 +168,26 @@ export async function loadTrack(player, entry, { needStems = false, fullOnly = f
       }
     };
     await Promise.all([work(), work(), work()]);
-    stems = STEM_ROLES.filter((r) => groups.has(r)).map((r) => ({ role: r, buffer: sumBuffers(ctx, groups.get(r)) }));
-  } else if (song.audio?.url) {
+    return STEM_ROLES.filter((r) => groups.has(r)).map((r) => ({ role: r, buffer: sumBuffers(ctx, groups.get(r)) }));
+  };
+  if (!stemList.length && song.audio?.url && needStems) stemList = await askBrain();
+  // Stem files can be gone by now. With a full song to fall back on that's no reason to fail: ask once more, or play it whole.
+  for (let again = needStems && !own; stemList.length && !stems.length;) {
+    signal?.throwIfAborted();
+    try { stems = await decode(); } catch (e) {
+      if (signal?.aborted || !song.audio?.url) throw e;
+      forgetStems(song);
+      stemList = again ? await askBrain() : [];
+      again = false;
+      if (!stemList.length) stemError ||= 'The stems didn’t load.';
+    }
+  }
+  if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+
+  if (!stems.length && song.audio?.url) {
     if (verify) return null;
     onStatus('Loading');
-    mix = await player._decodeAudioUrl(song.audio.url);
-    if (needStems) {
-      onStatus('Separating on this device');
-      await new Promise((r) => setTimeout(r, 20));
-      const parts = await splitAudioBuffer(ctx, mix);
-      stems = STEM_ROLES.filter((r) => parts[r]).map((r) => ({ role: r, buffer: parts[r] }));
-      split = { split: 'client' };
-    } else stems = [{ role: 'mix', buffer: mix }];
+    stems = [{ role: 'mix', buffer: await player._decodeAudioUrl(song.audio.url) }];
   }
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!stems.length) throw new Error('Couldn’t load this song’s audio.');
@@ -228,7 +233,7 @@ export async function loadTrack(player, entry, { needStems = false, fullOnly = f
     duration,
     stems,
     stemQuality,
-    split,
+    stemError,
     analysis,
     key: keyUse,
     vocalStart: vocals ? vocalStart(vocals, analysis) : null,

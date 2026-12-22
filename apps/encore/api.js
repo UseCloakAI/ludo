@@ -43,8 +43,9 @@ export async function preferVersion(id) {
 }
 
 /**
- * Splits a song into stems (POST /api/encore/split, SSE), only when the player's Separate button asks.
- * Resolves { mode, split, stems }: stems with urls when the server split it, url-less ones for the browser splitter.
+ * A song's stems from Cloak Brain (POST /api/encore/split, SSE). Resolves { mode, split, stems } or throws with a
+ * message for the player (Brain offline, or it couldn't separate this one). Ask through stem-store.js, which
+ * remembers the answer and never asks twice at once.
  */
 export function splitSong(sha256, { signal, onStatus } = {}) {
   return postStream('/api/encore/split', { sha256, stream: true }, { signal, onStatus });

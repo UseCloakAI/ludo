@@ -3,8 +3,9 @@
    POST /api/encore/search                     AI search → Pass 1: Real studio multitracks / MP3 stems (Archive.org + web),
                                                            Pass 2: Cloak Brain PC YouTube MP3 + Demucs neural split,
                                                            Pass 3: Strictly verified web MP3 fallback
-   POST /api/encore/split                      Split a cached MP3 by sha256 into stems (only when the player's Separate button
-                                               asks; searches return the full song). { stream: true } streams status like search
+   POST /api/encore/split                      A stored MP3's stems by sha256, from Cloak Brain (only when the player's Separate
+                                               button asks; searches return the full song). 503 brain_offline / 502 split_failed
+                                               when Brain can't. { stream: true } streams status like search
    POST /api/encore/lyrics                     Lyrics for a song, synced where a source has timings (lyrics.js)
    GET  /api/encore/song/:id                   One stored result
    GET  /api/encore/audio/:sha.mp3             Verified MP3 bytes with Range support (immutable)
@@ -22,7 +23,7 @@ import { brainPullAndSplit } from './brain.js';
 import { officialTrack, LENGTH_SLACK } from './official.js';
 import { splitMp3Stems } from './split.js';
 import { findLyrics } from './lyrics.js';
-import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
+import { parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
 import { blobs } from './store.js';
 import { preferredVersion, withPreferred, handlePrefer } from './prefs.js';
@@ -107,11 +108,12 @@ function shapeStemPack(c, r, target) {
   };
 }
 
-function shapeSplitTrack(c, r, target, splitInfo) {
+// The full song. Its stems come later, when the player asks (POST /split).
+function shapeFullSong(c, r, target) {
   return {
     id: c.id,
-    mode: splitInfo.mode,
-    split: splitInfo.split,
+    mode: 'mp3',
+    split: null,
     title: target.title,
     artist: target.artist || c.audio.artist || null,
     name: c.name,
@@ -128,22 +130,7 @@ function shapeSplitTrack(c, r, target, splitInfo) {
       sampleRate: c.audio.sampleRate,
       channels: c.audio.channels,
     },
-    stems: splitInfo.stems,
-  };
-}
-
-function defaultClientSplitInfo(audio) {
-  return {
-    mode: 'mp3-split-client',
-    split: 'client',
-    stems: DEFAULT_SPLIT_STEMS.map((s) => ({
-      ...s,
-      url: null,
-      sha256: null,
-      bytes: audio.bytes,
-      durationSec: audio.durationSec,
-      bitrateKbps: audio.bitrateKbps,
-    })),
+    stems: [],
   };
 }
 
@@ -372,10 +359,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
 
   const results = [];
   for (let i = 0; i < kept.length; i++) {
-    const r = kept[i];
-    const cand = byId.get(r.id);
-    // the full song only: stems are split later, when the player's Separate button asks (POST /split)
-    results.push(shapeSplitTrack(cand, r, target, defaultClientSplitInfo(cand.audio)));
+    results.push(shapeFullSong(byId.get(kept[i].id), kept[i], target));
   }
 
   emit('finish', 'Adding finishing touches');
@@ -503,12 +487,7 @@ export async function handleEncore(req, env, ctx, url) {
     const b = await req.json().catch(() => ({}));
     const sha = String(b.sha256 || '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha)) throw err(400, 'bad_sha', 'valid sha256 required');
-    const run = async (emit = () => {}) => {
-      const obj = await blobs(env).get(`audio/${sha}.mp3`);
-      if (!obj) throw err(404, 'not_found', 'that song is no longer cached');
-      const meta = parseMp3(typeof obj.arrayBuffer === 'function' ? await obj.arrayBuffer() : obj.body);
-      return splitMp3Stems(env, url.origin, { url: `/api/encore/audio/${sha}.mp3`, sha256: sha, ...meta }, emit);
-    };
+    const run = (emit) => splitMp3Stems(env, sha, emit);
     if (b.stream || (req.headers.get('accept') || '').includes('text/event-stream')) {
       const { readable, done } = stream(run);
       ctx.waitUntil(done);
