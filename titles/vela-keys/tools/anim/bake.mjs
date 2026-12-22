@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { CLIPS, STYLES, STAND } from "./clips.mjs";
 import { solve, REACH, DIM, IX, RIG, Q, V, hand, ry } from "./solve.mjs";
 export const BONES = ["root", "spine04", "spine03", "spine02", "neck01", "head", ...["L", "R"].flatMap((s) => ["clavicle_", "upperarm01_", "lowerarm01_", "wrist_"].map((n) => n + s)), ...["L", "R"].flatMap((s) => ["upperleg01_", "lowerleg01_", "foot_", "toe1-1_"].map((n) => n + s))];
-const r2 = (x) => Math.round(x * 1000) / 1000, S14 = 16384, curls = (h) => { const g = hand(h); return [...g.t, ...g.f.flat()]; }, out = process.argv[2] || fileURLToPath(new URL("../../lowtide/assets/people/motion.bin", import.meta.url));
+const r2 = (x) => Math.round(x * 1000) / 1000, S14 = 16384, curls = (h) => { const g = hand(h); return [...g.t, ...g.f.flat()]; }, out = process.argv.slice(2).find((a) => !a.startsWith("--")) || fileURLToPath(new URL("../../lowtide/assets/people/motion.bin", import.meta.url));
 
 export function frames(c, n) {   // the clip as the game stores it: around the character, with how far they have gone kept apart
   const list = []; let prev = null;
