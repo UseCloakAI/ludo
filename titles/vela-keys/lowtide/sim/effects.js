@@ -12,7 +12,7 @@ let screen = null;   // a client's side of it: { sfx, fx, ear() → { x, z, yaw 
 export function showOn(s) { screen = s; }
 
 const SOUND = cues.cue("sound", (name, x, z, args) => {
-  if (!screen || !screen.sfx || !screen.sfx[name]) return;
+  if (!screen || cues.late || !screen.sfx || !screen.sfx[name] || (screen.heard && screen.heard(name, x, z))) return;
   const e = screen.ear(), dx = x - e.x, dz = z - e.z, d = Math.hypot(dx, dz), a = args || [], pan = d < 1 ? 0 : Math.max(-0.8, Math.min(0.8, (dx * Math.cos(e.yaw) - dz * Math.sin(e.yaw)) / d * Math.min(1, d / 4)));
   if (FAR[name] !== undefined) { a[FAR[name]] = d; if (["shot", "boom", "impact", "grunt", "brakeSkid", "scream"].includes(name)) a[FAR[name] + 1] = pan; }
   else if (LOUD[name] !== undefined) a[0] = (a[0] ?? 0.5) / (1 + d / 25);
@@ -21,7 +21,7 @@ const SOUND = cues.cue("sound", (name, x, z, args) => {
 }, { at: (n, x, z) => ({ x, z }), reach: 80, predicted: true });
 const LOUDER = cues.cue("sound.far", (...a) => SOUND_FN(...a), { at: (n, x, z) => ({ x, z }), reach: 300, predicted: true });
 const SOUND_FN = cues.byName.get("sound").fn;
-const LOOK = cues.cue("fx", (name, args) => { if (screen && screen.fx && screen.fx[name]) screen.fx[name](...args); }, { at: (n, a) => a[0], reach: 120, predicted: true });
+const LOOK = cues.cue("fx", (name, args) => { if (screen && !cues.late && screen.fx && screen.fx[name]) screen.fx[name](...args); }, { at: (n, a) => a[0], reach: 120, predicted: true });
 
 const dumb = { set() {}, stop() {}, update() {} };
 // a sound set for the server: `at()` says where whatever is happening is happening

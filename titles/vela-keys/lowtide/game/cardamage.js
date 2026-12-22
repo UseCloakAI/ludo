@@ -14,6 +14,7 @@
      later, if there's fuel in it; an empty one just burns out.
    So a car can take a lot of crashes and still drive (smoking, slower, steaming), and a car only goes up for a reason
    you can see coming. */
+import { online, cues } from "../sim/shared.js?v=dev";
 import { mechanicalLoad } from "./carimpact.js?v=dev";
 import * as THREE from "three";
 
@@ -88,10 +89,15 @@ class Particles {
   }
 }
 
+// fuel on the road catching light, for everyone else's screen
+let shown = null;
+const ALIGHT = cues.cue("fuel.alight", (x, z, L) => {
+  if (cues.replaying && shown) shown.pool(x, z, L, true).L = L;
+}, { at: (x, z) => ({ x, z }), reach: 220 });
 /* ---------------- the damage model ---------------- */
 export class Damage {
   constructor({ scene, world, vehicles }) {
-    this.V = vehicles; this.world = world; this.active = new Set(); this.pud = []; this.hurtT = 0;
+    shown = this; this.V = vehicles; this.world = world; this.active = new Set(); this.pud = []; this.hurtT = 0;
     this.flames = new Particles(scene, 520, true); this.smoke = new Particles(scene, 340, false);
     // fuel on the road: dark, wet-looking pools
     this.PN = 220;
@@ -217,7 +223,37 @@ export class Damage {
     q = { x, z, y: this.world.heightAt(x, z), L, r: 0.2, burn, bt: 0, age: 0, fl: 0 }; this.pud.push(q); return q;
   }
 
+  // online: what's wrong with each car is the server's to say (burning, smoking, leaking); this makes the smoke and flames for it
+  show(dt, camPos) {
+    let best = 0, bx = 0, by = 0, bz = 0;
+    for (const c of this.V.all()) {
+      if (c.hidden || !c.m || !(c.burning || c.smoking > 2 || c.leaking || c.charT > 0)) continue; const d = camPos ? Math.hypot(c.x - camPos.x, c.z - camPos.z) : 0; if (d > 200) continue;
+      const m = c.m, [ex, ez] = bayAt(c), y = (c.y || 0) + m.cab.belt * 0.9; let I = 0, fx = ex, fz = ez;
+      if (c.wreck) { if (!(c.charT > 0)) continue; c.charT -= dt; I = Math.min(1, c.charT / 8); fx = c.x; fz = c.z; for (let i = 0; i < 2; i++) if (rnd() < dt * 40 * I) this.flames.emit(c.x + (rnd() - 0.5) * m.W, (c.y || 0) + 0.5 + rnd() * 0.6, c.z + (rnd() - 0.5) * m.L * 0.8, 0, 1 + rnd(), 0, 0.5 + rnd() * 0.4, 0.8, 1.6, [1, 0.85, 0.45], 0.8); }
+      else if (c.burning) {
+        I = c.burning === 3 ? 1.4 : c.burning === 2 ? 1 : 0.4; if (c.burning === 3) [fx, fz] = tankAt(c);
+        for (let i = 0; i < 3; i++) if (rnd() < dt * 32 * I) this.flames.emit(fx + (rnd() - 0.5) * m.W * 0.7, (c.burning === 3 ? (c.y || 0) + 0.3 : y) + rnd() * 0.2, fz + (rnd() - 0.5), (rnd() - 0.5) * 0.4, 0.9 + rnd(), (rnd() - 0.5) * 0.4, 0.45 + rnd() * 0.35, 0.4, 0.9 + I * 0.6, [1, 0.85, 0.45], 0.8);
+      }
+      const sm = c.wreck ? 0.7 * I : smooth(35, 100, (c.smoking || 0) * 10);
+      if (sm > 0 && rnd() < dt * (4 + 14 * sm)) { const g = 0.62 - 0.5 * sm; this.smoke.emit(ex + (rnd() - 0.5) * 0.5, y, ez + (rnd() - 0.5) * 0.5, (c.vx || 0) * 0.3, 1 + rnd() * 0.6, (c.vz || 0) * 0.3, 1.6 + sm * 1.4, 0.4, 1.4 + sm * 1.6, [g, g * 0.97, g * 0.94], 0.3 + 0.3 * sm); }
+      if (c.leaking) { const [tx, tz] = tankAt(c); if (c.dripX === undefined || Math.hypot(tx - c.dripX, tz - c.dripZ) > 0.7) { c.dripX = tx; c.dripZ = tz; this.pool(tx, tz, 0.12); } }
+      const s = I / (1 + d / 25); if (s > best) { best = s; bx = fx; by = y; bz = fz; }
+    }
+    let n = 0; const M = this._m, col = this._c;
+    for (let i = this.pud.length - 1; i >= 0; i--) { const q = this.pud[i]; q.age += dt; q.L -= q.burn ? dt * (0.2 + q.L * 0.05) : dt * 0.004 * (1 + q.L); if (q.L <= 0.04 || q.age > 240) { this.pud.splice(i, 1); continue; } q.r = clamp(0.2 + Math.sqrt(q.L) * 0.48, 0.2, 1.8); if (n < this.PN) { M.makeScale(q.r, 1, q.r * 0.86).setPosition(q.x, q.y + 0.035, q.z); this.pudMesh.setMatrixAt(n, M); this.pudMesh.setColorAt(n, col.setRGB(0.09, 0.08, 0.06)); n++; }
+      if (!q.burn || (camPos && Math.abs(q.x - camPos.x) + Math.abs(q.z - camPos.z) > 220)) continue;
+      if (rnd() < dt * (10 + 22 * q.r)) this.flames.emit(q.x + (rnd() - 0.5) * q.r * 1.4, q.y + 0.05, q.z + (rnd() - 0.5) * q.r * 1.4, 0, 1 + rnd() * 0.8, 0, 0.4 + rnd() * 0.35, 0.3, 0.6 + q.r * 0.7, [1, 0.85, 0.45], 0.75);
+      if (rnd() < dt * 2.5) this.smoke.emit(q.x, q.y + 1.2, q.z, 0, 1.4, 0, 2.4, 0.6, 2.4, [0.1, 0.09, 0.09], 0.35); }
+    this.pudMesh.count = n; if (n) { this.pudMesh.instanceMatrix.needsUpdate = true; if (this.pudMesh.instanceColor) this.pudMesh.instanceColor.needsUpdate = true; }
+    this.flames.update(dt); this.smoke.update(dt); this.bitsUpdate(dt); this.glow(best, bx, by, bz);
+  }
+  // the firelight
+  glow(best, bx, by, bz) {
+    if (best > 0.02) { this.light.position.set(bx, by + 0.6, bz); this.light.intensity = Math.min(3.2, 2.4 * best) * (0.78 + 0.22 * Math.sin(performance.now() / 37) * Math.sin(performance.now() / 91)); }
+    else this.light.intensity = 0;
+  }
   update(dt, camPos) {
+    if (online()) return this.show(dt, camPos);
     const V = this.V, P = V.player ? V.player.pos : null;
     let best = 0, bx = 0, by = 0, bz = 0;
     const fire = (x, y, z, I) => { if (!camPos) return; const d = Math.hypot(x - camPos.x, z - camPos.z), s = I / (1 + d / 25); if (s > best) { best = s; bx = x; by = y; bz = z; } };
@@ -287,6 +323,7 @@ export class Damage {
     for (let i = this.pud.length - 1; i >= 0; i--) {
       const q = this.pud[i]; q.age += dt;
       if (q.burn) {
+        if (!q.told) { q.told = true; ALIGHT(q.x, q.z, q.L); }
         q.bt += dt; q.L -= dt * (0.2 + q.L * 0.05);
         const near = !P || Math.abs(q.x - P.x) + Math.abs(q.z - P.z) < 220;
         if (near && rnd() < dt * (10 + 22 * q.r)) this.flames.emit(q.x + (rnd() - 0.5) * q.r * 1.4, q.y + 0.05, q.z + (rnd() - 0.5) * q.r * 1.4, 0, 1 + rnd() * 0.8, 0, 0.4 + rnd() * 0.35, 0.3, 0.6 + q.r * 0.7, [1, 0.85, 0.45], 0.75);
@@ -312,9 +349,7 @@ export class Damage {
     }
     this.pudMesh.count = n; if (n) { this.pudMesh.instanceMatrix.needsUpdate = true; if (this.pudMesh.instanceColor) this.pudMesh.instanceColor.needsUpdate = true; }
     this.flames.update(dt); this.smoke.update(dt); this.bitsUpdate(dt);
-    // the firelight
-    if (best > 0.02) { this.light.position.set(bx, by + 0.6, bz); this.light.intensity = Math.min(3.2, 2.4 * best) * (0.78 + 0.22 * Math.sin(performance.now() / 37) * Math.sin(performance.now() / 91)); }
-    else this.light.intensity = 0;
+    this.glow(best, bx, by, bz);
   }
   // you, sat in a car that's burning: get out
   inside(c, dt, per) {

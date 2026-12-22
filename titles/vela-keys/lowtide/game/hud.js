@@ -778,7 +778,7 @@ export class Hud {
     }
     // pass 2: unit blips
     for (const b of blips) {
-      if (b.drone || b.interaction) continue;
+      if (b.drone || b.interaction || b.player) continue;
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.swat ? 8 : b.foot ? 5 : 7) / k;
       if (b.witness) {
         const q = 6.5 / k; g.fillStyle = flash ? "#FFB830" : "#FFF0A0"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
@@ -816,6 +816,11 @@ export class Hud {
       g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.4; g.stroke();
       g.beginPath(); g.arc(ix, iy, 2.3, 0, Math.PI * 2);
       g.fillStyle = "#F7F2EA"; g.fill();
+    }
+    for (const b of blips) {   // other players online
+      if (!b.player) continue;
+      const [sx, sy] = worldToScreen(b.x, b.z), [ix, iy, edge] = clampRect(sx, sy);
+      g.beginPath(); g.arc(ix, iy, edge ? 5.5 : 7.5, 0, Math.PI * 2); g.fillStyle = b.passive ? "#7FB6A8" : b.wanted ? (flash ? "#E5484D" : "#F7F2EA") : "#F7F2EA"; g.fill(); g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.4; g.stroke();
     }
     for (const b of blips) {
       if (!b.drone) continue;

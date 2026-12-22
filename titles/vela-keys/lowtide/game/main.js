@@ -45,6 +45,7 @@ import { Heist } from "./heist.js?v=dev";
 import { MentalState } from "./mental.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse active ragdolls and animation (tier follows Graphics quality)
 import { ThreatBus } from "../lge/ai.js?v=dev";
+import { cues } from "../sim/shared.js?v=dev";
 
 // the player: custom low-poly PS1 character (game/human.js); Mixamo fallback only if something unexpected fails
 async function loadCharacter(params) {
@@ -65,6 +66,8 @@ const frame = () => new Promise((r) => requestAnimationFrame(() => r()));
 
 export async function start(o) {
   const D = o.director || null;   // Director Mode (director/): fixed steps, its own camera and render size. Absent in normal play.
+  const ON = o.online || null;            // Vela Keys Online: a server runs the world, this shows it (online.js). Absent in normal play.
+  if (ON) cues.mode = "client";
   let tp = performance.now(); const TIMING = /[?&]timing/.test(location.search);
   const step = async (p, what) => { if (TIMING) { console.info("offshore load", what || p, Math.round(performance.now() - tp), "ms"); tp = performance.now(); } if (o.progress) o.progress(p); await frame(); };
   await step(0.04);
@@ -184,13 +187,13 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 20), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, shown: !!ON, count: ON ? 0 : o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 20), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
-  if (peds) try { for (let i = 0; i < (veryLowLoad ? 4 : lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
+  if (peds && !ON) try { for (let i = 0; i < (veryLowLoad ? 4 : lowLoad ? 6 : 12); i++) { cops.push(await peds.makeCop()); await frame(); } } catch (e) { console.warn("Offshore: police failed to load", e); }
   const npcs = [];   // the people behind counters, reused room to room
-  if (peds) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Offshore: interior people failed to load", e); }
+  if (peds && !ON) try { for (let i = 0; i < (lowLoad ? 3 : 6); i++) { npcs.push(await peds.makeNpc()); await frame(); } } catch (e) { console.warn("Offshore: interior people failed to load", e); }
   let police = null;
 
   // Stage 3: weapons
@@ -198,9 +201,9 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : 18), sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : 18), pool: ON ? 0 : undefined, sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
-  if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
+  if (peds && !ON) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud, rig, police });   // Salt Line Customs: drive into the bay, change the car
@@ -212,7 +215,7 @@ export async function start(o) {
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;
-  const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene });   // the garage at home: one kept car, a chair
+  const homeGarage = new HomeGarage({ world, vehicles, hud, sfx: o.sfx, carry, player, scene, off: !!ON });   // the garage at home: one kept car, a chair
   arsenal.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "scared", { pan: panOf(pd) }); };
   // the police and the wanted level
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud, threats, mental,
@@ -286,7 +289,7 @@ export async function start(o) {
   arsenal.onHeadshot = (hit, dir, muzzle, apply) => {
     heads++; stats.headshots++;
     mental.recordHeadshot(hit.ped);
-    if (heads < nextCine || bulletcam.active || travel.active || life.down || vehicles.driving || interiors.inside) return false;
+    if (ON || heads < nextCine || bulletcam.active || travel.active || life.down || vehicles.driving || interiors.inside) return false;
     nextCine = heads + 3 + ((Math.random() * 3) | 0);
     const pd = hit.ped;
     return bulletcam.start({ from: muzzle, to: hit.point, dir, apply, body: () => (pd.rag ? pd.rag.p[0] : pd.h.group.position) });
@@ -346,13 +349,13 @@ export async function start(o) {
     if (e === "defuse") { stats.defuses++; mental.recordDefuse(arg); return; }
     if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
   };
-  try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
+  if (!ON) try { await street.load(); await street.makePeople(); } catch (e) { console.warn("Offshore: street life failed to load", e); }
   // odd little moments that turn up on their own near you (a voice from a drain, a pelican preacher...)
   const encounters = new Encounters({ scene, world, player, peds, hud, mental, getClock: () => clockMin / 60,
     say: (t, pd, mood) => { voice.speak(t, pd ? pd.voice : HOLLIS, pd ? heard(pd) : 0, mood, { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   street.encounters = encounters;
   const market = street.market = new Market(world, encounters.say);
-  if (peds) await market.load(peds);
+  if (peds && !ON) await market.load(peds);
   const fountain = new Fountain(scene, o.sfx || {}, encounters.say, hud);
   encounters.fountain = fountain;
   hud.blips = () => police.blips().concat(drones.blips(), encounters.blips());
@@ -421,7 +424,7 @@ export async function start(o) {
   const crowdView = new CrowdView(peds?.peds || []);
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
-  const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
+  const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh].filter(Boolean));
   const refreshView = (cam = camera) => {
     const detail = 1 - budget.pressure*.09;
     if((!interiors.inside || homeLife.outsideShot) && !customs.inBay && !travel.active)world.shade.update(cam.position,
@@ -513,7 +516,7 @@ export async function start(o) {
   draw();
   await step(1);
 
-  let running = false, last = 0, t = 0, raf = 0;
+  let running = false, last = 0, t = 0, raf = 0, net = null, menu = false;
   const perf = { n: 0, sum: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
   if (veryLowLoad && qLoad === "auto") perf.stage = 3;
@@ -540,8 +543,8 @@ export async function start(o) {
     applyPS1(l, { snap: true, affine: false });
     l.userData.hi = m; m.userData.lite = l; return l;
   };
-  const liteHumans = (on) => {
-    scene.traverse((o) => {
+  const liteHumans = (on, root = scene) => {
+    root.traverse((o) => {
       if (!o.isSkinnedMesh || Array.isArray(o.material)) return;
       const m = o.material;
       if (on && !m.isMeshLambertMaterial && (m.isMeshStandardMaterial)) { const l = liteMat(m); if (m.color && l.color) l.color.copy(m.color); o.material = l; }
@@ -717,8 +720,27 @@ export async function start(o) {
     const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
     tick(now, dt, elapsed, manual);
   }
+  /* one frame online: your own play, and the server's world drawn round it. The rooms, the heist, street life and the
+     rest of "Not online yet" (docs/online-sync.md) aren't run at all. Nothing slows or stops: the world is everyone's */
+  function netTick(now, dt, elapsed, manual) {
+    if (window.LT_PAD) window.LT_PAD.poll();
+    fpsTick(now); const w0 = performance.now(), live = input.locked && !menu && !ON.busy?.();
+    if (live && input.hit("KeyL")) { flashOverride = !(flashOverride === null ? sky.nightFactor > 0.68 : flashOverride); o.sfx?.click?.(); hud.tip(flashOverride ? "Flashlight on." : "Flashlight off.", 1500); }
+    if (!live) input.take();
+    const up = net.frame(dt, live); if (net.W.clock !== null) clockMin = net.W.clock;
+    police.level = you.net ? you.net.wanted || 0 : 0; stats.maxWanted = Math.max(stats.maxWanted, police.level); stats.played += dt;
+    if (up && live) startTips(dt);
+    const c = vehicles.car || (vehicles.me.ride && vehicles.me.ride.c) || null; rig.car = c;
+    rig.update(dt, live ? input : NO_INPUT, player); syncAtmosphere(dt, false); feel.update(dt);
+    hud.instruments(vehicles.car); hud.update(player, rig.yaw); if (ON.frame) ON.frame(dt);
+    if (!ON.skipDraw) draw(); if (!live) { input.pressed.clear(); input.wheel = 0; }
+    work.ms += performance.now() - w0; work.n++;
+    if (!manual) adapt(dt);
+    if (!["high", "ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) { applyRes(); visualBudget(); }
+  }
   // one frame of the game: Director Mode calls this itself with a fixed step
   function tick(now, dt, elapsed, manual) {
+    if (net) return netTick(now, dt, elapsed, manual);
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     fpsTick(now); const w0 = performance.now();
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -833,19 +855,20 @@ export async function start(o) {
     setTime(m) { clockMin = ((m % 1440) + 1440) % 1440; syncAtmosphere(0, !!interiors.inside); },
     advanceTime,
     flashlight(on) { flashOverride = on === undefined ? null : !!on; },
-    resume() { if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
-    pause() { fountain.quiet(); running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
+    resume() { menu = false; if (net) input.active = true; if (running) return; running = true; last = 0; input.active = true; raf = requestAnimationFrame(loop); interiors.pauseTV(false); },
+    pause() { if (net) { menu = true; input.active = false; input.keys.clear(); input.pressed.clear(); return; } fountain.quiet(); running = false; cancelAnimationFrame(raf); input.active = false; input.keys.clear(); input.pressed.clear(); bulletcam.cancel(); interiors.pauseTV(true); },
     lock() { input.lock(); },
     drawMap(ctx, w, h, opt = {}) { const I = interiors.inside; return hud.drawFull(ctx, w, h, I ? { pos: { x: I.e.x, y: 0, z: I.e.z }, yaw: I.e.yaw + Math.PI } : player, Object.assign({ hospital: HOSPITAL, station: STATION, home: interiors.home }, opt)); },
     get police() { return police; }, get street() { return street; }, get __drones() { return drones; }, get debug() { return debug; },
     // destination & fast travel: set a persistent GPS waypoint, or double-click / fastTravel to jump there
+    get net() { return net; },
     travelCheck(x, z) { return travel.check(x, z); },
-    travelBlock() { return travel.blocked(); },
+    travelBlock() { return net ? "Not online yet" : travel.blocked(); },
     get traveling() { return travel.active; },
     setDestination(spot) { return hud.setDestination(spot, player); },
     clearDestination() { hud.clearDestination(); },
     getDestination() { return hud.getDestination(); },
-    fastTravel(spot, done) { const ok = travel.start(spot, () => { hud.clearDestination(); if (done) done(); }); if (ok) { input.keys.clear(); api.resume(); } return ok; },
+    fastTravel(spot, done) { if (net) return false; const ok = travel.start(spot, () => { hud.clearDestination(); if (done) done(); }); if (ok) { input.keys.clear(); api.resume(); } return ok; },
     header() { return { area: DISTRICT_NAMES[world.districtAt(player.pos.x, player.pos.z)] || "Vela Keys", clock: clockStr(), cash: "$" + hud.cash.toLocaleString("en-US") }; },
     brief() { return brief; },
     stats() {
@@ -900,6 +923,15 @@ export async function start(o) {
       get clock() { return clockMin; }, set clock(m) { clockMin = ((m % 1440) + 1440) % 1440; },
       get time() { return t; }
     };
+  }
+  if (ON) {
+    const { createOnline } = await import("./online.js?v=dev");
+    const dress = (g, pd) => {
+      blob(g); g.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
+      crunch(g, ps1, pavingSamples); if (low || ps1) liteHumans(true, g); if (pd) crowdView.prepare(pd);
+    };
+    net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, low: () => low, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
+    hud.blips = () => net.radar(); arsenal.targets = null; hud.home = null; arsenal.xBlocked = () => true;
   }
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };

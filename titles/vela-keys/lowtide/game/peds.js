@@ -122,7 +122,7 @@ function laneWalk(le, s0) {
 // a person's looks, all from one number (so everyone online sees the same face from four bytes)
 function seeded(a) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 export async function spawnPeds(scene, world, o = {}) {
-  const D = await loadHumanData(), count = o.count || 18, R = Math.random;
+  const D = await loadHumanData(), count = o.count ?? 18, R = Math.random;
   const lanes = world.lanes.filter((l) => l.L > 4);
   // blood and voices (gore.js, the audio engine); the listener is the player
   const gore = o.gore || null, sfx = o.sfx || {}; let ear = { x: 0, z: 0 }, lastScream = 0;
@@ -153,7 +153,7 @@ export async function spawnPeds(scene, world, o = {}) {
   const peds = [], tmp = { x: 0, z: 0, dx: 0, dz: 0 };
   const crowdHash = new SpatialHash2D(4);
   let activeFighters = 0, threatPollT = 0, lastThreatId = 0;
-  let limit = count, quiet = 6, lastExclaim = 0;            // seconds until anyone may speak again
+  let limit = o.shown ? Infinity : count, quiet = 6, lastExclaim = 0;            // seconds until anyone may speak again
   let refs = {}, player0 = { aimYaw: null };                           // { cars(), armed(), mental, threats, life, grab }: set by main
   let sayIt = (text, pd, mood) => { if (o.onSpeak) o.onSpeak(text, pd, mood); };
   const say = (text, pd, mood) => { quiet = 9 + R() * 8; sayIt(text, pd, mood); };
@@ -1112,7 +1112,7 @@ export async function spawnPeds(scene, world, o = {}) {
     set crew(l) { crew = l; }, get crew() { return crew; },
     get focus() { return focus; }, set focus(h) { if (h) mind(h); },
     get actor() { return actor; }, set actor(h) { actor = h; if (h) mind(h); },   // whose turn it is: what they do to people is held against them
-    set limit(n) { limit = Math.max(0, Math.min(count, n)); },
+    set limit(n) { if (o.shown) return; limit = Math.max(0, Math.min(count, n)); },
     get limit() { return limit; },
     update(dt, player) {
       if (crew) { if (!crew.length) return; player = mind(crew[0]).player; }

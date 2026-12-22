@@ -99,3 +99,9 @@ test("parked cars cost nothing until one changes, and one that's gone is gone fo
   const b = W.client("bob"); W.run(400, (n) => b.mirror.show(n / 1000, 0.01));
   assert.equal(b.parked[0].paint, "green"); assert.deepEqual(b.cars().map((c) => c.paint).sort(), ["green", "p0", "p1", "p2"]);
 });
+test("something everyone started with can go away and come back, as it was or changed", () => {
+  const W = world(), a = W.client("ann"), show = (n) => a.mirror.show(n / 1000, 0.01), blue = W.parked[1]; W.run(300, show);
+  W.parked.splice(1, 1); W.run(600, show); assert.ok(!a.cars().some((c) => c.paint === "blue"));
+  W.parked.push(blue); W.run(600, show); let c = a.cars().find((q) => q.paint === "blue"); assert.ok(c && Math.abs(c.x - 9) < 0.02, "back where it was, untouched");
+  blue.x = 14; W.run(600, show); c = a.cars().find((q) => q.paint === "blue"); assert.ok(Math.abs(c.x - 14) < 0.02, "and it can move again");
+});

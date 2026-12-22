@@ -446,7 +446,7 @@ export function crunch(root, nearest = true, pavingSamples = 4) {
   const seen = new Set();
   const touchTex = (t) => {
     if (!t || seen.has(t) || t.isVideoTexture || t.userData?.smoothTerrain) return;
-    seen.add(t);
+    seen.add(t); const key = (nearest ? "n" : "l") + pavingSamples; if (t.userData.crunched === key) return; t.userData.crunched = key;   // done already: no second upload
     t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter;
     t.minFilter = !t.generateMipmaps ? t.magFilter : nearest ? THREE.NearestMipmapLinearFilter : THREE.LinearMipmapLinearFilter;
     t.anisotropy = nearest ? 1 : (t.userData.paving ? pavingSamples : 1);

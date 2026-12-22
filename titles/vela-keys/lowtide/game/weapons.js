@@ -398,7 +398,7 @@ const SHOT = cues.cue("gun.shot", (H, id, hits) => { if (cues.replaying && H && 
 const SWING = cues.cue("melee.swing", (H, how) => { if (cues.replaying && H && H.arsenal) H.arsenal.showSwing(how); }, { ...seen, reach: 60 });
 const RELOAD = cues.cue("gun.reload", (H, secs) => { if (cues.replaying && H && H.arsenal) H.arsenal.reloading = secs; }, { ...seen, reach: 60 });
 export class Arsenal {
-  constructor({ scene, camera, world, player, rig, hud, peds, sfx, onShot }) {
+  constructor({ scene, camera, world, player, rig, hud, peds, sfx, onShot, fx }) {
     Object.assign(this, { scene, camera, world, player, rig, hud, peds, sfx: sfx || {}, onShot });
     this.owner = { player, arsenal: this };   // whoever's holding them (online: the player's own entity)
     this.B = player.model ? findBones(player.model) : null;
@@ -442,7 +442,7 @@ export class Arsenal {
       impact: (kind, d, p) => (kind === "flesh" ? call("party", d, p) : call("splash", d, p))
     })[k] || t[k] });
     delete this.sfx; Object.defineProperty(this, "sfx", { get: () => (this.fun ? this._funSfx : this._sfx), configurable: true });
-    this.fx = new Fx(scene);
+    this.fx = fx || new Fx(scene);   // (someone else's hands online: their brass and smoke come from yours)
     this.target = new THREE.Vector3(); this.aimDir = new THREE.Vector3(0, 0, 1); this.over = null;
     player.afterPose = (dt) => this.pose(dt);
     this.on = null;   // events for key tips: equip:<id>, aim, empty, wheel

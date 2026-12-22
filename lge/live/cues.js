@@ -69,15 +69,16 @@ export class Cues {
   marks(e) { const l = this.kept.get(e); return l && l.length ? l : null; }
   forget(e) { this.kept.delete(e); }
   // run one on a client; a bad one is dropped, never thrown
-  play(bytes) {
-    this.replaying++;
+  play(bytes, late = false) {
+    this.replaying++; this.late = late; this.lastKeep = null;
     try {
       const r = new Reader(bytes), d = (this.wire || this.list)[r.uint()]; if (!d) return false;
       const n = r.uint(), a = []; for (let i = 0; i < n; i++) a.push(readAny(r, this.refs));
-      if (d.opt.needs && !d.opt.needs(...a)) return false;
-      d.fn(...a); return d.name;
+      if (d.opt.needs && !d.opt.needs(...a)) return d;
+      if (d.opt.keep) { this.lastKeep = d.opt.keep(...a) || null; if (!this.lastKeep) return d; }
+      d.fn(...a); return d;
     } catch (e) { if (!this.quiet) console.warn("Ludo Live: a cue failed", e); return false; }
-    finally { this.replaying--; }
+    finally { this.replaying--; this.late = false; }
   }
   // the other side may have marked its functions in a different order: it says which number is which when you join
   names() { return this.list.map((d) => d.name); }

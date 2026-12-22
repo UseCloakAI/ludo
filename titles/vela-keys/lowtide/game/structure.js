@@ -92,8 +92,9 @@ export function spreadImpact(list,a,b,ct,v,travel,dt) {
   list.push(p);
 }
 
-export function advanceCrush(list,dt) {
+export function advanceCrush(list,dt,only) {
   for(let i=list.length-1;i>=0;i--){
+    if(only && !only(list[i])) continue;
     const p=list[i],{a,b,jx,jz,ta,tb}=p;
     if(a.i!==p.ai || b?.i!==p.bi || a.hidden || b?.hidden) { list.splice(i,1); continue; }
     const work=jx*a.vx+jz*a.vz+ta*a.om-(b?jx*b.vx+jz*b.vz+tb*b.om:0);

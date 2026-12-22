@@ -60,6 +60,7 @@ export class Vehicles {
     this.fleet = new Fleet(scene, { range: low ? 170 : 270 });
     this.tracks = new TyreTracks(scene,low ? 256 : 640);
     this.seats = new Seats({ fleet: this.fleet, world });
+    this.others = [];   // online, everyone else's seat records: shown, not driven from here
     this.nextI = 0; this.env = { surface: (x, z) => (world.heightAt(x, z) < -0.05 ? 0.6 : 1) };
     // the parked cars: a model each (the same one every time, from where it stands)
     this.cars = world.cars ? world.cars.list : [];
@@ -438,11 +439,15 @@ export class Vehicles {
   /* ---- physics ---- */
   // a car comes loose: off the grid, off its lane, under the full model until it settles
   wake(c) {
-    if (c.by || c.hidden || online()) return;
+    if (online()) return this.borrow(c);
+    if (c.by || c.hidden) return;
     if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; }
     if (!this.dyn.has(c)) { this.dyn.add(c); c.restT = 0; if (c.ai) { c.wasAi = true; } }
     c.dynT = 0;
   }
+  // online, a car you've hit or let go of: it moves here at once, then eases back to where the server has it (game/online.js)
+  borrow() {}
+  loose(c) { if (online()) this.borrow(c); else this.dyn.add(c); }
   settle(c) {
     this.dyn.delete(c); c.vx = c.vz = c.om = 0; c.speed = 0;
     // back into traffic if whoever's driving can (and isn't you); otherwise it stays where it is, solid
@@ -463,11 +468,13 @@ export class Vehicles {
     // a driver that can still walk gets out after a crash and gets away from it (police crew handled by police.js deploy)
     if (!c.cop && c.occ && !c.occ.dead && !c.occ.player && c.occ.pd && !c.occ.leaving) this.npcExit(c, true);
   }
-  physics(dt) {
+  // only: one hero (their own car, stepped with their own controls) or null (everything nobody's driving); left out: all of it
+  physics(dt, only) {
     if (dt <= 1e-6) return;
     const list = this._list || (this._list = []); list.length = 0;
-    let taken = 0; for (const h of this.crew) if (h._car && !h.act) { list.push(h._car); taken++; }
-    for (const c of this.dyn) list.push(c);
+    let taken = 0; if (only !== null) for (const h of this.crew) if (h._car && !h.act && (!only || h === only)) { list.push(h._car); taken++; }
+    if (!only) for (const c of this.dyn) if (!(only === null && c.by && c.by._car === c && this.crew.includes(c.by))) list.push(c);
+    const mine = only === undefined ? undefined : only ? (p) => p.a.by === only || (p.b && p.b.by === only) : (p) => !p.a.by && !(p.b && p.b.by);
     if (!list.length) return;
     const n = Math.min(8, Math.ceil(dt * HZ)), h = dt / n, near = this.nearCars(list);
     // All loose cars use the same suspension and roll timestep. Keep
@@ -493,12 +500,12 @@ export class Vehicles {
         } else step(c, ctl, h, this.env);
         if (!c.by) c.brake = ctl.brk > 0.15;
       }
-      if (this.crushPulses.length) advanceCrush(this.crushPulses,h);
+      if (this.crushPulses.length) advanceCrush(this.crushPulses,h,mine);
       for (const q of this.crew) { q.before = q._car ? fwdSpeed(q._car) : 0; q.wasCar = q._car; q.frontal = q.crashLoss = 0; }
       for (const c of list) { this.collideWorld(c); this.collideCars(c, near); }
       // Both bodies must integrate active crush pulses together. Ordinary
       // traffic already took its full bicycle step before light contact.
-      if (this.crushPulses.length && this.dyn.size+taken>list.length)
+      if (only===undefined && this.crushPulses.length && this.dyn.size+taken>list.length)
         for (const c of this.dyn) if (!list.includes(c)) { c.landing=0; list.push(c); }
       for (const c of list) {
         const land=ride(c,h,this.world.heightAt);
@@ -647,7 +654,7 @@ export class Vehicles {
       // closing speed at the contact
       const rv = (c.vx + c.om * (ct.p[1] - c.z) - (free || o.ai ? o.vx + o.om * (ct.p[1] - o.z) : 0)) * ct.n[0] + (c.vz - c.om * (ct.p[0] - c.x) - (free || o.ai ? o.vz - o.om * (ct.p[0] - o.x) : 0)) * ct.n[1];
       // a gentle lean on a parked or driving car pushes you, not it; anything more and it comes loose
-      if (!free && (-rv > 1.2 || o.ai)) { this.wake(o); }
+      if (online() ? -rv > .3 : !free && (-rv > 1.2 || o.ai)) { this.wake(o); }
       if (this.dyn.has(o) || o.by) {
         const ia = 1 / c.S.mass, ib = 1 / o.S.mass, s = ct.depth / (ia + ib);
         c.x += ct.n[0] * s * ia; c.z += ct.n[1] * s * ia; o.x -= ct.n[0] * s * ib; o.z -= ct.n[1] * s * ib;
@@ -751,7 +758,7 @@ export class Vehicles {
   }
   // drawn last thing before the frame, once every system has moved its cars
   draw(dt) {
-    for (const c of this.all()) { c.dummy = !!(c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead); c.lightsOn = !c.wreck && !c.charred && (!!c.by || ((c.ai || c.cop) && !c.hidden) || !!(c.occ && !c.occ.dead)); }
+    for (const c of this.all()) { c.dummy = !!(c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead); if (!online() || c.by === this.me) c.lightsOn = !c.wreck && !c.charred && (!!c.by || ((c.ai || c.cop) && !c.hidden) || !!(c.occ && !c.occ.dead)); }
     this.fleet.player = this.car;
     this.fleet.render(this.all(), this.camera, dt);
   }
@@ -762,7 +769,7 @@ export class Vehicles {
     for (const c of this.all()) {
       if (c.wreck || c.hidden || !c.m || Math.abs(c.x-p.x)>5 || Math.abs(c.z-p.z)>5) continue;
       if (Math.abs(c.speed||0)>3.5 || (c.cop && c.ai) || c.occ?.leaving) continue;
-      if (Math.abs(c.flip||0)>1.1 || this.npcActs.some(n=>n.a?.c===c) || (c.by && c.by.passive) || this.crew.some(h=>h.act?.c===c)) continue;
+      if (Math.abs(c.flip||0)>1.1 || this.npcActs.some(n=>n.a?.c===c) || (c.by && c.by.passive) || this.crew.some(h=>h.act?.c===c) || this.others.some(h=>h.act?.c===c)) continue;
       target = nearestPanel(c,p,target?.distance ?? 2.3) || target;
     }
     this.near = target?.c || null;
@@ -863,7 +870,7 @@ export class Vehicles {
     if (occupied) { const d = this.realDriver(c, true); if (d) victim = { w: d.w, pd: d.pd }; }
     // a dead driver: hauled out the same way, just limp
     if (c.occ && c.occ.dead && c.occ.pd) victim = { w: this.drivers.find((d) => d.pd === c.occ.pd)?.w, pd: c.occ.pd, dead: true };
-    this.act = this.begin(victim ? "jack" : "enter", this.you, c, { victim, onSfx: sfx, onThrow: (a) => this.throwOut(a), onDone: () => this.seated(c) });
+    this.act = this.begin(victim || (online() && occupied) ? "jack" : "enter", this.you, c, { victim, onSfx: sfx, onThrow: (a) => this.throwOut(a), onDone: () => this.seated(c) });
     if (victim && victim.pd && this.peds) { victim.pd.anger = 3.2; if (this.peds.say) this.peds.say(victim.pd, "jacked"); }
     if (this.rig) { this.rig.yaw = c.a + Math.PI * 0.75; }
   }
@@ -880,10 +887,10 @@ export class Vehicles {
   // somebody getting in, out, dragged out: the same animation for everyone watching (moves: the cue below)
   begin(kind, w, c, o = {}) { this.moves(kind, this.whoIs(w), c, { side: o.side || 1, rate: o.rate || 1, seat: o.seat || 0, victim: o.victim ? this.whoIs(o.victim.w) : null }); return this.seats.start(kind, w, c, o); }
   whoIs(w) { if (!w) return null; const h = this.crew.find((q) => q.you === w); if (h) return h.owner || null; return (this.peds && this.peds.peds.find((pd) => pd.h.group === w.g)) || null; }
-  moves() {}   // (a client plays it on the figures it has: sim/client.js)
+  moves(...a) { if (cues.replaying && this.onMoves) this.onMoves(...a); }   // (a client plays it on the figures it has: game/online.js)
   /* ---- riding along ---- */
   seatsOf(c) { return c.m.doors === 4 ? 3 : 1; }
-  riders(c) { return this.crew.filter((h) => h.ride && h.ride.c === c); }
+  riders(c) { return this.crew.concat(this.others).filter((h) => h.ride && h.ride.c === c); }
   seatFree(c) { const used = this.riders(c).map((h) => h.ride.seat); for (let i = 0; i < this.seatsOf(c); i++) if (!used.includes(i)) return i + 1; return 0; }
   board(c) {
     const seat = this.seatFree(c) - 1; if (seat < 0 || !this.you) return false;
@@ -978,7 +985,7 @@ export class Vehicles {
     if (this.engine) { this.engine.stop(); this.engine = null; } if (this.skid) { this.skid.stop(); this.skid = null; }
     this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
-    this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true;
+    this.loose(c); c.restT = 0; c.dynT = 0; c.coast = true;
     this.act = this.begin("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door(), onLaunch: () => this.launch(c) });
   }
   eject(c,speed) {
@@ -1003,7 +1010,7 @@ export class Vehicles {
     this.stopSignals(c);
     this.car=null; this.lastCar=c; this.leaving=false; c.occ=null;
     this.ctl={thr:0,brk:0,steer:0,hand:false,rev:false};
-    this.dyn.add(c); c.restT=c.dynT=0; c.coast=true;
+    this.loose(c); c.restT=c.dynT=0; c.coast=true;
     P.speed=0;
   }
   launch(c) {
@@ -1171,7 +1178,7 @@ export class Vehicles {
   people(dt) {
     const pool = this.peds && this.peds.drivers ? this.peds.drivers : [];
     if (!this.drivers.length && pool.length) this.drivers = pool.map((pd) => ({ pd, w: person(pd.h.group, pd.mixer, pd.act), car: null }));
-    if ((this.assignT -= dt) <= 0) {
+    if (!online() && (this.assignT -= dt) <= 0) {
       this.assignT = 0.3;
       const want = [];
       for (const c of this.all()) { if (!c.occ || c.occ.player || c.hidden || c.occ.own) continue; const d = this.viewed(c); if (d < (c.occ.pd ? 44 : 36)) want.push([d, c]); }
@@ -1187,7 +1194,7 @@ export class Vehicles {
       if (!d.car || d.busy) continue; const c = d.car;
       // Traffic can clear or reuse a seat between the 300 ms assignment passes.
       // Leave crowd-owned drivers for the existing release pass.
-      if (c.occ?.pd !== d.pd) {
+      if (!online() && c.occ?.pd !== d.pd) {
         if (!d.own) this.unseat(d);
         continue;
       }

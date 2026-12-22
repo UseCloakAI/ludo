@@ -13,10 +13,10 @@ import { TiltDoor } from "./garagedoor.js?v=dev";
 const KEY = "lowtide_garage";
 
 export class HomeGarage {
-  constructor({ world, vehicles, hud, sfx, carry, player, scene }) {
+  constructor({ world, vehicles, hud, sfx, carry, player, scene, off = false }) {
     const G = world.homeGarage; this.ok = !!(G && scene);
     if (!this.ok) return;
-    Object.assign(this, { world, vehicles, hud, sfx: sfx || {}, carry, player, G });
+    Object.assign(this, { world, vehicles, hud, sfx: sfx || {}, carry, player, G, off });
     this.yaw = Math.atan2(G.n[0], G.n[2]);   // facing in
     const dm = (G.du0 + G.du1) / 2;
     this.dx = G.o[0] + G.t[0] * dm + G.n[0] * G.dv; this.dz = G.o[2] + G.t[2] * dm + G.n[2] * G.dv;   // the door's middle, on the ground
@@ -25,7 +25,7 @@ export class HomeGarage {
     this.spot = [(G.u0 + G.u1) / 2, G.v0 + 3.3];
     this.build(scene);
     this.car = null; this.drove = null; this.checkT = 0;
-    this.restore();
+    if (!off) this.restore();   // (online there's no kept car yet)
   }
   P(u, v, y = 0) { const G = this.G; return [G.o[0] + G.t[0] * u + G.n[0] * v, G.o[1] + y, G.o[2] + G.t[2] * u + G.n[2] * v]; }
   // in the house's frame
@@ -88,7 +88,7 @@ export class HomeGarage {
     // solid: the bench, the shelving, the chair
     const grid = this.world.grid, ang = Math.atan2(G.t[2], G.t[0]), top = G.o[1] + 2;
     const solid = (a, b, c, d) => { const p = this.P((a + b) / 2, (c + d) / 2); grid.obb(p[0], p[2], (b - a) / 2, (d - c) / 2, ang, top, G.o[1] - 1); };
-    solid(bu0, u1, bv0, v1); solid(u0, su1, sv0, sv1); solid(cu - w, cu + w, cv - w, cv + w);
+    if (!this.off) { solid(bu0, u1, bv0, v1); solid(u0, su1, sv0, sv1); solid(cu - w, cu + w, cv - w, cv + w); }
     // the chair, for carry.js: where it stands, the floor under it, the way it faces (to the door)
     const cp = this.P(cu, cv, fl);
     this.chair = { x: cp[0], y: cp[1], z: cp[2], yaw: Math.atan2(-G.n[0], -G.n[2]), who: null, t: 0, home: true };

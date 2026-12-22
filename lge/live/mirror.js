@@ -10,7 +10,7 @@ export class Mirror {
     this.schema = schema; this.cues = cues; this.hooks = hooks;
     this.ents = new Map(); this.objs = new WeakMap(); this.base = new Map(); this.queue = []; this.lastCue = 0;
     this.offset = null; this.jitter = 0; this.gap = 1 / 15; this.lastT = 0; this.now = 0; this.delay = 0.14; this.stats = { bytes: 0, frames: 0, cues: 0, late: 0 };
-    cues.refs = { name: (o) => this.objs.get(o), find: (d) => { if (typeof d === "number") { const e = this.ents.get(d); return e ? e.obj : null; } return hooks.find ? hooks.find(d) : null; }, vec: hooks.vec };
+    cues.refs = { name: (o) => this.objs.get(o), find: (d) => { if (typeof d === "number") { const e = this.ents.get(d); if (e && !e.obj) this.missing = e; return e ? e.obj : null; } return hooks.find ? hooks.find(d) : null; }, vec: hooks.vec };
   }
   baseline(kindName, list) {
     const kind = this.schema.byName[kindName];
@@ -30,7 +30,7 @@ export class Mirror {
     this.clock(t, local);
     if (full) {   // joining, or back after a drop: start from what the server says
       for (const e of [...this.ents.values()]) if (!e.base) this.remove(e);
-      for (const e of this.base.values()) { e.p = e.p0.slice(); e.buf.length = 0; this.ents.set(e.id, e); }
+      for (const e of this.base.values()) { e.p = e.p0.slice(); e.buf = [{ t: t - 1, p: e.p0.slice() }]; e.goneAt = 0; this.ents.set(e.id, e); this.objs.set(e.obj, e.id); }
       this.queue.length = 0;
     }
     const n = r.uint(); for (let i = 0; i < n; i++) { const id = r.uint(), e = this.ents.get(id); if (e) e.goneAt = t; }
@@ -70,7 +70,26 @@ export class Mirror {
     e.buf.push({ t, p: e.p.slice() }); if (e.buf.length > 24) e.buf.shift();
     e.step = step;
   }
-  remove(e) { if (e.obj && this.hooks.despawn) this.hooks.despawn(e.kind, e.obj, e.id, e.base); if (e.obj) this.objs.delete(e.obj); if (!e.base) e.obj = null; this.ents.delete(e.id); }
+  /* the game moves these fields of something itself for now (your own car, one you've just hit): what the server says
+     about them waits in held(obj) until release(obj) */
+  hold(obj, keys) {
+    const e = this.ents.get(this.objs.get(obj)); if (!e || e.hold) { if (e) for (const k of keys) e.hold.add(k); return !!e; }
+    e.hold = new Set(keys); e.seen = {}; const p = e.shown || e.p; e.kind.fields.forEach((f, i) => { if (!f.ref) e.seen[f.key] = f.unpack(p[i] ?? e.p[i]); }); return true;
+  }
+  held(obj) { const e = this.ents.get(this.objs.get(obj)); return e && e.hold ? e.seen : null; }
+  release(obj) {
+    const e = this.ents.get(this.objs.get(obj)); if (!e || !e.hold) return; const h = e.hold, s = e.seen; e.hold = null; e.seen = null;
+    e.kind.fields.forEach((f, i) => { if (!h.has(f.key) || f.ref) return; if (s[f.key] !== undefined) f.set(obj, s[f.key], false); if (e.shown) e.shown[i] = undefined; });
+  }
+  // the game has put this thing's object away (too far off to draw): it'll be asked for a new one when it's wanted
+  shelve(obj) { const e = this.ents.get(this.objs.get(obj)); this.objs.delete(obj); if (e) { e.obj = null; e.marked = false; e.shown = null; e.hold = null; } }
+  // something that stays on its owner (a wound) is kept with them, so it's put back if their figure is built again
+  playCue(b) {
+    this.missing = null; const d = this.cues.play(b, this.late), opt = d && d.opt; if (!opt || !opt.keep) return;
+    const o = this.cues.lastKeep, e = o ? this.ents.get(this.objs.get(o)) : this.missing; if (!e || e.base) return;
+    (e.marks || (e.marks = [])).push(b); if (e.marks.length > 40) e.marks.shift(); if (o) e.marked = true;
+  }
+  remove(e) { if (e.obj && this.hooks.despawn) this.hooks.despawn(e.kind, e.obj, e.id, e.base); if (e.obj) this.objs.delete(e.obj); e.shown = null; e.hold = null; if (!e.base) e.obj = null; this.ents.delete(e.id); }
 
   // bring everything to the moment being shown
   show(local, dt) {
@@ -85,11 +104,12 @@ export class Mirror {
       if (B[0].t > T && !e.obj) continue;   // not there yet
       while (B.length > 2 && B[1].t <= T) B.shift();
       const a = B[0], b = B[1] && B[1].t > a.t ? B[1] : null;
-      if (!e.obj) { const v = this.values(e, a.p); const obj = this.hooks.spawn(e.kind, e.id, v); if (!obj) continue; e.obj = obj; this.objs.set(obj, e.id); e.shown = null; }
+      if (!e.obj && e.askAt > local) continue;   // the game wasn't ready for it a moment ago
+      if (!e.obj) { e.askAt = local + 0.1; const v = this.values(e, a.p); const obj = this.hooks.spawn(e.kind, e.id, v); if (!obj) continue; e.obj = obj; this.objs.set(obj, e.id); e.shown = null; e.marked = false; }
       this.apply(e, a, b, T);
       if (e.marks && !e.marked) { e.marked = true; for (const m of e.marks) this.cues.play(m); }
     }
-    while (this.queue.length && this.queue[0].t <= this.now) { this.cues.play(this.queue.shift().b); this.stats.cues++; }
+    while (this.queue.length && this.queue[0].t <= this.now) { const q = this.queue.shift(); this.late = this.now - q.t > 1.5; this.playCue(q.b); this.stats.cues++; }   // late: the page was asleep; catch up quietly
   }
   values(e, p) { const o = {}; e.kind.fields.forEach((f, i) => { o[f.key] = f.ref ? this.objOf(p[i]) : f.unpack(p[i]); }); return o; }
   apply(e, a, b, T) {
@@ -102,7 +122,8 @@ export class Mirror {
       const f = F[i]; let v = a.p[i];
       if (f.blend && b && b.p[i] !== v) v = f.blend === "turn" ? v + ((((b.p[i] - v) % 1024) + 1536) % 1024 - 512) * k : v + (b.p[i] - v) * k;
       if (!first && S[i] === v && !f.ref) continue;
-      S[i] = v; f.set(e.obj, f.ref ? this.objOf(v) : f.unpack(v), first);
+      S[i] = v; if (e.hold && !f.ref) { e.seen[f.key] = f.unpack(v); if (e.hold.has(f.key)) continue; }
+      f.set(e.obj, f.ref ? this.objOf(v) : f.unpack(v), first);
     }
   }
   // each kind's entities that are up right now

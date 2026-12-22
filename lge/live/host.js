@@ -52,7 +52,7 @@ export class Host {
     // who's in sight
     const out = [], drop = [];
     for (const [id, s] of cl.sent) { const e = this.ents.get(id); if (!e) { drop.push(id); cl.sent.delete(id); } else if (!this.base.has(id) && !this.sees(e, at, me, 1.18)) { drop.push(id); cl.sent.delete(id); } }   // (a parked car they've already been told about stays told)
-    for (const id of this.gone) if (!cl.told.has(id)) { cl.told.add(id); drop.push(id); }
+    for (const id of this.gone) if (!cl.told.has(id)) { cl.told.add(id); (cl.lost || (cl.lost = new Set())).add(id); drop.push(id); }
     for (const id of cl.told) if (!this.gone.has(id)) cl.told.delete(id);
     for (const e of this.ents.values()) {
       const s = cl.sent.get(e.id), d = e.e === me ? 0 : Math.hypot(e.x - at.x, e.z - at.z);
@@ -88,8 +88,10 @@ export class Host {
   }
   update(w, cl, e, step) {
     const F = e.kind.fields; let s = cl.sent.get(e.id), isNew = false;
-    if (!s) { const b = this.base.get(e.id); isNew = true; s = { p: b ? b.p.slice() : e.kind.zero.slice(), mark: 0 }; }
-    let any = isNew && !this.base.has(e.id);
+    // (something they started with, then heard was gone, comes back as new: they've put it away)
+    const b = cl.lost && cl.lost.has(e.id) ? null : this.base.get(e.id);
+    if (!s) { isNew = true; s = { p: b ? b.p.slice() : e.kind.zero.slice(), mark: 0 }; }
+    let any = isNew && !b;
     const mask = this.mask || (this.mask = []); mask.length = 0;
     for (let i = 0; i < F.length; i++) if (e.p[i] !== s.p[i] && (F[i].every === 1 || isNew || (this.tick + e.id) % F[i].every === 0)) mask.push(i);
     let marks = isNew ? this.cues.marks(e.e) : null; if (marks) { marks = marks.filter((m) => m.n > s.mark); if (!marks.length) marks = null; else s.mark = marks[marks.length - 1].n; }

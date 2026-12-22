@@ -102,9 +102,11 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     const H = { p, pid: p.id, name: String(p.user.name || "Player").slice(0, 24), user: String(p.user.id), look: cleanLook(hello && hello.look), body: h, player, rig, camera, input, passive: false, away: false, lastHurt: null, stats: { kills: 0, deaths: 0 }, npc: true, told: null, note: null, mental: null };
     H.tell = (v) => { if (W.tell) W.tell(p, v); };
     H.hud = hudFor(H); H.sfx = soundsAt(() => player.pos);
-    H.arsenal = new Arsenal({ scene, camera, world, player, rig, hud: H.hud, peds, sfx: noSound }); H.arsenal.aimMode = "free"; H.arsenal.fx = noFx; H.arsenal.owner = H; H.arsenal.vehicles = vehicles; H.arsenal.traffic = traffic; H.arsenal.tryGrab = () => false;
+    H.arsenal = new Arsenal({ scene, camera, world, player, rig, hud: H.hud, peds, sfx: noSound }); H.arsenal.aimMode = "free"; H.arsenal.xBlocked = () => true;   // no hold-ups online yet
+     H.arsenal.fx = noFx; H.arsenal.owner = H; H.arsenal.vehicles = vehicles; H.arsenal.traffic = traffic; H.arsenal.tryGrab = () => false;
     H.life = new Life({ player, world, rig, hud: H.hud, root: document.createElement("div"), blit: { mat: { uniforms: new Proxy({}, { get: () => ({ value: { set() {}, copy() {} } }) }) } }, sfx: H.sfx, vehicles }); H.life.owner = H; H.life.guard = T.spawnGuard; H.life.gore = gore;
     H.ride = vehicles.join({ player, rig, camera: null, hud: H.hud, prompt: null, life: H.life, owner: H });
+    player.onLand = (v, surface) => H.life.land(v, surface, vehicles.env.wetness > 0.32);
     H.vehicle = () => H.ride._car; H.riding = () => !!H.ride.ride; H.armed = () => { const w = H.arsenal.weapon; return !!(w && !w.melee); }; H.isDown = () => H.life.dead || H.life.knock > 0; H.owner = H;
     H.seat = () => (H.ride._car ? { car: H.ride._car, seat: 1 } : H.ride.ride ? { car: H.ride.ride.c, seat: 2 + H.ride.ride.seat } : NOSEAT);
     H.police = new Police({ scene, world, player, peds, traffic, vehicles, life: H.life, hud: H.hud, input, sfx, fx, arsenal: H.arsenal, cops: [], camera: null, rig, sky, root: null, threats, mental: null, reserve,
@@ -154,7 +156,9 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     try {
       input.set(c); if (c) { rig.yaw = c.yaw; rig.pitch = clamp(c.pitch, -1.5, 1.5); view(H, c); if (c.extra && c.extra[3] !== undefined) choose(H, Math.round(c.extra[3])); }
       life.update(dt, input, dt);
-      const down = life.down, used = down ? V.turn(dt, NOTHING) : V.turn(dt, c ? input : NOTHING), inCar = !!V.car || !!H.ride.ride;
+      const down = life.down, used = down ? V.turn(dt, NOTHING) : V.turn(dt, c ? input : NOTHING);
+      V.physics(dt, H.ride); V.after(dt);   // their car moves with their own steps, so their screen can say exactly where it'll be
+      const inCar = !!V.car || !!H.ride.ride;
       const aimed = !inCar && !used && !down && !V.reach;
       if (aimed) { const back = (input.keys.has("Mouse0") || input.keys.has("KeyE")) && arsenal.cool <= dt && H.armed() ? rewind(H, p.viewT) : null; try { arsenal.update(dt, input); } finally { if (back) back(); } }
       else { arsenal.suspend(inCar || V.busy); P.aimYaw = null; }
@@ -195,8 +199,8 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   function step(dt, t) {
     clock = t; at0 = null; W.clock = (W.clock + dt / MINUTE) % DAY; weather.step(dt, W.clock); vehicles.env.wetness = weather.at("wet"); threats.tick(dt);
     if (!crew.length) return;
-    vehicles.shared(dt); vehicles.physics(dt);
-    for (const H of crew) vehicles.as(H.ride, () => vehicles.after(dt));
+    vehicles.shared(dt); vehicles.physics(dt, null);
+    for (const H of crew) if (H.ride.ride && !H.ride.act) vehicles.as(H.ride, () => vehicles.after(dt));
     vehicles.people(dt); if ((unpark -= dt) <= 0) { unpark = 5 + Math.random() * 6; vehicles.unpark(); }
     at0 = null; traffic.update(dt, null, vehicles, peds); gore.update(dt); at0 = null; peds.actor = null; peds.update(dt, null);
     eyes.length = 0; for (const H of crew) for (const pd of H.police.cops) if (pd.active) eyes.push(pd);
@@ -212,11 +216,12 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   }
 
   /* ---- things asked for by name rather than by button ---- */
+  let idOf = () => 0;
   const actions = {
     passive: (H, on) => { on = !!on; if (on === H.passive) return { ok: true, on }; if (H.police.level > 0) return { ok: false, msg: "Lose the police first." }; if (clock - (H.passiveAt || -99) < 30) return { ok: false, msg: "Give it half a minute before switching again." }; if (on && H.lastHurt && clock - H.lastHurt.t < 10) return { ok: false, msg: "Not in the middle of a fight." }; H.passive = on; H.ride.passive = on; H.passiveAt = clock; if (on) H.arsenal.equip(0); return { ok: true, on }; }
   };
   function own(p) {
-    const H = p.entity, P = H.player, c = H.ride._car, w = H.arsenal.weapon, a = [P.pos.x, P.pos.y, P.pos.z, P.vel.x, P.vel.y, P.vel.z, H.life.health, H.life.armor || 0, H.life.iframes, w ? w.ammo : -1, w ? w.left : -1, H.arsenal.cur, H.ride.act ? 1 : 0];
+    const H = p.entity, P = H.player, c = H.ride._car, w = H.arsenal.weapon, a = [P.pos.x, P.pos.y, P.pos.z, P.vel.x, P.vel.y, P.vel.z, H.life.health, H.life.armor || 0, H.life.iframes, w ? w.ammo : -1, w ? w.left : -1, H.arsenal.cur, (H.ride.act ? 1 : 0) + 2 * (H.life.busted ? 3 : H.life.dead ? 2 : H.life.rag ? 1 : 0), idOf(H.seat().car), H.seat().seat];
     if (c) a.push(c.x, c.y || 0, c.z, c.a, c.vx, c.vz, c.om, c.steer || 0, c.flip || 0, c.vy || 0, c.airT || 0, c.speed || 0);
     return new Uint8Array(new Float32Array(a).buffer);
   }
@@ -228,6 +233,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     welcome: (p) => ({ x: p.entity.player.pos.x, z: p.entity.player.pos.z, spawnGuard: T.spawnGuard }), card: (p) => ({ look: p.entity ? p.entity.look : null }),
     // the session is up: how to reach players, and what every client already has from building the same city
     attach(s) {
+      idOf = (o) => (o ? s.host.idOf(o) : 0);
       W.tell = (p, v) => s.note(p, v); W.tellAll = (v) => s.tell(v); W.renew = (e) => s.host.renew(e);
       s.host.baseline("car", vehicles.cars); s.host.baseline("lamp", world.props.lamps); s.host.baseline("hydrant", world.props.hydrants);
       traffic.onNew = (c) => s.host.renew(c); peds.onNew = (pd) => s.host.renew(pd);
