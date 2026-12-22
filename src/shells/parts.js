@@ -4,6 +4,7 @@ import { S } from '../core/state.js';
 import { html, raw, esc } from '../core/dom.js';
 import { ico, mark, key } from '../core/glyphs.js';
 import { primary, ago, span, size } from '../data/titles.js';
+import * as lic from '../licenses.js';
 
 // Attributes for something that can be focused and pressed
 export const at = (k, act, o = {}) => raw(`data-f data-key="${esc(k)}"${act ? ` data-act="${esc(act)}"` : ''}${o.menu ? ` data-menu="${esc(o.menu)}"` : ''}${o.first ? ' data-first' : ''}${o.sel ? ` data-sel="${esc(o.sel)}"` : ''}${o.adjust ? ` data-adjust="${esc(o.adjust)}"` : ''}${o.off ? ' disabled' : ''}`);
@@ -21,7 +22,7 @@ export const logo = (t) => t.g.logo ? html`<span class="logo" ${carry('logo', t.
 // The play button: one solid button. A download fills a bar along its foot.
 export const play = (t, o = {}) => {
   const p = primary(t), pct = p.pct;
-  const inner = html`<span class="pb-disc">${ico(p.icon)}<b>${p.label}</b>${pct != null && html`<i class="pb-bar" style="scale:${pct / 100} 1"></i>`}</span>`;
+  const inner = html`<span class="pb-disc">${o.ok ? key('ok') : ''}${ico(p.icon)}<b>${p.label}</b>${pct != null && html`<i class="pb-bar" style="scale:${pct / 100} 1"></i>`}</span>`;
   const c = `pb ${pct != null ? 'busy' : ''} ${o.c || ''}`;
   return o.still ? html`<span class="${c}" ${carry('play', t.id)}>${inner}</span>` : html`<button class="${c}" ${carry('play', t.id)} ${at(o.k || 'play:' + t.id, p.act, { menu: 'title:' + t.id, first: o.first })}>${inner}</button>`;
 };
@@ -29,17 +30,23 @@ export const facts = (t) => [t.last ? `Played ${/ago|now|yesterday/i.test(ago(t.
 export const stage = (t) => t.stage && html`<span class="tag">${t.stage}</span>`;
 export const lineFor = (t) => t.job || t.update ? t.status : t.ready ? facts(t)[0] : [t.g.genre, t.size ? size(t.size) : ''].filter(Boolean).join(', ');
 
-/* The shelf: the open title is wide, the rest rest beside it as spines. Same markup in every shell. */
-export function shelf(L, { act, room = 9, tail } = {}) {
-  const i = Math.max(0, L.findIndex((t) => t.id === S.sel)), from = Math.max(0, i - 1), end = S.sel === 'store' && tail;
-  const slot = (t, open) => html`<button class="slot ${open ? 'open' : t.ready ? '' : 'away'}" ${at('t:' + t.id, open ? primary(t).act : S.shell === 'console' ? primary(t).act : 'sel:' + t.id, { menu: 'title:' + t.id, sel: t.id, first: open })} aria-label="${open ? `${t.name}. ${primary(t).label}` : t.name}">
-    <span class="pane" ${S.shell === 'console' ? '' : carry('art', t.id)}>${pic(t)}</span><span class="spine"><b>${t.name}</b>${t.job ? html`<i class="fill" style="scale:1 ${t.pct / 100}"></i>` : t.update ? html`<i class="dot"></i>` : ''}</span>
-    <span class="face">${stage(t)}${logo(t)}<span class="facts">${(t.ready || t.job ? facts(t) : [t.g.genre, t.size ? size(t.size) : 'Free']).filter(Boolean).map((x) => html`<span>${x}</span>`)}</span>${act && act(t)}</span></button>`;
-  const k = end ? L.length : i;
-  return html`${L.slice(end ? Math.max(0, L.length - 1) : from, k + room).map((t) => slot(t, !end && t.id === L[i].id))}
-    ${tail && k + room >= L.length ? html`<button class="slot tail ${end ? 'open' : ''}" ${at('t:store', end || S.shell === 'console' ? 'go:store' : 'go:store', { sel: 'store' })} aria-label="Browse the Store"><span class="pane"></span><span class="spine">${ico('store')}<b>Store</b></span>
-      <span class="face"><span class="logo word">Find something new</span><span class="facts"><span>Everything on Ludo, ready to download</span></span>${act && html`<span class="pb"><span class="pb-disc">${ico('store')}<b>Open Store</b></span></span>`}</span></button>` : ''}`;
+/* ---------- Home ----------
+   The same three things in every shell, in this order: the title to play now, big, with its button; everything else
+   as covers whose names read left to right, each one press from starting; then friends and updates. */
+// what to say under a title's name: when you played it, or, if you never have, what it is
+export const pitch = (t) => html`${t.last ? '' : html`<p class="blurb">${t.g.blurb}</p>`}<p class="facts">${[t.stage, ...(t.ready || t.here ? facts(t) : [t.g.genre, lic.price(t.id), t.size ? size(t.size) : ''])].filter(Boolean).map((x) => html`<span>${x}</span>`)}</p>`;
+export const details = (t) => html`<button class="btn" ${at('about:' + t.id, 'go:game/' + t.id, { menu: 'title:' + t.id })}>${ico('info')}Details</button>`;
+export const lately = (t) => t.job || t.update ? t.status : t.ready ? (t.last ? ago(t.last) : 'Not played yet') : '';
+// Desktop and Mobile. The play button answers to t:<id>, like the tile it is in Console, so focus stays on the title when the layout switches
+export const hero = (t) => html`<section class="hero" data-key="hero:${t.id}" data-act="go:game/${t.id}" data-menu="title:${t.id}" data-top aria-label="${t.name}"><span class="gart" ${carry('art', t.id)}>${pic(t)}</span>
+  <div class="hx">${logo(t)}${pitch(t)}<div class="gacts" data-g="hero" data-dir="x">${play(t, { k: 't:' + t.id, first: true })}${details(t)}</div></div></section>`;
+// A press anywhere starts it. One that isn't on this device opens its page instead, and its button gets it from here
+export function card(t) {
+  const p = primary(t), go = p.icon === 'play';
+  return html`<div class="card" role="button" tabindex="0" ${at('t:' + t.id, go ? p.act : 'go:game/' + t.id, { menu: 'title:' + t.id })} aria-label="${t.name}. ${go ? p.label : 'Details'}"><span class="cv" ${carry('art', t.id)}>${pic(t, true)}</span>
+    <span class="tx"><b>${t.name}</b><small>${lately(t) || lineFor(t)}</small></span><button class="btn" data-act="${p.act}" tabindex="-1" aria-label="${p.label} ${t.name}">${ico(p.icon)}${t.job ? t.pct + '%' : p.label}</button>${t.job ? html`<i class="fill" style="scale:${t.pct / 100} 1"></i>` : ''}</div>`;
 }
+export const storeCard = () => html`<button class="card shop" ${at('t:store', 'go:store')}><span class="cv">${ico('store')}</span><span class="tx"><b>Find more to play</b><small>Browse the Store</small></span></button>`;
 
 /* ---------- people ---------- */
 export const face = (u, o = {}) => html`<span class="av ${o.c || ''} ${u.online ? 'on' : ''}" style="--a:${hue(u.username || '')}"><b>${(u.display_name || u.username || '?').slice(0, 1).toUpperCase()}</b></span>`;

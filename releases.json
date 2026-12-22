@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.8.0-alpha",
+      "date": "2026-12-22",
+      "title": "A new Home",
+      "notes": [
+        "Home starts with the game you were playing, big, with its Continue button. If you're new, it says what the game is and has Download right there.",
+        "Every other title is a cover with its name and its own button, so anything installed starts in one press.",
+        "Console: covers along the bottom. The one you're on fills the screen, and A starts it.",
+        "Desktop and Mobile: your library, then friends and updates, with nothing listed twice."
+      ]
+    },
+    {
       "version": "0.7.0-alpha",
       "date": "2026-12-22",
       "title": "New motion in every layout",

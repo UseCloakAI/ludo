@@ -195,7 +195,7 @@ export function tab(d) {
   if (!n) { sfx.bump(d); return false; }
   sfx.tab(); focus.keyMode() && focus.set(n, { quiet: true }); run(n.dataset.act, n); return true;
 }
-const pressable = (el) => el && !el.disabled && !calm() && !el.matches('.slot, .ix, input, textarea');
+const pressable = (el) => el && !el.disabled && !calm() && !el.matches('.ix, input, textarea');
 function press(el, ev) {
   if (!el) return focus.ensure(true);
   if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else el.focus(); return; }
@@ -233,7 +233,7 @@ focus.setHooks({
     pace();
     if (focus.keyMode()) sfx.move(dir);
     if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
-    const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = el.getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
+    const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = (el.querySelector('.cv') || el).getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
   },
   edge(el, dir) {
     if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
@@ -299,7 +299,6 @@ on({
   keys: () => { sfx.open(); dialog({ title: 'Keyboard shortcuts', body: html`<dl class="keys">${[['1 to 4', 'Home, Library, Store, Social'], ['/ or Ctrl K', 'Search and commands'], ['Arrows, Enter', 'Move and open'], ['Esc', 'Back'], ['Menu or Shift F10', 'Options'], ['C', 'People and chat'], [',', 'Settings'], ['N', 'Open the notification'], ['[ and ]', 'Previous and next section'], ['F', 'Full screen'], ['M', 'Mute'], ['`', 'Quick menu, in a game too']].map(([k, d]) => html`<div><dt><kbd>${k}</kbd></dt><dd>${d}</dd></div>`)}</dl>`, buttons: [{ label: 'Done' }] }); },
   go: (r) => { const i = r.indexOf('/'); sfx.select(); closeDialogs(); go(i < 0 ? r : r.slice(0, i), i < 0 ? '' : r.slice(i + 1)); },
   back: () => back(),
-  sel: (id) => { S.sel = id; focus.remember('t:' + id); sfx.move(1); redrawNow(); },
   mute: () => { prefs.muted = !prefs.muted; save(); applyPrefs(); },
   full: () => { sfx.select(); game.toggleFullscreen(); },
   quickshut: () => game.closeQuick(), quit: () => { sfx.select(); game.closeGame(); },

@@ -7,8 +7,8 @@
    work while Ludo sits idle). Lite keeps the glide but drops the sweep and glow; Reduce Motion jumps. */
 import { calm } from './prefs.js';
 
-// what the ring wraps when focus is on something bigger: the play button on an open title, the picture of a shot
-const PART = [['.slot.open', '.pb'], ['.shot', 'img'], ['.cov', '.cv'], ['.ix', 'b']];
+// what the ring wraps when focus is on something bigger: the picture of a tile or a shot
+const PART = [['.tile', '.cv'], ['.shot', 'img'], ['.cov', '.cv'], ['.ix', 'b']];
 const K = 560, D = 36;                                 // spring: stiffness, damping (a little under critical: a touch of give)
 let ring, edge, el = null, raf = 0, last = 0, still = 0, r = null, v = null, sweepAnim = null;
 

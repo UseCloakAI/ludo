@@ -1,6 +1,6 @@
 /* The art behind everything, and the colour it lends the interface. In Console the focused title's key art fills
    the screen; everywhere else only its hue is used, as a faint tint in the greys. One <img> per title, kept once
-   decoded, so moving along the shelf swaps pictures that are already there. */
+   decoded, so moving along Home's covers swaps pictures that are already there. */
 import { byId } from '../data/titles.js';
 import { calm } from './prefs.js';
 import { time, curve } from './motion.js';
@@ -34,7 +34,7 @@ function tint(id, img) {
 const imgs = {};
 export function preload(ids) { for (const id of ids) { const g = byId(id); if (g && g.image && !imgs[id]) { const i = imgs[id] = new Image(); i.src = g.image; i.decode?.().catch(() => {}); } } }
 
-/* mode: 'full' (the title is the screen), 'dim' (a page over it), 'off'. from: the spine it opens out of. */
+/* mode: 'full' (the title is the screen), 'dim' (a page over it), 'off'. from: the cover it opens out of. */
 export function setArt(id, mode = 'full', from = null) {
   const el = box(), g = byId(id); el.dataset.mode = g ? mode : 'off';
   if (id === cur) return;

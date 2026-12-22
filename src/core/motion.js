@@ -102,10 +102,9 @@ const where = (n) => ({ r: n.getBoundingClientRect(), w: n.offsetWidth, h: n.off
 
 /* ---------- a redraw, before and after ---------- */
 let deep = 0, on = false, shown = '', added = [], left = [], trip = null, turned = false;
-let panes = new Map(), flows = [], arts = [], inner = [], sources = new Map(), held = null, card = 0;
-let tabWas = -1, openWas = null, navWas = null, push = 0;
+let panes = new Map(), flows = [], arts = [], inner = [], sources = new Map(), card = 0;
+let tabWas = -1, navWas = null, push = 0;
 const tabAt = () => { const t = live('#app [data-tabs]')[0]; return t ? $$('[role=tab]', t).findIndex((n) => n.classList.contains('on')) : -1; };
-const openSlot = () => live('#app .shelf > .open')[0];
 
 // how the page is about to change: go | back | replace
 export const route = (how, from) => { trip = { how, from, to: S.route }; };
@@ -114,18 +113,18 @@ export function begin() {
   // another shell is another drawing altogether: nothing carries over but its own cross-fade (app.js)
   if (S.shell !== shown || root.classList.contains('turn')) { clear(); on = false; } else on = true;
   shown = S.shell; added = []; left = []; panes = new Map(); flows = []; arts = []; inner = []; sources = new Map(); push = card = 0; navWas = null; turned = false;
-  tabWas = tabAt(); openWas = openSlot()?.dataset.key;
+  tabWas = tabAt();
 }
-function clear() { for (const g of [...ghosts]) g.done(); for (const el of [...going.keys()]) stop(el); held = null; }
+function clear() { for (const g of [...ghosts]) g.done(); for (const el of [...going.keys()]) stop(el); }
 
 // what sits at the far end of a row: it moves with the edge when a row gets wider or narrower
 const ENDS = '.sh > *, .sh > * > *, [data-flow] > * > *, .gbar dl > *';
 const apart = (n) => { const a = n.getBoundingClientRect(), b = n.parentElement.getBoundingClientRect(); return { x: a.left - b.left, y: a.top - b.top }; };
 const list = (el) => [...el.children].filter((n) => !n.hasAttribute('data-ghost'));
-const order = (el) => list(el).map((n) => n.dataset.key + (el.dataset.flow === 'shelf' && n.classList.contains('open') ? '*' : '')).join();
+const order = (el) => list(el).map((n) => n.dataset.key).join();
 function snapshot(box) {
-  const was = new Map(), shelf = box.dataset.flow === 'shelf' && S.shell !== 'console';
-  for (const n of list(box)) { const p = shelf && n.querySelector('.pane'), at = where(n); if (p) Object.assign(at, looks(p)); if (at.r.width && at.r.bottom > -200 && at.r.top < innerHeight + 200) was.set(n, { ...at, open: n.classList.contains('open') }); }
+  const was = new Map();
+  for (const n of list(box)) { const at = where(n); if (at.r.width && at.r.bottom > -200 && at.r.top < innerHeight + 200) was.set(n, at); }
   return { box, was };
 }
 export const hooks = {
@@ -143,13 +142,12 @@ export const hooks = {
     // a side panel coming or going moves the rest over
     const side = !!live('.dock', box).length !== !!next.querySelector('.dock'), to = new Map([...next.querySelectorAll('[data-flow]')].map((n) => [n.dataset.flow, order(n)]));
     const L = live('[data-flow]', box).filter((n) => to.has(n.dataset.flow) && !(turned && now.contains(n)));   // another page: its lists are new
-    if (held || side || L.some((n) => to.get(n.dataset.flow) !== order(n))) flows = L.map((n) => (held?.box === n ? held : snapshot(n)));
+    if (side || L.some((n) => to.get(n.dataset.flow) !== order(n))) flows = L.map(snapshot);
     if (side && now && !turned) {
       arts = live('.gart', now).map((n) => [n, looks(n)]).filter((a) => seen(a[1].r));
-      inner = live(ENDS, now).filter((n) => !n.closest('.shelf') && !n.parentElement.hasAttribute('data-flow')).map((n) => [n, apart(n)]);
+      inner = live(ENDS, now).filter((n) => !n.parentElement.hasAttribute('data-flow')).map((n) => [n, apart(n)]);
     }
     const view = !turned && P.find((p) => p.dataset.pane === 'view'); if (view && slots.has('view') && slots.get('view') !== view.dataset.key) sources = carried(view);
-    held = null;
   },
   add(n) { if (on && n.nodeType === 1) added.push(n); },
   drop(n) {
@@ -172,8 +170,6 @@ export function end() {
   if (--deep) return;
   const t = trip; trip = null;
   if (!on) return;
-  const o = openSlot();
-  if (o && openWas && !turned && !calm() && o.dataset.key !== openWas && (S.shell === 'console' || !lite())) face(o);
   if (!(added.length || left.length || flows.length)) return;
   // what's leaving stays exactly where it was, whatever the page does under it
   const pins = left.filter((g) => g.at && g.n.isConnected).map((g) => [g, g.n.getBoundingClientRect()]);
@@ -296,7 +292,7 @@ function frame(el, from, rad) {
     of: (q) => ({ x: n.width / 2 + (q.left - from.left - from.width / 2) / s, y: n.height / 2 + (q.top - from.top - from.height / 2) / s, w: q.width / s }) };
 }
 function open(el, v, d = 't3', o = {}) {
-  const img = el.matches('img') ? null : el.querySelector(':scope > img'), box = el.matches('.slab > .gart, .tr .thumb') ? el.parentElement : null;
+  const img = el.matches('img') ? null : el.querySelector(':scope > img'), box = el.matches('.slab > .gart, .hero > .gart, .card > .cv, .tr .thumb') ? el.parentElement : null;
   stop(el); if (img) stop(img);
   const f = frame(el, v.r, v.rad), p = img && v.pic && drawn(img, settling(img));
   if (p) o = { ...o, both: { ...o.both, backgroundColor: 'transparent' } }, crop(img, f.of(v.pic), { x: p.left - f.n.left, y: p.top - f.n.top, w: p.width, h: p.height }, d);
@@ -326,7 +322,7 @@ function travel(old, n, w) {
   if (w.dir > 0) origin = { id: w.id, key: (sources.get(art) || [...keep.values()][0].o).key };
   const rest = around(n, [...keep.values()].map((k) => k.el));
   const lift = old && w.dir < 0 && !keep.has('logo:' + w.id); if (lift) old.n.style.zIndex = 7;      // a title's header fades off its picture, which leaves from under it
-  for (const [name, { el, o }] of keep) { const im = lift && name === art && o.el.matches('.gart') && o.el.querySelector('img'); (im || o.el).style.visibility = 'hidden'; if (im) o.el.style.background = 'none'; if (name === art) open(el, o, 't3', el.matches('.cv, .thumb, .pane') ? { both: { zIndex: 6 } } : {}); else bring(el, o); }
+  for (const [name, { el, o }] of keep) { const im = lift && name === art && o.el.matches('.gart') && o.el.querySelector('img'); (im || o.el).style.visibility = 'hidden'; if (im) o.el.style.background = 'none'; if (name === art) open(el, o, 't3', el.matches('.cv, .thumb') ? { both: { zIndex: 6 } } : {}); else bring(el, o); }
   rest.forEach((c) => play(c, { opacity: 0 }));
   if (old) gone(old, leave(old.n, { opacity: 0 }));
   return true;
@@ -337,7 +333,6 @@ function settle() {
   const all = [], of = new Map(); rise = new Map();
   for (const f of flows) {
     if (!f.box.isConnected) continue;
-    if (f.box.dataset.flow === 'shelf') { shelf(f); continue; }
     for (const el of list(f.box)) { const o = f.was.get(el); if (o) all.push({ el, o, op: isMoving(el) ? pose(el).opacity : null }); else if (!added.includes(el) && seen(el.getBoundingClientRect())) play(el, { opacity: 0 }); }
   }
   all.forEach((k) => stop(k.el));
@@ -355,38 +350,6 @@ function settle() {
   for (const n of added) { const p = n.matches('.m') && n.previousElementSibling, dy = p && (of.get(p)?.dy ?? rise.get(p)); if (dy != null && dy !== false) rise.set(n, dy); }   // a new message comes up with the ones above it
 }
 let rise = new Map();
-/* The shelf is one strip: the open cover narrows as the next one widens, edge against edge, and the spines slide along.
-   Console's open title is the screen itself, so only its spines move there. */
-function shelf(f) {
-  const con = S.shell === 'console', L = [], mine = list(f.box);
-  for (const el of mine) { const o = f.was.get(el); if (o) L.push({ el, o, pane: el.querySelector('.pane'), open: el.classList.contains('open') }); }
-  for (const k of L) { stop(k.el); stop(k.pane); k.img = k.pane.querySelector('img'); if (k.img) stop(k.img); }
-  for (const k of L) { k.n = k.el.getBoundingClientRect(); k.dx = k.o.r.left - k.n.left; }
-  const rad = L[0] ? radius(L[0].pane) : 0;
-  for (const k of L) {
-    const wider = k.n.width - k.o.r.width;
-    if (con) {
-      if (!k.open && !k.o.open) { if (Math.abs(k.dx) > 1) play(k.el, { translate: `${k.dx}px 0` }, 't3'); }
-      else if (k.open && !k.o.open) play(k.pane, { opacity: 1 }, 't1', 'ease', { to: { opacity: 0 }, both: { translate: `${k.dx}px 0` } });
-    }
-    else if (wider > 2) open(k.pane, k.o);
-    else if (wider < -2) {
-      const w = k.o.r.width, side = (w - k.n.width) / 2, q = k.o.pic, p = q && drawn(k.img, true);
-      if (p) crop(k.img, { x: q.left - k.o.r.left, y: q.top - k.o.r.top, w: q.width }, { x: p.left - k.n.left + side, y: p.top - k.n.top, w: p.width, h: p.height }, 't3');
-      play(k.pane, { translate: `${k.dx}px 0`, clipPath: `inset(0px 0px 0px 0px round ${rad}px)` }, 't3', 'glide', { to: { translate: `${-side}px 0`, clipPath: `inset(0px ${side}px 0px ${side}px round ${rad}px)` }, both: { width: w + 'px', right: 'auto' } });
-    } else if (Math.abs(k.dx) > 1) play(k.el, { translate: `${k.dx}px 0` }, 't3');
-  }
-  // the ones that came into the row, or went out of it, move with their end of it
-  const ends = L.filter((k) => !con || (!k.open && !k.o.open)), by = (start) => (start ? ends[0] : ends[ends.length - 1])?.dx || 0;
-  for (const n of added) if (n.parentElement === f.box && !n.classList.contains('open')) play(n, { opacity: 0, translate: `${by(mine.indexOf(n) < 1)}px 0` }, 't3');
-  for (const g of left) if (g.f === f) { const k = by(!L[0] || g.at.r.left < L[0].o.r.left); gone(g, leave(g.n, { opacity: 0, translate: `${-k}px 0` }, 't2', 'glide')); g.handled = true; }
-}
-// the open title's words. On Console the ring sits on its play button, so they keep the ring's time
-const face = (slot) => S.shell === 'console' ? play(slot.querySelector('.face'), { opacity: 0, transform: 'translateX(calc(2.4 * var(--u)))' }, 560, 'spring-ring') : play(slot.querySelector('.face'), { opacity: 0 }, 't2', 'ease', { delay: 60 });
-// a swipe moved the shelf by hand: where it was let go is where it moves on from
-export const keep = (box) => { if (box && !calm() && !lite()) held = snapshot(box); };
-export function letGo(box, fn) { if (calm() || lite()) return fn(); const f = snapshot(box); fn(); added = []; left = []; shelf(f); held = null; }
-
 /* ---------- what sits over the page ----------
    Menus and dialogs open from what was pressed; sheets, panels and the keyboard come from their own edge. Each one
    goes back the way it came, faster. */
@@ -439,14 +402,14 @@ function arrive() {
     else if (n.matches('.dock')) { if (!calm()) { play(n, { translate: again('dock')?.translate || '100% 0' }, 't3'); const w = n.offsetWidth + 'px'; play(live('#app .page')[0], {}, 't3', 'glide', { both: { marginRight: '-' + w, paddingRight: w } }); } }   // the page stays under it until it's in
     else if (n.matches('.playbar')) push > 0 ? play(n, { translate: again('playbar')?.translate || '100% 0' }, 't3', 'glide', { both: { zIndex: 5 } }) : play(n, again('playbar') || { opacity: 0, translate: '0 40%' }, 't3');
     else if (box.hasAttribute('data-flow')) {
-      if (box.dataset.flow === 'shelf' || !flows.some((f) => f.box === box) || !seen(n.getBoundingClientRect())) continue;
+      if (!flows.some((f) => f.box === box) || !seen(n.getBoundingClientRect())) continue;
       play(n, rise.has(n) ? { opacity: 0, translate: `0 ${rise.get(n)}px` } : { opacity: 0, scale: '.97' }, 't3');
     } else if (n.matches(SOFT) && box.closest('#app, .layer')) play(n, { opacity: 0 });
   }
 }
 function depart() {
   for (const g of left) {
-    if (g.handled || g.kind === 'pane') continue;
+    if (g.kind === 'pane') continue;
     if (g.kind === 'layer') layerOut(g);
     else if (g.kind === 'notice') gone(g, leave(g.n, off(), 't-out'));
     else if (g.kind === 'toast') gone(g, leave(g.n, { opacity: 0, translate: '0 .5em' }));
