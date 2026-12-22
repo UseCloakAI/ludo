@@ -144,7 +144,7 @@ tests['switch: losing the controller in a game brings up the menu'] = [{ ...TV }
 /* ---------- Home: one press from any title ---------- */
 const playing = (p, what) => until(p, async () => (await st(p)).phase === 'game', what);
 const quit = async (p) => { await p.waitForTimeout(300); await p.evaluate(() => document.querySelector('.gameframe').contentWindow.eval("parent.postMessage({ludo:'quit'},'*')")); await until(p, async () => (await st(p)).phase === 'home', 'Home again'); await p.waitForTimeout(700); };
-tests['home: console: the cover you are on is the one A starts'] = [{ w: 1280, h: 720, prefs: { perf: 'lite' } }, async (p) => {
+tests['home: console: the cover you are on is the one A starts'] = [{ w: 960, h: 540, prefs: { perf: 'lite' } }, async (p) => {
   await home(p); await p.evaluate(() => __pad.on()); await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await p.waitForTimeout(900);   // still, so a press is short enough not to repeat
   await p.evaluate(() => import('/src/core/focus.js').then((f) => f.set('t:vela-keys'))); await p.waitForTimeout(700); await p.press(B.right); is(await at(p), 't:encore', 'the next cover'); is((await st(p)).sel, 'encore', 'and it fills the screen');
   await p.waitForTimeout(700); ok(await p.evaluate(() => document.querySelector('.chero:not([data-ghost]) [data-act="play:encore"]')), 'its own play button');
@@ -244,7 +244,7 @@ for (const shell of ['console', 'desktop', 'mobile']) {
       const DO = [() => s.goBack(), () => { const n = live('.tile:not(.open)')[0]; if (n) f.set(n); }, () => { const n = live('[data-menu]')[0]; if (n) o.menuFor(n); }, () => s.closeLayer(), () => a.run('dock:people'), () => s.closeLayer(), () => o.dialog({ title: 'Sure?', text: 'Really?', buttons: [{ label: 'OK' }] }), () => s.closeLayer()];
       for (let i = 0; i < 56; i++) { if (i % 3) DO[i % DO.length](); else s.go(TOUR[(i / 3) % TOUR.length][0], TOUR[(i / 3) % TOUR.length][1] || ''); await w([10, 30, 70, 130, 20][i % 5]); }
       while (s.S.layers.length) s.closeLayer(); s.go('library'); await w(1700);
-      for (let i = 0; i < 40 && live('#app [data-pane=page]').some((n) => n.getAnimations().some((x) => x.playState === 'running')); i++) await w(100);   // a machine without a GPU can still be catching up; anything stuck stays stuck
+      for (let i = 0; i < 40 && live('#app [data-pane=page]').some((n) => n.getAnimations().some((x) => x.playState === 'running')); i++) await w(100); await w(60);   // a machine without a GPU can still be catching up; anything stuck stays stuck
       const shown = live('#app [data-pane=page]').map((n) => { const c = getComputedStyle(n); return [c.opacity, c.translate, c.visibility].join(' '); });
       return { left: document.querySelectorAll('[data-ghost], [data-drag]').length, shown, layers: s.S.layers.length };
     }, TOUR);
