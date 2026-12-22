@@ -10,6 +10,7 @@
 import { S, routeKey, topLayer } from './state.js';
 import { $$ } from './dom.js';
 import { calm } from './prefs.js';
+import * as ring from './ring.js';
 
 const mem = {};                    // context -> { key, group, i }
 const groups = {};                 // context/group -> key
@@ -99,6 +100,7 @@ export function set(n, { dir = '', repeat = false, quiet = false, scroll = true 
     if (S.mod === 'pad' && field) document.activeElement?.blur?.();   // a phone's own keyboard stays away
     else if (document.activeElement !== n && !(topLayer()?.kind === 'osk')) n.focus({ preventScroll: true });
     if (scroll) reveal(n, repeat);
+    ring.track(n, !quiet && was !== n);
   }
   if (!quiet && was !== n && hook.moved) hook.moved(n, dir, repeat);
   return true;
@@ -121,10 +123,10 @@ export function ensure(show) {
 // After a redraw: same key, maybe a new element.
 export function sync() {
   const c = ctx(), n = find(root(), c.key);
-  if (n && n === el && n.hasAttribute('data-on')) return;
+  if (n && n === el && n.hasAttribute('data-on')) { if (keyMode()) ring.nudge(); return; }
   if (el && el !== n) el.removeAttribute('data-on');
   if (n && shown(n)) return set(n, { quiet: true, scroll: !!el });
-  el = null;
+  el = null; ring.off();
   if (keyMode()) ensure();
 }
 // a tab swapped the page in place: focus stays on the same thing if it's still there

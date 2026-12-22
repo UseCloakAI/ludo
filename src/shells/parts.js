@@ -12,10 +12,10 @@ export const attr = (b, s) => b ? raw(s) : '';
 /* ---------- titles ---------- */
 export const pic = (t, lazy) => html`<img src="${t.g.image}" alt="" style="object-position:${t.g.focus || '50% 50%'}" ${lazy ? raw('loading="lazy"') : ''} decoding="async" draggable="false">`;
 export const logo = (t) => t.g.logo ? html`<span class="logo">${t.g.logoThe && html`<i>${t.g.logoThe}</i>`}<img src="${t.g.logo}" alt="${t.name}" draggable="false"></span>` : html`<span class="logo word">${t.name}</span>`;
-// The play button is Ludo's mark: a stem beside a half disc. A download fills the stem.
+// The play button: one solid button. A download fills a bar along its foot.
 export const play = (t, o = {}) => {
   const p = primary(t), pct = p.pct;
-  const inner = html`<span class="pb-stem"><i style="height:${pct ?? 100}%"></i></span><span class="pb-disc">${ico(p.icon)}<b>${p.label}</b></span>`;
+  const inner = html`<span class="pb-disc">${ico(p.icon)}<b>${p.label}</b>${pct != null && html`<i class="pb-bar" style="width:${pct}%"></i>`}</span>`;
   const c = `pb ${pct != null ? 'busy' : ''} ${o.c || ''}`;
   return o.still ? html`<span class="${c}">${inner}</span>` : html`<button class="${c}" ${at(o.k || 'play:' + t.id, p.act, { menu: 'title:' + t.id, first: o.first })}>${inner}</button>`;
 };
@@ -32,7 +32,7 @@ export function shelf(L, { act, room = 9, tail } = {}) {
   const k = end ? L.length : i;
   return html`${L.slice(end ? Math.max(0, L.length - 1) : from, k + room).map((t) => slot(t, !end && t.id === L[i].id))}
     ${tail && k + room >= L.length ? html`<button class="slot tail ${end ? 'open' : ''}" ${at('t:store', end || S.shell === 'console' ? 'go:store' : 'go:store', { sel: 'store' })} aria-label="Browse the Store"><span class="pane"></span><span class="spine">${ico('store')}<b>Store</b></span>
-      <span class="face"><span class="logo word">Find something new</span><span class="facts"><span>Everything on Ludo, ready to download</span></span>${act && html`<span class="pb"><span class="pb-stem"><i style="height:100%"></i></span><span class="pb-disc">${ico('store')}<b>Open Store</b></span></span>`}</span></button>` : ''}`;
+      <span class="face"><span class="logo word">Find something new</span><span class="facts"><span>Everything on Ludo, ready to download</span></span>${act && html`<span class="pb"><span class="pb-disc">${ico('store')}<b>Open Store</b></span></span>`}</span></button>` : ''}`;
 }
 
 /* ---------- people ---------- */

@@ -97,7 +97,7 @@ export const CATS = () => [
   { id: 'sound', name: 'Sound', icon: 'sound', rows: [
     { id: 'sound', label: 'Sound', sub: 'Everything Ludo plays. Games have their own settings.', sw: !prefs.muted, set: set('muted', (v) => !v) },
     { id: 'volume', label: 'Volume', step: prefs.volume, off: prefs.muted, set: set('volume') },
-    { id: 'uisounds', label: 'Menu sounds', sub: 'Clicks and moves in the Console layout. Notifications still make a sound.', sw: prefs.uiSounds !== false, set: set('uiSounds') },
+    { id: 'uisounds', label: 'Menu sounds', sub: 'Clicks, moves and switches, in every layout. Notifications still make a sound.', sw: prefs.uiSounds !== false, set: set('uiSounds') },
   ] },
   { id: 'controllers', name: 'Controllers', icon: 'pad', rows: [
     ...pads().map((p, i) => ({ id: 'pad' + i, label: padName(kindOf(p.id)), sub: p.id.replace(/\s*\(.*\)\s*/g, '').trim(), value: 'Connected' })),
@@ -142,7 +142,7 @@ export const CATS = () => [
 const find = (s) => { const [c, r] = s.split('/'); return CATS().find((x) => x.id === c)?.rows.find((x) => x.id === r); };
 on({
   opt: (s) => { const [k, a] = s.split('/'); sfx.select(); ({ rumble, update, check: checkAll, net: testNet, delete: () => askRemove(GAMES.find((g) => g.id === a)) })[k](); },
-  flip: (s) => { const r = find(s); sfx.tab(); r.set(!r.sw); redraw(); },
+  flip: (s) => { const r = find(s), on = !r.sw; sfx.toggle(on); r.set(on); redraw(); },
   signout: () => { sfx.select(); dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this device stay.', buttons: [{ label: 'Sign Out', run: () => { signOut(); toast('Signed out'); if (S.route.name === 'profile') go('home'); } }, { label: 'Cancel' }] }); },
   voltap: (s, el, ev) => { if (!Number.isFinite(ev?.clientX) || ev.detail === 0) return;   // Enter or a pad's confirm: arrows change it
     const r = el.querySelector('.track').getBoundingClientRect(); volume(Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * 10)); },
