@@ -20,7 +20,9 @@ export function setPlayed(games) {
   try { localStorage.setItem(LS, JSON.stringify(server)); } catch (e) {}
 }
 export function played(id) {
-  const l = playtime.local().find((x) => x.game === id), s = account.signedIn && server.uid === account.profile.id ? server.games.find((x) => x.game === id) : null;
+  const l = playtime.local().find((x) => x.game === id), mine = account.signedIn && server.uid === account.profile.id, s = mine ? server.games.find((x) => x.game === id) : null;
+  // the account's own rows are in and this title isn't one: only play not sent yet is theirs (the device's history may be someone else's)
+  if (mine && !s) { const u = playtime.unsent(id); return u ? { seconds: u, plays: l?.plays || 0, last: +new Date(l?.last_played || 0) || 0 } : { seconds: 0, plays: 0, last: 0 }; }
   const at = Math.max(+new Date(l?.last_played || 0), +new Date(s?.last_played || 0));
   return { seconds: s ? s.seconds + playtime.unsent(id) : l?.seconds || 0, plays: Math.max(s?.plays || 0, l?.plays || 0), last: at || 0 };
 }

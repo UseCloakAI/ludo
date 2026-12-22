@@ -120,6 +120,8 @@ function next() {
   haptics.notice(o.sev || (o.icon === 'update' ? 'update' : 'general'));
   clearTimeout(noteT); noteT = setTimeout(dismissNote, o.ms);
 }
+// a sign-out or account switch takes the last player's messages and friend requests off screen and out of the queue
+export function dropPersonal() { for (let i = q.length - 1; i >= 0; i--) if (q[i].personal) q.splice(i, 1); if (S.note?.personal) dismissNote(); }
 export function dismissNote(all) { clearTimeout(noteT); if (all) q.length = 0; S.note = null; redraw(); if (q.length) setTimeout(() => !S.note && next(), 450); }
 export function openNote() { const o = S.note; if (!o) return false; if (!o.open) { dismissNote(); return true; } if (S.phase !== 'home') return false; dismissNote(); sfx.select(); o.open(); return true; }
 on({ note: () => openNote(), notex: () => dismissNote() });

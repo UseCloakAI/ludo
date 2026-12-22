@@ -8,7 +8,7 @@ import { S, redraw, go, openLayer, closeLayer, layer } from '../core/state.js';
 import { call, callRaw, account } from '../account.js';
 import { listen } from '../announce.js';
 import { on, onMenu, onField } from '../core/actions.js';
-import { dialog, menu, notify, toast, lightbox } from '../core/overlays.js';
+import { dialog, menu, notify, toast, lightbox, dropPersonal } from '../core/overlays.js';
 import { sfx } from '../sfx.js';
 import { setPlayed } from './titles.js';
 
@@ -36,11 +36,13 @@ let loadingOv = null;
 export function load() {
   if (!account.signedIn) return Promise.resolve();
   const id = me();
-  return loadingOv ||= (async () => {
+  if (loadingOv && loadingOv.id === id) return loadingOv;
+  const pr = (async () => {
     try { const r = await call('social', {}, true); if (me() === id) { P.ov = r; P.err = ''; } }
     catch (e) { if (me() === id) P.err = e.message; }
-    loadingOv = null; redraw();
+    if (loadingOv === pr) loadingOv = null; redraw();
   })();
+  pr.id = id; return loadingOv = pr;
 }
 export async function loadFriends() {
   if (!account.signedIn) return;
@@ -107,6 +109,7 @@ export function wire() {
   who = id; stop && stop(); stop = null; clearInterval(pollT); outbox.length = 0; before = {};
   Object.assign(P, { ov: null, err: '', fr: null, frErr: '', threads: {}, terr: {}, results: [], found: '', reports: null, prof: null, profErr: '' });
   for (const k in S.text) if (k.startsWith('msg:')) delete S.text[k];   // unsent messages are the last player's
+  dropPersonal(); loadingOv = null;
   if (S.chat) { S.chat = null; if (S.dock === 'chat') S.dock = 'people'; }
   if (!id) return redraw();
   stop = listen('ludo-dm-' + id, nudged);
