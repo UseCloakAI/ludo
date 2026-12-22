@@ -279,7 +279,7 @@ export class Customs {
     if (partFits(m, "exhaust")) R.push(list("exhaust", "Exhaust", PART_KINDS.exhaust, 260));
     if (partFits(m, "roof")) R.push(list("roof", "Roof", PART_KINDS.roof, 300));
     R.push(list("tint", "Windows", TINTS, 200), list("lamps", "Headlights", LAMPS, 150), list("glow", "Underglow", GLOWS, 400),
-      list("lower", "Springs", SPRINGS, 350, { rebuild: false }),
+      list("lower", "Springs", SPRINGS, 350, { rebuild: false, tune: true }),
       list("firm", "Suspension", FIRMS, 420, { rebuild: false, tune: true }),
       list("engine", "Engine", TUNE.engine, 900, { tier: true, rebuild: false, tune: true }), list("brakes", "Brakes", TUNE.brakes, 450, { tier: true, rebuild: false, tune: true }),
       list("tyres", "Tyres", TUNE.tyres, 380, { tier: true, rebuild: false, tune: true }));

@@ -66,8 +66,8 @@ export class DriverSurface {
 
 export function steerToward(current,target,speed,dt) {
   const unwind=Math.abs(target)<Math.abs(current) || current*target<0;
-  const k=unwind ? 18 : 14/(1+Math.min(36,speed)*.027);
-  const delta=(target-current)*(1-Math.exp(-dt*k)), cap=dt*(unwind ? 5.6 : 4);
+  const k=unwind ? 16 : 12.5/(1+Math.min(36,speed)*.036);
+  const delta=(target-current)*(1-Math.exp(-dt*k)), cap=dt*(unwind ? 5.2 : 3.6);
   return current+Math.max(-cap,Math.min(cap,delta));
 }
 

@@ -1,4 +1,4 @@
-/* The AI DJ: plans a transition for a pair of songs with Cloak's smart model. One call per pair, made in the
+/* The smart DJ: plans a transition for a pair of songs with Cloak's smart model. One call per pair, made in the
    background as soon as both songs are known, cached on this device by the pair. A transition never waits for it:
    until a plan is back (or if it's late, offline, rate-limited or wrong), the rule-based planner plays. Every
    plan the model sends is checked (types, ranges, beats on the grid, key moves within the cap) before it's used. */
@@ -189,7 +189,7 @@ export class Brain extends EventTarget {
       type: j.type, beats: j.beats, inEnters: j.in_enters_beat, inStart: j.in_start || {}, moves: Array.isArray(j.moves) ? j.moves : null,
       fx: Array.isArray(j.fx) ? j.fx : [], key: j.key, glideBeats: j.glide_beats, reason: j.reason,
       mixOutBar: Number.isInteger(j.mix_out_bar) ? j.mix_out_bar : null, mixInBar: Number.isInteger(j.mix_in_bar) ? j.mix_in_bar : null,
-      source: 'ai',
+      source: 'smart',
     };
   }
 
@@ -214,13 +214,13 @@ export class Brain extends EventTarget {
   }
 }
 
-/* The plan to play for out → inn at out's song position `outPos`: the AI's when it's ready and meant for about
+/* The plan to play for out → inn at out's song position `outPos`: the planner's when it's ready and meant for about
    this spot, else the rule-based one for exactly this spot. */
 export function choosePlan(engine, brain, out, inn, { outPos, inPos, beats = null }) {
-  const ai = brain?.get(out, inn);
-  if (ai) {
-    const planned = ai.mixOutBar != null ? out.barPos(ai.mixOutBar * 4) : out.mixOutPos();
-    if (Math.abs(out.barBeat(outPos) - out.barBeat(planned)) <= 32 + 1e-3) return ai;
+  const smart = brain?.get(out, inn);
+  if (smart) {
+    const planned = smart.mixOutBar != null ? out.barPos(smart.mixOutBar * 4) : out.mixOutPos();
+    if (Math.abs(out.barBeat(outPos) - out.barBeat(planned)) <= 32 + 1e-3) return smart;
   }
   const rules = planTransition(engine, out, inn, { outPos, inPos, beats });
   return checkPlan(rules, { stems: out.hasStems() && inn.hasStems() });

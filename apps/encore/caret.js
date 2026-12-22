@@ -1,4 +1,4 @@
-/* Siri AI-inspired luminous typing indicator controller.
+/* Siri-inspired luminous typing indicator controller.
    Hides the native input caret and drives a warm-white glowing vertical indicator
    that smoothly breathes when idle and glides cleanly with typed characters. */
 

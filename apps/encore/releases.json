@@ -12,17 +12,17 @@
         "Cancelling a spinback or brake before it starts no longer stops the song that's playing.",
         "Loudness matching now measures songs with stems at the level they actually play, so loud recordings aren't turned up.",
         "Saved and downloaded mashups keep the vocal and beat balance you heard while making them.",
-        "The AI DJ's mix points show and get used again when you reload a pair of songs it already planned."
+        "Smart Mix’s mix points show and get used again when you reload a pair of songs it already planned."
       ]
     },
     {
       "version": "0.8.0-alpha",
       "date": "2026-12-21",
-      "title": "Auto transitions and an AI DJ",
+      "title": "Smart transitions",
       "notes": [
         "Transition now: press it at any point and the mix starts on the next phrase (or the next four bars if the phrase is far off). A countdown shows on the button; press it again to cancel. Shift-click or Shift-Enter starts on the very next bar.",
-        "Mix at the end: switch it on for a deck and the next song comes in by itself when this one reaches its mix-out point. The mix-in and mix-out markers show on each song's overview and waveform, and you can drag them (they snap to bars and are remembered per song).",
-        "An AI DJ plans each transition. For every pair of songs, Cloak's smart model reads both songs' tempo, key, phrases, energy and where the vocals are, and plans the moves: which stems come in when, where the basslines swap, filters, echo, key move and length. It works in the background and is saved per pair; a transition never waits for it, and every plan is checked before it plays. Pro shows the reason for each choice. You can switch it off in settings.",
+        "The mix-in and mix-out markers show on each song's overview and waveform, and you can drag them (they snap to bars and are remembered per song).",
+        "Smart Mix plans each transition. For every pair of songs, Cloak's smart model reads both songs' tempo, key, phrases, energy and where the vocals are, and plans the moves: which stems come in when, where the basslines swap, filters, echo, key move and length. It works in the background and is saved per pair; a transition never waits for it, and every plan is checked before it plays. Turn it on from the queue.",
         "New transitions built around stems: vocal handoff (one singer hands over to the next, never both at once), drum swap, bass swap, filter build, echo out, cut on the one, spinback and brake. The built-in planner picks between them from the songs themselves.",
         "Better listening: tempo, beat and key detection rewritten. Songs with a live drummer are followed beat by beat, so a synced deck stays locked instead of drifting. Fewer wrong keys (it no longer mistakes minor keys for their relative major), and it leaves the key alone when it isn't sure.",
         "Quiet and loud recordings now play at about the same level (Even out loudness, on by default).",
@@ -46,7 +46,7 @@
         "Simple, for anyone: pick two songs, press play on one, choose a transition and press Mix. Pro, for DJs: sync and master tempo, key lock and pitch, eight hot cues, loops and beat jump, three-band EQ with kills, a filter, gain, stems on their own faders, beat-synced echo, reverb, flanger, phaser and gate, waveforms of both decks lined up by beat, grid editing, keyboard shortcuts for everything (press ?), MIDI controller mapping, and headphone pre-listen on a second output where the browser allows it.",
         "Mashups: one song's beat under another song's vocals. The beat sets the tempo and key (or the vocals do, your choice), and the vocals come in on a downbeat. Slide them by bars, loop the beat, then save the mashup to your library, where it plays like any song and can go in playlists, or download it as audio.",
         "Transitions: blend, echo out, filter sweep, cut, brake, vocal handoff and stem swap, each 4 to 32 beats and on the beat. Or record your own once and reuse it on any two songs.",
-        "Auto DJ: press Mix it on a playlist and it plays as one continuous mix, with a transition picked for every gap at the right phrase. Change any of them, move a mix point by phrases, or let Harmonic order sort the songs for smooth keys and tempos (your playlist stays as it is).",
+        "Choose Smart Mix on a playlist to play it as a continuous mix from the queue.",
         "Clicking a button or the waveform and then pressing Space or the arrow keys no longer lights anything up. The highlight ring only appears when you move around with Tab.",
         "A new now playing bar, made like Apple's mini player: bigger cover, title over artist, larger play and next buttons. Inside it, the song's own colours (your custom colours if you set them) drift slowly like a small version of the now playing background, and hold still when the song is paused."
       ]

@@ -1,6 +1,6 @@
 /* Transitions. A transition is a plan: who comes in when, and a list of moves (a stem, EQ band, filter or channel
    fader of either deck heading to a value over a few beats), plus a few actions (echo out, spinback, brake). Plans
-   come from the presets, the rule-based planner here, or the AI planner (brain.js), and all of them are checked
+   come from the presets, the rule-based planner here, or the smart planner (brain.js), and all of them are checked
    and compiled the same way, so a bad plan can't leave a deck silent, stuck, or clashing.
    Beats are the outgoing song's beats from the start of the transition. */
 
