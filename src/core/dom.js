@@ -17,7 +17,7 @@ export function html(parts, ...vals) {
 export const $ = (s, el = document) => el.querySelector(s);
 export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 
-const LIVE = new Set(['data-on', 'data-from', 'data-word', 'data-bad', 'data-drag']);
+const LIVE = new Set(['data-on', 'data-lit', 'data-from', 'data-word', 'data-bad', 'data-drag']);
 const ghost = (n) => n.nodeType === 1 && n.hasAttribute('data-ghost');
 const skip = (n) => { while (n && ghost(n)) n = n.nextSibling; return n; };
 let watch = null;

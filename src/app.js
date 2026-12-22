@@ -165,7 +165,7 @@ function key(name, ev) {
   if (S.phase === 'boot') { if (['ok', 'back', 'menu', 'enter'].includes(name)) skipBoot(); return; }
   if (S.phase === 'game' && !game.quickOpen()) { if (name === 'quick') game.openQuick(); return; }
   const rep = !!(ev && ev.repeat), l = topLayer(), cur = focus.current();
-  if (l?.kind === 'osk' && ev && !ev.pad && (ev.key === 'Backspace' || ev.key === ' ')) return oskType(ev);
+  if (name === 'focusPrev' || name === 'focusNext') return focus.cycle(name === 'focusPrev');
   if (l && l.key && l.key(name, ev)) return;
   if (S.launching) { if (name === 'back') back(); return; }
   switch (name) {
@@ -266,7 +266,7 @@ document.addEventListener('click', (e) => {
 // Art that can't load (offline, never downloaded) leaves its name, or a gap, never a broken picture
 addEventListener('error', (e) => { const n = e.target; if (n.nodeName !== 'IMG') return; const l = n.closest('.logo'); if (l) l.setAttribute('data-word', n.alt); else n.setAttribute('data-bad', ''); }, true);
 addEventListener('load', (e) => { const n = e.target; if (n.nodeName === 'IMG') { n.removeAttribute('data-bad'); n.closest('.logo')?.removeAttribute('data-word'); motion.loaded(n); } }, true);
-document.addEventListener('focusin', (e) => { if (S.mod === 'key') focus.follow(e.target); });
+document.addEventListener('focusin', (e) => { if (S.mod === 'key' || e.target.matches('[data-field]')) focus.follow(e.target); });
 let held = null;
 document.addEventListener('pointerdown', (e) => {
   if (e.button || S.phase !== 'home') return;
@@ -387,8 +387,17 @@ game.setHooks({
   input: (n) => key(n), quick: (open) => { const l = layer('quick'); if (open && !l) openLayer({ kind: 'quick', back: () => game.closeQuick() }); else if (!open && l) closeLayer(l); },
 });
 initInput({
+  cycle: focus.cycle,
+  typeHere() {
+    const field = focus.current();
+    if (S.mod !== 'pad' || !field?.matches('[data-field]')) return false;
+    // Pad focus leaves fields blurred. Restore native editing before the
+    // browser delivers the first typed character.
+    field.focus({ preventScroll: true });
+    return document.activeElement === field;
+  },
   key, shortcut, scroll: focus.scrollBy, eat: () => { eat = performance.now(); },
-  shell: setShell, mod: () => { redrawNow(); if (focus.keyMode()) focus.ensure(); },
+  shell: setShell, mod: () => { redrawNow(); if (focus.keyMode()) focus.ensure(); else focus.clearRing(); },
   setupHid: hidOpen,
   padOn: () => { if (S.phase === 'home') { sfx.pad(); toast('Controller connected'); } redraw(); },
   padOff: () => {

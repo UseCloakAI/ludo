@@ -16,10 +16,10 @@
 .con .offline { padding: 0 var(--px); }
 
 /* what's focused */
-:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.tile, .ix, .shot, .slab, input, textarea, .range),
-:is([data-mod=pad], [data-mod=key]) .layer [data-on]:not(input, textarea, .k) { background: var(--ink); color: var(--dark); }
-:is([data-mod=pad], [data-mod=key]) .con [data-on]:not(.tile) :is(small, em, .facts, .ink2) { color: #55504a; }
-:is([data-mod=pad], [data-mod=key]) .layer [data-on] :is(small, em) { color: #55504a; }
+:is([data-mod=pad], [data-mod=key]) .con [data-lit]:not(.tile, .ix, .shot, .slab, input, textarea, .range),
+:is([data-mod=pad], [data-mod=key]) .layer [data-lit]:not(input, textarea, .k) { background: var(--ink); color: var(--dark); }
+:is([data-mod=pad], [data-mod=key]) .con [data-lit]:not(.tile) :is(small, em, .facts, .ink2) { color: #55504a; }
+:is([data-mod=pad], [data-mod=key]) .layer [data-lit] :is(small, em) { color: #55504a; }
 [data-mod=mouse] .con :is(.btn, .ib, .tabs button, .cnav button, .brief, .me):hover { background: var(--s3); }
 
 .con .logo { width: calc(37 * var(--u)); font-size: calc(5.6 * var(--u)); } .con .logo.word { width: calc(48 * var(--u)); }
@@ -31,8 +31,8 @@
 .chero .logo { width: calc(30 * var(--u)); font-size: calc(4.6 * var(--u)); } .chero .logo.word { width: calc(48 * var(--u)); }
 .chero .blurb { max-width: 36em; font-size: var(--fs-b); line-height: 1.35; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .chero .facts { font-size: var(--fs-b); color: var(--ink); }
 .chero .gacts { gap: calc(1.4 * var(--u)); } .con .chero .btn { --bh: calc(5.2 * var(--u)); }
-.chero .pb .btnk, .chero .pb kbd { display: none; } .chome:has(.tile[data-on]) .chero .pb :is(.btnk, kbd) { display: inline-block; } .chome:has(.tile[data-on]) .chero .pb .i { display: none; }
-.chome:has(.tile[data-on]) .chero .pb { color: var(--dark); } .chome:has(.tile[data-on]) .chero .pb .pb-disc { background: var(--ink); }
+.chero .pb .btnk, .chero .pb kbd { display: none; } .chome:has(.tile[data-lit]) .chero .pb :is(.btnk, kbd) { display: inline-block; } .chome:has(.tile[data-lit]) .chero .pb .i { display: none; }
+.chome:has(.tile[data-lit]) .chero .pb { color: var(--dark); } .chome:has(.tile[data-lit]) .chero .pb .pb-disc { background: var(--ink); }
 .chero .pb kbd { background: rgb(0 0 0 / .12); color: inherit; } .chero .pb .btnk > circle:first-child { fill: rgb(0 0 0 / .14); }
 .tiles { display: flex; gap: calc(1.4 * var(--u)); overflow: auto hidden; scrollbar-width: none; padding: calc(.8 * var(--u)) var(--px); }
 .tile { flex: none; width: calc(14 * var(--u)); text-align: left; color: var(--ink2); }
@@ -70,8 +70,8 @@
 .cgame .blurb { font-size: calc(1.6 * var(--u)); max-width: 34em; }
 .gacts { display: flex; align-items: center; gap: calc(1.8 * var(--u)); }
 .con .gacts .pb { --bh: calc(5.2 * var(--u)); position: relative; background: none !important; }
-.con button.pb:not([data-on]) { color: var(--ink); }
-.con button.pb:not([data-on]) .pb-disc { background: var(--s4); }
+.con button.pb:not([data-lit]) { color: var(--ink); }
+.con button.pb:not([data-lit]) .pb-disc { background: var(--s4); }
 .con .gacts .ib { background: var(--s3); color: var(--ink); height: var(--ctl); width: var(--ctl); }
 .con .gacts .btn { background: var(--s3); }
 .con .shots { display: flex; gap: calc(1.6 * var(--u)); margin: 0 calc(-1 * var(--px)); padding: calc(.8 * var(--u)) var(--px) calc(1.4 * var(--u)); }
@@ -79,7 +79,7 @@
 .shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 .con .shot { width: calc(23 * var(--u)); color: var(--ink2); font-size: var(--fs-b); }
 .con .shot img { border-radius: var(--r); margin-bottom: calc(.7 * var(--u)); }
-.con .shot[data-on] { color: var(--ink); } .con .shot[data-on] img { border-radius: var(--r); outline: calc(.36 * var(--u)) solid var(--ink); outline-offset: calc(.36 * var(--u)); }
+.con .shot[data-lit] { color: var(--ink); } .con .shot[data-lit] img { border-radius: var(--r); outline: calc(.36 * var(--u)) solid var(--ink); outline-offset: calc(.36 * var(--u)); }
 .con .gbody { display: grid; grid-template-columns: 1.1fr 1fr; gap: calc(6 * var(--u)); padding-top: calc(1.6 * var(--u)); }
 .con .gbody h2 { margin-bottom: calc(1.1 * var(--u)); } .con .gbody .about p { display: none; }
 .con .meta { display: grid; grid-template-columns: 1fr 1fr; gap: calc(1.4 * var(--u)) calc(2 * var(--u)); } .con .meta dd { font: 400 calc(1.5 * var(--u))/1.35 var(--text); }

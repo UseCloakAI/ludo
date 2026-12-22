@@ -35,7 +35,7 @@
   --glide: cubic-bezier(.22, 1, .36, 1);
   --leave: cubic-bezier(.4, 0, 1, 1); --t-out: 180ms; --t-back: 320ms; --shift: 14px;
   --spring: cubic-bezier(.22, 1.08, .36, 1);
-  --focus-travel: 160ms; --focus-recover: 160ms;
+  --focus-travel: 160ms; --focus-release: 85ms; --focus-recover: 130ms;
   --focus-slide: cubic-bezier(.32, .76, .55, 1);
 
   /* Desktop */

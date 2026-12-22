@@ -87,7 +87,7 @@ export function clearVeil(el) { const o = el.style.opacity; el.removeAttribute('
 
 /* ---------- ghosts: what's on its way out ---------- */
 const ghosts = new Set();
-const NAMES = ['data-f', 'data-key', 'data-on', 'data-from', 'data-g', 'data-first', 'data-field', 'data-layer', 'data-stick', 'data-tabs', 'data-flow', 'data-pane', 'data-carry', 'data-drag'];
+const NAMES = ['data-f', 'data-key', 'data-on', 'data-lit', 'data-from', 'data-g', 'data-first', 'data-field', 'data-layer', 'data-stick', 'data-tabs', 'data-flow', 'data-pane', 'data-carry', 'data-drag'];
 const NAMED = NAMES.map((a) => `[${a}]`).join();
 function ghost(n, o) {
   const g = { n, key: n.dataset.key, ...o, t: 0, done() { clearTimeout(g.t); ghosts.delete(g); n.remove(); } };

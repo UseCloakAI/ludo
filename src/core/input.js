@@ -5,7 +5,7 @@
    (or a click, or the wheel), so a bumped desk doesn't switch anything, and stick drift never gets here at all
    (core/pad.js). The press that causes a switch is used up by it, so it can't activate something the player
    hasn't seen yet. Settings › Interface locks one shell; input still drives hints and focus inside it. */
-import { S } from './state.js';
+import { S, topLayer } from './state.js';
 import { prefs } from './prefs.js';
 import * as pad from './pad.js';
 
@@ -69,10 +69,22 @@ export function initInput(h) {
     const field = editable(e.target), touchKb = field && isTouchDevice();       // a phone's own keyboard isn't "a keyboard"
     const combo = e.ctrlKey || e.metaKey || e.altKey;
     if (combo && !(e.key.toLowerCase() === 'k' && !e.altKey)) return;            // screenshots, browser shortcuts
-    const typing = field && !touchKb && e.key.length === 1;
+    // Handle typing before Auto can replace the field or close the keyboard.
+    if (topLayer()?.kind === 'osk' && !combo && (e.key.length === 1 || e.key === 'Backspace' || e.key === 'Enter')) {
+      e.preventDefault();
+      if (e.key === 'Enter') { if (!e.repeat) out.key('enter', e); }
+      else {
+        out.shortcut(e.key, e);
+        if (resolve('key') !== S.shell) use('key', { typing: true });
+      }
+      return;
+    }
+    if (field && !combo && !['ArrowUp', 'ArrowDown', 'Enter', 'Escape', 'Tab'].includes(e.key)) return;
+    if (!field && !combo && e.key.length === 1 && out.typeHere()) return;
     const name = KEY[e.key];
     let ate = false;
     if (!touchKb) ate = use('key', { typing: field });
+    if (e.key === 'Tab' && !combo && out.cycle(e.shiftKey)) { e.preventDefault(); return; }
     // Typing into a field: everything but these is the field's own
     if (field) {
       const area = e.target.nodeName === 'TEXTAREA', v = e.target.value;
@@ -80,13 +92,9 @@ export function initInput(h) {
       if (e.key === 'Escape') { e.preventDefault(); return out.key('back', e); }
       if (combo) { e.preventDefault(); return out.key('search', e); }
       if (touchKb) return;
-      // email fields report no caret (null): leave left/right to them
-      const s = e.target.selectionStart, end = s !== null && s === e.target.selectionEnd && s === v.length, start = s !== null && s === 0 && e.target.selectionEnd === 0;
       if ((name === 'up' || name === 'down') && !(area && v.includes('\n'))) { e.preventDefault(); return out.key(name, e); }
-      if ((name === 'left' && start) || (name === 'right' && end)) { e.preventDefault(); return out.key(name, e); }
       return;
     }
-    if (typing) return;
     if (name) {
       e.preventDefault();
       if (ate && (name === 'ok' || name === 'back')) return;

@@ -44,6 +44,8 @@ exports.handle=(db,b)=>{const A=b.action;switch(A){
  case 'catalog':return {games:[],owned:[]};case 'saves':return {saves:[]};case 'save':return {rev:1};case 'played':return {ok:true};
  default:return {ok:true}}};
 exports.wire=async(ctx,o={})=>{const db=o.db||exports.db();
+ await ctx.routeWebSocket(/supabase\.co\/realtime/, () => {});
+ await ctx.route("https://fonts.googleapis.com/**", r=>r.fulfill({status:200,contentType:"text/css",body:""}));
  await ctx.route(/supabase\.co\/functions/,async r=>{if(o.fail&&o.fail())return r.abort();const b=JSON.parse(r.request().postData()||'{}');if(o.delay)await new Promise(z=>setTimeout(z,o.delay));return r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:JSON.stringify(exports.handle(db,b))})});
  await ctx.route(/supabase\.co\/rest/,r=>r.fulfill({status:200,contentType:'application/json',headers:{'access-control-allow-origin':'*'},body:'[]'}));
  await ctx.route(/Red-Light-Riviera|workers\.dev/,r=>r.abort());

@@ -89,7 +89,7 @@ export const layerViews = {
     return html`<div class="scrim deep" data-act="shut:"></div>
       <figure class="box" data-swipe="box"><img src="${c.img}" alt="${c.cap || ''}" data-pane="shot" data-key="i${l.i}">
         <figcaption><b>${c.cap}</b><span>${l.title}</span>${many && html`<em>${l.i + 1} of ${l.items.length}</em>`}</figcaption></figure>
-      ${many && html`<button class="ib boxn pv" data-act="boxstep:-1" aria-label="Previous" ${l.i ? '' : raw('disabled')}>${ico('back')}</button><button class="ib boxn nx" data-act="boxstep:1" aria-label="Next" ${l.i < l.items.length - 1 ? '' : raw('disabled')}>${ico('next')}</button>`}
+      ${many && html`<button class="ib boxn pv" data-f data-key="prev" data-act="boxstep:-1" aria-label="Previous" ${l.i ? '' : raw('disabled')}>${ico('back')}</button><button class="ib boxn nx" data-f data-key="next" data-act="boxstep:1" aria-label="Next" ${l.i < l.items.length - 1 ? '' : raw('disabled')}>${ico('next')}</button>`}
       <button class="ib boxx" data-act="shut:" data-f data-key="x" data-first aria-label="Close">${ico('close')}</button>`;
   },
 };
