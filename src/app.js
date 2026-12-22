@@ -54,6 +54,8 @@ function draw() {
   if (d.mod !== S.mod) d.mod = S.mod;
   if (S.compact) d.compact = ''; else delete d.compact;
   if (d.phase !== S.phase) d.phase = S.phase;
+  // Console's Home: the cover with focus is the one on screen, however focus got there (another layout, the mouse)
+  const k = S.shell === 'console' && S.route.name === 'home' && !topLayer() && focus.keyNow(); if (k && k.startsWith('t:')) S.sel = k.slice(2);
   const L = shelf(); if (S.sel !== 'store' && !L.some((t) => t.id === S.sel)) S.sel = L[0]?.id || 'store';
   const shell = SHELLS[S.shell], put = (id, v) => morph($(id), v, motion.hooks);
   motion.begin();
@@ -270,7 +272,7 @@ document.addEventListener('pointerdown', (e) => {
   held = { el, a: motion.pressIn(el) };
 }, { passive: true });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { motion.pressOut(held.el, held.a); held = null; } }, { passive: true });
-document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') focus.follow(e.target); }, { passive: true });
+document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') { focus.follow(e.target); if (e.target.closest('.tile:not(.open)')) redraw(); } }, { passive: true });
 addEventListener('contextmenu', (e) => {
   if (S.phase === 'game' || e.target.closest('input, textarea')) return;
   e.preventDefault(); if (S.mod === 'touch') return;

@@ -156,6 +156,13 @@ tests['home: desktop: every installed title starts on one click'] = [{}, async (
   await p.evaluate(() => import('/src/core/game.js').then((g) => g.closeGame())); await until(p, async () => (await st(p)).phase === 'home', 'Home again'); await p.waitForTimeout(700);
   ok(await p.$('.hero[data-key="hero:encore"]'), 'what you played last comes first'); await p.click('.card[data-key="t:vela-keys"] .btn'); await playing(p, 'the other one, from its button');
 }];
+tests['home: the title in focus is the one on screen after a layout switch, and under the mouse'] = [{ w: 1280, h: 720, prefs: { perf: 'lite' } }, async (p) => {
+  await home(p); await p.keyboard.press('ArrowRight'); await walk(p, '[data-key="t:encore"]', arrow(p)); is(await at(p), 't:encore', 'its card');
+  await p.evaluate(() => __pad.on()); await p.press(B.x); await until(p, async () => (await st(p)).shell === 'console', 'Console'); while ((await st(p)).layers.length) { await p.press(B.b); await p.waitForTimeout(200); } await p.waitForTimeout(300);
+  is([await at(p), (await st(p)).sel], ['t:encore', 'encore'], 'the same title, filling the screen');
+  await p.evaluate(() => Promise.all([import('/src/core/prefs.js'), import('/src/app.js')]).then(([x, a]) => { x.prefs.shell = 'console'; x.save(); a.applyPrefs(); }));
+  await p.mouse.move(900, 200); await p.mouse.move(600, 300, { steps: 8 }); await p.hover('.tile[data-key="t:vela-keys"]'); await until(p, async () => (await st(p)).sel === 'vela-keys', 'the cover under the mouse');
+}];
 tests['home: mobile: a title that is not here opens its page, its button downloads it'] = [{ ...PHONE }, async (p) => {
   await until(p, async () => (await st(p)).phase === 'home', 'Home'); await M.install(p, ['vela-keys']); ok(await p.$('.hero .pb'), 'a play button');
   await p.tap('.card[data-key="t:encore"] .tx'); await until(p, async () => (await route(p)) === 'game/encore', 'its page'); await p.evaluate(() => import('/src/core/state.js').then((s) => s.goBack())); await p.waitForTimeout(500);
