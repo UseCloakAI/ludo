@@ -63,3 +63,11 @@ the downbeat. Auto DJ aligns a quiet intro's first strong section with the bass 
 For SoundHelix 2 into 4 the new entry is 20.78 s and for 2 into 1 it is 7.84 s. The model planner and
 user cues keep their own timings. Source recordings from https://www.soundhelix.com/audio-examples
 remain outside the app.
+
+### Built-in Auto DJ sets
+
+Open Auto DJ, expand a set to inspect its songs or press Play to start. The track list in
+`dj/sets.js` supplies a starting order and approximate tempos for browsing. The recording
+determines each transition. Tracks resolve one deck ahead using saved audio first, then
+Encore search. The next recording must pass the measured mixability check. After the
+curated list, Web Mix continues using the set genre. These sets do not edit saved playlists.

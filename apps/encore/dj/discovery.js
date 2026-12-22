@@ -54,8 +54,8 @@ export function mixable(deck, track) {
 }
 
 // Keep the original style throughout a set, even when the current record crosses genres.
-export async function* discover(deck, entries, signal, retry = false) {
-  const seed = entries[0], genre = text(seed.target?.genre);
+export async function* discover(deck, entries, signal, retry = false, genreOverride = null) {
+  const seed = entries[0], genre = genreOverride || text(seed.target?.genre);
   const history = entries.map((e) => e.active);
   const current = history.at(-1);
   const bpm = Math.round(mixTempo(deck));

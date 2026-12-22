@@ -4,6 +4,7 @@
 import { DJEngine, STEM_ROLES } from './engine.js';
 import { PRESETS, LENGTHS, runTransition, checkPlan, presetId, planLabel, Recorder } from './transitions.js';
 import { Brain, choosePlan } from './brain.js';
+import { SETS, setItems } from './sets.js';
 import { discover } from './discovery.js';
 import { AutoDJ } from './autodj.js';
 import { loadTrack, saveTrackState, songKey, parseKey } from './loader.js';
@@ -697,6 +698,15 @@ export function createDJ(host) {
     }
     showSheet('auto-src', `
       <div class="dj-sheet-head"><h3 class="dj-sheet-title">Auto DJ</h3><button type="button" class="icon-btn" data-sheet="close" aria-label="Close">${ICON.close}</button></div>
+      <p class="dj-note">Play a set to start Auto DJ. Encore checks each recording as it loads, skips unavailable or incompatible tracks and keeps going with similar songs from the web.</p>
+      <div class="dj-set-list">${SETS.map((set, i) => `
+        <div class="dj-set-row">
+          <details>
+            <summary>${esc(set.name)} <span class="dj-song-meta">${set.tracks.length} songs · ~${set.tracks[0].bpm} BPM</span></summary>
+            <ol class="dj-note">${set.tracks.map((t) => `<li>${esc(t.title)} · ${esc(t.artist)}</li>`).join('')}</ol>
+          </details>
+          <button type="button" class="ghost-btn" data-set="${i}" aria-label="Play ${esc(set.name)}">${ICON.play} Play</button>
+        </div>`).join('')}</div>
       <p class="dj-note">Web mix searches for songs in the same genre and checks their tempo and key. Picks stay in this mix.</p>
       <div class="dj-row">
         ${live ? '<button type="button" class="ghost-btn is-primary" data-web="live">Continue from the playing song</button>' : ''}
@@ -704,6 +714,14 @@ export function createDJ(host) {
       </div>
       <div class="dj-songs">${sources.length ? sources.map((s) => `<button type="button" class="dj-song" data-src="${esc(s.id)}"><span class="dj-song-txt"><span class="dj-song-t">${esc(s.name)}</span><span class="dj-song-a">${s.songs.length} song${s.songs.length === 1 ? '' : 's'}</span></span></button>`).join('') : '<p class="dj-empty">You can also mix a playlist or queue here.</p>'}</div>`);
     $('.dj-sheet-body').addEventListener('click', (e) => {
+      const play = e.target.closest('[data-set]');
+      if (play) {
+        const set = SETS[+play.dataset.set];
+        setupAuto(setItems(set, host.getLibrary()), set.name, true, set.genre);
+        closeSheet();
+        auto.start();
+        return;
+      }
       const web = e.target.closest('[data-web]');
       if (web) {
         const begin = (entry) => setupAuto([{ entry }], 'Web mix', true);
@@ -723,16 +741,20 @@ export function createDJ(host) {
     setupAuto(items, src.name);
   }
 
-  function setupAuto(items, name, web = false) {
+  function setupAuto(items, name, web = false, genre = null) {
     mash = null; root.dataset.mashup = '';
     auto?.stop();
     auto = new AutoDJ(engine, items, {
-      load: (en, d, o) => loadInto(d, en, o), brain, discover: web ? discover : null,
+      load: (en, d, o) => loadInto(d, en, o), brain, discover: web ? discover : null, genre,
     });
     auto.name = name;
     auto.returnTempo = prefs.returnTempo;
-    auto.addEventListener('change', () => { if (sheetKind === 'auto') renderAuto(); paint(); });
-    showAuto();
+    auto.addEventListener('change', () => {
+      if (sheetKind === 'auto') renderAuto();
+      if (genre && !auto.running && auto.status && !sheetKind && open) say(auto.status);
+      paint();
+    });
+    if (!genre) showAuto();
   }
 
   function showAuto() {
@@ -1115,7 +1137,7 @@ export function createDJ(host) {
     if (auto?.running) {
       const up = auto.upcoming();
       const detail = auto.status || (up ? 'Next · ' + host.entryTitle(up.entry) : auto.discover ? 'Web mix' : 'Last song');
-      $('.dj-auto-now').textContent = `Auto DJ · ${auto.pos + 1} of ${auto.order.length} · ${detail}`;
+      $('.dj-auto-now').textContent = `${auto.genre ? auto.name : 'Auto DJ'} · ${auto.pos + 1} of ${auto.order.length} · ${detail}`;
     }
     // Crossfader
     const xf = engine.xfadeNow();

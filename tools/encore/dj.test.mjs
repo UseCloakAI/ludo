@@ -135,3 +135,67 @@ test('shifted key retains the original certainty for planning a semitone match',
   out.track.key.confidence = 0.25;
   assert.equal(planTransition(eng, out, inn).key, 'leave');
 });
+
+const { SETS, setItems } = await import('../../apps/encore/dj/sets.js');
+
+test('each set has six different tracks with small reference tempo steps', () => {
+  assert.ok(SETS.length >= 8);
+  for (const { tracks, name } of SETS) {
+    assert.equal(tracks.length, 6, name);
+    assert.equal(new Set(tracks.map((p) => p.title)).size, 6, name);
+    for (let i = 1; i < tracks.length; i++) {
+      assert.ok(Math.abs(tracks[i].bpm / tracks[i - 1].bpm - 1) < 0.08, name);
+    }
+  }
+});
+
+test('set slots reuse library audio and resolve missing tracks only when requested', async (t) => {
+  const set = SETS[0];
+  const [first, second] = set.tracks;
+  const saved = { active: song(first.title, first.artist) };
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    calls.push(JSON.parse(options.body).q);
+    const clip = song(second.title, second.artist);
+    clip.audio.durationSec = 25;
+    return Response.json({ results: [clip, song(second.title, 'Cover artist'), song(second.title, second.artist)] });
+  });
+  const items = setItems(set, [saved]);
+  assert.equal(items[0].entry, saved);
+  assert.equal(calls.length, 0);
+  const entry = await items[1].resolve(new AbortController().signal);
+  assert.equal(entry.active.artist, second.artist);
+  assert.equal(entry.active.audio.durationSec, 200);
+  assert.deepEqual(calls, [second.artist + ' - ' + second.title]);
+});
+
+test('set skips missing, repeated and incompatible tracks, then continues with the set genre', async () => {
+  const engine = { decks: [deck, {}], other: () => ({}), ctx: { currentTime: 0 } };
+  let style;
+  const dj = new AutoDJ(engine, [
+    { entry: seed },
+    { entry: { active: song('Missing') }, resolve: async () => { throw new Error('Missing'); } },
+    { entry: seed },
+    { entry: { active: song('Slow') } },
+  ], {
+    genre: 'House',
+    async load(entry, _, { check }) {
+      assert.notEqual(entry.active.title, 'First');
+      const track = { analysis: { bpm: entry.active.title === 'Slow' ? 93 : 120, mixIn: 0 }, duration: 210 };
+      return check(track) ? track : null;
+    },
+    async *discover(_, history, signal, retry, genre) {
+      style = genre;
+      assert.deepEqual(history, [seed]);
+      yield { active: song('Next') };
+    },
+  });
+  try {
+    await dj.start();
+    for (let i = 0; i < 5 && !dj.next?.ok; i++) await dj.next?.ready;
+    assert.equal(style, 'House');
+    assert.equal(dj.upcoming().entry.active.title, 'Next');
+    assert.equal(dj.current().gap.preset, null);
+    assert.ok(dj.next.ok);
+  } finally { dj.stop(); }
+});

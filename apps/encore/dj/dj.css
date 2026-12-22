@@ -320,3 +320,12 @@ select.dj-in { padding-right: var(--s-6); }
 .mx-k { gap: 0; }
 
 .dj-waves::after { content: attr(data-empty); position: absolute; inset: 0; display: grid; place-items: center; font-size: var(--t-small); color: var(--ink-3); pointer-events: none; }
+
+/* Built-in sets share the sheet's scroll area, including expanded track lists. */
+.dj-set-row { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-1) 0; }
+.dj-set-row details { flex: 1; min-width: 0; }
+.dj-set-row summary { cursor: pointer; padding: var(--s-2) 0; font-weight: 500; }
+.dj-set-row summary span { display: inline-block; margin-left: var(--s-1); white-space: nowrap; }
+.dj-set-row ol { padding: 0 0 var(--s-2) var(--s-6); }
+.dj-set-row li { padding: 2px 0; overflow-wrap: anywhere; }
+.dj-set-row button svg { width: 16px; height: 16px; }

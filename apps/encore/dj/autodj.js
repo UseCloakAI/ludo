@@ -6,7 +6,7 @@ import { runTransition, checkPlan, presetId } from './transitions.js';
 import { choosePlan } from './brain.js';
 import { mixable } from './discovery.js';
 import { harmonicOrder } from './keys.js';
-import { parseKey } from './loader.js';
+import { parseKey, songKey } from './loader.js';
 
 // For long quiet intros, bring the first full phrase in on the bass swap.
 // Leave explicit cues, custom arrangements and full-strength intros alone.
@@ -27,7 +27,7 @@ export function entryCue(inn, plan) {
 
 export class AutoDJ extends EventTarget {
   /* items: [{ entry }]; load(entry, deck, { needStems }) → Promise<track> (loads into the deck) */
-  constructor(engine, items, { load, needStems = false, brain = null, discover = null } = {}) {
+  constructor(engine, items, { load, needStems = false, brain = null, discover = null, genre = null } = {}) {
     super();
     this.engine = engine;
     this.items = items.map((it, i) => ({ ...it, i, gap: { preset: null, beats: 16, outShift: 0 } }));
@@ -43,6 +43,7 @@ export class AutoDJ extends EventTarget {
     this.returnTempo = true;
     this.brain = brain;
     this.discover = discover;
+    this.genre = genre;
   }
 
   emit(t) { this.dispatchEvent(new Event(t)); }
@@ -84,6 +85,18 @@ export class AutoDJ extends EventTarget {
     this.preload();
   }
 
+  async resolveItem(item, signal) {
+    if (!item.resolve) return;
+    this.status = 'Finding “' + item.entry.active.title + '”…';
+    this.emit('change');
+    const entry = await item.resolve(signal);
+    signal.throwIfAborted();
+    item.entry = entry;
+    item.resolve = null;
+    this.status = '';
+    this.emit('change');
+  }
+
   async start(from = 0) {
     clearInterval(this.timer);
     this.retryAt = null;
@@ -103,6 +116,7 @@ export class AutoDJ extends EventTarget {
     const it = this.current();
     this.emit('change');
     try {
+      if (it.resolve) await this.resolveItem(it, session.signal);
       if (!resume) await this.load(it.entry, this.deck, { needStems: this.needStems, signal: session.signal });
     } catch (e) {
       if (session.signal.aborted) return;
@@ -141,6 +155,10 @@ export class AutoDJ extends EventTarget {
   skip() {
     // Load failed: try the next one.
     if (this.pos + 1 >= this.order.length) { this.stop(); return; }
+    if (this.genre) {
+      this.order.splice(this.pos, 1);
+      return this.start(this.pos);
+    }
     return this.start(this.pos + 1);
   }
 
@@ -154,18 +172,27 @@ export class AutoDJ extends EventTarget {
 
   async prepareNext(next, up, signal, retry) {
     const current = () => !signal.aborted && this.next === next;
+    const checkFit = !up || Boolean(this.genre);
     const load = (entry) => this.load(entry, next.deck, {
-      needStems: this.needStems, signal, check: (track) => current() && (up || mixable(this.deck, track)),
+      needStems: this.needStems, signal,
+      check: (track) => current() && (!checkFit || mixable(this.deck, track)),
     });
     try {
       if (up) {
-        await load(up.entry);
+        if (up.resolve) await this.resolveItem(up, signal);
+        if (!current()) return;
+        if (this.genre && this.order.slice(0, next.pos).some((i) =>
+          songKey(this.items[i].entry.active) === songKey(up.entry.active))) {
+          throw new Error('Already played this recording.');
+        }
+        const track = await load(up.entry);
+        if (this.genre && !track) throw new Error('The recording does not fit the current mix.');
       } else {
         this.status = 'Searching the web for a match…';
         this.emit('change');
         const history = this.order.map((i) => this.items[i].entry);
         let found = false;
-        for await (const entry of this.discover(this.deck, history, signal, retry)) {
+        for await (const entry of this.discover(this.deck, history, signal, retry, this.genre)) {
           if (!current()) return;
           this.status = 'Checking the beat of “' + entry.active.title + '”…';
           this.emit('change');
@@ -190,6 +217,17 @@ export class AutoDJ extends EventTarget {
       this.next = null;
       if (up) {
         this.status = 'Skipped “' + up.entry.active?.title + '”. ' + e.message;
+        if (e.status === 429 && this.genre && !retry) {
+          this.retryAt = this.engine.ctx.currentTime + 65;
+          this.status = 'Search is busy. Retrying in a minute.';
+          this.emit('change');
+          return;
+        }
+        if (e.status === 429 && this.genre) {
+          this.status = 'Search is still busy. This song will play out.';
+          this.emit('change');
+          return;
+        }
         this.order.splice(next.pos, 1);
         this.preload();
       } else {
