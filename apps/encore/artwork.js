@@ -120,13 +120,13 @@ function pickBestRelease(results, { title, artist, durationSec }) {
       else if (diff > 60) durScore = -0.1;
     }
 
-    // Prefer studio album over compilation / karaoke
+    // Prefer studio album over compilation / soundtrack / karaoke
     const col = String(r.collectionName || '').toLowerCase();
     let colBonus = 0;
     if (/\b(karaoke|tribute|lullaby|ringtone|8-bit|piano cover)\b/.test(col + ' ' + String(r.artistName || '').toLowerCase())) {
       continue;
     }
-    if (!/\b(greatest hits|best of|now that|compilation|hits of)\b/.test(col)) colBonus = 0.04;
+    if (!/\b(greatest hits|best of|now that|compilation|hits of|soundtrack)\b/.test(col)) colBonus = 0.04;
 
     const total = tScore * 0.52 + aScore * 0.34 + remixScore + durScore + colBonus;
     if (total > bestScore) {

@@ -331,3 +331,41 @@ test('covers: three lookups at a time, a failed one is retried, a real miss is k
   assert.equal(peak, 3);
   assert.deepEqual(calls, { a: 1, b: 1, flaky: 2, none: 1, c: 1 });
 });
+
+test('sets: an upload named just "Artist, Title" counts, one with more in its name does not', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let title;
+  globalThis.fetch = async () => Response.json({ target: {}, results: [
+    { id: 'u', title, artist: 'Some Channel', name: title, audio: { url: '/u.mp3', durationSec: 231 }, stems: [] }] });
+  const find = () => setItems({ tracks: [{ artist: 'Donna Summer', title: 'Hot Stuff' }] }, [])[0].resolve(new AbortController().signal);
+  title = 'Donna Summer -- Hot Stuff Video HQ';
+  const { active } = await find();
+  assert.deepEqual([active.id, active.title, active.artist], ['u', 'Hot Stuff', 'Donna Summer']);
+  title = 'Donna Summer - Hot Stuff (12" Remix)';
+  await assert.rejects(find());
+});
+
+const { officialTrack } = await import('../../worker/encore/official.js');
+
+test('finder: the plain release beats a duet, a mix or another edition nobody typed', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let list;
+  globalThis.fetch = async () => Response.json({ results: list.map(([trackName, artistName, sec]) => (
+    { kind: 'song', trackName, artistName, trackTimeMillis: sec * 1000, collectionName: 'Album' })) });
+  const pick = async (q, artist, title) => {
+    const r = await officialTrack({ title, artist }, q);
+    return `${r.artist}: ${r.title}`;
+  };
+  list = [['Firework', 'Katy Perry & Kacey Musgraves', 230], ['Firework', 'Katy Perry', 228]];
+  assert.equal(await pick('Katy Perry - Firework', 'Katy Perry', 'Firework'), 'Katy Perry: Firework');
+  list = [['Another Chance (Afterlife Mix)', 'Roger Sanchez', 331], ['Another Chance', 'Roger Sanchez', 450]];
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance');
+  assert.equal(await pick('Roger Sanchez - Another Chance (Afterlife Mix)', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Afterlife Mix)');
+  list = [['Just Dance (Solo Version)', 'Lady Gaga', 240], ['Just Dance (feat. Colby O\'Donis)', 'Lady Gaga', 242]];
+  assert.equal(await pick('Lady Gaga - Just Dance', 'Lady Gaga', 'Just Dance'), 'Lady Gaga: Just Dance (feat. Colby O\'Donis)');
+  // the only credit there is still wins
+  list = [['Ferrari (Extended Version)', 'James Hype', 300], ['Ferrari', 'James Hype & Miggy Dela Rosa', 186]];
+  assert.equal(await pick('James Hype - Ferrari', 'James Hype', 'Ferrari'), 'James Hype & Miggy Dela Rosa: Ferrari');
+});

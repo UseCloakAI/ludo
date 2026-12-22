@@ -87,11 +87,21 @@ const artistOf = (s) => words(s).replace(/^the /, '');
 // Words that mark another recording of the song, unless the pick itself asks for one.
 const OTHER_CUT = /\b(?:live|unplugged|acoustic|remix|rmx|bootleg|mash ?up|cover(?! art)|karaoke|tribute|instrumental|a ?cappella|demo|rehearsal|sped up|slowed|reverb|nightcore|8d|lofi)\b/i;
 
+// When no catalogue knows the song, it keeps its upload's name: "Donna Summer -- Hot Stuff Video HQ".
+const UPLOAD_WORDS = /\b(?:official|music|lyrics?|audio|video|visuali[sz]er|hq|hd|4k)\b/g;
+const uploadOf = (s) => words(s).replace(UPLOAD_WORDS, ' ').replace(/\s+/g, ' ').trim();
+const isUploadOf = (song, pick) => {
+  const name = uploadOf(song.title), title = titleOf(pick.title), artist = artistOf(pick.artist);
+  return name === `${artist} ${title}` || name === `${title} ${artist}`;
+};
+
 function matches(song, pick) {
   if (!song || song.mashup || !(song.audio?.url || song.stems?.some((s) => s.url))) return false;
   if (song.audio?.durationSec && song.audio.durationSec < 60) return false;
-  if (titleOf(song.title) !== titleOf(pick.title)) return false;
-  if (!` ${words(song.artist)} `.includes(` ${artistOf(pick.artist)} `)) return false;
+  if (!isUploadOf(song, pick)) {
+    if (titleOf(song.title) !== titleOf(pick.title)) return false;
+    if (!` ${words(song.artist)} `.includes(` ${artistOf(pick.artist)} `)) return false;
+  }
   // The upload's own name says so when the audio is another cut than the title it was filed under.
   const label = `${song.title} ${song.name || ''} ${song.artist}`;
   return !OTHER_CUT.test(label) || OTHER_CUT.test(`${pick.title} ${pick.artist}`);
@@ -113,7 +123,8 @@ export function setItems(setlist, library) {
         for (;;) {
           const data = await searchSongs(query, { skipStems: true, limit: 5, signal, ...(wrong.length ? { exclude: wrong } : {}) });
           const found = data.results || [];
-          const active = found.find((s) => matches(s, pick));
+          const hit = found.find((s) => matches(s, pick));
+          const active = hit && isUploadOf(hit, pick) ? { ...hit, title: pick.title, artist: pick.artist } : hit;
           if (active) return { id: active.id, query, active, versions: [active], target: data.target };
           const more = found.filter((s) => !wrong.includes(s.id));
           if (!more.length || wrong.rounds >= RETRIES) throw new Error('No matching recording found.');
