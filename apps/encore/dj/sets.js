@@ -73,34 +73,53 @@ export const SETS = [
   ]),
 ];
 
-const clean = (s) => String(s || '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
-const titleOf = (s) => clean(String(s).replace(/\s*[(\[]?(?:feat\.|ft\.|featuring)\s.*$/i, ''));
+const words = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[.'’]/g, '').toLowerCase()
+  .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// "Title (Radio Edit) [feat. Someone] - Remastered 2011" is still that title. A remix or a live take isn't.
+const SAME_CUT = /\s*(?:[([]|\s[-–—]\s)[^()[\]]*\b(?:radio (?:edit|mix)|original (?:mix|version)|(?:single|album|radio|extended|main|original|explicit|clean) (?:edit|mix|version)|edit|explicit|remaster(?:ed)?)\b[^()[\]]*[)\]]?\s*$/i;
+const FEATURING = /\s*[([]?\b(?:feat\.|ft\.|featuring)\s.*$/i;
+const titleOf = (s) => {
+  let t = String(s || '');
+  for (let was; was !== t;) { was = t; t = t.replace(FEATURING, '').replace(SAME_CUT, ''); }
+  return words(t);
+};
+const artistOf = (s) => words(s).replace(/^the /, '');
+// Words that mark another recording of the song, unless the pick itself asks for one.
+const OTHER_CUT = /\b(?:live|unplugged|acoustic|remix|rmx|bootleg|mash ?up|cover(?! art)|karaoke|tribute|instrumental|a ?cappella|demo|rehearsal|sped up|slowed|reverb|nightcore|8d|lofi)\b/i;
+
 function matches(song, pick) {
   if (!song || song.mashup || !(song.audio?.url || song.stems?.some((s) => s.url))) return false;
   if (song.audio?.durationSec && song.audio.durationSec < 60) return false;
-  const artist = clean(pick.artist);
-  const names = String(song.artist || '');
-  const credits = names.split(/,| & | x | feat\.? | ft\.? | featuring | with /i);
-  // A duo's own name may contain an ampersand or comma.
-  const primary = names.split(/ feat\.? | ft\.? | featuring | with /i)[0];
-  return titleOf(song.title) === titleOf(pick.title) &&
-    (clean(primary) === artist || credits.some((name) => clean(name) === artist));
+  if (titleOf(song.title) !== titleOf(pick.title)) return false;
+  if (!` ${words(song.artist)} `.includes(` ${artistOf(pick.artist)} `)) return false;
+  // The upload's own name says so when the audio is another cut than the title it was filed under.
+  const label = `${song.title} ${song.name || ''} ${song.artist}`;
+  return !OTHER_CUT.test(label) || OTHER_CUT.test(`${pick.title} ${pick.artist}`);
 }
 
-// Resolve each slot only when its deck is free. Keep these entries separate
-// from the user's saved library and playlists.
+const RETRIES = 2;   // looks again without the wrong versions this many times
+
+// Each song still to be found carries resolve(): queue-mix.js runs them all as soon as a set starts. Keep these
+// entries separate from the user's saved library and playlists.
 export function setItems(setlist, library) {
   return setlist.tracks.map((pick) => {
     const saved = library.find((e) => matches(e.active, pick));
     if (saved) return { entry: saved };
     const query = pick.artist + ' - ' + pick.title;
+    const wrong = [];
     return {
       entry: { query, active: { title: pick.title, artist: pick.artist } },
       async resolve(signal) {
-        const data = await searchSongs(query, { skipStems: true, limit: 3, signal });
-        const active = data.results?.find((s) => matches(s, pick));
-        if (!active) throw new Error('No matching recording found.');
-        return { id: 'dj-' + active.id, query, active, versions: [active], target: data.target };
+        for (;;) {
+          const data = await searchSongs(query, { skipStems: true, limit: 5, signal, ...(wrong.length ? { exclude: wrong } : {}) });
+          const found = data.results || [];
+          const active = found.find((s) => matches(s, pick));
+          if (active) return { id: active.id, query, active, versions: [active], target: data.target };
+          const more = found.filter((s) => !wrong.includes(s.id));
+          if (!more.length || wrong.rounds >= RETRIES) throw new Error('No matching recording found.');
+          wrong.rounds = (wrong.rounds || 0) + 1;
+          for (const s of more) wrong.push(...[s.id, s.audio?.sha256].filter(Boolean));
+        }
       },
     };
   });

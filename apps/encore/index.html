@@ -134,21 +134,23 @@
           <button class="ghost-btn is-primary" type="button" id="smartMix" aria-pressed="false">Smart Mix</button>
         </div>
         <p class="queue-caption" id="mixStatus" role="status"></p>
-        <section>
+        <section data-id="next">
           <div class="similar-head"><h2 class="similar-title">Up next</h2>
             <button type="button" class="subtle-pill" id="upNextClear" hidden>Clear</button>
           </div>
+          <div class="upnext-now" id="upNextNow" hidden>
+            <span class="cover" aria-hidden="true"></span>
+            <span class="upnext-text"><span class="upnext-kicker"></span><span class="upnext-song-title"></span><span class="upnext-song-sub"></span></span>
+          </div>
           <div class="upnext-list" id="upNextList" role="list"></div>
-          <div id="queueSearches" aria-live="polite"></div>
-          <div id="mixUpcoming"></div>
         </section>
-        <section class="similar">
+        <section class="similar" data-id="suggested">
           <div class="similar-head"><h2 class="similar-title">Suggested next</h2>
             <button type="button" class="subtle-pill" id="queueRefresh">Refresh</button>
           </div>
           <div class="similar-list" id="queueSuggestions" role="list"></div>
         </section>
-        <section class="similar">
+        <section class="similar" data-id="sets">
           <h2 class="similar-title">Start a mix</h2>
           <div id="queueSets"></div>
         </section>
@@ -246,6 +248,7 @@
               <path d="M7.5 16.5l-2.2-2 2.2-2"/>
             </svg>
           </button>
+          <button type="button" class="transport-btn add-btn" id="addBtn"></button>
         </div>
 
         <div class="scrubber-col">
@@ -332,12 +335,13 @@
     <!-- Now playing bar (app.js "Now playing"): shows the song while you browse; tap it to open the now playing page -->
     <div class="np-bar" id="npBar" hidden>
       <button type="button" class="np-bar-open" id="npBarOpen" aria-label="Open now playing">
-        <span class="np-bar-art"><img id="npBarArt" alt="" hidden decoding="async"></span>
+        <span class="np-bar-art cover" id="npBarArt" aria-hidden="true"></span>
         <span class="np-bar-text">
           <span class="np-bar-title" id="npBarTitle"></span>
           <span class="np-bar-artist" id="npBarArtist"></span>
         </span>
       </button>
+      <button type="button" class="np-bar-btn add-btn" id="npBarAdd"></button>
       <button type="button" class="np-bar-btn np-bar-play" id="npBarPlay" aria-label="Play">
         <svg class="icon-play" viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><path d="M6.3 4.4c0-.7.75-1.15 1.36-.8l8.6 5.1c.6.35.6 1.25 0 1.6l-8.6 5.1c-.61.35-1.36-.1-1.36-.8V4.4z"/></svg>
         <svg class="icon-pause" viewBox="0 0 20 20" width="17" height="17" fill="currentColor" aria-hidden="true"><rect x="5.2" y="4.2" width="3.4" height="11.6" rx="1.2"/><rect x="11.4" y="4.2" width="3.4" height="11.6" rx="1.2"/></svg>
@@ -345,7 +349,9 @@
       <button type="button" class="np-bar-btn" id="npBarNext" aria-label="Next song" title="Next in Up next">
         <svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M3.5 5.1c0-.6.66-.97 1.17-.66l6.4 4.9c.42.32.42.96 0 1.28l-6.4 4.9c-.51.31-1.17-.06-1.17-.66V5.1z"/><path d="M10 5.1c0-.6.66-.97 1.17-.66l6.4 4.9c.42.32.42.96 0 1.28l-6.4 4.9c-.51.31-1.17-.06-1.17-.66V5.1z"/></svg>
       </button>
-      <span class="np-bar-progress" aria-hidden="true"><i id="npBarFill"></i></span>
+      <div class="np-bar-seek" id="npBarSeek" role="slider" tabindex="0" aria-label="Song position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span class="np-bar-track"><i class="np-bar-fill"></i><span class="np-bar-knob"><b></b></span></span>
+      </div>
     </div>
   </section>
 </main>

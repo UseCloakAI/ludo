@@ -5,6 +5,19 @@
   },
   "releases": [
     {
+      "version": "0.8.2-alpha",
+      "date": "2026-12-22",
+      "title": "A steadier queue",
+      "notes": [
+        "Turning Smart Mix on or off keeps the song that's playing, at the same spot, with no gap. The queue and suggestions stay where they are instead of rebuilding.",
+        "Album covers show for every song: your queue, suggestions, sets, songs being found and the mini player. While a cover loads, its square shows a light sweeping over a record.",
+        "Starting a set searches for all of its songs right away, and each one shows how it's going. If the first result is a live take, a remix or a cover, Encore looks for the original.",
+        "The mini player has the cover across its whole left side and a slider beside it that you can click or drag to move through the song, during Smart Mix too.",
+        "Tap the mini player to open the player during Smart Mix. The song keeps playing, and the waveform, artwork and lyrics follow the mix.",
+        "Songs that Smart Mix finds have a + in the mini player and the player to add them to your library."
+      ]
+    },
+    {
       "version": "0.8.1-alpha",
       "date": "2026-12-21",
       "title": "DJ fixes",

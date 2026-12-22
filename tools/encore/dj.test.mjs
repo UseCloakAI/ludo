@@ -251,3 +251,83 @@ test('play now waits for the requested recording and never advances to a replace
   dj.playRequested('removed');
   assert.equal(advances, 1);
 });
+
+const queueMix = (items) => {
+  const m = new AutoDJ({}, items);
+  Object.assign(m, { finder: new AbortController(), search: QueueMix.prototype.search, find: QueueMix.prototype.find,
+    findAll: QueueMix.prototype.findAll, resolveItem: QueueMix.prototype.resolveItem });
+  return m;
+};
+
+test('a set searches every song at the start, once each, and one miss does not stop the rest', async () => {
+  const calls = [];
+  const item = (name, fail) => ({ entry: { active: song(name) }, async resolve() {
+    calls.push(name);
+    if (fail) throw new Error('No matching recording found.');
+    return { id: name, active: song(name) };
+  } });
+  const m = queueMix([item('A'), item('B', true), item('C'), { entry: seed }]);
+  const first = m.resolveItem(m.items[0], new AbortController().signal);
+  await m.findAll();
+  await first;
+  assert.deepEqual(calls.sort(), ['A', 'B', 'C']);
+  assert.deepEqual(m.items.map((it) => it.state), ['ready', 'missing', 'ready', undefined]);
+  assert.equal(m.items[0].entry.id, 'A');
+  await assert.rejects(m.resolveItem(m.items[1], new AbortController().signal));
+  assert.equal(calls.length, 3);
+});
+
+test('a busy search waits its turn instead of dropping the song', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let tries = 0;
+  const m = queueMix([{ entry: { active: song('A') }, async resolve() {
+    if (!tries++) throw Object.assign(new Error('busy'), { status: 429 });
+    return { id: 'A', active: song('A') };
+  } }]);
+  const done = m.findAll();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(m.items[0].state, 'waiting');
+  t.mock.timers.tick(12000);
+  await done;
+  assert.equal(m.items[0].state, 'ready');
+});
+
+test('set search passes over other cuts, asks again without them, and accepts edits and remasters', async (t) => {
+  const set = { tracks: [{ artist: 'Daft Punk', title: 'One More Time' }] };
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const body = JSON.parse(options.body);
+    asked.push(body.exclude || []);
+    const wrong = { ...song('One More Time', 'Daft Punk'), id: 'w', name: 'Daft Punk - One More Time (MTV Unplugged)' };
+    const right = { ...song('One More Time (Radio Edit) [feat. Romanthony] - Remastered 2011', 'Daft Punk, Romanthony'), id: 'r' };
+    return Response.json({ results: body.exclude ? [right] : [wrong] });
+  });
+  const entry = await setItems(set, [])[0].resolve(new AbortController().signal);
+  assert.equal(entry.id, 'r');
+  assert.deepEqual(asked, [[], ['w']]);
+});
+
+const { Covers } = await import('../../apps/encore/covers.js');
+
+test('covers: three lookups at a time, a failed one is retried, a real miss is kept', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let live = 0, peak = 0;
+  const calls = {};
+  const covers = new Covers(async ({ title }) => {
+    calls[title] = (calls[title] || 0) + 1;
+    peak = Math.max(peak, ++live);
+    await null; await null;
+    live--;
+    if (title === 'flaky' && calls[title] === 1) throw new Error('403');
+    return title === 'none' ? null : { thumbUrl: title };
+  });
+  const all = ['a', 'b', 'flaky', 'none', 'c'].map((title) => covers.want({ title, artist: 'x' }));
+  covers.want({ title: 'a', artist: 'X' });
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  assert.equal(covers.peek({ title: 'flaky', artist: 'x' }), undefined);
+  t.mock.timers.tick(4000);
+  const art = await Promise.all(all);
+  assert.deepEqual(art.map((x) => x?.thumbUrl), ['a', 'b', 'flaky', undefined, 'c']);
+  assert.equal(peak, 3);
+  assert.deepEqual(calls, { a: 1, b: 1, flaky: 2, none: 1, c: 1 });
+});

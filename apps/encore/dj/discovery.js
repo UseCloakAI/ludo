@@ -88,6 +88,6 @@ export async function* discover(deck, entries, signal, retry = false, genreOverr
     if (identity(active) !== identity(pick) || active.audio?.durationSec < 60) continue;
     const found = text(data.target?.genre);
     if (found && genre && !sameGenre(genre, found)) continue;
-    yield { id: 'dj-' + active.id, active, query, target: data.target, versions: [active] };
+    yield { id: active.id, active, query, target: data.target, versions: [active] };
   }
 }
