@@ -30,29 +30,36 @@ export const person = (u) => convos().find((c) => c.user.username === u)?.user |
 export const reading = () => S.phase !== 'home' || document.hidden ? null : layer('dock')?.view === 'chat' || (S.dock === 'chat' && S.shell === 'desktop' && !['social', 'messages'].includes(S.route.name)) ? S.chat : S.route.name === 'messages' ? S.route.arg : null;
 
 /* ---------- loading ---------- */
+// a reply that lands after a sign-out or an account switch is dropped: it belongs to whoever asked
+const me = () => account.signedIn && account.profile.id;
 let loadingOv = null;
 export function load() {
   if (!account.signedIn) return Promise.resolve();
+  const id = me();
   return loadingOv ||= (async () => {
-    try { P.ov = await call('social', {}, true); P.err = ''; }
-    catch (e) { P.err = e.message; }
+    try { const r = await call('social', {}, true); if (me() === id) { P.ov = r; P.err = ''; } }
+    catch (e) { if (me() === id) P.err = e.message; }
     loadingOv = null; redraw();
   })();
 }
 export async function loadFriends() {
   if (!account.signedIn) return;
-  try { P.fr = await call('friends', {}, true); P.frErr = ''; } catch (e) { P.frErr = e.message; }
+  const id = me();
+  try { const r = await call('friends', {}, true); if (me() !== id) return; P.fr = r; P.frErr = ''; } catch (e) { if (me() !== id) return; P.frErr = e.message; }
   redraw();
 }
 export async function loadProfile() {
   if (!account.signedIn) return;
-  try { P.prof = await call('profile', {}, true); P.profErr = ''; setPlayed(P.prof.games); } catch (e) { P.profErr = e.message; }
+  const id = me();
+  try { const r = await call('profile', {}, true); if (me() !== id) return; P.prof = r; P.profErr = ''; setPlayed(P.prof.games); } catch (e) { if (me() !== id) return; P.profErr = e.message; }
   redraw();
 }
 export async function loadThread(u, quiet) {
   if (!account.signedIn || !u) return;
+  const id = me();
   try {
     const t = await call('social-thread', { with: u }, true), old = P.threads[u];
+    if (me() !== id) return;
     // sends still in flight (or just confirmed but not in this read yet) stay on screen, newest last; so do older pages
     const ids = new Set(t.messages.map((m) => m.id)), oldest = t.messages[0]?.id ?? Infinity;
     outbox.filter((o) => o.to === u).forEach((o) => { if (o.id && ids.has(o.id)) outbox.splice(outbox.indexOf(o), 1); else t.messages.push(o); });
@@ -60,7 +67,7 @@ export async function loadThread(u, quiet) {
     else t.start = t.messages.length < 50;
     P.threads[u] = t; delete P.terr[u];
     const c = convos().find((x) => x.user.username === u); if (c) c.unread = 0;
-  } catch (e) { if (!P.threads[u]) P.terr[u] = e.message; else if (!quiet) toast(e.message); }
+  } catch (e) { if (me() !== id) return; if (!P.threads[u]) P.terr[u] = e.message; else if (!quiet) toast(e.message); }
   redraw();
 }
 export async function older(u) {
@@ -99,6 +106,8 @@ export function wire() {
   if (id === who) return;
   who = id; stop && stop(); stop = null; clearInterval(pollT); outbox.length = 0; before = {};
   Object.assign(P, { ov: null, err: '', fr: null, frErr: '', threads: {}, terr: {}, results: [], found: '', reports: null, prof: null, profErr: '' });
+  for (const k in S.text) if (k.startsWith('msg:')) delete S.text[k];   // unsent messages are the last player's
+  if (S.chat) { S.chat = null; if (S.dock === 'chat') S.dock = 'people'; }
   if (!id) return redraw();
   stop = listen('ludo-dm-' + id, nudged);
   pollT = setInterval(async () => {                         // cheap check; the full read only when something changed
