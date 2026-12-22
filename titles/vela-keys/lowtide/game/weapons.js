@@ -341,6 +341,7 @@ export function tracePed(o, d, max, pd) {
   }
   const B = pd.B || (pd.B = findBones(g));
   if (!B) return null;
+  if (pd.settle && !pd.rag) pd.settle();   // (a server leaves limbs where they were until they matter)
   // ensure bone world matrices are 100% up-to-date (zero 1-frame lag on moving/sprinting/ragdolled peds)
   g.updateMatrixWorld(true);
 
@@ -548,8 +549,10 @@ export class Arsenal {
     this.updateLock(dt, input, wantAim, wasAim);
 
     // where the reticle points (exclude already-dead corpses from reticle highlight & aim friction)
-    this.camera.getWorldDirection(_dir); const hit = this.trace(this.camera.position, _dir, 180, false);
-    this.target.copy(hit.point); this.over = hit.ped && this.aim > 0.5 ? hit.ped : null;
+    // (nobody reads a reticle on a server)
+    this.camera.getWorldDirection(_dir); const hit = this.unseen ? NOWHERE : this.trace(this.camera.position, _dir, 180, false);
+    if (hit.point) this.target.copy(hit.point); else this.target.copy(this.camera.position).addScaledVector(_dir, 40);
+    this.over = hit.ped && this.aim > 0.5 ? hit.ped : null;
     this.rig.slow = this.aimMode === "free" ? 1 : this.lock ? 0.45 : this.over ? (this.aimMode === "free_assist" ? 0.72 : 0.55) : 1;
     // (how the person you're aiming at takes it, and the people around them, is peds.js: gunpoint)
 
@@ -1287,7 +1290,7 @@ export class Arsenal {
     // the ground: march, then bisect (handles slopes and embankments for any ray pitch)
     {
       let prev = 0;
-      for (let t = 0.5; t <= best; t += 0.5) {
+      for (let t = 0.5; t <= best; t += this.unseen && t > 30 ? 1.5 : 0.5) {
         const y = o.y + d.y * t, x = o.x + d.x * t, z = o.z + d.z * t;
         if (y < this.world.heightAt(x, z)) {
           let lo = prev, hi = t;
@@ -1390,6 +1393,7 @@ function gunQuat(q, barrel, up) {
   return q.setFromRotationMatrix(_gm.makeBasis(_gx, _gy, barrel));
 }
 const _bloodC = new THREE.Color(0x5a0a0c);
+const NOWHERE = { ped: null, point: null, kind: "air" };
 const _dir = new THREE.Vector3(), _e = new THREE.Vector3(), _hc = new THREE.Vector3(), _ca = new THREE.Vector3(), _cb = new THREE.Vector3();
 const _up = new THREE.Vector3(), _f = new THREE.Vector3(), _c = new THREE.Vector3(), _q = new THREE.Quaternion(), _id = new THREE.Quaternion(), _t = new THREE.Vector3();
 const _sl = new THREE.Vector3(), _sr = new THREE.Vector3(), _m = new THREE.Vector3(), _r = new THREE.Vector3(), _p = new THREE.Vector3(), _v = new THREE.Vector3(), _tl = new THREE.Vector3();

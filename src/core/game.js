@@ -17,7 +17,7 @@ import * as pad from './pad.js';
 import { toast } from './overlays.js';
 
 let gframe = null, frameFor = null, hooks = {};
-export const setHooks = (h) => { hooks = h; };       // { get(g), beforePlay(id), closed(id), input(name) }
+export const setHooks = (h) => { hooks = h; };       // { get(g), beforePlay(id), closed(id), update(id), input(name) }
 export const running = () => (gframe ? frameFor : null);
 export const frame = () => gframe;
 pad.setFrame(frame);
@@ -32,8 +32,8 @@ const playUrl = (g) => lic.gated(g.id) && (!lic.owns(g.id) || !disk.supported) ?
 export function drop() { if (gframe) gframe.remove(); gframe = null; frameFor = null; setTimeout(pad.dsOpen, 800); }
 export const forget = (id) => { if (frameFor === id && S.phase !== 'game') drop(); };
 
-function preload(g) {
-  const src = playUrl(g);
+function preload(g, join) {
+  let src = playUrl(g); if (src && join) src += '#join=' + join;   // a friend's server: the game goes straight there
   if (!src || (frameFor === g.id && gframe && gframe.dataset.src === src)) return;
   if (gframe) gframe.remove();
   pad.dsRelease();                                   // the game opens the DualSense itself
@@ -87,14 +87,14 @@ function unmuzzle() {
 /* ---------- launching ---------- */
 const fade = (on, color) => { const f = $('#fade'); if (color) f.style.background = color; f.classList.toggle('on', on); };
 let timer = 0;
-export function launch(g) {
+export function launch(g, { join } = {}) {
   if (S.launching || S.phase !== 'home') return;
   if (lic.gated(g.id) && !lic.owns(g.id)) return hooks.get(g);
   if (!playUrl(g)) { sfx.error(); return toast(`${nameOf(g.id)} isn’t installed. Download it from the Store.`); }
   // a newer cloud save comes down first (a few seconds at most), then the game loads and reads it
   let pulled = false;
   S.launching = g.id; document.body.classList.add('launching'); redrawNow(); sfx.launch();
-  hooks.beforePlay(g.id).finally(() => { pulled = true; if (S.launching === g.id) preload(g); });
+  hooks.beforePlay(g.id).finally(() => { pulled = true; if (S.launching === g.id) preload(g, join); });
   if (g.fullscreen) gameFullscreen();                // Play is the gesture the browser needs
   const t0 = performance.now(); let started = false;
   // the launch screen stays up until the frame has loaded (at least 900 ms, at most 20 s)
@@ -215,6 +215,8 @@ addEventListener('message', (e) => {
   if (!gframe || e.source !== gframe.contentWindow || !e.data) return;
   if (e.data.ludo === 'quick') openQuick();
   else if (e.data.ludo === 'quit') closeGame();
+  // an online server runs a newer build than this install (which can happen within one version): fetch it now
+  else if (e.data.ludo === 'update' && e.origin === location.origin) { const id = frameFor; closeGame(); setTimeout(() => hooks.update(id), 900); }
   // Ludo Live (src/live.js) asks for the player's session to open its socket. Same-origin frames only.
   else if (e.data.ludo === 'live-token' && e.origin === location.origin) {
     const reply = (token) => { try { gframe && gframe.contentWindow.postMessage({ ludo: 'live-token', id: e.data.id, token }, location.origin); } catch (x) {} };

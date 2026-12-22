@@ -95,7 +95,8 @@ export function playRules(W) {
   function round(H, pos, hit) {
     if (!hit || !hit.point) return;
     // the first car along the round's path takes it
-    const all = vehicles.all(), dx = hit.point.x - pos.x, dz = hit.point.z - pos.z, L = Math.hypot(dx, dz);
+    const dx = hit.point.x - pos.x, dz = hit.point.z - pos.z, L = Math.hypot(dx, dz), ux = L ? dx / L : 0, uz = L ? dz / L : 0;
+    const all = vehicles.all().filter((k) => { const x = k.x - pos.x, z = k.z - pos.z, a = x * ux + z * uz; return a > -5 && a < L + 5 && Math.abs(x * uz - z * ux) < 5; });   // only those along the line
     for (let t = 0.5; t < L; t += 0.35) {
       const x = pos.x + dx * t / L, z = pos.z + dz * t / L, y = pos.y + 1.4 + (hit.point.y - pos.y - 1.4) * t / L;
       const c = all.find((k) => k !== vehicles.car && !k.hidden && Math.abs(k.x - x) < 3 && Math.abs(k.z - z) < 3 && vehicles.touching(k, x, z, 0) && y < (k.y || 0) + (k.m ? k.m.cab.roof : 1.5));

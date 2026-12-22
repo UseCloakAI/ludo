@@ -47,6 +47,8 @@ with tempfile.TemporaryDirectory(dir=private) as tmp:
     subprocess.run(['node', source.parent / 'tools/online/packaged.mjs', stage, f'{stamp}-{channel}'], check=True)
     subprocess.run([sys.executable, root / 'tools/manifest.py', stage, 'vela-keys', build,
                     '--releases', stage / 'releases.json',
+                    # how Cloak Brain runs this same build as an online server (UseCloakAI/cloak brain/worlds.js)
+                    '--server', f'{stamp}-{channel}', 'sim/serve.mjs', 'sim/node-three.mjs',
                     *(['--channel', 'beta'] if args.beta else [])], check=True)
     dest.parent.mkdir(exist_ok=True)
     if dest.exists():

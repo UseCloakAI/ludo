@@ -31,10 +31,6 @@ const SHOWN = 250, TAG = 60, NONE = { hit: () => false, down: () => false, keys:
 const turn = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a)), clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const _v = new THREE.Vector3();
 
-export function onlineCharacter() {
-  try { const s = localStorage.getItem("lowtide_online_character"); return s ? JSON.parse(s) : null; } catch (e) { return null; }
-}
-
 /* your controls for one step: the buttons the server also gets, as it will see them; everything else (the weapon wheel,
    number keys) straight from the keyboard */
 class Hands {
@@ -333,7 +329,7 @@ export function createOnline(G, on = {}) {
         refused(code, msg) { if (on.refused) on.refused(code, msg); },
         note(v) {
           if (v.k === "hud") { if (typeof hud[v.f] === "function") hud[v.f](...v.a); return; }
-          if (v.k === "join" || v.k === "back") players.set(v.id, { ...players.get(v.id), id: v.id, name: v.name, user: v.user, away: false }); else if (v.k === "left") players.delete(v.id); else if (v.k === "away" && players.get(v.id)) players.get(v.id).away = true;
+          if (v.k === "join" || v.k === "back") players.set(v.id, { ...players.get(v.id), id: v.id, name: v.name, user: v.user, handle: v.handle, away: false }); else if (v.k === "left") players.delete(v.id); else if (v.k === "away" && players.get(v.id)) players.get(v.id).away = true;
           if (on.note) on.note(v);
         } } });
       link.hello({ look: G.look }); return link;
@@ -348,7 +344,8 @@ export function createOnline(G, on = {}) {
       makePeds(); showCars(dt); settleLoans(dt);
       carry = Math.min(180, carry + dt * 1000); stepping = true;
       try {
-        while (carry >= 1) {
+        // (a very fast screen moves you every other frame: the server has to take every one of these steps too)
+        while (carry >= 13) {
           const ms = Math.min(50, Math.floor(carry)); carry -= ms; const cp = camera.position, k = hands.next(live), c = { ms, ...k, yaw: rig.yaw, pitch: rig.pitch, extra: [cp.x - P.pos.x, cp.y - P.pos.y, cp.z - P.pos.z, 0] };
           for (let i = 0; i < 3; i++) c.extra[i] = clamp(c.extra[i], -12, 12);
           play(ms / 1000, live); c.extra[3] = arsenal.cur; hist.push(snap(link.command(c))); if (hist.length > 240) hist.shift();

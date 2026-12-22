@@ -59,7 +59,7 @@ export class Session {
   bar(p) { this.votes.delete(p.id); this.barred.set(p.user.id, this.t + 900); this.drop(p, "kicked"); }
   note(p, v) { if (p.link) this.send(p.link, msg(FRAME.note, v)); }
   tell(v, except) { const b = msg(FRAME.note, v); for (const p of this.players.values()) if (p !== except && p.link) this.send(p.link, b); }
-  roster() { return [...this.players.values()].map((p) => ({ id: p.id, name: p.user.name, user: p.user.id, away: !p.link, ...(this.game.card ? this.game.card(p) : {}) })); }
+  roster() { return [...this.players.values()].map((p) => ({ id: p.id, name: p.user.name, user: p.user.id, handle: p.user.handle, away: !p.link, ...(this.game.card ? this.game.card(p) : {}) })); }
 
   message(link, bytes) {
     const s = this.byLink.get(link); if (!s) return;
@@ -81,9 +81,9 @@ export class Session {
   hello(s, h) {
     if (s.p || !h || typeof h !== "object") return;
     if (h.protocol !== PROTOCOL || h.version !== this.game.version) return this.refuse(s, "version", "This server runs a different version of the game. Refresh to update.");
-    if (this.draining) return this.refuse(s, "updating", "This server is about to update. Try again in a moment.");
     if ((this.barred.get(s.user.id) || 0) > this.t) return this.refuse(s, "kicked", "You were removed from this server. Try another one.");
     let p = [...this.players.values()].find((q) => q.user.id === s.user.id);
+    if (this.draining && !p) return this.refuse(s, "updating", "This server is about to update. Try again in a moment.");
     const back = !!p;
     if (p) {   // the same account: back after a drop, or on another screen (which takes over)
       if (p.link) { const l = p.link; this.byLink.delete(l); this.close(l, "elsewhere"); }
@@ -96,7 +96,7 @@ export class Session {
     }
     s.p = p; p.ack = 0; p.credit = 0.3; p.view = this.host.client();
     this.send(s.link, msg(FRAME.hello, { ok: true, id: p.id, back, tickHz: this.game.tickHz, snapHz: this.game.snapHz, t: this.t * 1000, open: this.open, mine: this.owner === p.user.id, roster: this.roster(), cues: this.game.cues.names(), game: this.game.welcome ? this.game.welcome(p) : null }));
-    this.tell({ k: back ? "back" : "join", id: p.id, name: p.user.name, user: p.user.id }, p);
+    this.tell({ k: back ? "back" : "join", id: p.id, name: p.user.name, user: p.user.id, handle: p.user.handle, ...(this.game.card ? this.game.card(p) : {}) }, p);
     this.snapshot(p);   // the whole world as it stands, before they take their first step
   }
   commands(p, m) {
@@ -137,7 +137,7 @@ export class Session {
   publish() {
     this.collect(); for (const p of this.players.values()) if (p.link) this.sendView(p);
   }
-  collect() { const h = this.host; h.begin(); this.game.collect((kind, e) => h.add(kind, e)); h.commit(); }
+  collect() { const h = this.host; h.begin(); this.game.collect((kind, e, idle) => h.add(kind, e, idle)); h.commit(); }
   snapshot(p) { this.collect(); for (const q of this.players.values()) if (q.link) this.sendView(q); void p; }
   sendView(p) { this.send(p.link, this.host.frame(p.view, { me: p.entity, at: this.game.at(p), ack: p.ack, own: this.game.own(p), now: this.t * 1000 })); }
   info() { const l = this.load, r = { players: this.count, online: this.online, max: this.game.max, version: this.game.version, tickMs: l.n ? +(l.ms / l.n).toFixed(2) : 0, tickMax: +l.max.toFixed(1), over: l.over }; this.load = { ms: 0, max: 0, n: 0, over: 0 }; return r; }

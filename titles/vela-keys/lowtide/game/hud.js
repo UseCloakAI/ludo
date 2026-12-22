@@ -209,7 +209,7 @@ export class Hud {
     const next = Math.max(0, Math.round(Number(val) || 0));
     const actual = next - prev;
     this._cash = next;
-    try { localStorage.setItem("lowtide_cash", String(this._cash)); } catch (e) { /* */ }
+    if (!this.served) try { localStorage.setItem("lowtide_cash", String(this._cash)); } catch (e) { /* */ }
     if (!this.cashEl || !this._cashReady) return this._cash;
     if (silent || actual === 0) {
       this._cashShown = next;

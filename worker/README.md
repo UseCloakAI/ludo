@@ -27,6 +27,7 @@ Calls draw on cloak-api's NVIDIA free-tier key pool, shared with Cloak chat: kee
 ## App backends
 - `/api/encore/*`: Encore (`encore/`, contract in `encore/README.md`).
 - `/api/live/*`: Ludo Live (`live.js`), multiplayer for any game. `GET /api/live/status`, `GET /api/live/rooms?game=`, WebSocket `/api/live/ws` (subprotocols `ludo-live` + `bearer.<Ludo access token>`). The account is checked here; the socket goes to Cloak Brain through the `BLINKS` binding. Games use the SDK, `src/live.js`.
+  `/api/live/world?game=&v=&to=` (WebSocket) and `GET /api/live/worlds?game=&v=` are the door to a game's own servers: Vela Keys Online, see `docs/online-sync.md`.
 
 ## Local dev
 `python3 -m http.server` has no `/api`. For the full thing: `sh tools/build.sh && npx wrangler dev` (http://localhost:8787).

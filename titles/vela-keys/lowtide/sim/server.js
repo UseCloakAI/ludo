@@ -13,6 +13,6 @@ export async function createServer({ send, close, log = () => {}, max = 16, grac
   const kick = (id, why = "kicked") => { const p = s.players.get(id); if (p) s.drop(p, why); return !!p; };
   return {
     session: s, kick, game, version: VERSION, join: (link, user) => s.connect(link, user), leave: (link, why) => s.disconnect(link, why), message: (link, b) => s.message(link, b), info: () => s.info(),
-    drain() { s.draining = true; s.tell({ k: "updating" }); }, stop() { clearInterval(timer); }
+    drain() { s.draining = true; s.tell({ k: "updating" }); }, stop() { clearInterval(timer); for (const p of [...s.players.values()]) game.leave(p, "stop"); }
   };
 }

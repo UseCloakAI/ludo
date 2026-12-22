@@ -5,9 +5,10 @@ import assert from "node:assert/strict";
 import { lab, DT } from "./online/bots.mjs";
 import { undeclared, complain } from "../../../lge/live/audit.js";
 import { schema } from "../lowtide/sim/components.js?v=dev";
+import { open as openSave, SHAPE, START_CASH, STEPS } from "../lowtide/sim/progress.js?v=dev";
 import { check } from "./online-check.mjs";
 
-const L = await lab({ tune: { spawnGuard: 0 }, max: 6, grace: 5 });
+const kept = []; const L = await lab({ event: (e) => kept.push(e), tune: { spawnGuard: 0 }, max: 6, grace: 5 });
 const { I, session } = L, pick = (a) => a[(Math.random() * a.length) | 0];
 const put = (b, x, z, yaw) => { const H = b.hero, P = H.player; P.pos.set(x, I.world.heightAt(x, z), z); P.vel.set(0, 0, 0); if (yaw !== undefined) { P.yaw = yaw; b.yaw = yaw + Math.PI; } };
 const idle = (b) => { b.keys = []; b.hits = []; b.gun = 0; };
@@ -92,6 +93,14 @@ step("back within the grace period: same place, same everything", async () => {
   assert.ok(cat.hero === H); assert.ok(cat.info.back); assert.ok(H.player.pos.distanceTo(at) < 1); await agree([ben, cat]);
 });
 
+step("money and stats belong to the server and follow the account; saves from older and newer builds are safe", async () => {
+  L.saves["user-Eve"] = { v: 1, cash: 777, stats: { kills: 2, deaths: 0, arrests: 0 } }; const eve = L.bot("Eve"); await L.run(1);
+  assert.equal(eve.info.game.cash, 777); assert.equal(eve.hero.hud.cash, 777);
+  eve.link.act("addCash", 1e6); eve.link.act("hud", "addCash", 1e6); await L.run(0.5); assert.equal(eve.hero.hud.cash, 777, "asking for money does nothing");
+  eve.hero.hud.addCash(-100); eve.quit(); await L.run(0.2); const s = kept.filter((e) => e.k === "save" && e.user === "user-Eve").at(-1); assert.equal(s.data.cash, 677); assert.equal(s.data.stats.kills, 2);
+  assert.equal(openSave({ v: 0 }).cash, START_CASH); assert.equal(openSave("junk").cash, START_CASH); assert.equal(openSave({ v: 1, cash: -5, stats: null }).cash, 0); assert.equal(openSave({ v: SHAPE + 1, cash: 9 }), null, "a newer build's save is left alone");
+  for (let v = 0; v < SHAPE; v++) assert.ok(STEPS[v], `no step from save version ${v}`);
+});
 step("an old version is told to refresh", async () => { const old = L.bot("Old", {}, "0.0.1"); await L.run(1); assert.equal(old.refused, "version"); L.bots.pop(); });
 
 test("nothing shared is undeclared", async () => {

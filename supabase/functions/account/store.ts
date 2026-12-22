@@ -19,13 +19,25 @@ type Ctx = {
 
 const manifests: Record<string, { at: number; m: any }> = {};
 // channel "beta": the game's test build (games/<id>/beta.json, same blobs), published from its beta branch
-async function manifest(admin: SupabaseClient, id: string, channel = "") {
+export async function manifest(admin: SupabaseClient, id: string, channel = "", fresh = false) {
   const key = channel ? `${id}:${channel}` : id, c = manifests[key];
-  if (c && Date.now() - c.at < MANIFEST_MS) return c.m;
+  if (c && !fresh && Date.now() - c.at < MANIFEST_MS) return c.m;
   const { data, error } = await admin.storage.from(BUCKET).download(`${id}/${channel === "beta" ? "beta.json" : "ludo.json"}`);
   const m = error || !data ? null : JSON.parse(await data.text());
   manifests[key] = { at: Date.now(), m };
   return m;
+}
+// short-lived links for files of a build, by hash; hashes that aren't in it are ignored
+export async function signBlobs(admin: SupabaseClient, id: string, m: any, hashes: unknown) {
+  const want = Array.isArray(hashes) ? [...new Set(hashes.map(String))].filter((h) => HEX.test(h)).slice(0, SIGN_MAX) : [];
+  if (!want.length) return undefined;
+  const inBuild = new Set(Object.values(m.files as Record<string, [number, string]>).map((f) => f[1]));
+  const ok = want.filter((h) => inBuild.has(h));
+  const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(ok.map((h) => `${id}/blobs/${h}`), SIGN_TTL);
+  if (error) throw error;
+  const links: Record<string, string> = {};
+  (data || []).forEach((d: any, i: number) => { if (d.signedUrl) links[ok[i]] = d.signedUrl; });
+  return links;
 }
 const owned = async (admin: SupabaseClient, user: string) => {
   const { data, error } = await admin.from("licenses").select("game_id").eq("user_id", user).is("revoked_at", null);
@@ -81,16 +93,7 @@ export async function store(action: string, b: Record<string, any>, x: Ctx): Pro
     }
     const m = await manifest(admin, game, beta ? "beta" : "");
     if (!m) return fail(beta ? "There’s no beta build of that game right now." : "That game isn’t available to download yet.", 503);
-    const want = Array.isArray(b.sign) ? [...new Set(b.sign.map(String))].filter((h) => HEX.test(h)).slice(0, SIGN_MAX) : [];
-    let links: Record<string, string> | undefined;
-    if (want.length) {
-      const inBuild = new Set(Object.values(m.files as Record<string, [number, string]>).map((f) => f[1]));
-      const ok = want.filter((h) => inBuild.has(h));
-      const { data, error } = await admin.storage.from(BUCKET).createSignedUrls(ok.map((h) => `${game}/blobs/${h}`), SIGN_TTL);
-      if (error) throw error;
-      links = {};
-      (data || []).forEach((d: any, i: number) => { if (d.signedUrl) links![ok[i]] = d.signedUrl; });
-    }
+    const links = await signBlobs(admin, game, m, b.sign);
     return json({ manifest: b.sign ? undefined : m, links, ttl: SIGN_TTL });
   }
 

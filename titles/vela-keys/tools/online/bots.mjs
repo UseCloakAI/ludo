@@ -8,7 +8,7 @@ import { VERSION } from "../../lowtide/sim/version.js?v=dev";
 import { createServer } from "../../lowtide/sim/server.js?v=dev";
 
 export const DT = 1 / 30;
-export async function lab({ rtt = 0.15, jitter = 0.03, loss = 0.02, seed = 7, ...opt } = {}) {
+export async function lab({ rtt = 0.15, jitter = 0.03, loss = 0.02, seed = 7, ms = 33, ...opt } = {}) {
   let t = 0, s = seed; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
   const pipes = new Map(), faults = [];
   // one way of a link: in order, late by the delay; a lost packet arrives a resend later, and holds up what's behind it
@@ -17,7 +17,7 @@ export async function lab({ rtt = 0.15, jitter = 0.03, loss = 0.02, seed = 7, ..
   const I = server.game.info, base = ["car", "lamp", "hydrant"].map((k) => [k, k === "car" ? I.vehicles.cars : k === "lamp" ? I.world.props.lamps : I.world.props.hydrants]);
   const first = base.map(([k, list]) => [k, list.map((o) => { const F = schema.byName[k].fields, c = { m: o.m, h: null }; for (const f of F) { const v = f.ref ? 0 : f.unpack(f.pack(f.get(o))); if (f.key !== "model") c[f.key] = v; } if (k === "car") { c.obb = o.obb ? {} : null; c.dmg = null; } return c; })]);
   const L = {
-    server, I, session: server.session, bots: [], faults, get t() { return t; },
+    saves: {}, server, I, session: server.session, bots: [], faults, get t() { return t; },
     bot(name, hello = {}, version = VERSION) {
       const cues = new Cues(); cues.mode = "client"; cues.quiet = true;
       const b = { name, id: "user-" + name, cues, played: [], notes: [], keys: [], hits: [], yaw: 0, pitch: 0.05, gun: 0, cam: [0, 1.7, 0], go: null, own: null, spawned: 0, gone: 0 };
@@ -26,7 +26,7 @@ export async function lab({ rtt = 0.15, jitter = 0.03, loss = 0.02, seed = 7, ..
       const dial = () => {
         const up = pipe((m) => server.message(b.sock, m)), down = pipe((m) => b.link.receive(m)); b.sock = { name }; b.closed = null; pipes.set(b.sock, { up, down, bot: b });
         b.link = new Link({ transport: { send: (m) => up.put(m), close() {} }, mirror: b.mirror, keys: KEYS, version, now: () => t, on: { refused: (code) => { b.refused = code; }, note: (v) => b.notes.push(v), welcome: (v) => { b.info = v; for (const n of v.cues) if (!cues.byName.has(n)) cues.cue(n, (...a) => b.played.push([n, a])); cues.adopt(v.cues); } } });
-        server.join(b.sock, { id: b.id, name }); b.link.hello(hello);
+        server.join(b.sock, { id: b.id, name, save: L.saves[b.id] }); b.link.hello(hello);
       };
       b.dial = dial; b.drop = () => { pipes.delete(b.sock); server.leave(b.sock, "lost"); }; b.quit = () => { pipes.delete(b.sock); server.leave(b.sock, "quit"); };
       Object.defineProperty(b, "hero", { get: () => I.crew.find((h) => h.user === b.id) });
@@ -39,8 +39,8 @@ export async function lab({ rtt = 0.15, jitter = 0.03, loss = 0.02, seed = 7, ..
         t += DT;
         for (const b of L.bots) {
           if (!pipes.has(b.sock)) continue; const p = pipes.get(b.sock); if (each) each(b, i * DT); p.up.run();
-          if (b.link.ready) { b.link.command({ ms: 33, held: b.keys, hit: b.hits, yaw: b.yaw, pitch: b.pitch, extra: [...b.cam, b.gun] }); b.hits = []; if (i % 2) b.link.flush(); }
-          p.down.run(); b.mirror.show(t, DT);
+          if (b.link.ready) { for (let k = 0, m = Math.round(33 / ms); k < m; k++) { b.link.command({ ms: Math.floor(33 / m), held: b.keys, hit: b.hits, yaw: b.yaw, pitch: b.pitch, extra: [...b.cam, b.gun] }); b.hits = []; } if (i % 2) b.link.flush(); }
+          if (b.deaf) p.down.q.length = 0; else { p.down.run(); b.mirror.show(t, DT); }   // deaf: plays, but doesn't look (load.mjs)
         }
         server.session.advance(t * 1000); if (L.watch) L.watch(t);
       }

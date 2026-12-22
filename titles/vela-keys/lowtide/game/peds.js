@@ -717,7 +717,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.act.walk.setEffectiveWeight(pd.wW);
     for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0);
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - (pd.gest ? pd.gW : 0)));
-    pd.mixer.update(dt); pd.mixed = true;
+    pd.acc = (pd.acc || 0) + dt; if (unseen(pd, pd._idx || 0)) return; pd.mixer.update(o.blind ? pd.acc : dt); pd.acc = 0; pd.mixed = true;
     // LGE: Pulse: breathing, weight shifts, a wandering eye, fidgets, hurt and scared posture, reactions
     Pulse.animate(pd, g, dt, d, { speed: 0, fear: pd.fear ? 1 : 0, looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.gp || pd.gW > 0.15, busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
     const facing = glance(pd, g, toPx, toPz, d, dt);
@@ -914,6 +914,11 @@ export async function spawnPeds(scene, world, o = {}) {
   }
   // someone on their feet, going at vs m/s: the legs, the clips, breathing and glances, and whatever they're doing with
   // their hands. Returns how much they face the player, or null when they're too far off to bother
+  // a server has no screen (o.blind): limbs only matter there when a round comes by, and tracePed asks for them then (settle)
+  const unseen = (pd, i) => {
+    if (!o.blind || pd.mixed === undefined || (frameN + i) % 45 === 0) return false;
+    pd.settle ||= () => { if (pd.acc > 0) { pd.mixer.update(Math.min(pd.acc, 1)); pd.acc = 0; } }; return true;
+  };
   function pose(pd, g, dt, d, vs, toPx, toPz, idx) {
     // the legs from how fast they're really going: walking, running, or standing
     const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
@@ -924,6 +929,7 @@ export async function spawnPeds(scene, world, o = {}) {
 
     if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
     pd.acc = (pd.acc || 0) + dt;
+    if (unseen(pd, idx)) return d >= NEAR ? null : (toPx * Math.sin(g.rotation.y) + toPz * Math.cos(g.rotation.y)) / (d || 1);
     const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
     pd.mixed = stepAnim;
     if (stepAnim) {

@@ -22,6 +22,9 @@ if '--releases' in args:
 channel = None
 if '--channel' in args:
     i = args.index('--channel'); channel = args[i + 1]; del args[i:i + 2]
+server = None
+if '--server' in args:   # <version> <entry> <loader>: this build is also its own online server
+    i = args.index('--server'); server = dict(zip(('version', 'entry', 'loader'), args[i + 1:i + 4])); del args[i:i + 4]
 root, gid, build, *exclude = args
 exclude = [e.strip('/') for e in exclude] + ['ludo.json', 'sw.js', '.nojekyll']
 files = {}
@@ -51,6 +54,8 @@ if channel == 'beta':
     out['version'] = f"{out['version']}+beta.{build.rsplit('.', 1)[-1]}"
     out['channel'] = 'beta'
     out['release'] = {'version': out['version'], 'title': 'Beta', 'notes': unrel or ['Unreleased features that need testing.']}
+if server:
+    out['server'] = server
 out.update({'built': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             'size': sum(v[0] for v in files.values()), 'files': files})
 with open(os.path.join(root, 'ludo.json'), 'w') as fh:

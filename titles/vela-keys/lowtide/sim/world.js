@@ -55,13 +55,14 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   /* ---- the island, for everyone ---- */
   const gore = new Gore(scene, world);
   const pedHooks = { gore, sfx, count: T.peds, near: world.spawn, at: (p) => { at0 = p; }, onSpeak: () => {} };
+  pedHooks.blind = true;
   const peds = await spawnPeds(scene, world, pedHooks); progress(0.6);
   const force = []; for (let i = 0; i < T.cops; i++) { const pd = await peds.makeCop(); pd.k = i; gearUp(pd, scene); force.push(pd); }
   for (let i = 0; i < T.drivers; i++) await peds.makeDriver();
   const traffic = new Traffic(scene, world, { count: T.carsEach, pool: T.cars, sfx }); traffic.at = (c) => { at0 = c; };
   vehicles = new Vehicles({ world, player: null, rig: null, camera: null, hud: null, peds, sfx, prompt: null, scene, fx, traffic, low: true });
   if (vehicles.damage) vehicles.damage.flames.emit = vehicles.damage.smoke.emit = () => {};   // every screen makes its own smoke
-  peds.fx = fx; peds.crew = crew; traffic.crew = crew; traffic.peds = peds;
+  vehicles.seats.blind = true; vehicles.fleet.detail = () => TIN; peds.fx = fx; peds.crew = crew; traffic.crew = crew; traffic.peds = peds;
   const sky = { get nightFactor() { return nightAt(W.clock); }, get rainLevel() { return weather.at("rain"); } };
   const W = { clock: START, weather, traffic };   // the "world" entity: what day it is
 
@@ -112,7 +113,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     { const s = openSave(p.user.save); H.keeps = !!s; H.progress = s || openSave(null); H.kept = { kills: 0, deaths: 0 }; H.saveAt = 0; }
     H.tell = (v) => { if (W.tell) W.tell(p, v); };
     H.hud = hudFor(H); H.sfx = soundsAt(() => player.pos);
-    H.arsenal = new Arsenal({ scene, camera, world, player, rig, hud: H.hud, peds, sfx: noSound }); H.arsenal.aimMode = "free"; H.arsenal.xBlocked = () => true;   // no hold-ups online yet
+    H.arsenal = new Arsenal({ scene, camera, world, player, rig, hud: H.hud, peds, sfx: noSound }); H.arsenal.aimMode = "free"; H.arsenal.unseen = true; player.unposed = 0; H.arsenal.xBlocked = () => true;   // no hold-ups online yet
      H.arsenal.fx = noFx; H.arsenal.owner = H; H.arsenal.vehicles = vehicles; H.arsenal.traffic = traffic; H.arsenal.tryGrab = () => false;
     H.life = new Life({ player, world, rig, hud: H.hud, root: document.createElement("div"), blit: { mat: { uniforms: new Proxy({}, { get: () => ({ value: { set() {}, copy() {} } }) }) } }, sfx: H.sfx, vehicles }); H.life.owner = H; H.life.guard = T.spawnGuard; H.life.gore = gore;
     H.ride = vehicles.join({ player, rig, camera: null, hud: H.hud, prompt: null, life: H.life, owner: H });
@@ -128,10 +129,11 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     H.life.damage = (n, hit = {}) => { if (H.away) return; const by = hit.by || (acting !== H ? hero() : null); if (by && by !== H) { if (by.passive || H.passive) return; H.lastHurt = { by, how: hit.cause || (by.arsenal.weapon && by.arsenal.weapon.id) || "fists", t: clock }; } vehicles.as(H.ride, () => damage(n, hit)); };
     H.life.die = (hit) => { if (H.life.dead) return; die(hit); H.stats.deaths++; const L = H.lastHurt, by = L && clock - L.t < T.blame ? L.by : null; if (by) { by.stats.kills++; if (by.police && !by.passive) by.police.crime("murder", player.pos, { weapon: L.how, dead: true, victim: H.look && H.look.sex < 0.5 ? "woman" : "man" }); } H.lastHurt = null; W.tellAll && W.tellAll({ k: "down", id: H.pid, by: by ? by.pid : 0, how: by ? L.how : (hit && hit.cause) || "" }); };
     H.life.respawn = () => vehicles.as(H.ride, respawn);
-    H.life.onRespawn = (jail) => { if (jail) H.progress.stats.arrests++; keep(H); H.arsenal.slots.forEach((w) => { if (w && w.reserve) { w.ammo = w.mag; w.left = Math.max(w.left, w.reserve); } });   // the gun shop isn't online yet, so you wake up with your ammo back H.police.reset(); H.lastHurt = null; };
+    // the gun shop isn't online yet, so you wake up with your ammo back
+    H.life.onRespawn = (jail) => { if (jail) H.progress.stats.arrests++; keep(H); H.arsenal.slots.forEach((w) => { if (w && w.reserve) { w.ammo = w.mag; w.left = Math.max(w.left, w.reserve); } }); H.police.reset(); H.lastHurt = null; };
     H.struck = (hit, by) => { if (H.life.down && H.life.dead) return "body"; const n = Math.min(120, (hit.damage || 20) * (hit.melee ? 0.8 : hit.car ? 1 : 0.9)); const was = H.life.dead; H.life.damage(n, { ...hit, by: hit.byPlayer ? by || hero() : null, cause: hit.car ? "car" : hit.blast ? "blast" : hit.melee ? "melee" : "gun" }); return H.life.dead && !was ? "dead" : "hurt"; };
     // to everyone else's bullets, fists and bumpers they're a person like any other
-    H.ped = { hero: H, npc: true, h: { group: player.model }, B: H.arsenal.B, voice: { female: !!(H.look && H.look.sex < 0.5), pitch: 1, age: 30 }, hp: 100, get dead() { return H.life.dead; }, get rag() { return H.life.rag; }, get inCar() { return H.ride._car || (H.ride.ride && H.ride.ride.c) || null; }, down: 0, ko: null, incap: null };
+    H.ped = { hero: H, settle: () => { if (!H.seat().car) player.settle(); }, npc: true, h: { group: player.model }, B: H.arsenal.B, voice: { female: !!(H.look && H.look.sex < 0.5), pitch: 1, age: 30 }, hp: 100, get dead() { return H.life.dead; }, get rag() { return H.life.rag; }, get inCar() { return H.ride._car || (H.ride.ride && H.ride.ride.c) || null; }, down: 0, ko: null, incap: null };
     peds.peds.push(H.ped); crew.push(H); if (crew.length === 1) peds.focus = H;
     place(H, crew.length); rules.arm(H); H.life.iframes = T.spawnGuard;
     crowd();
@@ -209,18 +211,20 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   function step(dt, t) {
     clock = t; at0 = null; W.clock = (W.clock + dt / MINUTE) % DAY; weather.step(dt, W.clock); vehicles.env.wetness = weather.at("wet"); threats.tick(dt);
     if (!crew.length) return;
-    vehicles.shared(dt); vehicles.physics(dt, null);
+    for (const H of crew) if ((H.armed() || H.arsenal.atk) && !H.seat().car && !H.life.down) H.player.settle();   // whoever holds something: where its muzzle is
+    vehicles.shared(dt); vehicles.chart(); vehicles.physics(dt, null);
     for (const H of crew) if (H.ride.ride && !H.ride.act) vehicles.as(H.ride, () => vehicles.after(dt));
     vehicles.people(dt); if ((unpark -= dt) <= 0) { unpark = 5 + Math.random() * 6; vehicles.unpark(); }
-    at0 = null; traffic.update(dt, null, vehicles, peds); gore.update(dt); at0 = null; peds.actor = null; peds.update(dt, null);
+    // drivers and people on foot think as often as they're sent out (15 times a second), and take turns so no tick does it all
+    half = !half; at0 = null; if (half) { traffic.update(dt * 2, null, vehicles, peds); gore.update(dt * 2); } else { peds.actor = null; peds.update(dt * 2, null); }
     eyes.length = 0; for (const H of crew) for (const pd of H.police.cops) if (pd.active) eyes.push(pd);
     for (const H of crew) { acting = H; at0 = null; peds.focus = H; H.police.eyes = eyes; H.police.quarry = H; try { vehicles.as(H.ride, () => H.police.update(dt)); } finally { acting = null; } for (const u of H.police.units) if (u.car) u.car.quarry = H; }
     at0 = null; remember(t); for (const H of crew) if (H.saveAt && clock >= H.saveAt) keep(H, true);
   }
-  const eyes = [];
+  const eyes = []; let half = false;
   function collect(add) {
     add("world", W); for (const H of crew) add("hero", H);
-    for (const c of vehicles.cars) add("car", c); for (const c of traffic.cars) if (c.active || c.wreck || c.by || vehicles.dyn.has(c) || (!c.hidden && c.obb)) add("car", c);
+    for (const c of vehicles.cars) add("car", c, !(c.by || c.occ || c.ai || c.panels || c.burning || c.horn || c.stun > 0 || vehicles.dyn.has(c) || performance.now() - (c.byPlayerT || -1e9) < 2000)); for (const c of traffic.cars) if (c.active || c.wreck || c.by || vehicles.dyn.has(c) || (!c.hidden && c.obb)) add("car", c);
     for (const pd of peds.peds) if (!pd.hero && pd.h.group.visible && (pd.cop ? pd.active : true)) add("ped", pd);
     for (const L of world.props.lamps) if (L.broken) add("lamp", L); for (const H of world.props.hydrants) if (H.broken) add("hydrant", H);
   }
@@ -251,6 +255,8 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     info
   };
 }
+// folded metal and broken glass are worked out on each screen (the crumple, pock and char cues); here a car's only a box
+const TIN = { hit: () => ({}), smash() {}, char() {}, paneDistance: () => 99, windows: [], panes: [{ ok: true, c: [0, 1.15, 0.7] }] };
 const NOSEAT = { car: null, seat: 0 };
 // what someone looks like: numbers and short words only
 function cleanLook(l) {

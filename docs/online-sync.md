@@ -44,9 +44,46 @@ New to this? Adding a feature? Start with [adding-content.md](adding-content.md)
 ## One step of the server (30 a second)
 
 1. Run each player's waiting buttons through their character or car. Nobody can run more time than has passed.
-2. Step the shared world: cars, people, police, gore, weather, clock.
+2. Step the shared world: loose cars, police, weather, clock every step; traffic and people on foot 15 times a second, on alternating steps, because that's how often they're sent.
 3. Remember where everyone is, for lag compensation (up to 0.6 s back).
 4. Every second step, send each player what changed near them.
+
+The server has no screen, so it doesn't do a screen's work. People's limbs are only posed when a bullet comes near them (`tracePed` calls `settle`), drivers keep their seated pose, nobody works out where a reticle points, and bent metal is left to each browser (`fleet.detail` is a stand-in). If you add something that's only for looks to a module the server runs, skip it there the same way.
+
+## On the player's screen
+
+`game/online.js` is the client half. Your own character, or the car you're driving, runs each step at once and remembers it; when the server's answer for that step comes back and differs, the difference is eased in. A command covers at least 13 ms, so a 144 Hz screen doesn't cost the server more than a 60 Hz one. Everybody else is shown from buffered snapshots. Loose cars near you run the real physics locally between snapshots, so bumping into one feels right.
+
+`game/onlineui.js` is everything you read and press: the lobby, chat, the feed, the player list, and the screens for a full, closed or updated server. Pausing opens a menu and sends "no buttons"; the world carries on.
+
+## Getting in
+
+```
+game ── /api/live/world ── ludo Worker (checks the account) ── Cloak Brain /v1/live/world ── one worker thread per server
+```
+
+- `src/live.js` `world()` holds the connection: it redials with the server's code, so a drop comes back to the same place for 45 seconds. Six silent seconds count as a drop.
+- Cloak Brain (`brain/worlds.js` in the cloak repo) fetches the game's published build, runs `sim/serve.mjs` from it, and starts, fills, drains and closes servers. Quick join picks the busiest public server with room.
+- `/api/live/worlds` lists public servers and which friends are on one. Ludo's Social page uses it for "Join Game", which opens the game at `#join=CODE`.
+- Chat and vote-kick are part of every session (`SOCIAL` in `lge/live/session.js`). Blocking and reporting go to the Ludo account like anywhere else.
+
+## Money and stats
+
+`sim/progress.js` is what's kept, with a version and a migration step for each change of shape. Only the server changes it. It goes out at most every five seconds and always when someone leaves; the Brain stores it through the `account` function (`supabase/functions/account/live.ts`, table `live_progress`). Beta and release keep separate progress.
+
+## How many players
+
+Measured with `titles/vela-keys/tools/online/load.mjs` (a 2.8 GHz cloud core, players spread over the island, half trying to drive, a quarter shooting without pause; a step has 33 ms):
+
+| Players | Average step | 95% | Sent to each player |
+|---|---|---|---|
+| 8 | 14.2 ms | 25.4 ms | 5.6 KB/s |
+| 12 | 12.7 ms | 18.2 ms | 5.9 KB/s |
+| 16 | 18.3 ms | 30.7 ms | 6.8 KB/s |
+
+With all 16 in the same neighbourhood, over real sockets through the Brain's own code, it was about 24 ms and 12 to 17 KB/s each.
+
+The cap is 16. A server that averages over 24 ms gets no more quick joins while the Brain can start another. If you make the server's work heavier, run `load.mjs` again and update this table.
 
 ## Entities
 
@@ -62,7 +99,9 @@ The packager stamps `sim/version.js` with the commit and channel. A client only 
 - `titles/vela-keys/tools/online.test.mjs`: several headless players on one server, 150 ms away with jitter and 2% loss, compared field by field.
 - `titles/vela-keys/tools/online/packaged.mjs`: the packaged build runs as a server.
 
-All three run on every push (`.github/workflows/online.yml`) and before every release.
+- `node titles/vela-keys/tools/online/dev.mjs`: a server on your own machine with as bad a network as you like, to play with two browser windows side by side.
+
+The first three run on every push (`.github/workflows/online.yml`) and before every release.
 
 ## Not online yet
 

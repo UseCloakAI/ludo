@@ -380,6 +380,7 @@ function enterHome() {
 game.setHooks({
   get: (g) => getGame(g), beforePlay: (id) => sync.beforePlay(id), flush: () => sync.flush(),
   closed: () => { if (focus.keyMode()) focus.ensure(); setTimeout(() => autoUpdate(), 4000); people.loadProfile(); refreshShell(); },   // updates that waited for the game to close
+  update: (id) => { const g = GAMES.find((x) => x.id === id); if (g) download(g); },
   input: (n) => key(n), quick: (open) => { const l = layer('quick'); if (open && !l) openLayer({ kind: 'quick', back: () => game.closeQuick() }); else if (!open && l) closeLayer(l); },
 });
 initInput({

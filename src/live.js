@@ -18,6 +18,52 @@
    Handy: live.me, live.room, live.isHost, live.peers, live.ping (round trip, ms),
           live.set(k, v) / live.kick(id) (host), live.leave(), live.close(), live.rooms(game), live.status(). */
 
+/* Worlds: games whose server runs the whole game (lge/live). One binary socket to one of its servers, same sign-in:
+     const w = world({ game, version, to: 'quick' | 'new' | 'K7QXW' }, { open(info, send), message(bytes), closed({ code, why, again }) });
+     w.send(bytes);  w.close();
+   info = { code, open, max }. It dials again by itself after a drop (same server first, then any); `again: false` in
+   closed() means it's over: code says why (WORLD_WHY). */
+import { isBeta, BETA_HOST } from './channel.js';
+const DOOR = new URL('/api/live/', isBeta() ? BETA_HOST : location.origin).href;   // the Beta channel talks to the beta build's worker
+export const WORLD_WHY = { 4001: 'elsewhere', 4010: 'version', 4011: 'full', 4012: 'gone', 4013: 'unavailable', 4014: 'kicked', 4401: 'sign_in' };
+export function world({ game, version, to = 'quick' }, on) {
+  let sock = null, over = false, tries = 0, code = null, timer = 0, quiet = 0, since = performance.now();
+  // a connection can die without closing (Wi-Fi gone, computer asleep). A world never stops talking, so six silent seconds mean it's lost
+  const watch = setInterval(() => { if (sock && sock.readyState === 1 && ++quiet > 6) { const s = sock; s.close(); s.onclose({ code: 1006 }); } }, 1000);
+  const end = (c, why) => { over = true; clearInterval(watch); on.closed({ code: c, why, again: false }); };
+  async function dial() {
+    const token = await askToken(); if (over) return; if (!token) return end(4401, 'sign_in');
+    const s = sock = new WebSocket(`${DOOR.replace(/^http/, 'ws')}world?${new URLSearchParams({ game, v: version, to: code || to })}`, ['ludo-live', 'bearer.' + token]);
+    s.binaryType = 'arraybuffer'; quiet = 0;
+    s.onmessage = (e) => {
+      if (sock !== s) return; quiet = 0; if (typeof e.data !== 'string') return on.message(new Uint8Array(e.data));
+      let m; try { m = JSON.parse(e.data); } catch (x) { return; }
+      if (m.t === 'world') { code = m.code; tries = 0; on.open(m, (b) => { if (s.readyState === 1) s.send(b); }); }
+    };
+    s.onclose = (e) => {
+      if (sock !== s || over) return; sock = null;
+      if (!tries) since = performance.now();
+      const was = code; if (e.code === 4012 && was) { code = null; to = 'quick'; }   // that server is gone: any other will do
+      else if (WORLD_WHY[e.code] && e.code !== 4013) return end(e.code, WORLD_WHY[e.code]);
+      if (performance.now() - since > (was || tries > 3 ? 90000 : 12000)) return end(4013, 'unavailable');
+      on.closed({ code: e.code, why: 'lost', again: true }); timer = setTimeout(dial, Math.min(5000, 400 * 2 ** tries++) + Math.random() * 300);
+    };
+  }
+  dial();
+  return { send(b) { if (sock && sock.readyState === 1) sock.send(b); }, again() { if (sock) { tries ||= 1; sock.close(4000); } }, close() { if (over) return; over = true; clearTimeout(timer); clearInterval(watch); if (sock) sock.close(4001); }, get code() { return code; } };
+}
+export async function worlds(game, version) {
+  const token = await askToken(), r = await fetch(`${DOOR}worlds?${new URLSearchParams({ game, v: version })}`, token ? { headers: { Authorization: 'Bearer ' + token } } : {}).catch(() => null);
+  return r && r.ok ? r.json() : { up: false, servers: [], friends: [] };
+}
+
+// Ludo's account function as the player, for what a game offers about other players ("social-block", "social-report")
+export async function social(action, body = {}) {
+  const [{ SUPABASE }, token] = await Promise.all([import('./account.js'), askToken()]); if (!token) throw new Error('Sign in to Ludo first.');
+  const r = await fetch(`${SUPABASE.url}/functions/v1/account`, { method: 'POST', headers: { apikey: SUPABASE.key, Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, action }) }).catch(() => null);
+  const j = r ? await r.json().catch(() => ({})) : {}; if (!r || !r.ok || j.error) throw new Error(j.error || 'Couldn’t reach Ludo. Try again.'); return j;
+}
+
 const HOSTED = window.parent !== window;
 const handlers = new Map();
 const emit = (name, ...a) => (handlers.get(name) || []).forEach((f) => { try { f(...a); } catch (e) { console.error(e); } });

@@ -18,6 +18,8 @@ const CATALOGUE = [
     // Beta channel: this repo's `beta` branch publishes games/vela-keys/beta.json to Ludo's private bucket;
     // testers get it through the same private delivery as the regular build (src/licenses.js, store.ts `deliver`)
     beta: { private: true },
+    // It has world servers (Ludo Live, worker/live.js /worlds): friends on one can be joined from Social
+    live: true,
     // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).
     save: { prefix: 'lowtide_', skip: ['lowtide_ludo', 'lowtide_slow'], local: { lowtide_settings: ['quality', 'dynRes', 'pixels', 'fps', 'fpsLimit', 'padHDFmt'] } },
     // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)

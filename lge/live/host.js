@@ -32,8 +32,10 @@ export class Host {
   }
   // once per snapshot: begin(), add(kind, entity) for everything that exists, commit()
   begin() { this.tick++; this.seen = new Map(); }
-  add(kindName, e) {
+  // idle: the game says nothing is likely to have changed about it, so it's only looked over now and then
+  add(kindName, e, idle = false) {
     const kind = this.schema.byName[kindName], id = this.idOf(e); if (this.seen.has(id)) return;
+    if (idle && (this.tick + id) % 4) { const was = this.ents.get(id); if (was && was.e === e) { this.seen.set(id, was); return; } }
     const p = this.pack(kind, e);
     this.seen.set(id, { id, e, kind, p, x: kind.x === undefined ? 0 : kind.fields[kind.x].unpack(p[kind.x]), z: kind.z === undefined ? 0 : kind.fields[kind.z].unpack(p[kind.z]) });
   }
@@ -55,8 +57,8 @@ export class Host {
     for (const id of this.gone) if (!cl.told.has(id)) { cl.told.add(id); (cl.lost || (cl.lost = new Set())).add(id); drop.push(id); }
     for (const id of cl.told) if (!this.gone.has(id)) cl.told.delete(id);
     for (const e of this.ents.values()) {
-      const s = cl.sent.get(e.id), d = e.e === me ? 0 : Math.hypot(e.x - at.x, e.z - at.z);
-      if (!s && !this.sees(e, at, me, 1)) continue;
+      const s = cl.sent.get(e.id); if (!s && !this.sees(e, at, me, 1)) continue;
+      const d = e.e === me ? 0 : Math.hypot(e.x - at.x, e.z - at.z);
       const step = e.kind.steady || d < this.opt.near ? 1 : d < this.opt.mid ? 2 : 4;
       if (s && !full && (this.tick + e.id) % step) continue;
       out.push(e, step, d);

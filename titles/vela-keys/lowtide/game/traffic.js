@@ -443,7 +443,7 @@ export class Traffic {
     let b = l[0]; if (l.length > 1) { let bd = Infinity; for (const h of l) { const p = h.player.pos, d = (p.x - c.x) ** 2 + (p.z - c.z) ** 2; if (d < bd) { bd = d; b = h; } } }
     this.you = b; this.P = b.player.pos;
   }
-  away(c) { let d = Infinity; for (const h of this.crew) d = Math.min(d, Math.hypot(c.x - h.player.pos.x, c.z - h.player.pos.z)); return d; }
+  away(c) { let d = Infinity; for (const h of this.crew) { const p = h.player.pos, q = (c.x - p.x) ** 2 + (c.z - p.z) ** 2; if (q < d) d = q; } return Math.sqrt(d); }
   // round whom the next car should turn up: whoever has the emptiest roads
   thinnest() {
     const l = this.crew; if (l.length === 1) return l[0].player.pos;
@@ -620,10 +620,10 @@ export class Traffic {
     if (!this.crew.length) return;
     const obs = this.obstacles(this.crew[0].player, vehicles, peds), W = this.world, V = this.V;
     this.obs = obs; this.heed(this.crew[0].player.pos);
-    let n = 0; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
+    let n = 0, at; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
     for (const c of this.cars) {
       if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (this.away(c) > RECYCLE || (c.still > 18 && this.away(c) > 60))) { const wasCop = c.cop; if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (!wasCop) n--; }
-      if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit) { const at = this.thinnest(); if (at && this.spawn(c, at)) n++; }
+      if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit) { if (at === undefined) at = this.thinnest(); if (at && this.spawn(c, at)) { n++; at = undefined; } }
     }
     // reclaim the pool: stolen, burnt out or abandoned cars used to stay out of it forever, so traffic and police slowly ran dry
     if ((this.reclaimT = (this.reclaimT || 0) - dt) <= 0) {

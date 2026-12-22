@@ -6,7 +6,7 @@ import { ico, key } from '../core/glyphs.js';
 import { at, attr, face, count, bones, empty, tabs, ib, hint, wait } from './parts.js';
 import { events } from '../data/brief.js';
 import { ago } from '../data/titles.js';
-import { P, conversations, friends, person, stateOf, field, unreadChats, requests, DM, REASONS, MSG_MAX } from '../data/people.js';
+import { P, conversations, friends, person, playing, stateOf, field, unreadChats, requests, DM, REASONS, MSG_MAX } from '../data/people.js';
 import { notices } from '../data/activity.js';
 import { noteIcon } from '../core/overlays.js';
 import { account } from '../account.js';
@@ -38,7 +38,7 @@ export function friendsView(k = 'f') {
   const group = (title, list, f) => list.length ? html`<h3>${title}</h3><div class="prs" data-g="${k}${title}" data-dir="y">${list.map(f)}</div>` : '';
   if (!incoming.length && !outgoing.length && !L.length) return empty({ icon: 'adduser', title: 'No friends yet', text: 'Find someone by their username and send a request. Once they accept, they show up here.', act: 'go:social/find', label: 'Find Players' });
   return html`${incoming.length ? html`<h3>Requests</h3><div class="feed">${incoming.map((f) => request(f, f.at, k))}</div>` : ''}
-    ${group('Online', on, (f) => row(f, k, 'chat:' + f.username, 'Online', ico('chat')))}
+    ${group('Online', on, (f) => row(f, k, 'chat:' + f.username, playing(f.username), ico('chat')))}
     ${group('Offline', off, (f) => row(f, k, 'chat:' + f.username, f.last_seen ? `Last online ${low(ago(+new Date(f.last_seen)))}` : '@' + f.username, ico('chat')))}
     ${group('Sent', outgoing, (f) => row(f, k, 'menu:person:' + f.username, 'Waiting for an answer'))}`;
 }

@@ -377,8 +377,8 @@ body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-web
 
 .p-hub-list{list-style:none;display:flex;flex-direction:column;gap:2px}
 .p-hub-list li{display:flex;align-items:center;gap:14px;padding:13px 28px;cursor:pointer;font:500 17px/1.2 var(--fu);color:rgba(247,242,234,.76);transition:color .12s linear,background .14s linear,padding-left .18s var(--e-ui)}
-.p-hub-list li.only-ingame{display:none}
-#pause.ingame .p-hub-list li.only-ingame{display:flex}
+.p-hub-list li.only-ingame,.p-hub-list li.only-online{display:none}
+#pause.ingame .p-hub-list li.only-ingame,#pause.online .p-hub-list li.only-online{display:flex}
 .p-hub-list li svg{width:19px;height:19px;flex:none;fill:currentColor;opacity:.72;transition:opacity .12s linear}
 .p-hub-list li:hover{color:var(--off);background:rgba(247,242,234,.06)}
 .p-hub-list li.sel{color:var(--night);font-weight:600;padding-left:32px;background:linear-gradient(90deg,var(--off) 0%,rgba(247,242,234,.92) 66%,rgba(247,242,234,0) 100%)}
@@ -754,3 +754,46 @@ body.low-ui .cash,body.low-ui .cash-delta,body.low-ui .area b,body.low-ui .subti
   transform-origin: left;
   transform: scaleX(0);
 }
+
+/* ── Vela Keys Online (game/onlineui.js): the lobby and pause pages share the pause menu's rail ── */
+.vo{position:fixed;inset:0;z-index:60;pointer-events:none;font-family:var(--fu);color:var(--off)}
+#title.online .main-menu,#title.online .logo-wrap,#title.online .hud-foot{visibility:hidden}
+.vo-sheet{position:absolute;inset:0;display:none;background:linear-gradient(90deg,rgba(7,14,22,.5),rgba(7,14,22,.12));pointer-events:auto}
+.vo-sheet.on{display:block}
+.vo-rail{position:absolute;left:0;top:0;bottom:0;width:clamp(330px,32vw,460px);display:flex;flex-direction:column;padding:clamp(34px,5.2vh,58px) 0 24px;background:rgba(10,24,38,.96)}
+.vo-rail h2{padding:0 28px;font:700 26px/1.1 var(--fc-cond);letter-spacing:.04em;color:var(--gold)}
+.vo-rail p{padding:8px 28px clamp(16px,2.6vh,26px);font-size:14px;line-height:1.45;color:rgba(247,242,234,.72);min-height:2.9em}
+.vo-rail ul{list-style:none;flex:1;min-height:0;overflow-y:auto;scrollbar-width:thin;scrollbar-color:rgba(247,242,234,.25) transparent}
+.vo-rail li{display:flex;align-items:center;gap:14px;padding:12px 28px;font:500 17px/1.25 var(--fu);color:rgba(247,242,234,.82);cursor:pointer}
+.vo-rail li>span{flex:1;min-width:0}
+.vo-rail li b{display:block;font-weight:inherit;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vo-rail li em{display:block;margin-top:3px;font:400 13px/1.35 var(--fu);color:rgba(247,242,234,.6)}
+.vo-rail li u{font:600 14px/1 var(--fu);font-variant-numeric:tabular-nums;text-decoration:none;color:rgba(247,242,234,.7);white-space:nowrap}
+.vo-rail li.head{padding-top:20px;padding-bottom:6px;font:600 13px/1 var(--fu);color:rgba(247,242,234,.55);cursor:default}
+.vo-rail li.line{cursor:default}
+.vo-rail li.off{opacity:.45;cursor:default}
+.vo-rail li.danger{color:#FF9C88}
+.vo-rail li.sel{color:var(--night);background:var(--off)}
+.vo-rail li.sel em,.vo-rail li.sel u{color:rgba(11,30,45,.72)}
+.vo-rail small{padding:16px 28px 0;font-size:12px;color:rgba(247,242,234,.6)}
+.vo-code{display:flex;gap:8px}
+.vo-code i{width:44px;height:54px;display:grid;place-items:center;font:700 28px/1 var(--fc-cond);font-style:normal;background:rgba(247,242,234,.12);border-bottom:3px solid transparent;text-transform:uppercase}
+.vo-rail li.sel .vo-code i{background:rgba(11,30,45,.12)}
+.vo-rail li.sel .vo-code i.at{border-color:var(--night)}
+.vo-bar{position:absolute;left:50%;top:26px;transform:translateX(-50%);padding:11px 18px;background:rgba(7,9,12,.86);font:500 15px/1.2 var(--fu);opacity:0;transition:opacity .2s linear}
+.vo-bar.on{opacity:1}
+.vo-feed{position:absolute;left:28px;bottom:208px;width:min(400px,40vw);display:flex;flex-direction:column;align-items:flex-start;gap:4px;font:400 15px/1.35 var(--fu)}
+.vo-feed p{max-width:100%;padding:3px 9px;background:rgba(7,9,12,.62);overflow-wrap:anywhere;transition:opacity .5s linear}
+.vo-feed p b{font-weight:700;color:var(--tide)}
+.vo-feed p b.me{color:var(--gold)}
+.vo-feed p.sys{color:rgba(247,242,234,.78)}
+.vo-feed p.old{opacity:0}
+.vo-feed.open p.old{opacity:1}
+body:has(#pause.on) .vo-feed,.vo:has(.vo-sheet.on) .vo-feed{display:none}
+body:has(#pause.on) .vo-rail small{display:none}
+.vo-chat{position:absolute;left:28px;bottom:200px;width:min(400px,40vw);transform:translateY(100%);display:none;pointer-events:auto;z-index:1}
+.vo-feed.open{bottom:212px}
+.vo-chat.on{display:block}
+.vo-chat input{width:100%;padding:10px 12px;font:400 15px/1.2 var(--fu);color:var(--off);background:rgba(7,9,12,.94);border:0;border-bottom:2px solid var(--gold);outline:0}
+.vo-chat input::placeholder{color:rgba(247,242,234,.55)}
+@media (prefers-reduced-motion:reduce){.vo-bar,.vo-feed p{transition:none}}

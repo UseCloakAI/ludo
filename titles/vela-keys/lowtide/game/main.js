@@ -931,7 +931,7 @@ export async function start(o) {
       crunch(g, ps1, pavingSamples); if (low || ps1) liteHumans(true, g); if (pd) crowdView.prepare(pd);
     };
     net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, low: () => low, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
-    hud.blips = () => net.radar(); arsenal.targets = null; hud.home = null; arsenal.xBlocked = () => true;
+    hud.served = true; hud.blips = () => net.radar(); arsenal.targets = null; hud.home = null; arsenal.xBlocked = () => true;
   }
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it
   input.onLock = (locked) => { if (o.onLock) o.onLock(locked); };

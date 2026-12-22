@@ -105,3 +105,24 @@ test("something everyone started with can go away and come back, as it was or ch
   W.parked.push(blue); W.run(600, show); let c = a.cars().find((q) => q.paint === "blue"); assert.ok(c && Math.abs(c.x - 9) < 0.02, "back where it was, untouched");
   blue.x = 14; W.run(600, show); c = a.cars().find((q) => q.paint === "blue"); assert.ok(Math.abs(c.x - 14) < 0.02, "and it can move again");
 });
+test("chat reaches everyone once, cleaned up, and can't be used to flood", () => {
+  const W = world(), a = W.client("ann"), b = W.client("bob"); W.run(200);
+  const said = (C) => C.notes.filter((n) => n.k === "chat").map((n) => n.text);
+  a.link.act("chat", " hi\n\u202e there\u200b  "); W.run(100); assert.deepEqual(said(b), ["hi there"]); assert.deepEqual(said(a), ["hi there"]);
+  a.link.act("chat", { toString: 1 }); a.link.act("chat", "x".repeat(900)); W.run(100); assert.equal(said(b).at(-1).length, 160);
+  for (let i = 0; i < 10; i++) a.link.act("chat", "spam " + i); W.run(100); assert.ok(said(b).length <= 5, "heard " + said(b).length);
+});
+test("a public server votes someone off; on a private one its owner decides", () => {
+  const W = world(), [a, b, c] = ["ann", "bob", "cat"].map((n) => W.client(n)); W.run(200); const id = (C) => C.link.me;
+  a.link.act("votekick", id(c)); a.link.act("votekick", id(c)); W.run(100); assert.equal(W.s.count, 3, "one person's two votes are one");
+  b.link.act("votekick", id(c)); W.run(100); assert.equal(W.s.count, 2); assert.equal(W.whos.size, 2);
+  const again = W.client("cat"); W.run(100); assert.equal(again.refused, "kicked");
+  a.link.act("votekick", id(b)); W.run(100); assert.equal(W.s.count, 2, "two people can't gang up on nobody");
+  const P = world(); P.s.open = false; P.s.owner = "ann"; const x = P.client("ann"), y = P.client("bob"); P.run(200);
+  y.link.act("votekick", x.link.me); P.run(100); assert.equal(P.s.count, 2); x.link.act("votekick", y.link.me); P.run(100); assert.equal(P.s.count, 1);
+});
+test("a server about to update takes nobody new, but whoever dropped can finish", () => {
+  const W = world(), a = W.client("ann"); W.run(200); W.s.disconnect(a.l); W.s.draining = true;
+  const b = W.client("bob"); W.run(100); assert.equal(b.refused, "updating");
+  const back = W.client("ann"); W.run(100); assert.equal(back.refused, null); assert.ok(back.link.info.back);
+});

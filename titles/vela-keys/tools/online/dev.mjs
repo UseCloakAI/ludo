@@ -1,6 +1,8 @@
 /* A Vela Keys server on this machine, to play online with yourself while working on the game:
 
      node titles/vela-keys/tools/online/dev.mjs [--port 8200] [--rtt 150] [--jitter 30] [--loss 2] [--max 16]
+     The whole thing, menus included: http://localhost:8200/index.html?scene=menu (sign in as anyone with
+     localStorage["ludo.session"] = '{"access_token":"Ana"}').
      then open  http://localhost:8200/?name=Ana   and   http://localhost:8200/?name=Bo   side by side
 
    The world runs exactly as on Cloak Brain (sim/serve.mjs in a worker); the network in between is made as bad as you
@@ -20,7 +22,7 @@ export function pipe(net, to) {   // one way of a link
   let last = 0; return (b) => { let at = performance.now() + net.rtt / 2 + Math.random() * net.jitter; if (Math.random() * 100 < net.loss) at += net.rtt + 50; last = at = Math.max(at, last); setTimeout(to, at - performance.now(), b); };
 }
 export async function serve({ port = 8200, rtt = 0, jitter = 0, loss = 0, max = 16, grace = 45, here = false, log = console.log } = {}) {
-  const net = { rtt, jitter, loss }, links = new Map(); let next = 1, info = null, up;
+  const net = { rtt, jitter, loss }, links = new Map(); let next = 1, info = null, up, version;
   const ready = new Promise((r) => { up = r; });
   // here: the world in this process, for tests that want to look inside it (run node with --import sim/node-three.mjs)
   let server = null, w;
@@ -39,13 +41,15 @@ export async function serve({ port = 8200, rtt = 0, jitter = 0, loss = 0, max = 
   const web = http.createServer((q, r) => {
     const u = decodeURIComponent(q.url.split("?")[0]);
     if (u === "/info") { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ ...info, links: [...links.values()].map((l) => ({ name: l.name, sent: l.sent, got: l.got, secs: (performance.now() - l.at) / 1000 })) })); }
+    if (u === "/api/live/worlds") { r.setHeader("content-type", "application/json"); return r.end(JSON.stringify({ up: true, servers: [{ code: "LOCAL", players: links.size, max, version }], friends: [] })); }
     if (u === "/") { r.setHeader("content-type", "text/html"); return r.end(page()); }
     const f = path.normalize(path.join(u.startsWith("/src/") ? REPO : GAME, u)); if (!f.startsWith(REPO)) { r.statusCode = 403; return r.end(); }
     fs.readFile(f, (e, b) => { if (e) { r.statusCode = 404; return r.end(); } r.setHeader("content-type", TYPE[path.extname(f).slice(1)] || "application/octet-stream"); r.setHeader("cache-control", "no-cache"); r.end(b); });
   });
   web.on("upgrade", (q, sock) => {
-    const url = new URL(q.url, "http://x"), name = url.searchParams.get("name") || "Player", id = next++;
-    sock.setNoDelay(true); sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + "\r\n\r\n");
+    const url = new URL(q.url, "http://x"), door = url.pathname === "/api/live/world", token = /bearer\.([\w-]+)/.exec(q.headers["sec-websocket-protocol"] || ""), name = (door ? token && token[1] : url.searchParams.get("name")) || "Player", id = next++;   // the game's own menus come through the door, with their name for a token
+    sock.setNoDelay(true); sock.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + crypto.createHash("sha1").update(q.headers["sec-websocket-key"] + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest("base64") + (door ? "\r\nSec-WebSocket-Protocol: ludo-live" : "") + "\r\n\r\n");
+    if (door) sock.write(frame(1, Buffer.from(JSON.stringify({ t: "world", code: "LOCAL", open: true, max }))));
     const L = { sock, name, sent: 0, got: 0, at: performance.now(), down: pipe(net, (b) => { if (!sock.destroyed) sock.write(frame(2, b)); }) }, upw = pipe(net, (b) => w.postMessage({ t: "msg", link: id, b })); links.set(id, L);
     w.postMessage({ t: "join", link: id, user: { id: "dev-" + name.toLowerCase(), name } });
     let buf = Buffer.alloc(0); const gone = (why) => { if (links.delete(id)) w.postMessage({ t: "leave", link: id, why }); };
@@ -59,7 +63,7 @@ export async function serve({ port = 8200, rtt = 0, jitter = 0, loss = 0, max = 
     });
     sock.on("close", () => gone("lost")); sock.on("error", () => gone("lost"));
   });
-  const version = await ready; await new Promise((r) => web.listen(port, r));
+  version = await ready; await new Promise((r) => web.listen(port, r));
   return { port, version, net, server, links, info: () => info, ask: (t) => w.postMessage(t), stop: async () => { web.close(); web.closeAllConnections?.(); await w.terminate(); } };
 }
 // the game's own page, without the title sequence: straight into the world

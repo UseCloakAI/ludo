@@ -53,6 +53,7 @@ export function pedal(v) {
 // the brake has no wall: firm and progressive all the way, full at the end of the pull
 export function brakePedal(v) { return v < 0.04 ? 0 : Math.min(1, Math.pow((v - 0.04) / 0.9, 1.35)); }
 
+const CELL = 24, cellOf = (x, z) => Math.floor(x / CELL) * 4096 + Math.floor(z / CELL);
 export class Vehicles {
   constructor({ world, player, rig, camera, hud, peds, sfx, prompt, scene, fx, traffic, low }) {
     this.me = this.hero({ player, rig, camera, hud, prompt }); this.crew = player ? [this.me] : [];
@@ -617,9 +618,21 @@ export class Vehicles {
     c.om *= 1 - Math.min(1, h * 2.5); c.a += c.om * h; c.x += c.vx * h; c.z += c.vz * h; c.speed = fwdSpeed(c);
     if (sp > 2 && this.fx && Math.random() < h * 30) { this.fx.sparks(new THREE.Vector3(c.x, c.y + 0.1, c.z), 3, new THREE.Vector3(-c.vx, 1, -c.vz).normalize(), 3, 0xffc070, 0.3); if (this.damage && Math.random() < 0.3) this.damage.ignite(c.x, c.z, 1.5, 0.35); }
   }
+  // the cars that could be within reach of p. A server sorts them by place once a tick (chart), because it asks for
+  // every player; alone, it's simply all of them
+  chart() {
+    const M = this.places || (this.places = new Map()); for (const l of M.values()) l.length = 0;
+    for (const c of this.all()) { const k = cellOf(c.x, c.z); let l = M.get(k); if (!l) M.set(k, l = []); l.push(c); }
+  }
+  about(p) {
+    if (!this.places) return this.all();
+    const out = this._about || (this._about = []); out.length = 0; const i = Math.floor(p.x / CELL), j = Math.floor(p.z / CELL);
+    for (let a = i - 1; a <= i + 1; a++) for (let b = j - 1; b <= j + 1; b++) { const l = this.places.get(a * 4096 + b); if (l) for (const c of l) out.push(c); }
+    return out;
+  }
   nearCars(list) {
     const out = this._near || (this._near = []); out.length = 0;
-    for (const o of this.all()) { if (o.hidden || !o.S) continue; for (const c of list) if (Math.abs(o.x - c.x) < 14 && Math.abs(o.z - c.z) < 14) { out.push(o); break; } }
+    for (const o of list.length === 1 ? this.about(list[0]) : this.all()) { if (o.hidden || !o.S) continue; for (const c of list) if (Math.abs(o.x - c.x) < 14 && Math.abs(o.z - c.z) < 14) { out.push(o); break; } }
     return out;
   }
   collideWorld(c) {
@@ -700,7 +713,7 @@ export class Vehicles {
   }
   // you on foot: not through cars that aren't on the grid (moving ones)
   pushOut(p, r) {
-    for (const c of this.all()) {
+    for (const c of this.about(p)) {
       if (c.obb || c.hidden || c === this.car || !c.S || Math.abs(c.x - p.x) > 4 || Math.abs(c.z - p.z) > 4) continue;
       const ct = circleBox(c, p.x, p.z, r); if (!ct) continue;
       p.x -= ct.n[0] * ct.depth; p.z -= ct.n[1] * ct.depth;
@@ -766,7 +779,7 @@ export class Vehicles {
   onFoot(dt, input) {
     const p = this.player.pos;
     let target = null;
-    for (const c of this.all()) {
+    for (const c of this.about(p)) {
       if (c.wreck || c.hidden || !c.m || Math.abs(c.x-p.x)>5 || Math.abs(c.z-p.z)>5) continue;
       if (Math.abs(c.speed||0)>3.5 || (c.cop && c.ai) || c.occ?.leaving) continue;
       if (Math.abs(c.flip||0)>1.1 || this.npcActs.some(n=>n.a?.c===c) || (c.by && c.by.passive) || this.crew.some(h=>h.act?.c===c) || this.others.some(h=>h.act?.c===c)) continue;
