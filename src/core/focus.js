@@ -100,7 +100,7 @@ export function set(n, { dir = '', repeat = false, quiet = false, scroll = true 
     if (S.mod === 'pad' && field) document.activeElement?.blur?.();   // a phone's own keyboard stays away
     else if (document.activeElement !== n && !(topLayer()?.kind === 'osk')) n.focus({ preventScroll: true });
     if (scroll) reveal(n, repeat);
-    ring.track(n, !quiet && was !== n);
+    ring.track(n, !quiet && was !== n, dir);
   }
   if (!quiet && was !== n && hook.moved) hook.moved(n, dir, repeat);
   return true;
