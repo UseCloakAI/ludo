@@ -251,3 +251,134 @@ test('play now waits for the requested recording and never advances to a replace
   dj.playRequested('removed');
   assert.equal(advances, 1);
 });
+
+const queueMix = (items) => {
+  const m = new AutoDJ({}, items);
+  Object.assign(m, { finder: new AbortController(), search: QueueMix.prototype.search, find: QueueMix.prototype.find,
+    findAll: QueueMix.prototype.findAll, resolveItem: QueueMix.prototype.resolveItem });
+  return m;
+};
+
+test('a set searches every song at the start, once each, and one miss does not stop the rest', async () => {
+  const calls = [];
+  const item = (name, fail) => ({ entry: { active: song(name) }, async resolve() {
+    calls.push(name);
+    if (fail) throw new Error('No matching recording found.');
+    return { id: name, active: song(name) };
+  } });
+  const m = queueMix([item('A'), item('B', true), item('C'), { entry: seed }]);
+  const first = m.resolveItem(m.items[0], new AbortController().signal);
+  await m.findAll();
+  await first;
+  assert.deepEqual(calls.sort(), ['A', 'B', 'C']);
+  assert.deepEqual(m.items.map((it) => it.state), ['ready', 'missing', 'ready', undefined]);
+  assert.equal(m.items[0].entry.id, 'A');
+  await assert.rejects(m.resolveItem(m.items[1], new AbortController().signal));
+  assert.equal(calls.length, 3);
+});
+
+test('a busy search waits its turn instead of dropping the song', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let tries = 0;
+  const m = queueMix([{ entry: { active: song('A') }, async resolve() {
+    if (!tries++) throw Object.assign(new Error('busy'), { status: 429 });
+    return { id: 'A', active: song('A') };
+  } }]);
+  const done = m.findAll();
+  for (let i = 0; i < 10; i++) await Promise.resolve();
+  assert.equal(m.items[0].state, 'waiting');
+  t.mock.timers.tick(12000);
+  await done;
+  assert.equal(m.items[0].state, 'ready');
+});
+
+test('set search passes over other cuts, asks again without them, and accepts edits and remasters', async (t) => {
+  const set = { tracks: [{ artist: 'Daft Punk', title: 'One More Time' }] };
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (_, options) => {
+    const body = JSON.parse(options.body);
+    asked.push(body.exclude || []);
+    const wrong = { ...song('One More Time', 'Daft Punk'), id: 'w', name: 'Daft Punk - One More Time (MTV Unplugged)' };
+    const right = { ...song('One More Time (Radio Edit) [feat. Romanthony] - Remastered 2011', 'Daft Punk, Romanthony'), id: 'r' };
+    return Response.json({ results: body.exclude ? [right] : [wrong] });
+  });
+  const entry = await setItems(set, [])[0].resolve(new AbortController().signal);
+  assert.equal(entry.id, 'r');
+  assert.deepEqual(asked, [[], ['w']]);
+});
+
+const { Covers } = await import('../../apps/encore/covers.js');
+
+test('covers: three lookups at a time, a failed one is retried, a real miss is kept', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let live = 0, peak = 0;
+  const calls = {};
+  const covers = new Covers(async ({ title }) => {
+    calls[title] = (calls[title] || 0) + 1;
+    peak = Math.max(peak, ++live);
+    await null; await null;
+    live--;
+    if (title === 'flaky' && calls[title] === 1) throw new Error('403');
+    return title === 'none' ? null : { thumbUrl: title };
+  });
+  const all = ['a', 'b', 'flaky', 'none', 'c'].map((title) => covers.want({ title, artist: 'x' }));
+  covers.want({ title: 'a', artist: 'X' });
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+  assert.equal(covers.peek({ title: 'flaky', artist: 'x' }), undefined);
+  t.mock.timers.tick(4000);
+  const art = await Promise.all(all);
+  assert.deepEqual(art.map((x) => x?.thumbUrl), ['a', 'b', 'flaky', undefined, 'c']);
+  assert.equal(peak, 3);
+  assert.deepEqual(calls, { a: 1, b: 1, flaky: 2, none: 1, c: 1 });
+});
+
+test('sets: an upload named just "Artist, Title" counts, one with more in its name does not', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let title;
+  globalThis.fetch = async () => Response.json({ target: {}, results: [
+    { id: 'u', title, artist: 'Some Channel', name: title, audio: { url: '/u.mp3', durationSec: 231 }, stems: [] }] });
+  const find = () => setItems({ tracks: [{ artist: 'Donna Summer', title: 'Hot Stuff' }] }, [])[0].resolve(new AbortController().signal);
+  title = 'Donna Summer -- Hot Stuff Video HQ';
+  const { active } = await find();
+  assert.deepEqual([active.id, active.title, active.artist], ['u', 'Hot Stuff', 'Donna Summer']);
+  title = 'Donna Summer - Hot Stuff (12" Remix)';
+  await assert.rejects(find());
+});
+
+test('sets: "Gin & Juice" is "Gin and Juice"', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ results: [{ ...song('Gin & Juice', 'Snoop Dogg'), id: 'g' }] }));
+  const entry = await setItems({ tracks: [{ artist: 'Snoop Dogg', title: 'Gin and Juice' }] }, [])[0].resolve(new AbortController().signal);
+  assert.equal(entry.id, 'g');
+});
+
+const { officialTrack } = await import('../../worker/encore/official.js');
+
+test('finder: the plain release beats a duet, a mix or another edition nobody typed', async (t) => {
+  const real = globalThis.fetch;
+  t.after(() => { globalThis.fetch = real; });
+  let list;
+  globalThis.fetch = async () => Response.json({ results: list.map(([trackName, artistName, sec]) => (
+    { kind: 'song', trackName, artistName, trackTimeMillis: sec * 1000, collectionName: 'Album' })) });
+  const pick = async (q, artist, title) => {
+    const r = await officialTrack({ title, artist }, q);
+    return `${r.artist}: ${r.title}`;
+  };
+  list = [['Firework', 'Katy Perry & Kacey Musgraves', 230], ['Firework', 'Katy Perry', 228]];
+  assert.equal(await pick('Katy Perry - Firework', 'Katy Perry', 'Firework'), 'Katy Perry: Firework');
+  list = [['Another Chance (Afterlife Mix)', 'Roger Sanchez', 331], ['Another Chance', 'Roger Sanchez', 450]];
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance');
+  assert.equal(await pick('Roger Sanchez - Another Chance (Afterlife Mix)', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Afterlife Mix)');
+  list = [['Just Dance (Solo Version)', 'Lady Gaga', 240], ['Just Dance (feat. Colby O\'Donis)', 'Lady Gaga', 242]];
+  assert.equal(await pick('Lady Gaga - Just Dance', 'Lady Gaga', 'Just Dance'), 'Lady Gaga: Just Dance (feat. Colby O\'Donis)');
+  list = [['California Love (Long Radio Edit)', '2Pac', 280], ['California Love (Original Version) [feat. Dr. Dre & Roger]', '2Pac', 285]];
+  assert.equal(await pick('2Pac - California Love', '2Pac', 'California Love'), '2Pac: California Love (Original Version) [feat. Dr. Dre & Roger]');
+  list = [['Another Chance (Afterlife Mix)', 'Roger Sanchez', 331], ['Another Chance (Radio Edit)', 'Roger Sanchez', 200]];
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Radio Edit)');
+  // nothing but a named mix: still that, once nowhere else has the song
+  list = list.slice(0, 1);
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Afterlife Mix)');
+  // the only credit there is still wins
+  list = [['Ferrari (Extended Version)', 'James Hype', 300], ['Ferrari', 'James Hype & Miggy Dela Rosa', 186]];
+  assert.equal(await pick('James Hype - Ferrari', 'James Hype', 'Ferrari'), 'James Hype & Miggy Dela Rosa: Ferrari');
+});

@@ -1,10 +1,10 @@
 /* Encore album / single artwork lookup & perceptual palette extraction.
    Uses the public CORS-open iTunes Search API (artwork served with CORS from mzstatic.com).
-   Returns null whenever no confident match exists so the UI never displays a placeholder icon
-   or wrong cover art. */
+   Resolves null only when the catalogue answered and has no confident match, so the UI never shows wrong cover
+   art; throws when the catalogue couldn't be reached, so callers (covers.js) can ask again. */
 
 const ART_CACHE_KEY = 'encore_art_v1';
-const MAX_CACHE = 80;
+const MAX_CACHE = 240;
 
 const REMIX_RE = /\b(remix|rmx)\b/i;
 
@@ -18,6 +18,7 @@ const fold = (s) => String(s || '')
   .trim();
 
 const firstArtist = (a) => String(a || '')
+  .replace(/\[[^\]]*\]/g, ' ')   // an uploader's tag: "[Drum & Bass] Netsky"
   .split(/\s*(?:&|,|\bx\b|\bfeat\.?|\bft\.?|\bwith\b|\band\b)\s*/i)[0]
   .trim();
 
@@ -71,7 +72,7 @@ async function queryItunes(term, signal) {
     term,
   })}`;
   const res = await fetch(url, { signal: signal || AbortSignal.timeout(7000) });
-  if (!res.ok) return [];
+  if (!res.ok) throw new Error(`Artwork search ${res.status}`);
   const data = await res.json();
   return Array.isArray(data?.results) ? data.results : [];
 }
@@ -120,13 +121,13 @@ function pickBestRelease(results, { title, artist, durationSec }) {
       else if (diff > 60) durScore = -0.1;
     }
 
-    // Prefer studio album over compilation / karaoke
+    // Prefer studio album over compilation / soundtrack / karaoke
     const col = String(r.collectionName || '').toLowerCase();
     let colBonus = 0;
     if (/\b(karaoke|tribute|lullaby|ringtone|8-bit|piano cover)\b/.test(col + ' ' + String(r.artistName || '').toLowerCase())) {
       continue;
     }
-    if (!/\b(greatest hits|best of|now that|compilation|hits of)\b/.test(col)) colBonus = 0.04;
+    if (!/\b(greatest hits|best of|now that|compilation|hits of|soundtrack)\b/.test(col)) colBonus = 0.04;
 
     const total = tScore * 0.52 + aScore * 0.34 + remixScore + durScore + colBonus;
     if (total > bestScore) {
@@ -284,7 +285,7 @@ export async function extractPaletteFromUrl(url) {
 
 /**
  * Fetches official album / single artwork + album identity + extracted orb palette.
- * Resolves to null if no confident match is found (never returns a placeholder icon).
+ * Resolves to null if no confident match is found (never returns a placeholder icon). Rejects if the lookup failed.
  */
 export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } = {}, { signal } = {}) {
   const key = cacheKey({ title, artist });
@@ -297,7 +298,8 @@ export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } =
   if (Object.prototype.hasOwnProperty.call(disk, key)) {
     const entry = disk[key];
     // Refresh misses after 24h; keep hits for 30 days
-    const ttl = entry?.found ? 30 * 86400_000 : 86400_000;
+    // (misses saved before 0.8.2 could be failed lookups: only `sure` ones count)
+    const ttl = entry?.found ? 30 * 86400_000 : entry?.sure ? 86400_000 : 0;
     if (entry && Date.now() - (entry.at || 0) < ttl) {
       const val = entry.found ? entry.data : null;
       memCache.set(key, val);
@@ -310,14 +312,14 @@ export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } =
       const cleanTitle = String(title || '').replace(/\([^)]*(official|audio|video|lyric|hd|4k)[^)]*\)|\[[^\]]*(official|audio|video|lyric|hd|4k)[^\]]*\]/gi, '').trim();
       const who = firstArtist(artist);
       const q1 = `${cleanTitle} ${who}`.trim();
-      let list = await queryItunes(q1, signal).catch(() => []);
+      const list = await queryItunes(q1, signal);
       let best = pickBestRelease(list, { title: cleanTitle, artist: who, durationSec });
 
       // Fallback search without remix/parenthetical tags if remix has no standalone cover
       if (!best && fold(cleanTitle) !== cleanTitle.toLowerCase()) {
         const q2 = `${fold(cleanTitle)} ${who}`.trim();
         if (q2 && q2 !== q1) {
-          const list2 = await queryItunes(q2, signal).catch(() => []);
+          const list2 = await queryItunes(q2, signal);
           best = pickBestRelease(list2, { title: fold(cleanTitle), artist: who, durationSec });
         }
       }
@@ -325,7 +327,7 @@ export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } =
       if (!best) {
         memCache.set(key, null);
         const fresh = loadDiskCache();
-        fresh[key] = { found: false, at: Date.now() };
+        fresh[key] = { found: false, sure: true, at: Date.now() };
         saveDiskCache(fresh);
         return null;
       }
@@ -350,8 +352,6 @@ export async function fetchSongArtwork({ title, artist = '', durationSec = 0 } =
       fresh[key] = { found: true, at: Date.now(), data };
       saveDiskCache(fresh);
       return data;
-    } catch {
-      return null;
     } finally {
       inFlight.delete(key);
     }

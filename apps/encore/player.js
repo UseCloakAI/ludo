@@ -209,9 +209,10 @@ export class EncorePlayer {
     return found ? sum : -1;
   }
 
-  getVisualizerData() {
+  // live: something else is playing through the analyser (Smart Mix), so read it though this player is paused.
+  getVisualizerData({ live = false } = {}) {
     const out = this._vizOut;
-    if (!this.playing || !this.analyser || !this._freqRaw || !this.ctx) {
+    if (!(this.playing || live) || !this.analyser || !this._freqRaw || !this.ctx) {
       out.subBass = 0; out.bass = 0; out.lowMid = 0; out.mid = 0;
       out.vocals = 0; out.presence = 0; out.treble = 0; out.drums = 0;
       out.energy = 0; out.kickFlux = 0; out.vocalFlux = 0; out.hihatFlux = 0;
@@ -287,7 +288,7 @@ export class EncorePlayer {
 
     // Stem-aware upgrade: when separated stems or studio multitracks are active, fuse exact stem RMS!
     let hasSep = false;
-    if (this.kind === 'audio' && this.separated && this.stems.size > 1) {
+    if (!live && this.kind === 'audio' && this.separated && this.stems.size > 1) {
       const cur = this.getCurrentTime();
       const vRms = this._sampleStemRms((r, id) => /vocal|vox|voice|lead|choir|sing/i.test(`${r} ${id}`), cur);
       const bRms = this._sampleStemRms((r, id) => /bass|sub/i.test(`${r} ${id}`), cur);

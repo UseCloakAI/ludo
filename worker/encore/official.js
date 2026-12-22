@@ -9,6 +9,13 @@ const firstArtist = (a) => fold(String(a || '').split(/\s*(?:&|,|\bx\b|\bfeat\.?
 // a release whose name says it isn't the original recording
 const NOT_ORIGINAL = /\b(covers?|karaoke|tribute|originally performed|in the style of|instrumental|live|remix|sped up|slowed|acoustic|demo|lullaby|piano version|made famous)\b/i;
 
+// "(Afterlife Mix)", "(Solo Version)", " - Radio Edit": one edition of a song, not its plain release
+const EDITION = /(?:[([]|\s[-–—]\s)([^()[\]]*\b(?:mix|version|edit|dub|rework|extended|remaster(?:ed)?|re-?recorded)\b[^()[\]]*)/i;
+// editions that are the plain release under a longer name: "(Original Version)", "(Album Version)"
+const PLAIN = /^(?:original|album|single|main|explicit) (?:mix|version)$/;
+// the same recording, only cut or mastered for somewhere else: "(Radio Edit)", "(2011 Remaster)", "(Extended Mix)"
+const SAME_TAKE = /^(?:(?:radio|short|long|extended|full|length|clean|\d+|inch|digital|remaster(?:ed)?|edit|mix|version) ?)+$/;
+
 const titleOk = (want, got) => { const a = fold(want), b = fold(got);
   return Boolean(a) && (a === b || b.startsWith(`${a} `) || a.replace(/ /g, '') === b.replace(/ /g, '')); };
 const artistOk = (want, got) => { const a = firstArtist(want); return !a || fold(got).includes(a); };
@@ -112,6 +119,7 @@ function artistLevel(words, a) {
 /* The release that fits what they typed, among { song: {title, artist, album, durationSec, via}, order, votes }.
    { choices } when the best ones are about equal between artists. */
 function pickTyped(q, planArtist, asked, entries) {
+  const said = new Set(fold(q.replace(/[()[\]]/g, ' ')).split(' '));   // every word they typed, brackets included
   const typed = fold(q), words = ` ${typed} `, qLen = typed.split(' ').length;
   // version words they typed (remix, live, acoustic…): the release must carry them, e.g. "positions (Remix) [feat. …]"
   const wantVer = [...new Set((q.toLowerCase().match(new RegExp(NOT_ORIGINAL.source, 'gi')) || []))];
@@ -122,9 +130,11 @@ function pickTyped(q, planArtist, asked, entries) {
     if (!asked && NOT_ORIGINAL.test(`${r.title} ${r.album || ''} ${r.artist}`)) continue;
     const t = fold(r.title), a = firstArtist(r.artist), full = String(r.title).toLowerCase();
     if (!t || !a) continue;
+    // credited to just who they typed, not to a duet or a guest version ("Katy Perry & Kacey Musgraves")
+    const credit = fold(r.artist).split(' ').every((w) => said.has(w));
     // one song however a page spaces it ("4ME4ME", "4 Me 4 Me"): its votes add up, and the spelling most pages
     // use wins (ties go to the spaced one), so the same search names the song the same way every time
-    const id = `${full.replace(/[^a-z0-9()[\]]+/g, '')}|${a.replace(/ /g, '')}`;
+    const id = `${full.replace(/[^a-z0-9()[\]]+/g, '')}|${a.replace(/ /g, '')}|${credit ? 1 : 0}`;
     if (seen.has(id)) {
       const c = seen.get(id);
       c.votes += e.votes;
@@ -142,7 +152,11 @@ function pickTyped(q, planArtist, asked, entries) {
     const inTyped = has(words, t) && (level > 0 || t.split(' ').length * 2 >= qLen - verWords.size);
     if (!exact && !inTyped) continue;
     const planned = Boolean(planArtist) && artistOk(planArtist, r.artist);
-    const c = { song: r, spell: new Map([[r.title, e.votes]]), order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
+    // the edition they typed, then the plain release, then an edition they never asked for
+    const edition = fold(full.match(EDITION)?.[1]);
+    const fits = !edition || PLAIN.test(edition) ? 1 : edition.split(' ').every((w) => said.has(w)) ? 2
+      : SAME_TAKE.test(edition) ? 0.5 : 0;
+    const c = { song: r, fits, credit: credit ? 1 : 0, spell: new Map([[r.title, e.votes]]), order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
     seen.set(id, c);
     cands.push(c);
   }
@@ -153,7 +167,7 @@ function pickTyped(q, planArtist, asked, entries) {
     c.song = { ...c.song, title };
   }
   cands.sort((x, y) => y.version - x.version || y.level - x.level || y.exact - x.exact
-    || y.planned - x.planned || y.votes - x.votes || x.order - y.order);
+    || y.planned - x.planned || y.fits - x.fits || y.credit - x.credit || y.votes - x.votes || x.order - y.order);
   const top = cands[0];
   if (wantVer.length && !top.version) return null;   // they asked for a version no release here carries
   // a tie: same standing, another artist, and nothing to tell them apart (a whole artist name they typed, or the
@@ -165,6 +179,7 @@ function pickTyped(q, planArtist, asked, entries) {
     const choices = [top, ...tied].filter((c) => { const a = firstArtist(c.song.artist); if (seenA.has(a)) return false; seenA.add(a); return true; });
     return { choices: choices.slice(0, 4).map((c) => ({ ...c.song, artwork: c.song.artwork || null })) };
   }
+  if (!top.fits) return null;   // only editions nobody asked for ("Another Chance (Afterlife Mix)"): look further
   return top.song;
 }
 
