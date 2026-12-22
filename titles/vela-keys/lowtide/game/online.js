@@ -298,6 +298,7 @@ export function createOnline(G, on = {}) {
 
   /* ---------- the mirror ---------- */
   const mirror = new Mirror(schema, cues, {
+    find: (name) => (name === "fx" ? arsenal.fx : null),   // things every screen has its own of, by name
     spawn(kind, id, v) {
       if (kind.name === "world") return W;
       if (kind.name === "hero") { if (link && v.pid === link.me) { you.net = {}; you.pid = v.pid; return you; } return meet(v); }
@@ -308,7 +309,7 @@ export function createOnline(G, on = {}) {
   });
   mirror.baseline("car", V.cars); mirror.baseline("lamp", world.props.lamps); mirror.baseline("hydrant", world.props.hydrants);
   const mineNow = new Set(["crash", "glass"]);
-  gore.fx = arsenal.fx; showOn({ sfx: G.sfx, fx: arsenal.fx, ear: () => ({ x: camera.position.x, z: camera.position.z, yaw: rig.yaw }), heard: (name, x, z) => mineNow.has(name) && me._car && Math.hypot(x - me._car.x, z - me._car.z) < 5 });
+  showOn({ sfx: G.sfx, fx: arsenal.fx, ear: () => ({ x: camera.position.x, z: camera.position.z, yaw: rig.yaw }), heard: (name, x, z) => mineNow.has(name) && me._car && Math.hypot(x - me._car.x, z - me._car.z) < 5 });
   const stats = { err: 0, worst: 0, jumps: 0, forced: 0, fps: 0 };
 
   const blips = [], pool = [];

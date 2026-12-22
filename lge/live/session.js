@@ -31,6 +31,7 @@ const SOCIAL = {
 };
 const msg = (type, v) => writeAny(new Writer(256).u8(type), v).done();
 
+const HOLD = 0.25, pace = () => ({ sent: 0, ran: 0, play: 0, base: null, hold: 0.02, owed: 0 });   // seconds: sent and run so far, how far to run, how late they come
 export class Session {
   // open: anyone can find it (votes instead of an owner); owner: the account that made a private one
   constructor(game, { send, close, log = () => {}, grace = 45, open = true, owner = null, now = () => performance.now() }) {
@@ -87,10 +88,10 @@ export class Session {
     const back = !!p;
     if (p) {   // the same account: back after a drop, or on another screen (which takes over)
       if (p.link) { const l = p.link; this.byLink.delete(l); this.close(l, "elsewhere"); }
-      p.link = s.link; p.away = null; p.cmds.length = 0; p.idle = true;
+      p.link = s.link; p.away = null; p.cmds.length = 0; p.idle = true; p.pace = pace();
     } else {
       if (this.players.size >= this.game.max) return this.refuse(s, "full", "That server is full.");
-      p = { id: this.next++, user: s.user, link: s.link, cmds: [], ack: 0, spent: 0, credit: 0.3, viewT: 0, away: null, idle: true, acts: 12, actAt: this.t };
+      p = { id: this.next++, user: s.user, link: s.link, cmds: [], pace: pace(), ack: 0, credit: 0.3, viewT: 0, away: null, idle: true, acts: 12, actAt: this.t };
       try { p.entity = this.game.join(p, h); } catch (e) { this.log("join failed: " + (e && e.stack)); return this.refuse(s, "join", "The server couldn't put you in the world. Try again."); }
       this.players.set(p.id, p);
     }
@@ -101,13 +102,26 @@ export class Session {
   }
   commands(p, m) {
     p.viewT = Math.min(this.t, Math.max(this.t - 0.6, m.viewT / 1000));   // how far back they were looking, for lag compensation (never more than 0.6 s)
-    for (const c of m.cmds) { if (c.seq <= (p.cmds.length ? p.cmds[p.cmds.length - 1].seq : p.ack)) continue; p.cmds.push(c); }
-    if (p.cmds.length > 60) p.cmds.splice(0, p.cmds.length - 60);
+    const P = p.pace;
+    for (const c of m.cmds) { if (c.seq <= (p.cmds.length ? p.cmds[p.cmds.length - 1].seq : p.ack)) continue; c.viewT = p.viewT; p.cmds.push(c); P.sent += c.ms / 1000; }
+    if (p.cmds.length > 60) for (const c of p.cmds.splice(0, p.cmds.length - 60)) P.ran += c.ms / 1000;
+    // how late they tend to arrive: the earliest are the truest, the spread of the rest is what `pacing` has to hide
+    const off = this.clock() / 1000 - P.sent; if (P.base === null || off < P.base || off > P.base + 1) { P.base = off; P.owed = 0; } else P.base += (off - P.base) * 0.0005;
+    const late = Math.min(HOLD, off - P.base); P.hold = late > P.hold ? late : P.hold + (late - P.hold) * 0.001;
   }
   action(p, a) {
     if (!a || typeof a.name !== "string" || a.name.length > 40 || !Array.isArray(a.args || [])) throw new RangeError("bad action");
     p.acts = Math.min(12, p.acts + (this.t - p.actAt) * 6); p.actAt = this.t; if (--p.acts < 0) { p.acts = 0; return; }
     const r = Object.hasOwn(SOCIAL, a.name) ? SOCIAL[a.name].call(this, p, ...(a.args || [])) : this.game.action(p, a.name, a.args || []); if (a.id !== undefined || r) this.note(p, { k: "reply", id: a.id, r: r === undefined ? null : r });
+  }
+
+  /* Commands arrive in clumps: a lost packet holds up everything behind it. Run as they land, a car driven at a steady
+     speed would stop dead and then leap, for everybody watching. So they're held for as long as they've lately been late
+     (HOLD at most) and played back at an even pace. The player doesn't feel it: they see their own moves at once. */
+  pacing(P, dt) {
+    if (P.base === null) return;
+    const gap = this.clock() / 1000 - P.base - P.hold - P.play - dt;
+    P.play = gap > 0.5 ? P.play + gap : Math.min(P.sent, P.play + dt * (1 + Math.max(-0.12, Math.min(0.2, gap * 2))));
   }
 
   // call often; runs as many fixed ticks as time has passed
@@ -123,10 +137,15 @@ export class Session {
       if (p.away !== null && this.t - p.away > this.grace) { this.drop(p, "timed out"); continue; }
       // commands may only cover as much time as has really passed (plus a little to ride out a hiccup): no speeding up
       p.credit = Math.min(0.35, p.credit + dt * 1.02);
-      let ran = 0;
-      while (p.cmds.length && ran < 6) { const c = p.cmds[0], s = c.ms / 1000; if (s > p.credit + 1e-6) break; p.cmds.shift(); p.credit -= s; p.ack = c.seq; p.idle = false; this.guard(() => this.game.run(p, c, s)); ran++; }
+      let ran = 0, late = 0; const P = p.pace; this.pacing(P, dt);
+      while (p.cmds.length && ran < 6) {
+        const c = p.cmds[0], s = c.ms / 1000;
+        if (P.owed >= s && !c.hit.length) { P.owed -= s; P.ran += s; p.ack = c.seq; p.cmds.shift(); late++; continue; }   // the world went on without them for this long: it isn't run twice
+        if (s > p.credit + 1e-6 || P.ran + s > P.play + 0.002) break;
+        p.cmds.shift(); p.credit -= s; P.ran += s; p.viewT = c.viewT; p.ack = c.seq; p.idle = false; this.guard(() => this.game.run(p, c, s)); ran++;
+      }
       // nothing from them for a while: their character stands where they are, still part of the world
-      if (ran) p.quiet = 0; else if ((p.quiet = (p.quiet || 0) + dt) > 0.25) { this.guard(() => this.game.run(p, null, dt)); p.credit = Math.max(0, p.credit - dt); }
+      if (ran || late) p.quiet = 0; else if ((p.quiet = (p.quiet || 0) + dt) > 0.25) { this.guard(() => this.game.run(p, null, dt)); p.credit = Math.max(0, p.credit - dt); P.owed = Math.min(1, P.owed + dt); }
     }
     this.guard(() => this.game.step(dt, this.t));
     if (this.nTick % this.every === 0) this.publish();

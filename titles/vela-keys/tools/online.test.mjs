@@ -70,10 +70,19 @@ step("two players shooting each other always agree on who died, and it happens o
   }
 });
 
+step("a car over someone who's down: a player's body is left alone, a passer-by's isn't, on every screen alike", async () => {
+  quiet(); const s = I.world.spawn, c = { x: 0, z: 0, a: 0, vx: 0, vz: 9, speed: 9, S: { hw: 0.95, hl: 2.3 } }, over = (rag) => { for (const p of rag.p) { c.x = p.x - c.S.hw * 0.8; c.z = p.z - c.S.hl * 0.68; I.peds.crush(c, ann.hero); } };
+  put(ann, s.x, s.z); put(ben, s.x + 5, s.z); put(cat, s.x + 3, s.z + 6); await L.run(0.6);
+  ben.hero.life.iframes = 0; ben.hero.life.damage(500, {}); await L.run(1.5); assert.ok(ben.hero.ped.rag, "Ben is on the ground"); over(ben.hero.ped.rag); await L.run(0.5);
+  const near = (p) => Math.hypot(p.h.group.position.x - s.x, p.h.group.position.z - s.z), pd = I.peds.peds.filter((p) => !p.hero && !p.cop && !p.dead && !p.inCar && p.h.group.visible).sort((a, b) => near(a) - near(b))[0];
+  I.peds.damage(pd, { damage: 400, zone: "chest", point: pd.h.group.position.clone(), dir: ann.hero.player.pos.clone().set(0, 0, 1) }); await L.run(1.5); over(pd.rag); await L.run(6); await L.settle(); assert.ok(!ben.hero.life.dead); await agree();
+});
+
 step("a wanted player is chased by officers everyone can see and shoot", async () => {
   quiet(); const s = I.world.spawn; put(ann, s.x, s.z); put(ben, s.x + 5, s.z); put(cat, s.x + 9, s.z + 4); await L.run(0.5);
   ann.hero.police.setLevel(3); let cop = null;
-  for (let i = 0; i < 60 && !cop; i++) { for (const H of I.crew) { H.life.health = 100; if (ann.hero.police.level < 3) ann.hero.police.setLevel(3); } await L.run(1); cop = ann.hero.police.cops.find((pd) => pd.active === "foot" && !pd.dead && pd.h.group.visible && Math.hypot(pd.h.group.position.x - s.x, pd.h.group.position.z - s.z) < 90) || null; }
+  // (now and then every car on its way gets boxed in a street off: whoever is wanted then moves on, as they would)
+  for (let i = 0; i < 90 && !cop; i++) { if (i && i % 30 === 0) { const c = I.traffic.cars.filter((k) => k.active && !k.cop).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).find((k) => Math.hypot(k.x - s.x, k.z - s.z) > 40); if (c) for (const [k, b] of [ann, ben, cat].entries()) put(b, c.x + 4 + k, c.z + 4); } for (const H of I.crew) { H.life.health = 100; if (ann.hero.police.level < 3) ann.hero.police.setLevel(3); } await L.run(1); cop = ann.hero.police.cops.find((pd) => pd.active === "foot" && !pd.dead && pd.h.group.visible && Math.hypot(pd.h.group.position.x - ann.hero.player.pos.x, pd.h.group.position.z - ann.hero.player.pos.z) < 90) || null; }
   assert.ok(cop, "officers on foot"); const m = ben.see(cop); assert.ok(m, "Ben sees the officer after Ann"); assert.equal(m.obj.net.type, "cop"); assert.equal(ben.see(ann.hero).obj.net.wanted, ann.hero.police.level);
   I.peds.actor = ben.hero; const had = ben.hero.police.level; I.vehicles.as(ben.hero.ride, () => { I.peds.damage(cop, { point: cop.h.group.position.clone(), dir: ben.hero.player.vel.clone().set(1, 0, 0), damage: 999, from: ben.hero.player.pos, force: 3, zone: "chest", byPlayer: true }); });
   assert.ok(cop.dead); await L.run(1); assert.ok(had >= 0); await L.settle(); for (const b of [ann, cat]) if (b.see(cop)) assert.equal(b.see(cop).obj.net.body, "dead"); await agree();

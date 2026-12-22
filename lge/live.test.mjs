@@ -126,3 +126,16 @@ test("a server about to update takes nobody new, but whoever dropped can finish"
   const b = W.client("bob"); W.run(100); assert.equal(b.refused, "updating");
   const back = W.client("ann"); W.run(100); assert.equal(back.refused, null); assert.ok(back.link.info.back);
 });
+test("someone walking steadily on a bad line walks steadily for everybody else", () => {
+  for (const [name, loss, fps, low, high] of [["steady", 0, 60, 4, 6], ["2% lost", 0.02, 60, 3.4, 6.5], ["2% lost, 30 fps", 0.02, 30, 3, 7]]) {
+    let seed = 7; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+    const W = world(() => 75 + rnd() * 30 + (rnd() < loss ? 200 : 0)), a = W.client("ann"), b = W.client("bob"); W.run(400);
+    let next = 0, acc = 0, last = null; const v = [], from = 8000, me = () => [...b.mirror.each("who")].map((e) => e.obj).sort((p, q) => q.x - p.x)[0];
+    W.run(38000, (now) => {
+      acc += 10; while (acc >= 1000 / fps) { const ms = Math.round(((next + 1) * 1000) / fps) - Math.round((next * 1000) / fps); next++; acc -= 1000 / fps; a.link.command({ ms, held: ["KeyW"], hit: [], yaw: Math.PI / 2, pitch: 0 }); a.link.flush(); }
+      b.mirror.show(now / 1000, 0.01); if (now % 50 === 0) { const x = me() && me().x; if (last !== null && now > from) v.push((x - last) / 0.05); last = x; }
+    });
+    v.sort((p, q) => p - q); const at = (k) => v[Math.floor((v.length - 1) * k)]; if (process.env.SHOW) console.log(name, [0, 0.01, 0.05, 0.5, 0.95, 0.99, 1].map((k) => at(k).toFixed(2)).join(" "), "hold", [...W.s.players.values()][0].pace.hold.toFixed(3));
+    assert.ok(at(0.02) > low && at(0.98) < high, `${name}: between ${at(0.02).toFixed(1)} and ${at(0.98).toFixed(1)} m/s, walking at 5`);
+  }
+});

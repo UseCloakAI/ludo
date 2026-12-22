@@ -1707,7 +1707,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (v < 1.5) return;
       const co = Math.cos(a), sn = Math.sin(a), wx = S.hw * 0.8, wz = S.hl * 0.68, reach = S.hl + 2.5;
       for (const pd of peds) {
-        const Rg = pd.rag; if (!Rg || pd.inCar || pd.carried || pd.stowedIn || !pd.h.group.visible || !Rg.gone) continue;
+        const Rg = pd.rag; if (!Rg || pd.hero || pd.inCar || pd.carried || pd.stowedIn || !pd.h.group.visible || !Rg.gone) continue;   // (a player's body isn't torn up)
         const h = Rg.p[0]; if (Math.abs(h.x - c.x) > reach || Math.abs(h.z - c.z) > reach) continue;
         Rg.crushT = Rg.crushT || new Float32Array(Rg.p.length).fill(-9);
         for (let i = 0; i < Rg.p.length; i++) {
