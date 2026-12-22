@@ -36,26 +36,31 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* how each model drives. drive: rwd|fwd|awd; tcs: traction control (0 off .. 1 strong); esc: stability aid; drift:
    how much the drift assist helps; rd: front share of roll stiffness (higher = more understeer); lsd: diff lock;
-   down: downforce coefficient; fz: ride frequency (Hz); zeta: damping ratio. A model's phys.handling overrides these. */
+   down: downforce coefficient; fz: ride frequency (Hz); zeta: damping ratio; wbBias: CG offset forward of wheelbase
+   centre (fraction of L); izScale: yaw inertia multiplier; hLatScale: effective lateral lever arm / roll-centre factor;
+   latScale: lateral grip ellipse scale; maxRoll: soft visual roll limit (rad). A model's phys.handling overrides these. */
 const HANDLING = {
-  marlin:    { drive: "rwd", tcs: 0.7, esc: 0.6, drift: 0.65, rd: 0.55, lsd: 0.25, down: 0, fz: 1.35, zeta: 0.45 },
-  cab:       { drive: "rwd", tcs: 0.75, esc: 0.65, drift: 0.55, rd: 0.56, lsd: 0.15, down: 0, fz: 1.3, zeta: 0.42 },
-  cruiser:   { drive: "rwd", tcs: 0.5, esc: 0.55, drift: 0.75, rd: 0.53, lsd: 0.45, down: 0.05, fz: 1.55, zeta: 0.5 },
-  skiff:     { drive: "fwd", tcs: 0.6, esc: 0.55, drift: 0.55, rd: 0.47, lsd: 0, down: 0, fz: 1.5, zeta: 0.45 },
-  heron:     { drive: "fwd", tcs: 0.7, esc: 0.7, drift: 0.45, rd: 0.53, lsd: 0, down: 0, fz: 1.3, zeta: 0.42 },
-  tarpon:    { drive: "rwd", tcs: 0.55, esc: 0.55, drift: 0.7, rd: 0.5, lsd: 0.35, down: 0, fz: 1.2, zeta: 0.38 },
-  barracuda: { drive: "rwd", tcs: 0, esc: 0.22, drift: 1, rd: 0.48, lsd: 0.7, down: 0.35, fz: 1.8, zeta: 0.55 },
-  pelican:   { drive: "rwd", tcs: 0.9, esc: 0.85, drift: 0.3, rd: 0.6, lsd: 0, down: 0, fz: 1.15, zeta: 0.4 },
-  swat:      { drive: "awd", tcs: 0.8, esc: 0.8, drift: 0.4, rd: 0.58, lsd: 0.5, down: 0, fz: 1.25, zeta: 0.45 }
+  marlin:    { drive: "rwd", tcs: 0.7, esc: 0.6, drift: 0.65, rd: 0.55, lsd: 0.25, down: 0, fz: 1.35, zeta: 0.45, wbBias: 0.05, izScale: 0.94, hLatScale: 0.66, latScale: 1.04, maxRoll: 0.18 },
+  cab:       { drive: "rwd", tcs: 0.75, esc: 0.65, drift: 0.55, rd: 0.56, lsd: 0.15, down: 0, fz: 1.3, zeta: 0.42, wbBias: 0.05, izScale: 0.95, hLatScale: 0.66, latScale: 1.02, maxRoll: 0.18 },
+  cruiser:   { drive: "rwd", tcs: 0.5, esc: 0.55, drift: 0.75, rd: 0.53, lsd: 0.45, down: 0.05, fz: 1.55, zeta: 0.5, wbBias: 0.04, izScale: 0.9, hLatScale: 0.62, latScale: 1.08, maxRoll: 0.16 },
+  skiff:     { drive: "fwd", tcs: 0.6, esc: 0.55, drift: 0.55, rd: 0.49, lsd: 0, down: 0, fz: 1.5, zeta: 0.45, wbBias: 0.09, izScale: 0.85, hLatScale: 0.64, latScale: 1.02, maxRoll: 0.17 },
+  heron:     { drive: "fwd", tcs: 0.7, esc: 0.7, drift: 0.45, rd: 0.54, lsd: 0, down: 0, fz: 1.3, zeta: 0.42, wbBias: 0.03, izScale: 0.96, hLatScale: 0.66, latScale: 1.0, maxRoll: 0.18 },
+  tarpon:    { drive: "rwd", tcs: 0.55, esc: 0.58, drift: 0.68, rd: 0.56, lsd: 0.35, down: 0, fz: 1.25, zeta: 0.44, wbBias: 0.08, izScale: 1.05, hLatScale: 0.62, latScale: 0.92, maxRoll: 0.21 },
+  barracuda: { drive: "rwd", tcs: 0, esc: 0.25, drift: 1, rd: 0.48, lsd: 0.7, down: 0.35, fz: 1.8, zeta: 0.55, wbBias: -0.01, izScale: 0.86, hLatScale: 0.58, latScale: 1.1, maxRoll: 0.14 },
+  pelican:   { drive: "rwd", tcs: 0.9, esc: 0.85, drift: 0.3, rd: 0.6, lsd: 0, down: 0, fz: 1.22, zeta: 0.46, wbBias: 0.06, izScale: 1.14, hLatScale: 0.58, latScale: 0.88, maxRoll: 0.22 },
+  swat:      { drive: "awd", tcs: 0.8, esc: 0.82, drift: 0.4, rd: 0.59, lsd: 0.5, down: 0, fz: 1.32, zeta: 0.48, wbBias: 0.06, izScale: 1.14, hLatScale: 0.58, latScale: 0.9, maxRoll: 0.22 }
 };
 
 // everything derived from a model, once
 const SPEC = new WeakMap();
 export function spec(m) {
   let s = SPEC.get(m); if (s) return s;
-  const p = m.phys, mass = p.mass, L = m.axle[0] - m.axle[1], cz = (m.axle[0] + m.axle[1]) / 2 + 0.06 * L;
-  const af = m.axle[0] - cz, br = cz - m.axle[1], R = m.wheelR, P = p.power * 1000;
+  const p = m.phys, mass = p.mass, L = m.axle[0] - m.axle[1];
   const hd = Object.assign({}, HANDLING[m.id] || HANDLING.marlin, p.handling || {});
+  const wbBias = hd.wbBias ?? 0.06, izScale = hd.izScale ?? 0.95;
+  const hLatScale = hd.hLatScale ?? 0.66, latScale = hd.latScale ?? 1.04, maxRoll = hd.maxRoll ?? 0.18;
+  const cz = (m.axle[0] + m.axle[1]) / 2 + wbBias * L;
+  const af = m.axle[0] - cz, br = cz - m.axle[1], R = m.wheelR, P = p.power * 1000;
   // final drive: top speed at a little under the redline in top gear
   const final = (6100 * 2 * Math.PI / 60) * R / (p.top * RATIOS[RATIOS.length - 1]);
   // drag: at top speed, the power that reaches the road all goes into drag and rolling
@@ -64,8 +69,10 @@ export function spec(m) {
   const tq = P / (5600 * 2 * Math.PI / 60) / curve(5600);
   const fz = hd.fz * 1.3, zeta = Math.max(0.58, hd.zeta * 1.25);   // firmer than they were: less float, quicker to settle
   const soft = (1.35 / fz) ** 2;   // softer springs, more lean
-  s = { mass, L, cz, af, br, R, final, kd, tq, fwd: hd.drive === "fwd", drive: hd.drive, h: p.cg, Iz: mass * ((m.L ** 2) + (m.W ** 2)) / 12 * 0.95,
-    mu: 1.52 * p.grip, brake: p.brake, hw: m.W / 2, hl: m.L / 2, track: m.track,
+  s = { mass, L, cz, af, br, R, final, kd, tq, fwd: hd.drive === "fwd", drive: hd.drive,
+    h: p.cg, hLat: p.cg * hLatScale, hLatScale, latScale, maxRoll,
+    Iz: mass * ((m.L ** 2) + (m.W ** 2)) / 12 * izScale,
+    mu: 1.42 * p.grip, brake: p.brake, hw: m.W / 2, hl: m.L / 2, track: m.track,
     tcs: hd.tcs, esc: hd.esc, driftA: hd.drift, rd: hd.rd, lsd: hd.lsd, down: hd.down * kd, fz, zeta,
     pitchK: 0.0058 * (p.cg / 0.52) * soft, rollK: 0.009 * (p.cg / 0.52) * soft,
     // the wheels: FL, FR, RL, RR at (x, z), and the share of drive each axle takes
@@ -73,16 +80,18 @@ export function spec(m) {
     dF: hd.drive === "fwd" ? 1 : hd.drive === "awd" ? 0.4 : 0 };
   SPEC.set(m, s); return s;
 }
-/* the garage's tune on one car (c.mods.engine / brakes / tyres, 0..3): a copy of the model's spec with more torque,
-   stronger brakes, more grip. Stock (or no mods) puts the shared spec back */
+/* the garage's tune on one car (c.mods.engine / brakes / tyres, 0..3; lower, 0..2): a copy of the model's spec with
+   more torque, stronger brakes, more grip, and lowered CG height. Stock (or no mods) puts the shared spec back */
 // suspension firmness (c.mods.firm): 0 stock, 1 soft, 2 sport, 3 race. Spring rate, damping, and the lean that follows
 export const FIRM = [{ f: 1, z: 1 }, { f: 0.8, z: 0.88 }, { f: 1.2, z: 1.12 }, { f: 1.42, z: 1.25 }];
 export function tune(c) {
-  const base = spec(c.m), d = c.mods || {}, e = d.engine | 0, b = d.brakes | 0, t = d.tyres | 0, fm = FIRM[d.firm | 0] || FIRM[0];
-  if (!e && !b && !t && fm === FIRM[0]) { c.S = base; return; }
+  const base = spec(c.m), d = c.mods || {}, e = d.engine | 0, b = d.brakes | 0, t = d.tyres | 0;
+  const lo = clamp(d.lower | 0, 0, 2), fm = FIRM[d.firm | 0] || FIRM[0];
+  if (!e && !b && !t && !lo && fm === FIRM[0]) { c.S = base; return; }
   const k = 1 / (fm.f * fm.f);
+  const h = Math.max(0.34, base.h - 0.035 * lo), hRatio = h / base.h, hLat = h * base.hLatScale;
   c.S = Object.assign({}, base, { tq: base.tq * (1 + 0.11 * e), kd: base.kd * (1 - 0.03 * e), brake: base.brake * (1 + 0.14 * b), mu: base.mu * (1 + 0.045 * t),
-    fz: base.fz * fm.f, zeta: base.zeta * fm.z, rollK: base.rollK * k, pitchK: base.pitchK * k, tune: true });
+    h, hLat, fz: base.fz * fm.f, zeta: base.zeta * fm.z, rollK: base.rollK * k * hRatio, pitchK: base.pitchK * k * hRatio, tune: true });
 }
 function curve(rpm) { const x = (rpm - 4300) / 4300; return Math.max(0.35, 1 - 0.5 * x * x); }
 // the magic formula (lateral): 0 at no slip, peak near 0.14 rad, settling a little below it as the tyre slides
@@ -135,7 +144,7 @@ export function step(c, ctl, h, env) {
   const W = S.mass * G, down = S.down * u * u;
   const dz = clamp(S.mass * c.axF * S.h / S.L, -0.32 * W, 0.32 * W);
   const axFr = Math.max(0.1 * W, W * S.br / S.L - dz + down * 0.45), axRe = Math.max(0.1 * W, W * S.af / S.L + dz + down * 0.55);
-  const dl = clamp(S.mass * c.ayF * S.h / S.track, -0.9 * (axFr + axRe) / 2, 0.9 * (axFr + axRe) / 2);   // to the right (−x) when turning left
+  const dl = clamp(S.mass * c.ayF * (S.hLat || S.h) / S.track, -0.9 * (axFr + axRe) / 2, 0.9 * (axFr + axRe) / 2);   // to the right (−x) when turning left
   _Fz[0] = axFr / 2 - dl * S.rd; _Fz[1] = axFr / 2 + dl * S.rd; _Fz[2] = axRe / 2 - dl * (1 - S.rd); _Fz[3] = axRe / 2 + dl * (1 - S.rd);
   // A tyre out of reach rests on neither the road nor a virtual bump
   // stop. Shift its share to the two adjacent corners, unloading the
@@ -199,7 +208,9 @@ export function step(c, ctl, h, env) {
         c.patchSlip[i] = 1;
         c.wheelOmega[i] = 0;
       } else {
-        const muI = patchMu * (1 - 0.1 * (Fzi / (W / 4) - 1)) * (front ? 1.04 : 1.06);
+        const dLoad = Fzi / (W * 0.25) - 1;
+        const loadEff = clamp(1 - 0.14 * dLoad - 0.035 * dLoad * dLoad, 0.62, 1.12);
+        const muI = patchMu * loadEff * (front ? 1.03 : 1.05);
         const cap = Math.max(1, muI * Fzi);
         // drive to this wheel (half the axle; the diff shifts some to the side with more grip)
         const ax = front ? dFront : dRear, other = _Fz[i ^ 1];
@@ -230,7 +241,9 @@ export function step(c, ctl, h, env) {
         c.patchSlip[i] = Math.max(Math.abs(a), cycling ? .25 : 0);
         if (spinning) c.wheelOmega[i] += Math.sign(dr || 1) * 30 * c.spin[i];
         else if (bq > 0) c.wheelOmega[i] *= 1 - .12 * bq / cap;
-        const capLat = cap * 1.18;
+        const rollTotal = Math.abs(c.roll || 0) + Math.abs(c.tip || 0);
+        const rollFade = 1 - clamp((rollTotal - 0.15) / 0.22, 0, 0.30);
+        const capLat = cap * (S.latScale || 1.04) * rollFade;
         fl = -capLat * mf(a, front ? B_F : B_R) * (front ? 1 : latMulR);
         if (bw) { ff = cap * 0.18 * (ctl.thr || 0); fl *= 0.3; }   // burning rubber: little push, little side grip
         else if (spinning) {
@@ -260,12 +273,13 @@ export function step(c, ctl, h, env) {
     const into = want !== 0 && Math.sign(want) === -Math.sign(beta);
     const trig = (locked && sp > 7 && Math.abs(ctl.steer) > 0.04) || (c.drift > 0.05 && Math.abs(beta) > 0.14 && c.bp < 0.3) ||
       (Math.abs(beta) > 0.2 + 0.3 * S.esc && sp > 7 && thr > 0.3 && c.bp < 0.3);
-    c.drift = trig ? Math.min(1, c.drift + h * 5) : Math.max(0, c.drift - h * (Math.abs(beta) < 0.12 ? 3.5 : c.bp > 0.3 ? 2 : 0.7));
+    c.drift = trig ? Math.min(1, c.drift + h * 5) : Math.max(0, c.drift - h * (Math.abs(beta) < 0.12 ? 2.4 : c.bp > 0.3 ? 2 : 0.7));
     // stability: trim over-rotation back toward what the steering asks (strong under hard braking)
     const rT0 = u * Math.tan(ctl.steer) / S.L / (1 + 0.0005 * u * u), rMax = mu * G / Math.max(u, 1) * 1.18, rT = clamp(rT0, -rMax, rMax);
     const err = c.om - rT, over = err * (Math.sign(rT) || Math.sign(c.om)) > 0 || Math.sign(beta) === Math.sign(err) * -1;
     const escK = (S.esc + 0.55 * c.bp) * (1 - c.drift) * Math.min(1, sp / 8);
     if (over) tau += -escK * S.Iz * err * 4.5;
+    else tau += -S.Iz * (0.14 + 0.2 * S.esc) * (1 - c.drift) * Math.min(1, sp / 12) * err;
     // and it takes the power away while the car's over-rotating
     const cutT = over && thr > 0 ? clamp(escK * Math.abs(err) * 2.5 + escK * Math.max(0, Math.abs(beta) - 0.08) * 3, 0, 0.85) : 0;
     c.escCut = (c.escCut || 0) + (cutT - (c.escCut || 0)) * Math.min(1, h * 15);
@@ -414,20 +428,23 @@ export function ride(c, h, heightAt) {
       if (Math.abs(eF - eR) > 0.02) c.pv -= clamp((eF - eR) / L, -0.15, 0.15) * 9;
       if (Math.abs(eL - eRt) > 0.02) c.rv += clamp((eL - eRt) / S.track, -0.15, 0.15) * 9;
       // tripped: sliding sideways fast into a kerb, the leading wheels catch and it rolls over them
-      const vl=c.vx*cs-c.vz*sn;
-      const lead=vl>0 ? Math.max(d[0]-d[1],d[2]-d[3]) : Math.max(d[1]-d[0],d[3]-d[2]);
-      if (Math.abs(vl) > 7.5 && lead > 0.06 && !c.flip && !c.tip) {
+      const vl = c.vx * cs - c.vz * sn, uf = c.vx * sn + c.vz * cs;
+      const leadDiff = vl > 0 ? Math.max(d[0] - d[1], d[2] - d[3]) : Math.max(d[1] - d[0], d[3] - d[2]);
+      const leadRise = vl > 0 ? Math.max(d[0], d[2]) : Math.max(d[1], d[3]);
+      // Require the leading wheels to actually climb (not trailing wheels dropping off a curb) and a broadside skid.
+      const lead = Math.min(leadDiff, leadRise);
+      if (Math.abs(vl) > 10.5 && Math.abs(vl) > Math.abs(uf) * 0.42 && lead > 0.13 && !c.flip && !c.tip) {
         // Resolve the trip about the outer tyre. Only the lateral
         // component is arrested. A shallow lip transfers less momentum.
-        const bite=clamp((lead-.06)/.12,0,1);
-        const dv=vl*bite*.55, half=S.track*.5;
-        const inertia=(S.hw*S.hw+S.h*S.h)/3;
-        const spin=dv*S.h/(inertia+S.h*S.h+half*half);
-        c.vx-=dv*cs; c.vz+=dv*sn;
-        if (Math.abs(spin)>1) {
-          c.flipV=clamp(-spin,-8,8);
-          c.vy=Math.min(4.5,Math.abs(c.flipV)*half);
-          c.airT=h; c.y=Math.max(c.y,gy);
+        const bite = clamp((lead - 0.13) / 0.08, 0, 1);
+        const dv = vl * bite * 0.55, half = S.track * 0.5, hEff = S.hLat || S.h;
+        const inertia = (S.hw * S.hw + S.h * S.h) / 3;
+        const spin = dv * hEff / (inertia + hEff * hEff + half * half);
+        c.vx -= dv * cs; c.vz += dv * sn;
+        if (Math.abs(spin) > 1) {
+          c.flipV = clamp(-spin, -8, 8);
+          c.vy = Math.min(4.5, Math.abs(c.flipV) * half);
+          c.airT = h; c.y = Math.max(c.y, gy);
         }
       }
     }
@@ -478,28 +495,35 @@ export function ride(c, h, heightAt) {
   // springs: pitch from braking/accelerating (dive and squat), roll from cornering, heave from bumps
   // (roll: positive leans the roof to the right, so a left turn, ayS > 0, leans it out to the right)
   const tp = -c.axF * S.pitchK, tr = (c.ayS || 0) * S.rollK;
+  const maxRoll = S.maxRoll || 0.18, softRoll = maxRoll * 0.65;
   const n = Math.max(1, Math.ceil(h / 0.01)), hh = h / n;   // sub-stepped: stiff springs at a low frame rate stay stable
   for (let k = 0; k < n; k++) {
-    c.pv += ((tp - c.pitch) * w0 * w0 - 2 * zeta * w0 * c.pv) * hh; c.pitch += c.pv * hh;
-    c.rv += ((tr - c.roll) * wr * wr - 2 * zeta * wr * c.rv) * hh; c.roll += c.rv * hh;
+    const pOver = Math.max(0, Math.abs(c.pitch) - 0.10), rOver = Math.max(0, Math.abs(c.roll) - softRoll);
+    const pStiff = 1 + pOver * pOver * 180, rStiff = 1 + rOver * rOver * 180;
+    c.pv += ((tp - c.pitch * pStiff) * w0 * w0 - 2 * zeta * w0 * (1 + pOver * 12) * c.pv) * hh; c.pitch += c.pv * hh;
+    c.rv += ((tr - c.roll * rStiff) * wr * wr - 2 * zeta * wr * (1 + rOver * 14) * c.rv) * hh; c.roll += c.rv * hh;
     c.hv += (-c.heave * (w0 * 1.3) ** 2 - 2 * zeta * (c.hv > 0 ? 1.15 : 0.85) * w0 * 1.3 * c.hv) * hh; c.heave += c.hv * hh;
   }
   // bump stops
-  if (Math.abs(c.pitch) > 0.15) { c.pitch = clamp(c.pitch, -0.15, 0.15); c.pv *= -0.3; }
-  if (Math.abs(c.roll) > 0.16) { c.roll = clamp(c.roll, -0.16, 0.16); c.rv *= -0.3; }
+  if (Math.abs(c.pitch) > 0.15) { c.pitch = clamp(c.pitch, -0.15, 0.15); c.pv *= 0.1; }
+  if (Math.abs(c.roll) > maxRoll) { c.roll = clamp(c.roll, -maxRoll, maxRoll); c.rv *= 0.1; }
   c.heave = clamp(c.heave, -0.12, 0.12);
-  // rolling over: a corner harder than the track can hold the weight up (a van, a pickup on the limit) lifts the inside
-  // wheels (c.tip, about the outside ones); past the balance point it goes over, and vehicles.js rolls it on as c.flip
-  // (only the tall ones: a saloon grips out long before it could lift a wheel, so it goes over off kerbs and hits instead)
+  // rolling over: tall vehicles visibly lean and lift the inside tyres when pushed hard (c.tip, about the outside
+  // ones). On mild road camber, progressive anti-roll stabilization keeps flat-asphalt turns dramatic without unfair
+  // roof flips; steep off-camber slopes, big kerbs, ramps and impacts can still roll the car into c.flip.
   if (c.airT > 0 || c.flip || S.track / 2 / S.h > 1.3) { c.tip = 0; c.tipV = 0; }
   else {
-    const half = S.track / 2, hc = S.h, ay = c.ayS || 0;
+    const half = S.track / 2, hc = S.hLat || S.h, ay = c.ayS || 0;
+    const inertia = (S.hw * S.hw + S.h * S.h) / 3, bank = Math.abs(gr);
     if (!c.tip) c.tipS = Math.sign(ay) || 1;
     const th = c.tip || 0, co = Math.cos(th), si = Math.sin(th), lat = ay * c.tipS;
-    const acc = (lat * (hc * co + half * si) - G * 1.2 * (half * co - hc * si)) / (hc * hc + half * half);
+    const stab = bank < 0.22 ? Math.max(0, th - 0.04) * 24 : 0;
+    const acc = (lat * (hc * co + half * si) - G * 1.2 * (half * co - hc * si)) / (inertia + hc * hc + half * half) - stab;
     if (th > 0 || acc > 0) {
-      c.tipV = (c.tipV || 0) + acc * h; c.tipV *= 1 - Math.min(1, h * 1.2); c.tip = th + c.tipV * h;
+      c.tipV = ((c.tipV || 0) + acc * h) * Math.exp(-h * 3.8);
+      c.tip = th + c.tipV * h;
       if (c.tip <= 0) { c.tip = 0; c.tipV = 0; }
+      else if (bank < 0.22 && c.tip > 0.16) { c.tip = 0.16; c.tipV *= 0.1; }
       else if (c.tip > Math.atan2(half, hc)) {
         c.flip = c.tipS * c.tip; c.flipV = c.tipS * Math.max(2.6, c.tipV); c.vy = Math.max(c.vy || 0, 1.3); c.airT = h; c.tip = 0; c.tipV = 0;
       }
@@ -511,8 +535,8 @@ export function ride(c, h, heightAt) {
   if (reach > room) {
     const k = Math.max(0, room) / reach;
     c.pitch *= k; c.roll *= k;
-    if (c.pv * c.pitch > 0) c.pv *= -0.3;
-    if (c.rv * c.roll > 0) c.rv *= -0.3;
+    if (c.pv * c.pitch > 0) c.pv *= 0.15;
+    if (c.rv * c.roll > 0) c.rv *= 0.15;
   }
   // Residual road height relative to the sprung chassis, after subtracting
   // the road plane. Reuse the four terrain samples. Positive travel compresses.

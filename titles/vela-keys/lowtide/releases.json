@@ -10,6 +10,17 @@
   },
   "releases": [
     {
+      "version": "0.17.1",
+      "date": "2026-12-21",
+      "title": "Planted",
+      "notes": [
+        "Tall vehicles like the MKPD Tactical, Pelican van, Osprey SUV and Tarpon pickup now lean and slide through hard flat-road turns instead of tipping onto their roofs.",
+        "Each vehicle class now carries its own front-to-rear weight balance and steering feel, from nimble hatchbacks and balanced coupes to heavier trucks and vans.",
+        "Sidewalk curbs jostle the suspension instead of launching sideways drifts into sudden flips, and dropping a wheel off a curb no longer trips the car upward.",
+        "Lowering springs at Salt Line Customs now lower your vehicle's centre of gravity for steadier cornering, and high-speed steering and drift exits are smoother."
+      ]
+    },
+    {
       "version": "0.17.0",
       "date": "2026-12-20",
       "title": "Crush Zones",

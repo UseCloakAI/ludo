@@ -82,7 +82,7 @@ MODELS.push(
     cab:{zr:-2.22,zf:1.1,zrr:-1.92,zrf:.53,belt:1.16,roof:1.84,zB:-.06,zB2:-1.08,inset:.137,hatch:true},
     lamps:{head:[2.43,.87,.68],tail:[-2.44,.92,.76]},seat:[.42,.81,.14],wheelAt:[.42,1.23,.55],
     phys:{mass:2140,power:240,top:51,grip:.96,cg:.74,drag:.47,brake:1,
-      handling:{drive:"awd",tcs:.75,esc:.8,drift:.38,rd:.54,lsd:.35,fz:1.32,zeta:.49}} },
+      handling:{drive:"awd",tcs:.75,esc:.8,drift:.4,rd:.56,lsd:.35,fz:1.34,zeta:.5,wbBias:.04,izScale:1.04,hLatScale:.62,latScale:.94,maxRoll:.21}} },
   { id:"manta", name:"Manta GT", brand:"halvard", kind:"coupe", L:4.98,W:1.94,
     wheelR:.354,axle:[1.58,-1.44],track:1.65,clear:.215,doors:2,
     outline:[[2.49,.22],[2.49,.65],[2.4,.81],[.71,.95],[-1.54,.95],[-2.42,.91],[-2.49,.22]],
@@ -92,7 +92,7 @@ MODELS.push(
     cab:{zr:-1.54,zf:.71,zrr:-.91,zrf:.08,belt:.95,roof:1.365,zB:-.6,inset:.19},
     lamps:{head:[2.47,.675,.67],tail:[-2.48,.73,.69]},seat:[.41,.53,-.26],wheelAt:[.41,.95,.16],
     phys:{mass:1690,power:265,top:61,grip:1.035,cg:.49,drag:.39,brake:1.08,
-      handling:{drive:"rwd",tcs:.22,esc:.34,drift:.88,rd:.49,lsd:.58,fz:1.59,zeta:.51,down:.12}} }
+      handling:{drive:"rwd",tcs:.22,esc:.36,drift:.88,rd:.49,lsd:.58,fz:1.59,zeta:.51,down:.12,wbBias:.02,izScale:.92,hLatScale:.6,latScale:1.08,maxRoll:.15}} }
 );
 // each model's own touches (buildModel) and its wheels (wheelGeometry): alloy, steel (with a hubcap), sport (fine spokes)
 export const STYLE = {
