@@ -63,20 +63,16 @@ em { font-style: normal; }
 .pb-bar { position: absolute; left: 0; bottom: 0; height: max(3px, calc(var(--bh) * .08)); width: 100%; transform-origin: 0 50%; background: var(--ember); transition: scale var(--t2) linear; }
 .pb.busy .pb-disc { font-variant-numeric: tabular-nums; }
 
-/* ---------- the shelf ---------- */
-.shelf { display: flex; min-width: 0; }
-.slot { position: relative; flex: 0 0 var(--spine); min-width: 0; height: 100%; }
-.slot.open { flex: 1 1 0; }
-.pane { position: absolute; inset: 0; overflow: hidden; border-radius: var(--r); background: var(--s2); }
-.pane img { width: 100%; height: 100%; object-fit: cover; }
-.away .pane img { filter: saturate(.35) brightness(.75); }
-.spine { position: absolute; inset: 0; display: flex; align-items: center; justify-content: flex-start; flex-direction: column-reverse; gap: .6em; padding: 1.1em 0; border-radius: var(--r); overflow: hidden; background: linear-gradient(0deg, rgb(10 9 12 / .82), rgb(10 9 12 / .1) 75%); transition: opacity var(--t2) var(--ease); }
-.spine b { writing-mode: vertical-rl; transform: rotate(180deg); font: 650 var(--fs-l)/1 var(--display); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-height: 82%; text-shadow: 0 0 .5em rgb(0 0 0 / .5); }
-.spine .fill { position: absolute; inset: 0; transform-origin: 50% 100%; background: color-mix(in oklab, var(--ember) 55%, transparent); z-index: -1; transition: scale var(--t2) linear; }
-.spine .dot { position: absolute; top: 1em; }
-.slot.open .spine { opacity: 0; visibility: hidden; transition: none; }
-.face { position: absolute; inset: auto 0 0 0; display: none; flex-direction: column; align-items: flex-start; }
-.slot.open .face { display: flex; }
+/* ---------- Home: the title to play now, and the rest as covers ---------- */
+.hero, .card { position: relative; overflow: hidden; border-radius: var(--r); background: var(--s2); cursor: pointer; }
+.hero { display: flex; align-items: flex-end; } .hx { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.hero > .gart { border-radius: var(--r); overflow: hidden; }
+.card { display: flex; align-items: center; text-align: left; width: 100%; background: var(--s1); }
+.card > .cv { flex: none; align-self: stretch; aspect-ratio: auto; border-radius: 0; } .card.shop > .cv { display: grid; place-items: center; color: var(--ink2); }
+.card .tx { flex: 1; min-width: 0; } .card .tx > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .tx b { font-family: var(--display); font-weight: 700; } .card .tx small { color: var(--ink2); } .card .btn { background: var(--s3); font-variant-numeric: tabular-nums; }
+.hero .btn { background: color-mix(in oklab, var(--s4) 86%, transparent); color: var(--ink); }
+.card .fill { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; transform-origin: 0 50%; background: var(--ember); transition: scale var(--t2) linear; }
 .logo { display: block; }
 .logo i { display: block; font: 600 .3em/1 var(--display); font-style: normal; letter-spacing: .02em; margin-bottom: .35em; }
 .logo img { width: 100%; height: auto; }

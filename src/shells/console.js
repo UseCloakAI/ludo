@@ -4,7 +4,7 @@ import { S, SECTIONS, sectionOf, routeKey } from '../core/state.js';
 import { html, raw } from '../core/dom.js';
 import { ico, mark, key } from '../core/glyphs.js';
 import { shelf as shelfList, library, info, byId, primary, size, span, ago, day, FILTERS, SORTS } from '../data/titles.js';
-import { at, facts, lineFor, attr, pic, logo, play, shelf, face, count, hint, ib, empty, tabs, stage, clock, offlineBar, pane, flow } from './parts.js';
+import { at, facts, lineFor, attr, pic, logo, play, pitch, lately, details, face, count, hint, ib, empty, tabs, stage, clock, offlineBar, pane, flow } from './parts.js';
 import { briefs, unread } from '../data/brief.js';
 import { account } from '../account.js';
 import { pages } from './pages.js';
@@ -20,12 +20,16 @@ const top = () => {
 };
 const hints = (L) => html`<footer class="chints">${L.filter(Boolean).map(([id, t]) => hint(id, t))}</footer>`;
 
-/* ---------- Home ---------- */
+/* ---------- Home: a row of covers along the bottom. The one you're on is the screen: its art, its name, and the button A presses.
+   (The covers come first in the page, so focus starts on one; the name and buttons are drawn above them.) ---------- */
+const tile = (t, on) => html`<button class="tile ${on ? 'open' : ''}" ${at('t:' + t.id, primary(t).act, { menu: 'title:' + t.id, sel: t.id, first: on })} aria-label="${t.name}. ${primary(t).label}"><span class="cv">${pic(t)}${t.job ? html`<i class="fill" style="scale:${t.pct / 100} 1"></i>` : ''}</span><b>${t.name}</b><small>${lately(t) || t.status}</small></button>`;
 function home() {
-  const L = shelfList(), open = L.find((t) => t.id === S.sel);
-  return { body: html`<main class="chome" ${pane('page', 'p:home')}>${offlineBar()}
-    <section class="shelf" ${flow('shelf')} data-g="shelf" data-dir="x" data-hold="1" aria-label="Your titles">${shelf(L, { act: (t) => play(t, { still: true }), room: 8, tail: true })}</section>
-    <section class="now" ${flow('now')} data-g="now" data-dir="x" aria-label="Latest">${briefs(4).map((b) => html`<button class="brief" ${at('n:' + b.id, b.act)}>${b.user ? face(b.user) : ico(b.icon)}<span><b>${b.title}</b><small>${b.text}</small></span>${b.n ? count(b.n) : ''}</button>`)}</section></main>`,
+  const L = shelfList(), shop = S.sel === 'store', open = L.find((t) => t.id === S.sel);
+  return { body: html`<main class="chome" data-scroll="y" ${pane('page', 'p:home')}>${offlineBar()}<div class="ctitle" data-show>
+    <section class="tiles" ${flow('tiles')} data-g="tiles" data-dir="x" data-hold="1" data-scroll="x" data-top aria-label="Your titles">${L.map((t) => tile(t, t === open))}<button class="tile shop ${shop ? 'open' : ''}" ${at('t:store', 'go:store', { sel: 'store', first: shop })}><span class="cv">${ico('store')}</span><b>Store</b><small>Find more to play</small></button></section>
+    <section class="chero" ${pane('hero', 'h:' + S.sel)}>${open ? html`${logo(open)}${pitch(open)}<div class="gacts" data-g="hero" data-dir="x">${play(open, { ok: true, first: true })}${details(open)}</div>`
+      : html`<span class="logo word">Find something new</span><p class="facts"><span>Everything on Ludo, ready to download</span></p><div class="gacts" data-g="hero" data-dir="x"><button class="pb" ${at('shop', 'go:store', { first: true })}><span class="pb-disc">${key('ok')}${ico('store')}<b>Open Store</b></span></button></div>`}</section></div>
+    <section class="now" ${flow('now')} data-g="now" data-dir="x" aria-label="Friends and updates">${briefs(4).map((b) => html`<button class="brief" ${at('n:' + b.id, b.act)}>${b.user ? face(b.user) : ico(b.icon)}<span><b>${b.title}</b><small>${b.text}</small></span>${b.n ? count(b.n) : ''}</button>`)}</section></main>`,
   hints: [['ok', open ? primary(open).label : 'Open Store'], open && ['options', 'Options'], ['alt', 'Search'], ['quick', 'Quick menu']] };
 }
 

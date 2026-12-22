@@ -2,8 +2,8 @@
    the shelf moves and brightens as it settles. See SELECTOR.md for samples. */
 import { calm } from './prefs.js';
 
-// what the ring wraps when focus is on something bigger: the play button on an open title, the picture of a shot
-const PART = [['.slot.open', '.pb'], ['.shot', 'img'], ['.cov', '.cv'], ['.ix', 'b']];
+// what the ring wraps when focus is on something bigger: the picture of a tile or a shot
+const PART = [['.tile', '.cv'], ['.shot', 'img'], ['.cov', '.cv'], ['.ix', 'b']];
 const keys = ['x', 'y', 'w', 'h', 'rad'];
 let ring, el = null, raf = 0, still = 0, r = null, move = null;
 let strength = 1, travel, recover;

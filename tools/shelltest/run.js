@@ -60,6 +60,7 @@ tests['pad: start-up, launch, quick menu, message, setting'] = [{ ...TV, q: '/' 
   is(await at(p), 'msgin', 'focus after sending');
   // a setting
   await p.press(B.b); await p.press(B.b); await p.waitForTimeout(100);
+  for (let i = 0; i < 4 && !(await at(p)).startsWith('nav:'); i++) await p.press(B.up);
   await walk(p, '[data-key="nav:settings"]', thumb(p)); await p.press(B.a); is(await route(p), 'settings', 'Settings');
   await walk(p, '[data-key="cat:interface"]', thumb(p)); await p.press(B.right);
   await walk(p, '[data-key="o:interface/motion"]', thumb(p)); await p.press(B.a);
@@ -85,7 +86,7 @@ tests['key: start-up, launch, quick menu, message, setting'] = [{ q: '/' }, asyn
 tests['touch: start-up, launch, message, setting'] = [{ ...PHONE, q: '/' }, async (p) => {
   await p.tap('body'); await until(p, async () => (await st(p)).phase === 'boot', 'the intro'); await p.waitForTimeout(700); await p.tap('body');
   await home(p); is((await st(p)).shell, 'mobile', 'shell');
-  await p.tap('.slot.open .pb'); await until(p, async () => (await st(p)).phase === 'game', 'the game');
+  await p.tap('.hero .pb'); await until(p, async () => (await st(p)).phase === 'game', 'the game');
   await p.evaluate(() => { document.querySelector('.gameframe').contentWindow.eval("parent.postMessage({ludo:'quit'},'*')"); }); await until(p, async () => (await st(p)).phase === 'home', 'Home again');
   await p.waitForTimeout(700); await p.tap('[data-key="nav:social"]'); await p.waitForTimeout(150); await p.tap('[data-act="soc:messages"]'); await until(p, () => p.$('.pr'), 'conversations'); await p.tap('.pr:nth-of-type(2)');
   await until(p, () => p.$('[data-field="msg:milo"]'), 'the chat'); await p.tap('[data-field="msg:milo"]'); await p.keyboard.type('omw'); is((await st(p)).shell, 'mobile', 'a phone keyboard stays Mobile');
@@ -123,7 +124,7 @@ tests['switch: drift and a nudged desk change nothing'] = [{}, async (p) => {
 tests['switch: a locked layout stays, with a dialog open across a switch'] = [{}, async (p) => {
   await home(p); await p.click('[data-key="t:encore"]', { button: 'right' }); await until(p, () => p.$('.menu'), 'the menu');
   await p.evaluate(() => __pad.on()); await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await p.waitForTimeout(350);
-  is((await st(p)).layers, ['menu'], 'the menu is still open'); await p.press(B.down); ok(/^m\d/.test(await at(p)), 'focus in the menu'); await p.press(B.b); await p.waitForTimeout(60); ok(/^t:/.test(await at(p)), 'focus back on the shelf');
+  is((await st(p)).layers, ['menu'], 'the menu is still open'); await p.press(B.down); ok(/^m\d/.test(await at(p)), 'focus in the menu'); await p.press(B.b); await p.waitForTimeout(60); ok(/^t:/.test(await at(p)), 'focus back on the title');
   await p.evaluate(() => Promise.all([import('/src/core/prefs.js'), import('/src/app.js')]).then(([x, a]) => { x.prefs.shell = 'console'; x.save(); a.applyPrefs(); }));
   await p.mouse.move(300, 300); await p.mouse.move(600, 500, { steps: 8 }); await p.waitForTimeout(300); is((await st(p)).shell, 'console', 'locked');
 }];
@@ -138,6 +139,35 @@ tests['switch: losing the controller in a game brings up the menu'] = [{ ...TV }
   await home(p); await p.evaluate(() => __pad.on()); await p.press(B.a); await p.waitForTimeout(400); await p.press(B.a); await until(p, async () => (await st(p)).phase === 'game', 'the game'); await p.waitForTimeout(300);
   await p.evaluate(() => __pad.off()); await until(p, async () => (await st(p)).layers.includes('quick'), 'the quick menu');
   await p.evaluate(() => __pad.on()); await p.press(B.b); await p.waitForTimeout(100); await until(p, async () => !(await st(p)).layers.includes('quick'), 'back in the game'); is((await st(p)).phase, 'game', 'still running');
+}];
+
+/* ---------- Home: one press from any title ---------- */
+const playing = (p, what) => until(p, async () => (await st(p)).phase === 'game', what);
+const quit = async (p) => { await p.waitForTimeout(300); await p.evaluate(() => document.querySelector('.gameframe').contentWindow.eval("parent.postMessage({ludo:'quit'},'*')")); await until(p, async () => (await st(p)).phase === 'home', 'Home again'); await p.waitForTimeout(700); };
+tests['home: console: the cover you are on is the one A starts'] = [{ w: 960, h: 540, prefs: { perf: 'lite' } }, async (p) => {
+  await home(p); await p.evaluate(() => __pad.on()); await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await p.waitForTimeout(900);   // still, so a press is short enough not to repeat
+  await p.evaluate(() => import('/src/core/focus.js').then((f) => f.set('t:vela-keys'))); await p.waitForTimeout(700); await p.press(B.right); is(await at(p), 't:encore', 'the next cover'); is((await st(p)).sel, 'encore', 'and it fills the screen');
+  await p.waitForTimeout(700); ok(await p.evaluate(() => document.querySelector('.chero:not([data-ghost]) [data-act="play:encore"]')), 'its own play button');
+  await p.press(B.up); is(await at(p), 'play:encore', 'up to the button'); await p.waitForTimeout(400); await p.press(B.right); is(await at(p), 'about:encore', 'Details beside it'); await p.waitForTimeout(400); await p.press(B.down); is(await at(p), 't:encore', 'back to its cover');
+  await p.waitForTimeout(400); await p.press(B.left); await p.waitForTimeout(700); is(await at(p), 't:vela-keys', 'the first cover'); await p.press(B.a); await playing(p, 'the game, from its cover');
+}];
+tests['home: desktop: every installed title starts on one click'] = [{}, async (p) => {
+  await home(p); await p.click('.card[data-key="t:encore"] .tx'); await until(p, async () => (await st(p)).launching === 'encore' || (await st(p)).phase === 'game', 'Encore, from its card'); await playing(p, 'Encore'); await p.waitForTimeout(300);
+  await p.evaluate(() => import('/src/core/game.js').then((g) => g.closeGame())); await until(p, async () => (await st(p)).phase === 'home', 'Home again'); await p.waitForTimeout(700);
+  ok(await p.$('.hero[data-key="hero:encore"]'), 'what you played last comes first'); await p.click('.card[data-key="t:vela-keys"] .btn'); await playing(p, 'the other one, from its button');
+}];
+tests['home: the title in focus is the one on screen after a layout switch, and under the mouse'] = [{ w: 1280, h: 720, prefs: { perf: 'lite' } }, async (p) => {
+  await home(p); await p.keyboard.press('ArrowRight'); await walk(p, '[data-key="t:encore"]', arrow(p)); is(await at(p), 't:encore', 'its card');
+  await p.evaluate(() => __pad.on()); await p.press(B.x); await until(p, async () => (await st(p)).shell === 'console', 'Console'); while ((await st(p)).layers.length) { await p.press(B.b); await p.waitForTimeout(200); } await p.waitForTimeout(300);
+  is([await at(p), (await st(p)).sel], ['t:encore', 'encore'], 'the same title, filling the screen');
+  await p.evaluate(() => Promise.all([import('/src/core/prefs.js'), import('/src/app.js')]).then(([x, a]) => { x.prefs.shell = 'console'; x.save(); a.applyPrefs(); }));
+  await p.mouse.move(900, 200); await p.mouse.move(600, 300, { steps: 8 }); await p.hover('.tile[data-key="t:vela-keys"]'); await until(p, async () => (await st(p)).sel === 'vela-keys', 'the cover under the mouse');
+}];
+tests['home: mobile: a title that is not here opens its page, its button downloads it'] = [{ ...PHONE }, async (p) => {
+  await until(p, async () => (await st(p)).phase === 'home', 'Home'); await M.install(p, ['vela-keys']); ok(await p.$('.hero .pb'), 'a play button');
+  await p.tap('.card[data-key="t:encore"] .tx'); await until(p, async () => (await route(p)) === 'game/encore', 'its page'); await p.evaluate(() => import('/src/core/state.js').then((s) => s.goBack())); await p.waitForTimeout(500);
+  await p.tap('.card[data-key="t:encore"] .btn'); await until(p, () => p.evaluate(() => import('/src/disk.js').then((d) => !!(d.job('encore') || d.installed('encore')))), 'the download'); is(await route(p), 'home', 'still on Home');
+  await until(p, () => p.$('.card[data-key="t:encore"][data-act="play:encore"]'), 'ready to start', 12000); await p.tap('.hero .pb'); await playing(p, 'the game'); await quit(p); ok(await p.$('.hero[data-key="hero:vela-keys"]'), 'and back');
 }];
 
 /* ---------- the focus engine ---------- */
@@ -217,10 +247,11 @@ for (const shell of ['console', 'desktop', 'mobile']) {
   tests[`motion: ${shell}: hammered, it settles as if nothing happened`] = [{ ...SHELLS[shell], prefs: { perf: 'full', ambient: false } }, async (p) => {
     await home(p); if (shell === 'console') { await p.evaluate(() => __pad.on()); await p.press(B.up); await until(p, async () => (await st(p)).shell === 'console', 'Console'); }
     const r = await p.evaluate(async (TOUR) => {
-      const s = await import('/src/core/state.js'), o = await import('/src/core/overlays.js'), a = await import('/src/core/actions.js'), w = (t) => new Promise((r) => setTimeout(r, t)), live = (q) => [...document.querySelectorAll(q)].filter((n) => !n.closest('[data-ghost]'));
-      const DO = [() => s.goBack(), () => live('.shelf .slot:not(.open)[data-act^="sel:"]')[0]?.click(), () => { const n = live('[data-menu]')[0]; if (n) o.menuFor(n); }, () => s.closeLayer(), () => a.run('dock:people'), () => s.closeLayer(), () => o.dialog({ title: 'Sure?', text: 'Really?', buttons: [{ label: 'OK' }] }), () => s.closeLayer()];
+      const s = await import('/src/core/state.js'), o = await import('/src/core/overlays.js'), a = await import('/src/core/actions.js'), f = await import('/src/core/focus.js'), w = (t) => new Promise((r) => setTimeout(r, t)), live = (q) => [...document.querySelectorAll(q)].filter((n) => !n.closest('[data-ghost]'));
+      const DO = [() => s.goBack(), () => { const n = live('.tile:not(.open)')[0]; if (n) f.set(n); }, () => { const n = live('[data-menu]')[0]; if (n) o.menuFor(n); }, () => s.closeLayer(), () => a.run('dock:people'), () => s.closeLayer(), () => o.dialog({ title: 'Sure?', text: 'Really?', buttons: [{ label: 'OK' }] }), () => s.closeLayer()];
       for (let i = 0; i < 56; i++) { if (i % 3) DO[i % DO.length](); else s.go(TOUR[(i / 3) % TOUR.length][0], TOUR[(i / 3) % TOUR.length][1] || ''); await w([10, 30, 70, 130, 20][i % 5]); }
       while (s.S.layers.length) s.closeLayer(); s.go('library'); await w(1700);
+      for (let i = 0; i < 40 && live('#app [data-pane=page]').some((n) => n.getAnimations().some((x) => x.playState === 'running')); i++) await w(100); await w(60);   // a machine without a GPU can still be catching up; anything stuck stays stuck
       const shown = live('#app [data-pane=page]').map((n) => { const c = getComputedStyle(n); return [c.opacity, c.translate, c.visibility].join(' '); });
       return { left: document.querySelectorAll('[data-ghost], [data-drag]').length, shown, layers: s.S.layers.length };
     }, TOUR);
