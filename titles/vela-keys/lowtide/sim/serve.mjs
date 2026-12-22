@@ -1,6 +1,6 @@
 /* One Vela Keys server in a worker thread, so a busy world never holds up whatever hosts it:
      new Worker("sim/serve.mjs", { execArgv: ["--import", "<game>/sim/node-three.mjs"], workerData: { max } })
-   Host → worker:  { t: "join", link, user: { id, name } }, { t: "msg", link, b }, { t: "leave", link, why }, { t: "drain" }, { t: "ask", id, name, args }
+   Host → worker:  { t: "join", link, user: { id, name, save? } }, { t: "msg", link, b }, { t: "leave", link, why }, { t: "drain" }, { t: "ask", id, name, args }
    Worker → host:  { t: "up", version }, { t: "msg", link, b }, { t: "close", link, why }, { t: "info", … } every 2 s, { t: "log", m }, { t: "answer", id, r }, { t: "event", … }
    Links are numbers the host makes up. The host knows nothing about the game. */
 import { parentPort, workerData } from "node:worker_threads";
@@ -9,7 +9,7 @@ import { createServer } from "./server.js";
 const say = (m, move) => parentPort.postMessage(m, move);
 const opt = workerData || {};
 const s = await createServer({
-  max: opt.max, grace: opt.grace, log: (m) => say({ t: "log", m }), event: (e) => say({ t: "event", e }),
+  max: opt.max, grace: opt.grace, open: opt.open !== false, owner: opt.owner || null, log: (m) => say({ t: "log", m }), event: (e) => say({ t: "event", e }),
   send: (link, b) => { const c = b.slice(); say({ t: "msg", link, b: c }, [c.buffer]); },
   close: (link, why) => say({ t: "close", link, why })
 });

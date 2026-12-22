@@ -4,6 +4,7 @@
 
    createWorld({ max }) → { schema, cues, keys, tickHz, snapHz, max, join, leave, run, step, collect, at, own, action,
    welcome, card } — the shape lge/live/session.js runs. */
+import { open as openSave } from "./progress.js?v=dev";
 import * as THREE from "three";
 import { cues } from "./shared.js?v=dev";
 import { schema, KEYS } from "./components.js?v=dev";
@@ -87,10 +88,18 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
   const TOLD = new Set(["hitmark", "subtitle", "tip", "tipOnce", "notify", "setWanted", "searching", "searchArea", "policeStatus"]), STATE = new Set(["setWanted", "searching", "searchArea", "policeStatus"]);
   function hudFor(H) {
     const last = {};
-    return new Proxy({ root: null }, { get: (t, k) => {
+    // money is the server's: the screen is told what's left
+    const wallet = { root: null, get cash() { return H.progress.cash; }, addCash(n) { const p = H.progress, was = p.cash; p.cash = Math.max(0, p.cash + Math.round(n)); if (p.cash !== was) { H.tell({ k: "hud", f: "setCash", a: [p.cash] }); keep(H); } } };
+    return new Proxy(wallet, { get: (t, k) => {
       if (k in t) return t[k]; if (typeof k !== "string" || k === "then" || !TOLD.has(k)) return k === "then" ? undefined : () => {};
       return (t[k] = (...a) => { const v = a.map((x) => (x && x.isVector3 ? { x: Math.round(x.x), z: Math.round(x.z) } : typeof x === "number" ? Math.round(x * 10) / 10 : x)); if (STATE.has(k)) { const s = JSON.stringify(v); if (last[k] === s) return; last[k] = s; } H.tell({ k: "hud", f: k, a: v }); });
     } });
+  }
+
+  // a player's progress changed: whoever hosts this world stores it (not more than every few seconds; always when they leave)
+  function keep(H, now) {
+    if (!H.keeps) return; if (!now) { H.saveAt = H.saveAt || clock + 5; return; }
+    H.saveAt = 0; H.progress.stats.kills += H.stats.kills - H.kept.kills; H.progress.stats.deaths += H.stats.deaths - H.kept.deaths; H.kept = { ...H.stats }; event({ k: "save", user: H.user, data: JSON.parse(JSON.stringify(H.progress)) });
   }
 
   function join(p, hello) {
@@ -100,6 +109,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     const camera = new THREE.PerspectiveCamera(70, 1.6, 0.2, 900), input = new Hands();
     const rig = { yaw: player.yaw + Math.PI, pitch: 0.1, shake: 0, recoil: 0, aim: 0, slow: 1, kick() {}, cur: new THREE.Vector3() };
     const H = { p, pid: p.id, name: String(p.user.name || "Player").slice(0, 24), user: String(p.user.id), look: cleanLook(hello && hello.look), body: h, player, rig, camera, input, passive: false, away: false, lastHurt: null, stats: { kills: 0, deaths: 0 }, npc: true, told: null, note: null, mental: null };
+    { const s = openSave(p.user.save); H.keeps = !!s; H.progress = s || openSave(null); H.kept = { kills: 0, deaths: 0 }; H.saveAt = 0; }
     H.tell = (v) => { if (W.tell) W.tell(p, v); };
     H.hud = hudFor(H); H.sfx = soundsAt(() => player.pos);
     H.arsenal = new Arsenal({ scene, camera, world, player, rig, hud: H.hud, peds, sfx: noSound }); H.arsenal.aimMode = "free"; H.arsenal.xBlocked = () => true;   // no hold-ups online yet
@@ -118,7 +128,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     H.life.damage = (n, hit = {}) => { if (H.away) return; const by = hit.by || (acting !== H ? hero() : null); if (by && by !== H) { if (by.passive || H.passive) return; H.lastHurt = { by, how: hit.cause || (by.arsenal.weapon && by.arsenal.weapon.id) || "fists", t: clock }; } vehicles.as(H.ride, () => damage(n, hit)); };
     H.life.die = (hit) => { if (H.life.dead) return; die(hit); H.stats.deaths++; const L = H.lastHurt, by = L && clock - L.t < T.blame ? L.by : null; if (by) { by.stats.kills++; if (by.police && !by.passive) by.police.crime("murder", player.pos, { weapon: L.how, dead: true, victim: H.look && H.look.sex < 0.5 ? "woman" : "man" }); } H.lastHurt = null; W.tellAll && W.tellAll({ k: "down", id: H.pid, by: by ? by.pid : 0, how: by ? L.how : (hit && hit.cause) || "" }); };
     H.life.respawn = () => vehicles.as(H.ride, respawn);
-    H.life.onRespawn = () => { H.police.reset(); H.lastHurt = null; };
+    H.life.onRespawn = (jail) => { if (jail) H.progress.stats.arrests++; keep(H); H.arsenal.slots.forEach((w) => { if (w && w.reserve) { w.ammo = w.mag; w.left = Math.max(w.left, w.reserve); } });   // the gun shop isn't online yet, so you wake up with your ammo back H.police.reset(); H.lastHurt = null; };
     H.struck = (hit, by) => { if (H.life.down && H.life.dead) return "body"; const n = Math.min(120, (hit.damage || 20) * (hit.melee ? 0.8 : hit.car ? 1 : 0.9)); const was = H.life.dead; H.life.damage(n, { ...hit, by: hit.byPlayer ? by || hero() : null, cause: hit.car ? "car" : hit.blast ? "blast" : hit.melee ? "melee" : "gun" }); return H.life.dead && !was ? "dead" : "hurt"; };
     // to everyone else's bullets, fists and bumpers they're a person like any other
     H.ped = { hero: H, npc: true, h: { group: player.model }, B: H.arsenal.B, voice: { female: !!(H.look && H.look.sex < 0.5), pitch: 1, age: 30 }, hp: 100, get dead() { return H.life.dead; }, get rag() { return H.life.rag; }, get inCar() { return H.ride._car || (H.ride.ride && H.ride.ride.c) || null; }, down: 0, ko: null, incap: null };
@@ -139,7 +149,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     P.pos.y = world.heightAt(P.pos.x, P.pos.z); P.yaw = s.yaw; P.animate(0.016);
   }
   function leave(p) {
-    const H = p.entity; if (!H) return; acting = H;
+    const H = p.entity; if (!H) return; keep(H, true); acting = H;
     try { H.police.reset(); H.police.signOff(); for (const pd of [...H.police.cops]) { H.police.despawnCop(pd); reserve.give(pd); } H.police.cops.length = 0; if (H.police.susIcon) scene.remove(H.police.susIcon); } finally { acting = null; }
     vehicles.quit(H.ride); for (const c of traffic.cars) if (c.quarry === H) c.quarry = null;
     const i = crew.indexOf(H); if (i >= 0) crew.splice(i, 1); const j = peds.peds.indexOf(H.ped); if (j >= 0) peds.peds.splice(j, 1);
@@ -205,7 +215,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     at0 = null; traffic.update(dt, null, vehicles, peds); gore.update(dt); at0 = null; peds.actor = null; peds.update(dt, null);
     eyes.length = 0; for (const H of crew) for (const pd of H.police.cops) if (pd.active) eyes.push(pd);
     for (const H of crew) { acting = H; at0 = null; peds.focus = H; H.police.eyes = eyes; H.police.quarry = H; try { vehicles.as(H.ride, () => H.police.update(dt)); } finally { acting = null; } for (const u of H.police.units) if (u.car) u.car.quarry = H; }
-    at0 = null; remember(t);
+    at0 = null; remember(t); for (const H of crew) if (H.saveAt && clock >= H.saveAt) keep(H, true);
   }
   const eyes = [];
   function collect(add) {
@@ -230,7 +240,7 @@ export async function createWorld({ max = 16, progress = () => {}, tune = {}, ev
     schema, cues, keys: KEYS, tickHz: 30, snapHz: 15, max, host: { near: T.near, mid: T.mid },
     join, leave, run, step, collect, own, at: (p) => p.entity.player.pos,
     action: (p, name, args) => (actions[name] && Object.hasOwn(actions, name) ? actions[name](p.entity, ...args) : undefined),
-    welcome: (p) => ({ x: p.entity.player.pos.x, z: p.entity.player.pos.z, spawnGuard: T.spawnGuard }), card: (p) => ({ look: p.entity ? p.entity.look : null }),
+    welcome: (p) => ({ cash: p.entity.progress.cash, stats: p.entity.progress.stats, x: p.entity.player.pos.x, z: p.entity.player.pos.z, spawnGuard: T.spawnGuard }), card: (p) => ({ look: p.entity ? p.entity.look : null }),
     // the session is up: how to reach players, and what every client already has from building the same city
     attach(s) {
       idOf = (o) => (o ? s.host.idOf(o) : 0);

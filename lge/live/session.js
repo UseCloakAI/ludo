@@ -12,10 +12,29 @@ import { Host, FRAME } from "./host.js";
 import { readCommands } from "./input.js";
 
 export const PROTOCOL = 1;
+/* What players can do on any game's server. Muting, blocking and reporting are each player's own business: their screen
+   hides the chat, and reports go to Ludo's moderators with the account's id. */
+const SOCIAL = {
+  chat(p, text) {
+    text = String(text ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim().slice(0, 160); if (!text) return { ok: false };
+    p.says = Math.min(4, (p.says ?? 4) + (this.t - (p.saidAt ?? this.t)) * 0.5); p.saidAt = this.t; if (p.says < 1) return { ok: false, msg: "Slow down a little." };
+    p.says--; this.tell({ k: "chat", id: p.id, name: p.user.name, text }); return { ok: true };
+  },
+  // a majority of everyone else, at least two people, within a minute
+  votekick(p, id) {
+    const q = this.players.get(id); if (!q || q === p) return { ok: false, msg: "They're not here anymore." };
+    if (!this.open) { if (p.user.id !== this.owner) return { ok: false, msg: "Only whoever made this server can remove people." }; this.bar(q); return { ok: true, done: true }; }
+    const others = this.online - (q.link ? 1 : 0); if (others < 2) return { ok: false, msg: "It takes at least two other players to vote someone off." };
+    let v = this.votes.get(id); if (!v || v.t < this.t) { if ((p.voteAt || 0) > this.t) return { ok: false, msg: "You can start another vote in a minute." }; p.voteAt = this.t + 60; v = { t: this.t + 60, by: new Set() }; this.votes.set(id, v); }
+    v.by.add(p.user.id); const need = Math.max(2, Math.floor(others / 2) + 1); this.tell({ k: "vote", id, name: q.user.name, votes: v.by.size, need }); if (v.by.size >= need) this.bar(q); return { ok: true, votes: v.by.size, need };
+  }
+};
 const msg = (type, v) => writeAny(new Writer(256).u8(type), v).done();
 
 export class Session {
-  constructor(game, { send, close, log = () => {}, grace = 45, now = () => performance.now() }) {
+  // open: anyone can find it (votes instead of an owner); owner: the account that made a private one
+  constructor(game, { send, close, log = () => {}, grace = 45, open = true, owner = null, now = () => performance.now() }) {
+    this.open = open; this.owner = owner; this.barred = new Map(); this.votes = new Map();
     this.game = game; this.send = send; this.close = close; this.log = log; this.grace = grace; this.clock = now;
     this.host = new Host(game.schema, game.cues, game.host);
     this.players = new Map(); this.byLink = new Map(); this.t = 0; this.next = 1; this.last = null; this.acc = 0; this.nTick = 0;
@@ -37,6 +56,7 @@ export class Session {
     this.game.leave(p, why); if (p.link) { const l = p.link; p.link = null; this.byLink.delete(l); this.close(l, why); }
     this.tell({ k: "left", id: p.id, name: p.user.name, why });
   }
+  bar(p) { this.votes.delete(p.id); this.barred.set(p.user.id, this.t + 900); this.drop(p, "kicked"); }
   note(p, v) { if (p.link) this.send(p.link, msg(FRAME.note, v)); }
   tell(v, except) { const b = msg(FRAME.note, v); for (const p of this.players.values()) if (p !== except && p.link) this.send(p.link, b); }
   roster() { return [...this.players.values()].map((p) => ({ id: p.id, name: p.user.name, user: p.user.id, away: !p.link, ...(this.game.card ? this.game.card(p) : {}) })); }
@@ -62,6 +82,7 @@ export class Session {
     if (s.p || !h || typeof h !== "object") return;
     if (h.protocol !== PROTOCOL || h.version !== this.game.version) return this.refuse(s, "version", "This server runs a different version of the game. Refresh to update.");
     if (this.draining) return this.refuse(s, "updating", "This server is about to update. Try again in a moment.");
+    if ((this.barred.get(s.user.id) || 0) > this.t) return this.refuse(s, "kicked", "You were removed from this server. Try another one.");
     let p = [...this.players.values()].find((q) => q.user.id === s.user.id);
     const back = !!p;
     if (p) {   // the same account: back after a drop, or on another screen (which takes over)
@@ -74,7 +95,7 @@ export class Session {
       this.players.set(p.id, p);
     }
     s.p = p; p.ack = 0; p.credit = 0.3; p.view = this.host.client();
-    this.send(s.link, msg(FRAME.hello, { ok: true, id: p.id, back, tickHz: this.game.tickHz, snapHz: this.game.snapHz, t: this.t * 1000, roster: this.roster(), cues: this.game.cues.names(), game: this.game.welcome ? this.game.welcome(p) : null }));
+    this.send(s.link, msg(FRAME.hello, { ok: true, id: p.id, back, tickHz: this.game.tickHz, snapHz: this.game.snapHz, t: this.t * 1000, open: this.open, mine: this.owner === p.user.id, roster: this.roster(), cues: this.game.cues.names(), game: this.game.welcome ? this.game.welcome(p) : null }));
     this.tell({ k: back ? "back" : "join", id: p.id, name: p.user.name, user: p.user.id }, p);
     this.snapshot(p);   // the whole world as it stands, before they take their first step
   }
@@ -86,7 +107,7 @@ export class Session {
   action(p, a) {
     if (!a || typeof a.name !== "string" || a.name.length > 40 || !Array.isArray(a.args || [])) throw new RangeError("bad action");
     p.acts = Math.min(12, p.acts + (this.t - p.actAt) * 6); p.actAt = this.t; if (--p.acts < 0) { p.acts = 0; return; }
-    const r = this.game.action(p, a.name, a.args || []); if (a.id !== undefined || r) this.note(p, { k: "reply", id: a.id, r: r === undefined ? null : r });
+    const r = Object.hasOwn(SOCIAL, a.name) ? SOCIAL[a.name].call(this, p, ...(a.args || [])) : this.game.action(p, a.name, a.args || []); if (a.id !== undefined || r) this.note(p, { k: "reply", id: a.id, r: r === undefined ? null : r });
   }
 
   // call often; runs as many fixed ticks as time has passed
