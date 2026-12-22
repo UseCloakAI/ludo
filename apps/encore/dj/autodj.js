@@ -1,4 +1,4 @@
-/* Auto DJ: plays a list of songs as one continuous mix. Each gap gets a transition (picked from tempo, key and stems,
+/* Smart Mix: plays a list of songs as one continuous mix. Each gap gets a transition (picked from tempo, key and stems,
    or chosen), starting at the outgoing song's mix-out phrase. The next song loads on the free deck while the
    current one plays. Order changes (harmonic order) never touch the playlist itself. */
 
@@ -81,6 +81,7 @@ export class AutoDJ extends EventTarget {
 
   dropPreload() {
     if (!this.running || !this.next) return;
+    this.next.controller?.abort();
     this.next = null;
     this.preload();
   }
@@ -131,13 +132,16 @@ export class AutoDJ extends EventTarget {
       // Something is already playing: mix into the first song like any other gap.
       this.mixFrom(playing, d);
     } else if (!resume) {
-      d.seek(0);
+      const offset = this.startPosition?.(it.entry) || 0;
       d.set('fader', 1);
       eng.setXfade(d === a ? 0 : 1);
       eng.setMaster(d.id);
-      d.play();
+      d.play({ input: offset });
     }
-    if (!eng.transition) this.preload();
+    if (!eng.transition) {
+      this.emit('change');
+      this.preload();
+    }
     clearInterval(this.timer);
     this.timer = setInterval(() => this.tick(), 200);
   }
@@ -155,8 +159,10 @@ export class AutoDJ extends EventTarget {
   skip() {
     // Load failed: try the next one.
     if (this.pos + 1 >= this.order.length) { this.stop(); return; }
-    if (this.genre) {
+    if (this.genre || this.current().queued) {
+      const dropped = this.current();
       this.order.splice(this.pos, 1);
+      this.onSkip?.(dropped);
       return this.start(this.pos);
     }
     return this.start(this.pos + 1);
@@ -166,13 +172,18 @@ export class AutoDJ extends EventTarget {
     if (!this.running || this.next || this.engine.transition) return;
     const up = this.upcoming();
     if (!up && !this.discover) return;
-    const next = this.next = { pos: this.pos + 1, deck: this.engine.other(this.deck), ok: false };
-    next.ready = this.prepareNext(next, up, this.session.signal, retry);
+    const controller = new AbortController();
+    const session = this.session.signal;
+    const abort = () => controller.abort();
+    session.addEventListener('abort', abort, { once: true });
+    const next = this.next = { controller, pos: this.pos + 1, deck: this.engine.other(this.deck), ok: false };
+    next.ready = this.prepareNext(next, up, controller.signal, retry)
+      .finally(() => session.removeEventListener('abort', abort));
   }
 
   async prepareNext(next, up, signal, retry) {
     const current = () => !signal.aborted && this.next === next;
-    const checkFit = !up || Boolean(this.genre);
+    const checkFit = !up || (Boolean(this.genre) && !up.queued);
     const load = (entry) => this.load(entry, next.deck, {
       needStems: this.needStems, signal,
       check: (track) => current() && (!checkFit || mixable(this.deck, track)),
@@ -181,12 +192,12 @@ export class AutoDJ extends EventTarget {
       if (up) {
         if (up.resolve) await this.resolveItem(up, signal);
         if (!current()) return;
-        if (this.genre && this.order.slice(0, next.pos).some((i) =>
+        if (checkFit && this.order.slice(0, next.pos).some((i) =>
           songKey(this.items[i].entry.active) === songKey(up.entry.active))) {
           throw new Error('Already played this recording.');
         }
         const track = await load(up.entry);
-        if (this.genre && !track) throw new Error('The recording does not fit the current mix.');
+        if (checkFit && !track) throw new Error('The recording does not fit the current mix.');
       } else {
         this.status = 'Searching the web for a match…';
         this.emit('change');
@@ -210,6 +221,7 @@ export class AutoDJ extends EventTarget {
       if (!current()) return;
       this.status = '';
       next.ok = true;
+      if (this.deck.track) delete this.deck.track.planOut;
       this.brain?.prepare(this.deck, next.deck);
       this.emit('change');
     } catch (e) {
@@ -229,6 +241,7 @@ export class AutoDJ extends EventTarget {
           return;
         }
         this.order.splice(next.pos, 1);
+        this.onSkip?.(up);
         this.preload();
       } else {
         // One fresh search after the rate-limit window, only on a long enough track.
@@ -249,7 +262,7 @@ export class AutoDJ extends EventTarget {
     return Math.min(deck.duration() - 4 * deck.period(), deck.barPos(deck.barBeat(base) + item.gap.outShift * 32));
   }
 
-  // The plan for this gap: the one chosen for it, else the AI's (when it's back), else the rule-based one.
+  // The plan for this gap: the one chosen for it, else the planner's (when it's back), else the rule-based one.
   gapFor(out, inn, item = this.current(), outPos = this.outAt(item, out)) {
     const stems = out.hasStems() && inn.hasStems();
     if (item.gap.preset) { const p = checkPlan({ type: presetId(item.gap.preset), beats: item.gap.beats }, { stems }); if (p) return p; }
@@ -257,7 +270,7 @@ export class AutoDJ extends EventTarget {
   }
 
   tick() {
-    if (!this.running || this.engine.transition) return;
+    if (!this.running || this.paused || this.engine.transition) return;
     const d = this.deck;
     if (!d.track) return;
     const n = this.next;

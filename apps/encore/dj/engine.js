@@ -141,7 +141,7 @@ export class Deck {
   barPos(bb) { return this.beatPos(this.beatIndex(this.downbeat()) + bb); }
   snap(pos) { return this.beatPos(Math.round(this.beatIndex(pos))); }
   // Where this song hands over to the next (mix-out) and where it comes in (mix-in): the user's markers, else the analysis.
-  // (Order: a marker the user dragged, then the AI DJ's pick for the next song, then the analysis.)
+  // (Order: a marker the user dragged, then the smart DJ's pick for the next song, then the analysis.)
   mixOutPos() { return this.track?.mixOutAt ?? this.track?.planOut ?? ((this.track?.analysis?.mixOut ?? this.duration() - 32 * this.period()) + this.gridShift); }
   mixInPos() { return this.track?.mixInAt ?? this.track?.planIn ?? ((this.track?.analysis?.mixIn ?? 0) + this.gridShift); }
   setMixPoint(which, pos) {

@@ -1,5 +1,5 @@
-/* Encore UI — Siri AI glass materiality × Cloak warm obsidian palette.
-   Zero AI clichés: calm warm neutrals, optical specular glass, exact Siri glowing caret,
+/* Encore UI — Siri glass materiality × Cloak warm obsidian palette.
+   Calm warm neutrals, optical specular glass, exact Siri glowing caret,
    choreographed blank-space onboarding -> full workspace transition, and studio-grade stem viewer. */
 
 :root {
@@ -152,7 +152,7 @@ button, input {
 }
 
 /* ==========================================================================
-   Siri AI Inspired Search Pill & Glowing Blinking Typing Indicator
+   Siri Inspired Search Pill & Glowing Blinking Typing Indicator
    ========================================================================== */
 .search-slot {
   position: relative;
@@ -305,7 +305,7 @@ button, input {
   white-space: pre;
 }
 
-/* Exact Siri AI luminous glowing & smoothly breathing typing indicator */
+/* Exact Siri luminous glowing & smoothly breathing typing indicator */
 .siri-caret {
   position: absolute;
   left: 0;
@@ -3609,32 +3609,6 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 }
 .upnext-count[hidden] { display: none; }
 @keyframes count-pop { from { transform: scale(0.6); opacity: 0; } }
-.upnext-panel {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 8px);
-  width: 320px;
-  max-height: min(460px, calc(100vh - 100px));
-  display: flex;
-  flex-direction: column;
-  padding: 6px;
-  border-radius: var(--r-lg);
-  background: rgba(20, 19, 17, 0.96);
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.75);
-  -webkit-backdrop-filter: blur(24px);
-  backdrop-filter: blur(24px);
-  z-index: 20;
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
-  transform-origin: top right;
-  transition: opacity var(--dur-hover) var(--ease-out), transform var(--dur-fade) var(--ease-out-expo);
-}
-.upnext-panel[hidden] { display: none; }
-.upnext-panel.is-open { opacity: 1; transform: none; }
-.upnext-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 8px 8px 10px; }
-.upnext-title { font-size: var(--t-body); font-weight: 600; color: var(--ink); }
-.upnext-head .subtle-pill { height: 26px; font-size: var(--t-caption); }
 .upnext-list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; }
 .upnext-now {
   display: flex;
@@ -3907,14 +3881,6 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 @media (max-width: 860px) {
   .upnext-label { display: none; }
   .upnext-btn { padding: 0 10px; }
-  .upnext-panel {
-    position: fixed;
-    top: calc(64px + var(--st, 0px));
-    left: calc(12px + var(--sl, 0px));
-    right: calc(12px + var(--sr, 0px));
-    width: auto;
-    max-height: calc(100% - 88px - var(--st, 0px) - var(--sb, 0px));
-  }
   .pl-page { padding: 20px calc(16px + var(--sr, 0px)) calc(32px + var(--sb, 0px)) calc(16px + var(--sl, 0px)); }
   .pl-head { flex-direction: column; align-items: flex-start; gap: 14px; }
   .pl-head .pl-cover { width: 112px; height: 112px; }
@@ -3935,7 +3901,7 @@ html.lite .lyr-dyn-item { will-change: transform, opacity; }
 }
 
 /* Light mode: no glass, no blur-in, still shimmer-free placeholders and simple fades */
-html.lite .row-menu, html.lite .upnext-panel { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(20, 19, 17, 0.99); }
+html.lite .row-menu { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(20, 19, 17, 0.99); }
 html.lite .sim-row.is-skeleton .sim-art, html.lite .sk { animation: none; background: rgba(255, 250, 242, 0.06); }
 html.lite .sim-row.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
 html.lite .pl-song.is-entering { animation-name: fade-soft; animation-duration: 260ms; }
@@ -4246,17 +4212,17 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 .eq-bars i { background: var(--accent); }
 
 /* Floating things: one material, two-layer shadow, spring in, quicker ease out. */
-.row-menu, .upnext-panel {
+.row-menu {
   background: var(--surface-float);
   -webkit-backdrop-filter: var(--blur-float);
   backdrop-filter: var(--blur-float);
   border-color: rgba(255, 249, 238, 0.10);
   box-shadow: var(--elev-2), var(--specular);
 }
-.row-menu.is-open, .upnext-panel.is-open {
+.row-menu.is-open {
   transition: opacity var(--dur-fade) var(--ease-out), transform var(--spring-snappy-dur) var(--spring-snappy);
 }
-.row-menu:not(.is-open), .upnext-panel:not(.is-open) {
+.row-menu:not(.is-open) {
   pointer-events: none;
   transition: opacity var(--dur-exit) var(--ease-in), transform var(--dur-exit) var(--ease-in);
 }
@@ -4436,3 +4402,37 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-btn:not(.np-bar-play) svg { width: 21px; height: 21px; }
 .np-bar-progress { left: 18px; right: 18px; bottom: 4px; height: 2px; border-radius: 1px; background: rgba(255, 255, 255, 0.14); }
 .np-bar-progress i { background: rgba(255, 255, 255, 0.86); border-radius: 1px; }
+
+.queue-start { display: none; }
+.encore[data-mode="onboarding"] .queue-start {
+  display: inline-flex; position: absolute; top: calc(24px + var(--st, 0px)); right: calc(24px + var(--sr, 0px));
+}
+.queue-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.queue-head h1 { margin: 0; font: 600 clamp(28px, 4vw, 40px)/1.15 var(--font-display); letter-spacing: -.035em; }
+.queue-page h2 { margin: 0; }
+.queue-page .similar-head { margin-bottom: 10px; }
+.queue-caption { margin: -6px 0 0; color: var(--ink-3); font-size: var(--t-small); line-height: 1.5; }
+.queue-page .upnext-row { min-height: 50px; background: transparent; gap: 10px; }
+.queue-page .upnext-row:hover { background: var(--surface-row-hover); }
+.queue-page .upnext-main { align-items: stretch; gap: 3px; }
+.queue-page .upnext-list { overflow: visible; }
+.queue-page .upnext-now { margin: 0 0 8px; padding: 14px; gap: 4px; background: var(--accent-soft); }
+.queue-page .upnext-kicker, .upnext-btn[aria-pressed=true] { color: var(--accent-ink); }
+.queue-page .similar { margin-top: 0; }
+.queue-page .similar-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); }
+.queue-page .sim-row { min-width: 0; }
+#queueSets { margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,320px),1fr)); gap: 4px 24px; }
+#mixUpcoming .upnext-row { padding-left: 12px; }
+#mixUpcoming .upnext-main { cursor: default; overflow: hidden; }
+.queue-page .ghost-btn svg { width: 16px; height: 16px; }
+.queue-page .upnext-song-title, .queue-page .upnext-song-sub { max-width: 100%; }
+/* Built-in sets share the sheet's scroll area, including expanded track lists. */
+.dj-set-row { display: flex; align-items: flex-start; gap: var(--s-2); padding: var(--s-1) 0; }
+.dj-set-row details { flex: 1; min-width: 0; }
+.dj-set-row summary { cursor: pointer; padding: var(--s-2) 0; font-weight: 500; }
+.dj-set-row summary span { display: inline-block; margin-left: var(--s-1); white-space: nowrap; }
+.dj-set-row ol { padding: 0 0 var(--s-2) var(--s-6); }
+.dj-set-row li { padding: 2px 0; overflow-wrap: anywhere; }
+.dj-set-row button svg { width: 16px; height: 16px; }
+
+.dj-set-row summary span, .dj-set-row ol { color: var(--ink-3); font-size: var(--t-caption); line-height: 1.5; }

@@ -113,13 +113,13 @@ test('a failed search retries only once and never loads a recording on the live 
   } finally { dj.stop(); }
 });
 
-test('quiet intro lands on the bass swap without overriding manual or AI cues', () => {
+test('quiet intro lands on the bass swap without overriding manual or smart cues', () => {
   const sections = [0.31, 0.54, 0.77].map((level, i) => ({ level, t: i * 16 }));
   const inn = { track: { analysis: { sections } }, gridShift: 0, period: () => 0.5,
     barBeat: (s) => s * 2, barPos: (b) => b / 2, mixOutPos: () => 180, mixInPos: () => 0 };
   const plan = { type: 'bass', beats: 32, source: 'rules' };
   assert.equal(entryCue(inn, plan), 24);
-  assert.equal(entryCue(inn, { ...plan, source: 'ai' }), 0);
+  assert.equal(entryCue(inn, { ...plan, source: 'smart' }), 0);
   sections[1].level = 0.81;
   assert.equal(entryCue(inn, plan), 8);
   inn.track.mixInAt = 0;
@@ -198,4 +198,56 @@ test('set skips missing, repeated and incompatible tracks, then continues with t
     assert.equal(dj.current().gap.preset, null);
     assert.ok(dj.next.ok);
   } finally { dj.stop(); }
+});
+
+const { QueueMix } = await import('../../apps/encore/queue-mix.js');
+
+test('a live queue change replaces only the idle deck and keeps a set behind requests', () => {
+  const request = { id: 'request' }, another = { id: 'another' };
+  const setSong = { id: 'set' };
+  const dj = new AutoDJ({}, [{ entry: seed }, { entry: setSong }]);
+  const controller = new AbortController();
+  let loads = 0;
+  Object.assign(dj, { pos: 0, running: true, started: true, next: { controller },
+    updateQueue: QueueMix.prototype.updateQueue,
+    preload() { loads++; this.next = { controller: new AbortController() }; } });
+  dj.updateQueue([request]);
+  assert.equal(controller.signal.aborted, true);
+  assert.equal(dj.current().entry, seed);
+  assert.equal(dj.upcoming().entry, request);
+  dj.updateQueue([request, another]);
+  assert.equal(loads, 1);
+  dj.updateQueue([another, request]);
+  assert.equal(dj.upcoming().entry, another);
+  dj.updateQueue([]);
+  assert.equal(dj.upcoming().entry, setSong);
+  assert.equal(loads, 3);
+});
+
+test('queue edits during a transition wait for the new song to take over', () => {
+  const dj = new AutoDJ({ transition: {} }, [{ entry: seed }]);
+  Object.assign(dj, { pos: 0, running: true, started: true, preload() {} });
+  const entries = [{ id: 'new' }];
+  QueueMix.prototype.updateQueue.call(dj, entries);
+  assert.equal(dj.upcoming(), null);
+  dj.engine.transition = null;
+  QueueMix.prototype.updateQueue.call(dj, dj.deferred);
+  assert.equal(dj.upcoming().entry, entries[0]);
+});
+
+test('play now waits for the requested recording and never advances to a replacement', () => {
+  let advances = 0;
+  const dj = {
+    engine: {}, next: { ok: false }, upcoming: () => ({ entry: { id: 'request' } }),
+    advance() { advances++; }, playRequested: QueueMix.prototype.playRequested,
+  };
+  dj.playRequested('request');
+  assert.equal(advances, 0);
+  assert.equal(dj.requestedId, 'request');
+  dj.next.ok = true;
+  dj.playRequested(dj.requestedId);
+  assert.equal(advances, 1);
+  assert.equal(dj.requestedId, null);
+  dj.playRequested('removed');
+  assert.equal(advances, 1);
 });
