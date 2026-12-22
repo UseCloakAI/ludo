@@ -186,7 +186,8 @@ export class Extractor {
       NIGHT.cars.length = 0; NIGHT.barCount = 0;
       render([c], cam, 0); this.lit = c.lightsOn && !c.charred ? 1 : 0.03;
       if (c.detail && c.detail.group.visible) this.walk(w, c.detail.group, "c" + id);
-      for (const im of F.meshes) if (!flat(im)) for (let i = 0; i < im.count; i++) {
+      for (const im of F.meshes) if (!flat(im) && !(im.userData.rider && im.material.isMeshBasicMaterial))   // nor the painted shadow a passenger brings along
+        for (let i = 0; i < im.count; i++) {
         if (im.material === F.brakes.material) { im.getMatrixAt(i, _m); im.getColorAt(i, _c); const k = c.brake ? 9 : 2.6; _c.multiplyScalar(k); if (c.brake) { _c.g *= 0.12; _c.b *= 0.1; }   // bright enough to burn out: keep it red, not white
           this.inst(w, this.geometry(im.geometry, im), this.material(im.material, im), hash(id + "b" + i), _m, _c, c.brake ? 1 : this.lit); continue; }
         im.getMatrixAt(i, _m); if (_m.elements[0] === 0 && _m.elements[5] === 0) continue; if (im.instanceColor) im.getColorAt(i, _c);

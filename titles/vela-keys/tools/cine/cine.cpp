@@ -318,9 +318,11 @@ static void shoot(Film& F, const View& v, int spp, int frame, bool cut) {
   }
 }
 static void denoise(Film& F) {
-  static OIDNDevice dev = [] { OIDNDevice d = oidnNewDevice(OIDN_DEVICE_TYPE_CPU); oidnCommitDevice(d); return d; }(); static OIDNFilter f = nullptr; static int w = 0, h = 0; static OIDNBuffer c, a, n; size_t N = size_t(F.w) * F.h * 12;
-  if (!f || w != F.w || h != F.h) { w = F.w; h = F.h; c = oidnNewBuffer(dev, N); a = oidnNewBuffer(dev, N); n = oidnNewBuffer(dev, N); f = oidnNewFilter(dev, "RT"); oidnSetFilterImage(f, "color", c, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "albedo", a, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "normal", n, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "output", c, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterBool(f, "hdr", true); oidnSetFilterInt(f, "quality", SET.count("fast") ? OIDN_QUALITY_BALANCED : OIDN_QUALITY_HIGH); oidnCommitFilter(f); }
-  oidnWriteBuffer(c, 0, N, F.hdr.data()); oidnWriteBuffer(a, 0, N, F.alb.data()); oidnWriteBuffer(n, 0, N, F.nor.data()); oidnExecuteFilter(f); const char* e; if (oidnGetDeviceError(dev, &e) != OIDN_ERROR_NONE) std::cerr << e << "\n"; oidnReadBuffer(c, 0, N, F.hdr.data());
+  static OIDNDevice dev = [] { OIDNDevice d = oidnNewDevice(OIDN_DEVICE_TYPE_CPU); oidnCommitDevice(d); return d; }(); static OIDNFilter f = nullptr, fa, fn; static int w = 0, h = 0; static OIDNBuffer c, a, n; size_t N = size_t(F.w) * F.h * 12;
+  if (!f || w != F.w || h != F.h) { w = F.w; h = F.h; c = oidnNewBuffer(dev, N); a = oidnNewBuffer(dev, N); n = oidnNewBuffer(dev, N); f = oidnNewFilter(dev, "RT"); oidnSetFilterImage(f, "color", c, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "albedo", a, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "normal", n, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(f, "output", c, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterBool(f, "hdr", true); oidnSetFilterBool(f, "cleanAux", true); oidnSetFilterInt(f, "quality", SET.count("fast") ? OIDN_QUALITY_BALANCED : OIDN_QUALITY_HIGH); oidnCommitFilter(f);
+    // the guides are cleaned first: a blurred edge is as speckled in them as in the picture, and the grain would be kept as detail
+    auto guide = [&](const char* what, OIDNBuffer b) { OIDNFilter g = oidnNewFilter(dev, "RT"); oidnSetFilterImage(g, what, b, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnSetFilterImage(g, "output", b, OIDN_FORMAT_FLOAT3, w, h, 0, 0, 0); oidnCommitFilter(g); return g; }; fa = guide("albedo", a); fn = guide("normal", n); }
+  oidnWriteBuffer(c, 0, N, F.hdr.data()); oidnWriteBuffer(a, 0, N, F.alb.data()); oidnWriteBuffer(n, 0, N, F.nor.data()); oidnExecuteFilter(fa); oidnExecuteFilter(fn); oidnExecuteFilter(f); const char* e; if (oidnGetDeviceError(dev, &e) != OIDN_ERROR_NONE) std::cerr << e << "\n"; oidnReadBuffer(c, 0, N, F.hdr.data());
 }
 
 /* ---- the lab ---- */
