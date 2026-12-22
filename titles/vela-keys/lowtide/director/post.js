@@ -109,7 +109,7 @@ export class Post {
     } else u.uDof.value = 0;
     u.uSat.value = L.sat; u.uContrast.value = L.contrast; u.uWarm.value = L.warm; u.uGrain.value = L.grain; u.uVig.value = L.vig; u.uAb.value = L.ab || 0;
     u.uLift.value.fromArray(L.lift); u.uGain.value.fromArray(L.gain);
-    u.uTime.value = (u.uTime.value + 0.618) % 1000;
+    u.uTime.value = ((this.step || 0) * 0.618) % 1000;   // grain belongs to the step, so a resumed render has the same grain
     u.uFade.value = L.fade || 0; u.uBars.value = L.bars || 0;
     u.uOver.value = L.overlay ? 1 : 0;
     if (L.overlay && L.overlayDirty !== false) this.overTex.needsUpdate = true;

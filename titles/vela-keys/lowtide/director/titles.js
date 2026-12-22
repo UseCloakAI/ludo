@@ -1,24 +1,15 @@
-/* Titles and captions drawn over the frame, in the game's own type (fonts/) and its wordmark (index.html). */
+/* Titles and captions drawn over the frame: the game's plain interface type (fonts/) and its small single-letter mark. */
+const INK = "#F7F2EA", WARM = "#FFD2A6", FACE = "Chivo, Arial, sans-serif";
 let mark = null;
-// The Vela Keys wordmark from the title screen, as an image
-export async function loadWordmark() {
+// the small Vela Keys logo (assets/vela-keys-mark.svg), as an image
+export async function loadMark() {
   if (mark) return mark;
-  const html = await (await fetch(new URL("../index.html", import.meta.url))).text();
-  const doc = new DOMParser().parseFromString(html, "text/html");
-  const svg = doc.querySelector(".ow svg");
-  svg.setAttribute("xmlns", "http://www.w3.org/2000/svg");
-  svg.querySelectorAll(".vk-s").forEach((p) => p.setAttribute("fill", "#F7F2EA"));
-  svg.querySelectorAll(".vk-w").forEach((p) => p.setAttribute("fill", "#FFC9A3"));
-  svg.querySelectorAll(".vk-line").forEach((p) => { p.setAttribute("fill", "#FFE9D6"); p.setAttribute("opacity", "0.9"); });
-  svg.querySelectorAll(".ow-mark").forEach((p) => p.remove());
-  const img = new Image();
-  img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(svg));
-  await img.decode();
-  mark = { img, aspect: 5415 / 780 };
-  return mark;
+  const svg = (await (await fetch(new URL("../assets/vela-keys-mark.svg", import.meta.url))).text()).replace("<svg ", '<svg width="1180" height="1180" ');
+  const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
+  await img.decode(); return (mark = img);
 }
 export async function loadFonts() {
-  try { await Promise.all(["700 64px Chivo", "600 40px 'Barlow Condensed'", "700 40px 'Barlow Condensed'", "500 40px 'Space Grotesk'"].map((f) => document.fonts.load(f))); } catch (e) { /* system fonts */ }
+  try { await Promise.all(["700 64px Chivo", "500 64px Chivo", "600 40px 'Barlow Condensed'", "700 40px 'Barlow Condensed'", "500 40px 'Space Grotesk'"].map((f) => document.fonts.load(f))); } catch (e) { /* system fonts */ }
 }
 const ease = (k) => (k <= 0 ? 0 : k >= 1 ? 1 : k * k * (3 - 2 * k));
 const fadeIO = (s, dur, a = 0.35, b = 0.35) => Math.min(ease(s / a), ease((dur - s) / b));
@@ -43,29 +34,41 @@ export function caption(text, o = {}) {
   };
 }
 
-// the end card: wordmark, a call to action and the address, over the darkened last frame
+// a laptop in outline, w wide, its middle at x and its foot at y
+function laptop(ctx, x, y, w, color) {
+  const h = w * 0.6, l = Math.max(1.5, w * 0.055);
+  ctx.save(); ctx.strokeStyle = ctx.fillStyle = color; ctx.lineWidth = l; ctx.lineJoin = "round";
+  ctx.beginPath(); ctx.roundRect(x - w * 0.39, y - h, w * 0.78, h - l * 1.6, w * 0.06); ctx.stroke();
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - l, w, l * 1.5, l * 0.7); ctx.fill(); ctx.restore();
+}
+const shade = (ctx, u, a = 0.7) => { ctx.shadowColor = `rgba(7,9,12,${a})`; ctx.shadowBlur = 26 * u; ctx.shadowOffsetY = 2 * u; };
+
+// one plain line over a running shot, with a laptop beside it when `laptop` is set. y: 0 top, 1 bottom, or { wide, tall }
+export function callout(text, o = {}) {
+  return (ctx, k, W, H, s, dur, shape) => {
+    const u = Math.min(W, H) / 1080 * (W > H ? 1.15 : 1), y = H * (typeof o.y === "object" ? o.y[shape] : o.y ?? (W > H ? 0.86 : 0.76));
+    const px = Math.round((o.size || 54) * u), track = px * 0.045, T = text.toUpperCase();
+    ctx.globalAlpha = fadeIO(s, dur, 0.22, 0.3); ctx.font = `700 ${px}px ${FACE}`; ctx.fillStyle = INK; shade(ctx, u, 0.85);
+    const w = [...T].reduce((n, c) => n + ctx.measureText(c).width + track, -track), lw = o.laptop ? px * 1.35 : 0, gap = o.laptop ? px * 0.5 : 0;
+    spaced(ctx, T, W / 2 + (lw + gap) / 2, y, track);
+    if (o.laptop) laptop(ctx, W / 2 - (w + gap) / 2, y, lw, o.color || WARM);
+  };
+}
+
+// the end card: the small logo, the name in plain type, one headline call-out and the address. The picture stays visible behind it
 export function endCard(o = {}) {
   return (ctx, k, W, H, s) => {
-    const u = Math.min(W, H) / 1080;
-    const a = ease(s / 0.6);
-    ctx.globalAlpha = 0.82 * a; ctx.fillStyle = "#07090C"; ctx.fillRect(0, 0, W, H);
-    const g = ctx.createRadialGradient(W / 2, H * 0.44, 0, W / 2, H * 0.44, W * 0.9);
-    g.addColorStop(0, "rgba(229,96,62,0.16)"); g.addColorStop(1, "rgba(7,9,12,0)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    if (mark) {
-      const mw = W * 0.8, mh = mw / mark.aspect, y = H * 0.42 - mh / 2, rise = (1 - ease((s - 0.2) / 0.9)) * 24 * u;
-      ctx.globalAlpha = ease((s - 0.2) / 0.9);
-      ctx.font = `700 ${Math.round(26 * u)}px Chivo, sans-serif`; ctx.fillStyle = "#FFE9D6";
-      spaced(ctx, "THE", W / 2 - mw / 2 + 40 * u, y - 20 * u + rise, 13 * u);
-      ctx.drawImage(mark.img, W / 2 - mw / 2, y + rise, mw, mh);
-    }
-    ctx.globalAlpha = ease((s - 1.1) / 0.7); ctx.fillStyle = "#F7F2EA";
-    ctx.font = `700 ${Math.round(50 * u)}px 'Barlow Condensed', sans-serif`;
-    spaced(ctx, o.cta || "PLAY NOW ON CHROMEBOOKS AND PCs", W / 2, H * 0.58, 6 * u);
-    ctx.globalAlpha = ease((s - 1.6) / 0.7); ctx.fillStyle = "#E5603E";
-    ctx.font = `600 ${Math.round(46 * u)}px 'Space Grotesk', sans-serif`;
-    spaced(ctx, o.url || "ludo.usecloak.org/vela", W / 2, H * 0.64, 1.5 * u);
-    ctx.globalAlpha = ease((s - 2.2) / 0.8) * 0.7; ctx.fillStyle = "#F7F2EA";
-    ctx.font = `600 ${Math.round(24 * u)}px 'Barlow Condensed', sans-serif`;
-    spaced(ctx, o.credit || "CLOAK STUDIOS", W / 2, H * 0.9, 10 * u);
+    const wide = W > H, u = wide ? H / 810 : W / 1080, X = W / 2;
+    const at = (t, d = 0.45) => ease((s - t) / d), rise = (t) => (1 - at(t, 0.7)) * 14 * u;
+    const Y = wide ? { m: 128, ms: 132, n: 350, ns: 62, c: 482, cs: 74, a: 572, as: 34 } : { m: 440, ms: 200, n: 764, ns: 86, c: 960, cs: 112, a: 1200, as: 46 };
+    ctx.globalAlpha = at(0, 0.6) * (o.dim ?? 0.34); ctx.fillStyle = "#07090C"; ctx.fillRect(0, 0, W, H);
+    if (mark) { ctx.globalAlpha = at(0.05); ctx.drawImage(mark, X - Y.ms * u / 2, Y.m * u, Y.ms * u, Y.ms * u); }
+    shade(ctx, u, 0.55);
+    const text = (T, y, px, t, weight, color, track) => { ctx.globalAlpha = at(t); ctx.fillStyle = color; ctx.font = `${weight} ${Math.round(px * u)}px ${FACE}`; spaced(ctx, T, X, y * u + rise(t), px * u * track); };
+    text(o.name || "THE VELA KEYS", Y.n, Y.ns, 0.15, 700, INK, 0.06);
+    // the headline takes one line on a wide frame and two, larger, on a tall one
+    const cta = o.cta || "PLAYABLE ON CHROMEBOOK", cut = cta.lastIndexOf(" ");
+    (wide || cut < 0 ? [cta] : [cta.slice(0, cut), cta.slice(cut + 1)]).forEach((T, i) => text(T, Y.c + i * Y.cs * 1.08, Y.cs, 0.5 + i * 0.1, 700, o.color || WARM, 0.01));
+    text(o.url || "ludo.usecloak.org", Y.a, Y.as, 0.85, 500, INK, 0.03);
   };
 }

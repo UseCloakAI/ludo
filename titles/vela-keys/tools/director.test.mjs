@@ -57,3 +57,54 @@ test("Director Mode is never packaged with the game or linked from the site", ()
   assert.match(build, /'director'/);
   assert.match(read("director/index.html"), /noindex/);
 });
+
+/* ---- films: the shot checker, the scene extractor and the renderer ---- */
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import * as THREE from "three";
+import * as checks from "../lowtide/director/check.js?v=dev";
+import { exposures } from "./cine/cuts.mjs";
+
+test("the shot checker sees a subject leave the picture and a car in the way", () => {
+  const pose = { pos: new THREE.Vector3(0, 1, 0), quat: new THREE.Quaternion(), fov: 40 };
+  const ahead = checks.project(new THREE.Vector3(0, 1, -10), pose, 2);
+  assert.ok(Math.abs(ahead.x) < 1e-6 && Math.abs(ahead.y) < 1e-6 && Math.abs(ahead.z - 10) < 1e-6);
+  assert.ok(checks.project(new THREE.Vector3(0, 1, 10), pose, 2).z < 0);
+  assert.ok(checks.project(new THREE.Vector3(9, 1, -10), pose, 2).x > 1);
+  const car = { x: 0, y: 0, z: -5, a: 0, S: { hw: 0.9, hl: 2.3 }, m: { cab: { roof: 1.4 } } };
+  assert.ok(checks.throughCar(car, new THREE.Vector3(0, 1, -5)));
+  assert.ok(!checks.throughCar(car, pose.pos));
+  assert.ok(checks.throughCar(car, pose.pos, new THREE.Vector3(0, 1, -10)));
+  assert.ok(!checks.throughCar(car, new THREE.Vector3(0, 3, 0), new THREE.Vector3(0, 3, -10)));
+});
+
+test("a jump in brightness on a cut is reported, a fade to black is not", () => {
+  assert.equal(exposures([{ t: 1, before: 0.1, after: 0.12 }, { t: 2, before: 0.3, after: 0 }]).length, 0);
+  assert.equal(exposures([{ t: 3, before: 0.05, after: 0.4 }]).length, 1);
+});
+
+test("the film renderer stays out of the game and out of the package", () => {
+  const build = readFileSync(new URL("../../../tools/build_vela.py", import.meta.url), "utf8");
+  assert.match(build, /'tools'/); assert.match(build, /'director'/);
+  // the extractor only reads the game: it never steps it, and draws its random numbers apart from the simulation's
+  const ex = read("director/extract.js");
+  assert.doesNotMatch(ex, /Math\.random|\.tick\(dt|\.step\(/);
+  for (const f of ["index.html", "game/main.js", "game/world.js", "game/vehicles.js"]) assert.doesNotMatch(read(f), /extract\.js|tools\/cine|atmosphere\.js/);
+});
+
+// slow: two short exports of the same film through the real game. Run with DIRECTOR_FILM=1
+test("the same seed writes down the same film, and filming it does not change the action", { skip: !process.env.DIRECTOR_FILM && "set DIRECTOR_FILM=1" }, async () => {
+  const { mkdtempSync, readdirSync, rmSync } = await import("node:fs"), { tmpdir } = await import("node:os"), { join } = await import("node:path"), { fileURLToPath } = await import("node:url");
+  const cli = fileURLToPath(new URL("./director-render.mjs", import.meta.url)), dirs = [0, 1].map(() => mkdtempSync(join(tmpdir(), "vela-film-")));
+  try {
+    // everything written for one step, without the file numbers, which depend on what was filmed before it
+    const scene = (file) => {
+      const raw = readFileSync(file), at = (i) => raw.readUInt32LE(i * 4), out = createHash("sha256"), n = raw.length / 4; let count = 0;
+      for (let i = 2; i < n; i += 2 + at(i + 1)) { const type = at(i), skip = { 4: 3, 5: 3 }[type] || 0; if (type === 6) continue; out.update(raw.subarray((i + 2 + skip) * 4, (i + 2 + at(i + 1)) * 4)); count++; }
+      return { hash: out.digest("hex"), count };
+    };
+    const [a, b] = dirs.map((d, i) => { execFileSync("node", [cli, "example-film", "--export", "--frames", i ? "38,40" : "40", "--out", d], { stdio: "ignore" }); return scene(join(d, "scene", "frame", "00040.bin")); });
+    assert.ok(a.count > 1000); assert.deepEqual(a, b);
+    assert.ok(readdirSync(join(dirs[0], "scene", "geo")).length > 100);
+  } finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
+});
