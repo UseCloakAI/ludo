@@ -56,13 +56,13 @@ function leave(el, to, d = 't1', e = 'leave', both) {
 const x = (dir, k = 1) => (dir ? `calc(var(--shift) * ${dir * k}) 0` : 'none');
 
 /* ---------- presses ----------
-   In fast, back out on a spring, by a size's worth: a small button dips more than a card. A press during the last
+   In fast, ease back out, by a size's worth: a small button dips more than a card. A press during the last
    one carries on from there. The focus ring rides on what it's round, so these times are the ring's: leave them. */
 const depth = (el) => 1 - Math.min(.045, 7 / Math.max(el.offsetWidth, el.offsetHeight, 1));
-export const pressIn = (el) => { const s = getComputedStyle(el).scale; return el.animate([{ scale: s === 'none' ? 1 : s }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' }); };
+export const pressIn = (el) => { nudge(); const s = getComputedStyle(el).scale; return el.animate([{ scale: s === 'none' ? 1 : s }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' }); };
 export function pressOut(el, a) {
   const k = a && a.effect.getComputedTiming().progress < .8 ? getComputedStyle(el).scale : depth(el);
-  a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: 480, easing: curve('spring-ring') });
+  a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: ms('focus-travel'), easing: curve('focus-slide') });
 }
 // what was pressed last: what opens next opens from there
 let cause = null;
@@ -216,6 +216,8 @@ function swap(slot, old, n, w) {
   const back = [...ghosts].find((g) => g !== old && g.kind === 'pane' && g.slot === slot && g.key === n.dataset.key);   // it was still leaving: it comes back from there
   const was = back && pose(back.n); back?.done();
   if (page && w.id && !calm() && travel(old, n, w)) return;
+  // Console's Home: the words over the covers change with the focus frame, in its time, and the button is there from the first frame
+  if (slot === 'hero' && !calm()) { old?.done(); return play(n, { opacity: .68, translate: `calc(${live('.tile[data-on]')[0]?.dataset.from === 'left' ? -.8 : .8} * var(--u)) 0` }, 'focus-travel', 'focus-slide'); }
   if (page && w.slide && !calm()) return slide(old, n, w.dir, was);
   if (slot === 'view' && !calm() && sources.size) {
     const els = live('[data-carry^="art:"]', n).filter((el) => sources.has(el.dataset.carry) && seen(el.getBoundingClientRect())).slice(0, 30);
@@ -350,6 +352,7 @@ function settle() {
   for (const n of added) { const p = n.matches('.m') && n.previousElementSibling, dy = p && (of.get(p)?.dy ?? rise.get(p)); if (dy != null && dy !== false) rise.set(n, dy); }   // a new message comes up with the ones above it
 }
 let rise = new Map();
+
 /* ---------- what sits over the page ----------
    Menus and dialogs open from what was pressed; sheets, panels and the keyboard come from their own edge. Each one
    goes back the way it came, faster. */

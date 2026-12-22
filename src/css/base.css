@@ -174,14 +174,23 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 .calm *:not(.fuse), .calm *::before, .calm *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 
 /* ---------- the focus ring (core/ring.js) ----------
-   One ring, over everything, around whatever has focus; it glides between things. Width and gap come from the shell
+   One ring, over everything, around whatever has focus; it dims during transfers. Width and gap come from the shell
    (padding and column-gap here, so the script reads them in pixels). */
-#ring { position: fixed; left: 0; top: 0; z-index: 65; pointer-events: none; padding: var(--ring); column-gap: var(--ring-gap); opacity: 0; transition: opacity .2s ease; will-change: transform; }
+#ring { position: fixed; left: 0; top: 0; z-index: 65; pointer-events: none; padding: var(--ring); column-gap: var(--ring-gap); opacity: 0; transition: opacity 120ms ease; will-change: transform; }
 :root:is([data-mod=pad], [data-mod=key]) #ring.on { opacity: 1; }
 :root:is([data-phase=game], [data-phase=boot], [data-phase=power]) #ring:not(.up), .launching #ring { opacity: 0 !important; }
-#ring::before { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 calc(var(--ring) * 7) calc(var(--ring) * .5) oklch(90% .06 var(--h) / .4); opacity: .45; }
-#ring i { position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); background: conic-gradient(from var(--ring-a), #fff, oklch(90% .08 var(--h)) 60deg, #fff 130deg, oklch(86% .12 calc(var(--h) + 80)) 210deg, #fff 290deg, #fff);
+#ring::before { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 calc(var(--ring) * 3) oklch(90% .06 var(--h) / .36); opacity: calc(.5 * var(--strength)); }
+#ring i { position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); opacity: var(--strength);
+  background: conic-gradient(from 140deg, #ffffff55, oklch(90% .08 var(--h) / .45) 65deg, #fff 135deg, #ffffff65 210deg, oklch(86% .12 calc(var(--h) + 80) / .8) 295deg, #ffffff55);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+/* Crossfade two light directions without repainting a gradient on every idle frame. */
+@keyframes focus-light { from { opacity: 0; } to { opacity: .85; } }
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.lite, .calm):is([data-mod=key], [data-mod=pad]) #ring.on i::before {
+    content: ''; position: absolute; inset: 0; background: inherit; rotate: 180deg;
+    animation: focus-light 2.8s ease-in-out infinite alternate;
+  }
+}
 .lite #ring::before { display: none; }
 
 /* materials: what sits over the page lets it show through, blurred (solid in Lite, where blur costs too much) */

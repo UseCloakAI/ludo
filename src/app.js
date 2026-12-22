@@ -228,8 +228,10 @@ function pace() {
   timing = true; const T = []; let l = 0;
   requestAnimationFrame(function f(t) { if (l) T.push(t - l); l = t; if (T.length < 14) return requestAnimationFrame(f); timing = false; slow = T.sort((a, b) => a - b)[7] > 26 ? slow + 1 : 0; if (slow > 3) { autoLite.on = true; applyPrefs(); } });
 }
+let edgeFeedback;
 focus.setHooks({
   moved(el, dir, rep) {
+    edgeFeedback?.cancel();
     pace();
     if (focus.keyMode()) sfx.move(dir);
     if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
@@ -237,9 +239,9 @@ focus.setHooks({
   },
   edge(el, dir) {
     if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
-    if (calm()) return;
+    if (calm() || edgeFeedback?.playState === 'running') return;
     const x = { left: -5, right: 5 }[dir] || 0, y = { up: -4, down: 4 }[dir] || 0;
-    el.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' });
+    edgeFeedback = el.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' });
   },
 });
 
