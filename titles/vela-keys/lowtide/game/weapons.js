@@ -988,7 +988,7 @@ export class Arsenal {
     let best = null, bs = Infinity;
     for (let i = 0; i < this.peds.peds.length; i++) {
       const pd = this.peds.peds[i];
-      if (pd === exclude || pd.dead || !pd.h.group.visible || pd.inCar || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
+      if (pd === exclude || pd.dead || !pd.h.group.visible || pd.inCar || (pd.benched && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
       pd.B = pd.B || findBones(pd.h.group); if (!pd.B) continue;
       const c = this.aimPoint(pd, _t), to = _v.copy(c).sub(this.camera.position), d = to.length();
       if (d > range || d < 1.0) continue;
@@ -1269,7 +1269,7 @@ export class Arsenal {
       const P = this.peds.peds;
       for (let i = 0; i < P.length; i++) {
         const pd = P[i], g = pd.h.group;
-        if ((!includeDead && pd.dead) || !g.visible || (i >= this.peds.limit && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
+        if ((!includeDead && pd.dead) || !g.visible || (pd.benched && !pd.cop && !pd.npc && !pd.extra && !pd.driver)) continue;
         const ph = tracePed(o, d, best, pd);
         if (ph && ph.t < best) {
           best = ph.t; ped = pd; head = ph.head; zone = ph.zone; bone = ph.bone; kind = "flesh";

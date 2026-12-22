@@ -10,9 +10,9 @@ test("nearby cells include corners across the origin and reuse the query buffer"
   assert.equal(index.query(99,99,3),cells);
   assert.deepEqual(cells.flatMap(c=>c.items),[100]);
 });
-test("pressure reduces the view budget without dropping street life",()=>{
+test("pressure reduces the view budget",()=>{
   const ultra=sceneBudget(0,0,true),high=sceneBudget(0,0),low=sceneBudget(1,0),fallback=sceneBudget(2,3);
-  assert.ok(ultra.actors>high.actors && high.actors>low.actors && low.actors>fallback.actors && fallback.actors>0);
+  assert.ok(ultra.detailRadius>high.detailRadius && high.detailRadius>low.detailRadius && low.detailRadius>fallback.detailRadius && fallback.detailRadius>0);
   assert.deepEqual(sceneBudget(0,2),low);
   assert.ok(fallback.interval>high.interval && fallback.lightRadius<high.lightRadius);
 });

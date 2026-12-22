@@ -15,6 +15,7 @@
    They are recycled out of sight as the player moves. Visible walkers keep
    animating at a distance, with lighter geometry for small figures. */
 import { poseDue } from "./crowdview.js?v=dev";
+import { Sight } from "./sight.js?v=dev";
 import { gait } from "./motion.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
@@ -91,7 +92,8 @@ function lean(g) {
   try { crunch(g, !(window.LT_SET && LT_SET.get("ps1") === false)); } catch (e) { /* fine without */ }
 }
 
-const NEAR = 70, FAR = 150, SPAWN_MIN = 45, SPAWN_MAX = 120, CROSS_CHANCE = 0.35;
+// people are drawn out to REACH[quality] metres (the small one-piece version of the same person past NEAR's detail)
+const NEAR = 70, REACH = [150, 125, 105], SPAWN_MIN = 45, SPAWN_MAX = 120, CROSS_CHANCE = 0.35;
 const PAIRS = 0.14, SOLO = 0.08;          // share of the crowd standing about, in pairs and alone
 const GESTURES = ["agree", "headShake"];
 
@@ -128,6 +130,10 @@ export async function spawnPeds(scene, world, o = {}) {
   const peds = [], tmp = { x: 0, z: 0, dx: 0, dz: 0 };
   const crowdHash = new SpatialHash2D(4);
   let activeFighters = 0, threatPollT = 0, lastThreatId = 0;
+  // nobody comes or goes where they'd be seen to
+  let lod = 0, frameN = 0;
+  const sight = new Sight(world), reach = () => REACH[lod] || REACH[0];
+  let going = 0, goX = 0, goZ = 1, lastX = 0, lastZ = 0;     // the player's real pace and heading
   let limit = count, quiet = 6, lastExclaim = 0;            // seconds until anyone may speak again
   let refs = {}, player0 = { aimYaw: null };                           // { cars(), armed(), mental, threats, life, grab }: set by main
   const say = (text, pd, mood) => { quiet = 9 + R() * 8; if (o.onSpeak) o.onSpeak(text, pd, mood); };
@@ -180,30 +186,49 @@ export async function spawnPeds(scene, world, o = {}) {
     for (let i=0; i<localSpots.length; i++) {
       const spot = localSpots[spotIndex++ % localSpots.length];
       const d = Math.hypot(spot.p.x-near.x, spot.p.z-near.z);
-      if (d >= min && d <= min+15) return spot;
+      if (d >= min && d <= min+15 && (pd.first || !sight.sees(spot.p.x,spot.p.z,reach()))) return spot;
     }
     return null;
   }
+  // a place on a pavement nobody is looking at, or past the draw distance to walk into view from. null: nowhere just now
   function spot(pd, near) {
-    if (pd.localWalker) {
+    const far = reach(), fast = !pd.first && going > 8;
+    if (pd.localWalker && !fast) {
       const spot = localSpot(pd, near);
       if (spot) return spot;
     }
     for (let tries = 0; tries < 60; tries++) {
-      const l = lanes[(R() * lanes.length) | 0], s = R() * l.L, p = lanePoint(l, s), d = Math.hypot(p.x - near.x, p.z - near.z);
-      if (d >= (pd.first ? 6 : SPAWN_MIN) && d <= SPAWN_MAX) return { l, s, p };
+      const l = lanes[(R() * lanes.length) | 0], s = R() * l.L, p = lanePoint(l, s), dx = p.x - near.x, dz = p.z - near.z, d = Math.hypot(dx, dz);
+      if (pd.first) { if (d >= 6 && d <= SPAWN_MAX) return { l, s, p }; continue; }
+      if (d < SPAWN_MIN || d > far + 45) continue;
+      // driving: the street ahead fills first, from beyond what's drawn
+      if (fast && tries < 45 && dx * goX + dz * goZ < d * .6) continue;
+      if (d > far + 4 || (d <= SPAWN_MAX && !sight.sees(p.x, p.z, far))) return { l, s, p };
     }
+    if (!pd.first) return null;
     const l = lanes[0]; return { l, s: 0, p: lanePoint(l, 0) };
   }
   function place(pd, near) {
     pd.wit=null;
     pd.hornUntil = pd.hurryUntil = pd.dodgeUntil = 0;
-    pd.side = 0; const { l, s } = spot(pd, near);
+    pd.side = 0; const at = spot(pd, near);
+    if (!at) { rest(pd); return false; }
+    const { l, s } = at;
     pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0;
+    pd.resting = pd.unseen = 0; return true;
+  }
+  // off the street until there's somewhere out of sight to come back from
+  function rest(pd) { pd.resting = .2 + R() * .3; pd.h.group.visible = false; }
+  // on screen where they are now? Looked at every few steps, a different few people each time; out of sight for most of a second before it counts
+  function watched(pd) {
+    if (!pd.h.group.visible) return false;
+    if ((frameN + pd._idx) % 10) return true;
+    const g = bodyPos(pd); pd.unseen = sight.sees(g.x, g.z, reach()) ? 0 : (pd.unseen || 0) + 1;
+    return pd.unseen < 3;
   }
   // at the end of a walk, at lane end le: round the corner, over the road, or (having crossed) back along this side
   function next(pd, le, crossed) {
-    if (!le) { place(pd, pd.h.group.position); return; }
+    if (!le) { reverse(pd); return; }
     const options = [];
     if (!crossed && le.node.deg > 2) options.push(["cross", le.cross]);
     options.push(["corner", le.corner]);
@@ -237,7 +262,9 @@ export async function spawnPeds(scene, world, o = {}) {
   function placeStand(pd, near) {
     pd.wit=null;
     if (pd.st?.mate) pd.st.mate.wit=null;
-    const { l, s, p } = spot(pd, near);
+    const at = spot(pd, near);
+    if (!at) { const m = pd.st?.mate; breakUp(pd); rest(pd); if (m) rest(m); return false; }
+    const { l, s, p } = at;
     const cx = p.x + p.ox * 0.95, cz = p.z + p.oz * 0.95;   // toward the buildings
     const out = Math.atan2(-p.ox, -p.oz), t = 25 + R() * 70, m = pd.st && pd.st.mate;
     if (!m) { pd.st = { x: cx, z: cz, yaw: out + (R() - 0.5) * 1.2, t, lead: true, mate: null, l, s }; return; }
@@ -261,7 +288,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.calling = null; pd.hands = 0; pd.gunK = 0; pd.noPoliceCall = false; pd.wokeFromKo = false; pd.helpCallT = 0; pd.helpCd = 0; pd.leaving = 0; pd.defuseTries = 0; pd.mentalCounted = false; pd.mentalDefused = false;
     pd.mem = null; pd.gp = null; pd.talked = false;
     if (pd.baseSpeed) pd.speed = pd.baseSpeed;
-    place(pd, near); pd.h.group.visible = false;
+    place(pd, near); pd.h.group.visible = false; pd.benched = false;
   }
   // non-lethal knockout (blunt melee): limp ragdoll, alive, can be picked up & stowed in trunk; wakes up calling bystanders for help (never police)
   function knockOut(pd, hit) {
@@ -295,7 +322,7 @@ export async function spawnPeds(scene, world, o = {}) {
     for (let i = 0; i < peds.length; i++) {
       const o2 = peds[i];
       if (o2 === pd || o2.dead || o2.ko || o2.incap || o2.down > 0 || o2.inCar || o2.stowedIn || o2.cop || !o2.h.group.visible) continue;
-      if (i >= limit && !o2.homeless && !o2.npc && !(o2.driver && o2.out)) continue;
+      if (o2.benched && !o2.homeless && !o2.npc && !(o2.driver && o2.out)) continue;
       const g2 = o2.h.group.position, d = Math.hypot(g2.x - g.x, g2.z - g.z);
       if (d > 24) continue;
       const dPlayer = Math.hypot(g2.x - ear.x, g2.z - ear.z);
@@ -497,7 +524,7 @@ export async function spawnPeds(scene, world, o = {}) {
   function lane(pd) {
     const g = pd.h.group.position; let best = null, bd = Infinity;
     for (const l of lanes) { if (Math.abs(l.pts[0].x - g.x) > 160 || Math.abs(l.pts[0].z - g.z) > 160) continue; for (let i = 0; i < l.pts.length; i++) { const q = l.pts[i], d = (q.x - g.x) ** 2 + (q.z - g.z) ** 2; if (d < bd) { bd = d; best = { l, s: l.cum[i] }; } } }
-    if (!best) { const sp = spot(pd, g); best = { l: sp.l, s: sp.s }; }
+    if (!best) best = { l: lanes[0], s: 0 };
     pd.w = laneWalk(best.l.ends[R() < 0.5 ? 0 : 1], best.s); pd.s = 0; pd.side = 0;
   }
   // someone sleeping rough: the same person as the rest of the crowd, in worn clothes. streetlife.js camps them.
@@ -519,9 +546,9 @@ export async function spawnPeds(scene, world, o = {}) {
   function toStreet(pd, x, z, opt = {}) {
     let best = null, bd = Infinity;
     for (const l of lanes) { if (Math.abs(l.pts[0].x - x) > 160 || Math.abs(l.pts[0].z - z) > 160) continue; for (let i = 0; i < l.pts.length; i++) { const q = l.pts[i], d = (q.x - x) ** 2 + (q.z - z) ** 2; if (d < bd) { bd = d; best = { l, s: l.cum[i] }; } } }
-    if (!best) { const sp = spot(pd, { x, z }); best = { l: sp.l, s: sp.s }; }
+    if (!best) best = { l: lanes[0], s: 0 };
     pd.w = laneWalk(best.l.ends[R() < 0.5 ? 0 : 1], best.s); pd.s = 0; pd.side = 0;
-    pd.inCar = null; if (pd.driver) pd.out = true;
+    pd.inCar = null; pd.resting = 0; if (pd.driver) pd.out = true;
     const g = pd.h.group; g.position.set(x, world.heightAt(x, z), z); g.rotation.set(0, g.rotation.y, 0); g.visible = true;
     pd.free = { mode: "back", cd: 0, punch: 0, t: 0 };
     if (opt.scared) { pd.fear = { x: ear.x, z: ear.z, t: 12 + R() * 6 }; }
@@ -655,7 +682,7 @@ export async function spawnPeds(scene, world, o = {}) {
     else if (pd.stare) { yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z); if ((pd.stare.t -= dt) <= 0) pd.stare = null; }   // turned to watch something
     let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
     g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.4 : 4));
-    g.visible = d < FAR;
+    g.visible = d < reach() + (g.visible ? 5 : 0);
     if (d >= NEAR) {
       // A newly placed pair still needs its first idle pose beyond earshot.
       if (!pd.mixed) {
@@ -701,7 +728,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (pd.spoke) pd.spoke = Math.max(0, pd.spoke - dt);
   }
   /* ---- off the pavement: knocked flat, squaring up to the player, finding their way back ---- */
-  let clock = 0, frameN = 0, lod = false;
+  let clock = 0;
   const pick = (L) => L[(R() * L.length) | 0];
   const A = new THREE.Vector3(), Bv = new THREE.Vector3(), C = new THREE.Vector3(), F = new THREE.Vector3(), U = new THREE.Vector3(0, 1, 0), RT = new THREE.Vector3(), POLE = new THREE.Vector3(), _lq = new THREE.Quaternion();
   // knocked off their feet: a ragdoll that gets back up after a moment
@@ -988,11 +1015,20 @@ export async function spawnPeds(scene, world, o = {}) {
     peds,
     set limit(n) { limit = Math.max(0, Math.min(count, n)); },
     get limit() { return limit; },
+    // how far people are drawn, and what the last picture showed (main.js notes every camera it draws with)
+    get reach() { return reach(); }, sight,
     update(dt, player) {
       player0 = player;
       const px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
       Pulse.frame(dt, ear, peds);
       quiet -= dt; clock += dt; frameN++;
+      sight.step();
+      if (dt > 0) {   // which way the player's really going, on foot or in a car
+        const mx = px - lastX, mz = pz - lastZ, m = Math.hypot(mx, mz), k = 1 - Math.exp(-dt * 3);
+        if (m < 12) { going += (m / dt - going) * k; if (m > 1e-4) { goX = mx / m; goZ = mz / m; } } else going = 0;
+        lastX = px; lastZ = pz;
+      }
+      const far = reach();
       let nearbyCars;
       // Rebuild spatial hash once per frame for O(1) crowd separation & panic contagion, and index active fighters
       crowdHash.clear();
@@ -1068,17 +1104,20 @@ export async function spawnPeds(scene, world, o = {}) {
           if (pd.homeless && pd.rise !== 0 && !(pd.dead || pd.incap || pd.ko || pd.rag || pd.down > 0)) continue;
           pd.out = true; if (!pd.w) lane(pd);
         }
-        if (idx >= limit && !pd.driver && !pd.extra && !pd.calling && !pd.wit?.pending && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held)) { g.visible = false; continue; }   // a lower quality tier never hides a body or someone mid-fight
+        // off the street: a lighter setting asked for fewer people, or they're waiting for somewhere unseen to come back to
+        if (pd.resting > 0) { if ((pd.resting -= dt) <= 0 && idx < limit) { if (pd.st) breakUp(pd); if (!place(pd, player.pos)) continue; } else { if (pd.resting <= 0) pd.resting = .5; continue; } }
+        pd.benched = false;
+        if (idx >= limit && !pd.driver && !pd.extra && !pd.calling && !pd.wit?.pending && !(pd.dead || pd.ko || pd.incap || pd.down > 0 || pd.carried || pd.free || pd.getup || pd.held) && !watched(pd)) { pd.benched = true; rest(pd); continue; }   // a lower quality tier never hides a body, someone mid-fight or anyone on screen
         if (pd.dead) {   // a body: let it fall and settle; clear it away once nobody can see
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > 90 && !watched(pd)) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;   // over someone's shoulder: carry.js poses them
           if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           continue;
         }
         if (pd.ko) {     // knocked out cold: alive, can be carried/stowed; wakes up calling bystanders for help (never police)
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > 90 && !watched(pd)) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag && Pulse.step(pd.rag, dt, sfx, ear)) pd.rag.pose(!!pd.headless);
           if ((pd.ko.t -= dt) <= 0) wakeFromKo(pd);
@@ -1086,7 +1125,7 @@ export async function spawnPeds(scene, world, o = {}) {
         }
         if (pd.incap) {  // disabled by limb shot: alive, sitting/rolling and clutching their wound in pain
           const bp = bodyPos(pd), dd = Math.hypot(bp.x - px, bp.z - pz);
-          if (dd > FAR * 0.6) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
+          if (dd > 90 && !watched(pd)) { if (pd.driver || pd.extra) toPool(pd); else revive(pd, player.pos); continue; }
           if (pd.carried) continue;
           if (dd < NEAR && pd.rag) {
             if (!Pulse.ctl(pd)) pd.rag.writhe(dt, pd.incap);   // LGE: Pulse holds the wounds itself
@@ -1150,7 +1189,7 @@ export async function spawnPeds(scene, world, o = {}) {
         let x, z, hx, hz;
         const st = pd.st;
         if (st) {
-          if (st.mate && st.mate._idx >= limit) { breakUp(pd); continue; }   // their friend was culled: walk on
+          if (st.mate && st.mate.benched) { breakUp(pd); continue; }   // their friend was culled: walk on
           x = st.x; z = st.z; hx = Math.sin(st.yaw); hz = Math.cos(st.yaw);
         } else {
           pointOn(pd.w, pd.s, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz;
@@ -1159,14 +1198,14 @@ export async function spawnPeds(scene, world, o = {}) {
         if (st) {
           if (st.lead) {
             st.t -= dt;
-            if (d > FAR && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { placeStand(pd, player.pos); x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
+            if (d > far + 50 && !pd.calling && !pd.wit?.pending && !st.mate?.calling && !st.mate?.wit?.pending) { if (!placeStand(pd, player.pos)) continue; x = pd.st.x; z = pd.st.z; d = Math.hypot(x - px, z - pz); }
             else if (st.t <= 0 && d > 12) { breakUp(pd); continue; }   // never mid-glance with the player close by
           }
           if (!pd.st) continue;                                        // the lead just walked off with us
           standing(pd, g, x, z, d, px, pz, dt, aura, wounded);
           continue;
         }
-        if (d > (pd.localWalker ? 66 : FAR) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } place(pd, player.pos); pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
+        if ((d > far + 50 || (d > (pd.localWalker ? 66 : SPAWN_MAX) && !watched(pd))) && !pd.calling && !pd.wit?.pending) { clearPhone(pd); if (pd.driver || pd.extra) { toPool(pd); continue; } if (!place(pd, player.pos)) continue; pointOn(pd.w, 0, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz; d = Math.hypot(x - px, z - pz); }
         if (d >= NEAR) clearPhone(pd);
 
         if (refs.cars && d < 42 && !pd.waiting && !(pd.dodgeUntil > clock) &&
@@ -1273,8 +1312,7 @@ export async function spawnPeds(scene, world, o = {}) {
         else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
         let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
         g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.6 : 6));
-        const drawLim = lod ? NEAR : FAR;
-        g.visible = d < drawLim;
+        g.visible = d < far + (g.visible ? 5 : 0);
         if (g.visible) {
           // the legs from how fast they're really going: walking, running, or standing
           const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
@@ -1679,7 +1717,7 @@ export async function spawnPeds(scene, world, o = {}) {
       const out = [];
       _to.set(x, world.heightAt(x, z) + 1.2, z);
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (pd.dead || pd.incap || pd.ko || pd.noPoliceCall || pd.down > 0 || pd.inCar || pd.stowedIn || pd.cop || pd.npc || !pd.h.group.visible || (i >= limit && !pd.out)) continue;
+        const pd = peds[i]; if (pd.dead || pd.incap || pd.ko || pd.noPoliceCall || pd.down > 0 || pd.inCar || pd.stowedIn || pd.cop || pd.npc || !pd.h.group.visible || (pd.benched && !pd.out)) continue;
         const g = pd.h.group.position, dx = x - g.x, dz = z - g.z, d = Math.hypot(dx, dz); if (d > r) continue;
         // Silent crimes require the bystander to actually be facing toward the scene (or very close)
         if (!loud && d > 4) {
@@ -1709,7 +1747,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // someone from the crowd walking near (x, z) (not busy, not frightened, not standing about)
     nearest(x, z, r) {
       let best = null, bd = r;
-      for (let i = 0; i < Math.min(limit, peds.length); i++) { const pd = peds[i]; if (pd.dead || pd.incap || pd.down > 0 || pd.free || pd.fear || pd.st || pd.inCar || pd.cop || pd.npc || pd.driver || !pd.h.group.visible) continue; const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z); if (d < bd) { bd = d; best = pd; } }
+      for (let i = 0; i < peds.length; i++) { const pd = peds[i]; if (pd.benched || pd.dead || pd.incap || pd.down > 0 || pd.free || pd.fear || pd.st || pd.inCar || pd.cop || pd.npc || pd.driver || !pd.h.group.visible) continue; const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z); if (d < bd) { bd = d; best = pd; } }
       return best;
     },
     goTo(pd, x, z, done) { pd.free = { mode: "goto", x, z, done, t: 0, cd: 0, punch: 0 }; },
@@ -1763,7 +1801,7 @@ export async function spawnPeds(scene, world, o = {}) {
       const armedNow = !!(refs.armed && refs.armed());
       for (let i = 0; i < peds.length; i++) {
         const pd = peds[i]; if (pd.cop || pd.npc) continue;
-        if (i >= limit && !pd.homeless && !(pd.driver && pd.out)) continue;
+        if (pd.benched && !pd.homeless && !(pd.driver && pd.out)) continue;
         const g = pd.h.group.position, d = Math.hypot(g.x - x, g.z - z);
         if (d > r || pd.dead || pd.incap || pd.down > 0 || pd.inCar || !pd.h.group.visible) continue;
         if (pd.free && pd.free.mode === "fight") { if (kind === "fight") continue; pd.free.mode = "back"; }
@@ -1821,7 +1859,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // keep the player from walking through people; a sprinting player knocks them off their stride
     push(p, r, speed) {
       for (let i = 0; i < peds.length; i++) {
-        const pd = peds[i]; if (i >= limit && !pd.homeless && !(pd.driver && pd.out) && !pd.cop) continue;
+        const pd = peds[i]; if (pd.benched && !pd.homeless && !(pd.driver && pd.out) && !pd.cop) continue;
         if (pd.dead || pd.incap || pd.down > 0 || pd.inCar || pd.held || !pd.h.group.visible) continue;
         const g = pd.h.group.position, dx = p.x - g.x, dz = p.z - g.z, dd = Math.hypot(dx, dz), m = r + 0.3;
         if (dd < m && dd > 1e-4) {

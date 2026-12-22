@@ -98,7 +98,7 @@ export class Extractor {
   /* ---- materials ---- */
   kindOf(m, o) {
     const key = m.customProgramCacheKey ? m.customProgramCacheKey() : "", F = this.api.vehicles.fleet;
-    if (o.isSkinnedMesh) return { head: KIND.SKIN, body: KIND.SKIN, hair: KIND.HAIR }[o.name] ?? KIND.CLOTH;
+    if (o.isSkinnedMesh || o.userData.rider) return { head: KIND.SKIN, body: KIND.SKIN, hair: KIND.HAIR }[o.name] ?? KIND.CLOTH;
     if (/^carbody2/.test(key)) return KIND.PAINT;
     if (m === F.glassMat || Object.values(F.tints || {}).includes(m)) return KIND.CARGLASS;
     if (Object.values(F.wheelSets).some((w) => w.im.material === m)) return KIND.WHEEL;

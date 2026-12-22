@@ -183,7 +183,7 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 20), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 26), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
@@ -498,6 +498,7 @@ export async function start(o) {
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
   const draw = (cam = camera) => {
     refreshView(cam);
+    if (!D) peds?.sight.note(cam);   // who can be seen: nobody comes or goes on screen (sight.js)
     updateMouths(performance.now());
     if(contact){
       const p=player.pos, lift=interiors.inside ? 0 : Math.max(0,p.y-world.heightAt(p.x,p.z));
@@ -710,7 +711,7 @@ export async function start(o) {
     blit.mat.uniforms.uTime.value = t;
     breeze.value.set(t,.043+.115*sky.rainLevel);
     const ultra = SET.get("quality")==="ultra";
-    boulevard.update(dt,cam.position,sky,clockMin/60,tier,budget.pressure,ultra,
+    boulevard.update(dt,cam.position,sky,tier,budget.pressure,ultra,
       indoors || travel.active || customs.inBay,vehicles);
     streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
@@ -951,7 +952,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { ...seen, extras:boulevard.extras, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
+    info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
     __gfx: { renderer, scene, camera, THREE, crowdView },   // for tests and map shots

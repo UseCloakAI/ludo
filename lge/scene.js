@@ -31,7 +31,7 @@ function closest(a,b) { return a.distance-b.distance; }
 
 export function sceneBudget(tier,pressure,ultra=false) {
   const level=Math.min(3,Math.max(0,(ultra?0:tier+1)+(pressure>=2?1:0)));
-  return {level, detailRadius:[136,100,70,45][level], actors:[40,34,26,20][level],
+  return {level, detailRadius:[136,100,70,45][level],
     lightRadius:[85,68,54,40][level], interval:[.05,.08,.13,.2][level]};
 }
 

@@ -98,7 +98,7 @@ export class Runtime {
     const a = this.api, o = this.opt;
     if (!o.cinematic) return;
     if (a.vehicles.fleet) a.vehicles.fleet.range = 420;
-    if (a.peds) a.peds.lod = 0;
+    if (a.peds) { a.peds.lod = 0; a.peds.sight.all = true; }
   }
   // one simulation step of dt seconds (slow motion passes a smaller dt)
   step(dt) { C.step(() => this._step(dt)); }
