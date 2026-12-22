@@ -52,6 +52,10 @@ const kick = () => { still = 0; if (!raf) { last = performance.now(); raf = requ
 // focus landed on n. moved: it came from somewhere else (sweep the edge)
 export function track(n, moved = true) {
   if (!ring) make();
+  // the quick menu can sit in the browser's top layer (a popover), over anything with any z-index: the ring goes in with it
+  const q = n.closest('#quick'); let top = false; try { top = !!q && q.matches(':popover-open'); } catch (e) {}
+  const host = top ? q : document.body;
+  if (ring.parentElement !== host) host.append(ring);
   const was = el; el = n;
   if (!r || !was || !ring.classList.contains('on') || calm()) { r = goal(); v = { x: 0, y: 0, w: 0, h: 0, rad: 0 }; paint(r); }
   if (moved && was !== n && !calm() && !lite()) sweep();
