@@ -73,7 +73,7 @@ export const SETS = [
   ]),
 ];
 
-const words = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[.'’]/g, '').toLowerCase()
+const words = (s) => String(s || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[.'’]/g, '').replace(/&/g, ' and ').toLowerCase()
   .replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 // "Title (Radio Edit) [feat. Someone] - Remastered 2011" is still that title. A remix or a live take isn't.
 const SAME_CUT = /\s*(?:[([]|\s[-–—]\s)[^()[\]]*\b(?:radio (?:edit|mix)|original (?:mix|version)|(?:single|album|radio|extended|main|original|explicit|clean) (?:edit|mix|version)|edit|explicit|remaster(?:ed)?)\b[^()[\]]*[)\]]?\s*$/i;

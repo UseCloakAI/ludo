@@ -13,6 +13,8 @@ const NOT_ORIGINAL = /\b(covers?|karaoke|tribute|originally performed|in the sty
 const EDITION = /(?:[([]|\s[-–—]\s)([^()[\]]*\b(?:mix|version|edit|dub|rework|extended|remaster(?:ed)?|re-?recorded)\b[^()[\]]*)/i;
 // editions that are the plain release under a longer name: "(Original Version)", "(Album Version)"
 const PLAIN = /^(?:original|album|single|main|explicit) (?:mix|version)$/;
+// the same recording, only cut or mastered for somewhere else: "(Radio Edit)", "(2011 Remaster)", "(Extended Mix)"
+const SAME_TAKE = /^(?:(?:radio|short|long|extended|full|length|clean|\d+|inch|digital|remaster(?:ed)?|edit|mix|version) ?)+$/;
 
 const titleOk = (want, got) => { const a = fold(want), b = fold(got);
   return Boolean(a) && (a === b || b.startsWith(`${a} `) || a.replace(/ /g, '') === b.replace(/ /g, '')); };
@@ -152,7 +154,8 @@ function pickTyped(q, planArtist, asked, entries) {
     const planned = Boolean(planArtist) && artistOk(planArtist, r.artist);
     // the edition they typed, then the plain release, then an edition they never asked for
     const edition = fold(full.match(EDITION)?.[1]);
-    const fits = !edition || PLAIN.test(edition) ? 1 : edition.split(' ').every((w) => said.has(w)) ? 2 : 0;
+    const fits = !edition || PLAIN.test(edition) ? 1 : edition.split(' ').every((w) => said.has(w)) ? 2
+      : SAME_TAKE.test(edition) ? 0.5 : 0;
     const c = { song: r, fits, credit: credit ? 1 : 0, spell: new Map([[r.title, e.votes]]), order: e.order, votes: e.votes, version: version ? 1 : 0, level, exact: exact ? 1 : 0, planned: planned ? 1 : 0 };
     seen.set(id, c);
     cands.push(c);
@@ -176,6 +179,7 @@ function pickTyped(q, planArtist, asked, entries) {
     const choices = [top, ...tied].filter((c) => { const a = firstArtist(c.song.artist); if (seenA.has(a)) return false; seenA.add(a); return true; });
     return { choices: choices.slice(0, 4).map((c) => ({ ...c.song, artwork: c.song.artwork || null })) };
   }
+  if (!top.fits) return null;   // only editions nobody asked for ("Another Chance (Afterlife Mix)"): look further
   return top.song;
 }
 

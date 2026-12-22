@@ -346,6 +346,12 @@ test('sets: an upload named just "Artist, Title" counts, one with more in its na
   await assert.rejects(find());
 });
 
+test('sets: "Gin & Juice" is "Gin and Juice"', async (t) => {
+  t.mock.method(globalThis, 'fetch', async () => Response.json({ results: [{ ...song('Gin & Juice', 'Snoop Dogg'), id: 'g' }] }));
+  const entry = await setItems({ tracks: [{ artist: 'Snoop Dogg', title: 'Gin and Juice' }] }, [])[0].resolve(new AbortController().signal);
+  assert.equal(entry.id, 'g');
+});
+
 const { officialTrack } = await import('../../worker/encore/official.js');
 
 test('finder: the plain release beats a duet, a mix or another edition nobody typed', async (t) => {
@@ -367,6 +373,11 @@ test('finder: the plain release beats a duet, a mix or another edition nobody ty
   assert.equal(await pick('Lady Gaga - Just Dance', 'Lady Gaga', 'Just Dance'), 'Lady Gaga: Just Dance (feat. Colby O\'Donis)');
   list = [['California Love (Long Radio Edit)', '2Pac', 280], ['California Love (Original Version) [feat. Dr. Dre & Roger]', '2Pac', 285]];
   assert.equal(await pick('2Pac - California Love', '2Pac', 'California Love'), '2Pac: California Love (Original Version) [feat. Dr. Dre & Roger]');
+  list = [['Another Chance (Afterlife Mix)', 'Roger Sanchez', 331], ['Another Chance (Radio Edit)', 'Roger Sanchez', 200]];
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Radio Edit)');
+  // nothing but a named mix: still that, once nowhere else has the song
+  list = list.slice(0, 1);
+  assert.equal(await pick('Roger Sanchez - Another Chance', 'Roger Sanchez', 'Another Chance'), 'Roger Sanchez: Another Chance (Afterlife Mix)');
   // the only credit there is still wins
   list = [['Ferrari (Extended Version)', 'James Hype', 300], ['Ferrari', 'James Hype & Miggy Dela Rosa', 186]];
   assert.equal(await pick('James Hype - Ferrari', 'James Hype', 'Ferrari'), 'James Hype & Miggy Dela Rosa: Ferrari');
