@@ -134,7 +134,7 @@ export function openChat(u) {
 }
 export function send(u, body = (S.text[field(u)] || '').trim()) {
   if (!body || !P.threads[u]) return sfx.bump(0);
-  sfx.select(); S.text[field(u)] = '';
+  sfx.send(); S.text[field(u)] = '';
   post(u, { body: body.slice(0, MSG_MAX), snap: null });
 }
 function post(u, fields) {
@@ -253,7 +253,7 @@ export async function setPriv(p) {
   redraw();
 }
 onMenu({ dm: () => ({ title: 'Who can message you', items: DM.map(([id, label]) => ({ label, on: P.ov?.prefs.dm === id, run: () => setPriv({ dm: id }) })) }) });
-on({ priv: (k) => { sfx.select(); setPriv({ [k]: P.ov.prefs[k] === false }); } });
+on({ priv: (k) => { const on = P.ov.prefs[k] === false; sfx.toggle(on); setPriv({ [k]: on }); } });
 
 /* ---------- reports (admins; the server checks every call) ---------- */
 export const ACTS = [['dismiss', 'Dismiss'], ['remove', 'Remove Message'], ['mute1', 'Mute 24 Hours'], ['mute7', 'Mute 7 Days'], ['ban', 'Ban from Social'], ['unmute', 'Unmute']];

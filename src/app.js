@@ -77,7 +77,10 @@ const spots = {};
 const pageEl = () => $('#app [data-scroll="y"][data-key^="p:"]') || $('#app [data-scroll="y"]');
 const spot = (k = routeKey()) => S.shell + '|' + k;
 let restore = null;
+let enterT = 0;
 onRoute((how, from) => {
+  // the new page comes in (rows one after another; styles in base.css)
+  if (!calm() && !isLite()) { root.classList.remove('enter'); void root.offsetWidth; root.classList.add('enter'); clearTimeout(enterT); enterT = setTimeout(() => root.classList.remove('enter'), 700); }
   const el = pageEl(); if (el) spots[spot(routeKey(from))] = el.scrollTop;
   if (how === 'back') restore = spots[spot()]; else if (how === 'replace') focus.carry(routeKey(from)); else if (how === 'go') focus.forgetPage(S.route.name === 'home' ? '' : routeKey());
   const d = layer('dock'); if (d) closeLayer(d);
@@ -183,11 +186,16 @@ export function tab(d) {
   if (!n) { sfx.bump(d); return false; }
   sfx.tab(); focus.keyMode() && focus.set(n, { quiet: true }); run(n.dataset.act, n); return true;
 }
-const PRESS = [{ scale: '1' }, { scale: '.965', offset: .35 }, { scale: '1' }];
+/* A press goes in fast and comes back out on a spring, by a size's worth: a small button dips more than a card. */
+const SPRING = 'linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1 27.8%, 1.078 30.1%, 1.002 38.2%, .981 42.4%, .976 46.3%, .984 54.3%, 1.002 70%, 1)';
+const depth = (el) => { const r = el.getBoundingClientRect(); return 1 - Math.min(.045, 7 / Math.max(r.width, r.height, 1)); };
+const pressIn = (el) => el.animate([{ scale: 1 }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' });
+const pressOut = (el, a) => { const k = depth(el); a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: 480, easing: SPRING }); };
+const pressable = (el) => el && !el.disabled && !calm() && !el.matches('.slot, .ix, input, textarea');
 function press(el, ev) {
   if (!el) return focus.ensure(true);
   if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else el.focus(); return; }
-  if (!calm() && !el.matches('.slot, .ix')) el.animate(PRESS, { duration: 160, easing: 'ease-out' });
+  if (pressable(el)) { const a = pressIn(el); setTimeout(() => pressOut(el, a), 70); }
   if (el.dataset.act) run(el.dataset.act, el, ev);
 }
 function shortcut(k, ev) {
@@ -218,12 +226,12 @@ function pace() {
 focus.setHooks({
   moved(el, dir, rep) {
     pace();
-    if (S.shell === 'console') sfx.move(dir);
+    if (focus.keyMode()) sfx.move(dir);
     if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
     const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = el.getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
   },
   edge(el, dir) {
-    if (S.shell === 'console') sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
+    if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
     if (calm()) return;
     const x = { left: -5, right: 5 }[dir] || 0, y = { up: -4, down: 4 }[dir] || 0;
     el.animate([{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], { duration: 220, easing: 'ease-out' });
@@ -248,6 +256,13 @@ document.addEventListener('click', (e) => {
 addEventListener('error', (e) => { const n = e.target; if (n.nodeName !== 'IMG') return; const l = n.closest('.logo'); if (l) l.setAttribute('data-word', n.alt); else n.setAttribute('data-bad', ''); }, true);
 addEventListener('load', (e) => { const n = e.target; if (n.nodeName === 'IMG') { n.removeAttribute('data-bad'); n.closest('.logo')?.removeAttribute('data-word'); } }, true);
 document.addEventListener('focusin', (e) => { if (S.mod === 'key') focus.follow(e.target); });
+let held = null;
+document.addEventListener('pointerdown', (e) => {
+  if (e.button || S.phase !== 'home') return;
+  const el = e.target.closest('[data-act]'); if (!pressable(el)) return;
+  held = { el, a: pressIn(el) };
+}, { passive: true });
+for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { pressOut(held.el, held.a); held = null; } }, { passive: true });
 document.addEventListener('pointerover', (e) => { if (S.shell === 'console' && e.pointerType === 'mouse' && S.mod === 'mouse') focus.follow(e.target); }, { passive: true });
 addEventListener('contextmenu', (e) => {
   if (S.phase === 'game' || e.target.closest('input, textarea')) return;

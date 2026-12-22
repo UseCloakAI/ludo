@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.6.0-alpha",
+      "date": "2026-12-22",
+      "title": "A cleaner look, a focus ring and new sounds",
+      "notes": [
+        "A cleaner look that follows Apple's design guidelines: one rounded-square corner everywhere, the system font, and frosted menus and dialogs.",
+        "Controller and keyboard focus is now a ring that glides from one thing to the next, with a light that sweeps around it.",
+        "Everything moves with a little spring: pages, rows, menus, dialogs, switches and button presses.",
+        "Menu sounds now play in every layout, with new sounds for switches, sending a message and menus opening. Turn them off in Settings > Sound."
+      ]
+    },
+    {
       "version": "0.5.1-alpha",
       "date": "2026-12-22",
       "title": "Shared device fixes",
