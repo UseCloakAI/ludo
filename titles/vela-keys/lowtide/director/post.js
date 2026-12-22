@@ -10,8 +10,8 @@ varying vec2 vUv;
 uniform sampler2D tSrc, tDepth, tOver;
 uniform vec2 srcRes, outRes;
 uniform float uSS, uNear, uFar, uFocus, uAperture, uDof, uHasDepth;
-uniform float uSat, uContrast, uWarm, uGrain, uVig, uTime, uOver, uFade, uBars, uAb;
-uniform vec3 uLift, uGain;
+uniform float uSat, uContrast, uWarm, uGrain, uVig, uTime, uOver, uFade, uBars, uAb, uGamma;
+uniform vec3 uLift, uGain, uFlash; uniform vec2 uFlashAt;
 float lin(float d){ float z = d * 2.0 - 1.0; return 2.0 * uNear * uFar / (uFar + uNear - z * (uFar - uNear)); }
 float hash(vec2 p){ p = fract(p * vec2(443.897, 441.423)); p += dot(p, p.yx + 19.19); return fract((p.x + p.y) * p.x); }
 float coc(vec2 uv){
@@ -54,7 +54,7 @@ void main(){
   #include <colorspace_fragment>
   vec3 g = gl_FragColor.rgb;
   // the grade: lift/gain, a little warmth, contrast around mid grey, saturation
-  g = g * uGain + uLift * (1.0 - g);
+  g = pow(g * uGain, vec3(1.0 / uGamma)) + uLift * (1.0 - g);
   g.r *= 1.0 + uWarm * 0.06; g.b *= 1.0 - uWarm * 0.06;
   g = (g - 0.5) * uContrast + 0.5;
   float l = dot(g, vec3(0.2126, 0.7152, 0.0722));
@@ -63,6 +63,10 @@ void main(){
   g *= 1.0 - uVig * smoothstep(0.35, 1.05, length(dc) * 1.25);
   g += (hash(uv * outRes + fract(uTime) * 91.7) - 0.5) * uGrain;
   if (uBars > 0.0 && abs(uv.y - 0.5) > 0.5 - uBars) g = vec3(0.0);
+  if (uFlash.r + uFlash.g + uFlash.b > 0.0) {   // a light in the lens: hot where it is, a wide streak, a haze over the rest
+    vec2 f = (uv - vec2(uFlashAt.x, 1.0 - uFlashAt.y)) * vec2(outRes.x / outRes.y, 1.0); vec3 e = uFlash * (1.3 * exp(-dot(f, f) * 5.0) + 0.7 * exp(-abs(f.y) * 26.0) + 0.35);
+    g = 1.0 - (1.0 - g) * exp(-e);
+  }
   g *= 1.0 - uFade;
   if (uOver > 0.5) { vec4 o = texture2D(tOver, uv); g = mix(g, o.rgb, o.a); }
   gl_FragColor = vec4(clamp(g, 0.0, 1.0), 1.0);
@@ -87,9 +91,9 @@ export class Post {
         tSrc: { value: null }, tDepth: { value: depth }, tOver: { value: this.overTex },
         srcRes: { value: new THREE.Vector2(width * ss, height * ss) }, outRes: { value: new THREE.Vector2(width, height) }, uSS: { value: ss },
         uNear: { value: 0.2 }, uFar: { value: 2200 }, uFocus: { value: 10 }, uAperture: { value: 0 }, uDof: { value: 0 }, uHasDepth: { value: depth ? 1 : 0 },
-        uSat: { value: 1 }, uContrast: { value: 1 }, uWarm: { value: 0 }, uGrain: { value: 0 }, uVig: { value: 0 }, uTime: { value: 0 },
+        uSat: { value: 1 }, uGamma: { value: 1 }, uContrast: { value: 1 }, uWarm: { value: 0 }, uGrain: { value: 0 }, uVig: { value: 0 }, uTime: { value: 0 },
         uOver: { value: 0 }, uFade: { value: 0 }, uBars: { value: 0 }, uAb: { value: 0 },
-        uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3(1, 1, 1) }
+        uFlash: { value: new THREE.Vector3() }, uFlashAt: { value: new THREE.Vector2(0.5, 0.5) }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3(1, 1, 1) }
       }
     });
     this.scene = new THREE.Scene(); this.cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -107,9 +111,10 @@ export class Post {
       u.uFocus.value = L.focus; u.uAperture.value = 1;
       u.uDof.value = (fmm * fmm) / (L.fstop * Math.max(1, L.focus * 1000 - fmm)) / 24 * this.H * 1.4;
     } else u.uDof.value = 0;
-    u.uSat.value = L.sat; u.uContrast.value = L.contrast; u.uWarm.value = L.warm; u.uGrain.value = L.grain; u.uVig.value = L.vig; u.uAb.value = L.ab || 0;
+    u.uSat.value = L.sat; u.uGamma.value = L.gamma || 1; u.uContrast.value = L.contrast; u.uWarm.value = L.warm; u.uGrain.value = L.grain; u.uVig.value = L.vig; u.uAb.value = L.ab || 0;
     u.uLift.value.fromArray(L.lift); u.uGain.value.fromArray(L.gain);
     u.uTime.value = ((this.step || 0) * 0.618) % 1000;   // grain belongs to the step, so a resumed render has the same grain
+    u.uFlash.value.fromArray(L.flash || [0, 0, 0]); u.uFlashAt.value.set(L.flashX ?? 0.5, L.flashY ?? 0.5);
     u.uFade.value = L.fade || 0; u.uBars.value = L.bars || 0;
     u.uOver.value = L.overlay ? 1 : 0;
     if (L.overlay && L.overlayDirty !== false) this.overTex.needsUpdate = true;

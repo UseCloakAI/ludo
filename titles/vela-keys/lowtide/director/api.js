@@ -17,6 +17,8 @@ import { FilmAudio, wav } from "./audio.js?v=dev";
 import { LOOKS } from "./post.js?v=dev";
 import { ShotCheck } from "./check.js?v=dev";
 import { Atmosphere } from "./atmosphere.js?v=dev";
+import { subtitle } from "./titles.js?v=dev";
+import { Joins, way } from "./joins.js?v=dev";
 import { HOST } from "./cast.js?v=dev";
 
 const parseClock = (s) => { if (typeof s === "number") return s; const m = /^(\d{1,2}):(\d{2})\s*(am|pm)?$/i.exec(String(s).trim()); if (!m) throw new Error("Director: time like 17:45 or 5:45 pm"); let h = +m[1] % 24; if (m[3]) h = (h % 12) + (/pm/i.test(m[3]) ? 12 : 0); return h * 60 + +m[2]; };
@@ -25,7 +27,7 @@ export class Film {
   constructor(rt, o) {
     this.rt = rt; this.o = o; this.api = rt.api; this.fps = o.fps; this.time = 0; this.simTime = 0; this.frame = 0;
     this.events = []; this.waits = []; this.onces = []; this.shots = []; this.titles = []; this.ramps = []; this.grades = [];
-    this.impacts = []; this.cast = []; this.recorders = []; this.music = null; this.duration = o.duration || 0;
+    this.joins = new Joins(); this.subs = []; this.impacts = []; this.cast = []; this.recorders = []; this.music = null; this.duration = o.duration || 0;
     this.audio = new FilmAudio(this); this.check = new ShotCheck(this);
     rt.now = () => this.time;   // sounds are logged in film time, so they stay with the picture through slow motion
     // the shapes this film is made in. Every shape has its own camera and operator; all of them film the same simulation
@@ -144,8 +146,15 @@ export class Film {
   lookAt(t) {
     let L = Object.assign({}, LOOKS.film), prev = null;
     for (const g of this.grades) { if (t < g.t) break; const k = g.blend ? Math.min(1, (t - g.t) / g.blend) : 1; const base = prev || LOOKS.film; L = mixLook(base, g.look, k); prev = g.look; }
+    if (this.joins.list.length) Object.assign(L, this.joins.flareAt(t));
     return L;
   }
+  // how one shot becomes the next (joins.js)
+  transition(t, kind, o) { this.joins.add(t, kind, o); return this; }
+  /* subtitles: [{ t, dur, text }], drawn plainly in every shape clear of phone buttons, and written out as an .srt beside the film */
+  captions(lines, o = {}) { for (const L of lines) { this.subs.push(L); this.title(L.t, L.dur, subtitle(L.text, o)); } this.subs.sort((a, b) => a.t - b.t); return this; }
+  // a street measured in metres along it (joins.js)
+  way(points) { return way(points, (x, z) => this.ground(x, z)); }
   rigOf(s, view = this.view) { return s.rigs && s.rigs[view.name] || s.rig; }
   // the shot after this moment, if it's no more than `within` seconds away: its operator gets into position early
   comingShot(t, view, within = 0.6) { const s = this.shots.find((q) => q.t > t + 1e-6); return s && s.t - t <= within ? { rig: this.rigOf(s, view), t0: s.t0 } : null; }
@@ -263,7 +272,7 @@ export class Film {
       const dlg = await this.audio.dialogueStem(duration);
       await host.stem("dialogue", b64(wav(dlg)));
       await host.stem("sfx-log", btoa(unescape(encodeURIComponent(JSON.stringify(this.rt.sfxLog.filter((e) => e.t <= duration))))));
-      await host.end({ problems, music: this.music, lines: this.audio.lines.map((L) => ({ t: L.t, dur: L.dur, text: L.text })), cues: this.audio.cues, impacts: this.impacts, shots: this.shots.map((s) => ({ t: s.t, name: s.name, kind: s.rig.kind })) });
+      await host.end({ problems, music: this.music, lines: this.audio.lines.map((L) => ({ t: L.t, dur: L.dur, text: L.text })), cues: this.audio.cues, captions: this.subs, impacts: this.impacts, shots: this.shots.map((s) => ({ t: s.t, name: s.name, kind: s.rig.kind })) });
     }
     return { frames: N, duration, problems };
   }

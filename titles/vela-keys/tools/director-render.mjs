@@ -23,7 +23,8 @@ import path from "node:path";
 import http from "node:http";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
-import { exposures } from "./cine/cuts.mjs";
+import { exposures, measure, pace, dull } from "./cine/cuts.mjs";
+import { srt } from "../lowtide/director/titles.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../../..");
@@ -112,7 +113,7 @@ await page.exposeFunction("__dh_frame", async (cam, i, b64) => {
   if (cam === "main" && (i % 10 === 0 || i === meta.frames - 1)) { const el = (Date.now() - t0) / 1000, n = i - from + 1, eta = (meta.frames - i - 1) * el / Math.max(1, n); console.log(`frame ${i + 1}/${meta.frames}  ${(el / Math.max(1, n)).toFixed(2)} s/frame  eta ${Math.round(eta / 60)} min`); }
 });
 await page.exposeFunction("__dh_stem", (name, b64) => { fs.writeFileSync(path.join(out, name === "sfx-log" ? "sfx-log.json" : name + ".wav"), Buffer.from(b64, "base64")); });
-await page.exposeFunction("__dh_end", (info) => { endInfo = info; fs.writeFileSync(path.join(out, "edit.json"), JSON.stringify(info, null, 1)); });
+await page.exposeFunction("__dh_end", (info) => { endInfo = info; fs.writeFileSync(path.join(out, "edit.json"), JSON.stringify(info, null, 1)); if (info.captions?.length) fs.writeFileSync(path.join(out, "captions.srt"), srt(info.captions)); });
 await page.evaluateOnNewDocument((opts) => {
   window.__directorHost = { opts: opts.film, range: opts.range, only: opts.only, check: opts.check, from: 0,
     save: opts.cine ? async (name, bytes) => { const r = await fetch("/__scene/" + name, { method: "POST", body: bytes }); if (!r.ok) throw new Error("Could not save " + name); } : null,
@@ -168,6 +169,11 @@ if (mix.length) {
 // again carries on where it stopped. --keep also saves the unfinished light (out/film/<shape>/hdr) for --regrade to develop again
 // HD players read colour as BT.709: convert to it and say so, or reds and pinks shift
 const HD = "scale=out_color_matrix=bt709:out_range=tv,format=yuv420p", HDTAGS = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"];
+// how it holds up against the game's own intro: movement, brightness, length of each shot
+function compare(file, first = 0, bars = 0) {
+  const at = ((endInfo && endInfo.shots) || []).map((s) => Math.max(0, Math.ceil(s.t * meta.fps - 1e-6) - first)).filter((n, i, all) => n > 0 || !(all[i + 1] <= 0)), F = measure(file, spawnSync, { bars }), slow = dull(pace(F, [...new Set(at)].filter((a) => a < F.length), meta.fps));
+  if (slow.length) console.log("Next to the intro, these shots:\n  " + slow.join("\n  "));
+}
 if (film && flag("export", false)) { console.log("Scene written to", sceneDir); process.exit(0); }
 if (film) {
   const built = spawnSync("sh", [path.join(here, "cine", "fetch.sh")], { stdio: ["ignore", "pipe", "inherit"] }); if (built.status !== 0) throw new Error("tools/cine did not build");
@@ -186,7 +192,7 @@ if (film) {
     // a frame wider than 16:9 is delivered inside one, with bars
     const pad = ["-vf", (w / h > 16 / 9 + 0.01 ? `pad=${w}:${Math.round(w * 9 / 32) * 2}:0:(oh-ih)/2,` : "") + HD, ...HDTAGS];
     ff(["-framerate", String(meta.fps), "-start_number", String(first), "-i", path.join(dir, "%05d.png"), ...(sound ? ["-ss", String(first / meta.fps), "-i", path.join(out, "mix.wav")] : []), ...pad, "-c:v", "libx264", "-preset", "slow", "-crf", "15", "-pix_fmt", "yuv420p", "-movflags", "+faststart", ...(sound ? ["-c:a", "aac", "-b:a", "256k", "-shortest"] : []), path.join(out, name + ".mp4")]);
-    console.log("Wrote", path.join(out, name + ".mp4"));
+    console.log("Wrote", path.join(out, name + ".mp4")); compare(path.join(out, name + ".mp4"), first, w / h > 16 / 9 + 0.01 ? Math.round((Math.round(w * 9 / 32) * 2 - h) / 2) : 0);
   });
   console.log(`Done in ${Math.round((Date.now() - t0) / 60000)} min`); process.exit(0);
 }
@@ -198,7 +204,7 @@ for (const cam of meta.cameras) {
   if (has(path.join(out, "mix.wav"))) args.push("-c:a", "aac", "-b:a", "256k", "-shortest");
   args.push(path.join(out, name + ".mp4"));
   ff(args);
-  console.log("Wrote", path.join(out, name + ".mp4"));
+  console.log("Wrote", path.join(out, name + ".mp4")); if (cam === "main") compare(path.join(out, name + ".mp4"), range ? Math.ceil(range[0] * meta.fps) : 0);
 }
 if (!keepFrames) fs.rmSync(path.join(out, "frames"), { recursive: true, force: true });
 console.log(`Done in ${Math.round((Date.now() - t0) / 60000)} min`);

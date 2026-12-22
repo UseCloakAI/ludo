@@ -71,6 +71,8 @@ What makes it look directed rather than generated: few shots, each with one subj
 
 Give a shot a `subject` and every run with `--film` or `--no-draw` reports shots where it leaves the picture, where the camera is inside a car or the ground, or where something stands in the way, in every shape. `{ clear: false }` skips the last two for cameras that are meant to be that close. `--film` also reports cuts that jump more than 1.6 stops in brightness. Run `--no-draw` before any long render.
 
+Every finished file is also measured next to the game's own intro (`tools/cine/cuts.mjs`): how much moves, how bright the middle tones are, how long each shot is held. Shots well short of it are listed. A deliberate quiet beat is fine; three in a row is a slideshow.
+
 ## The film API (`api.js`)
 
 - `Director.create(o)`: `quality` (default ultra), `fps`, `resolution`, `supersample`, `seed`, `duration`, `peds`, `cars`, `gore` (`"none"` for ads), `settle` (ms of real time for the city to load before the clock freezes).
@@ -79,6 +81,9 @@ Give a shot a `subject` and every run with `--film` or `--no-draw` reports shots
 - Timing: `at(t, fn)` runs inside the simulation at film time t; `wait(sec)`, `once(fn)`, `onImpact(car, { min, after }, fn)` (fires on the first real hit).
 - Cameras: `camera(kind, o)` then `shot(t, rig, { blend, name })` for the edit, `record(name, rig, { from, to })` for another camera on the same take.
 - Time and look: `speed(t, scale, { ramp })` (slow motion and speed ramps; the sim steps smaller, so outcomes stay physical), `grade(t, look, { blend })` (looks: film, clean, dusk, night), `title(t, dur, draw)` with `caption()` and `endCard()` from `titles.js`.
+- Transitions: `transition(t, "whip", { turn, tilt, out, in })` swings both cameras the same way through the cut at t; `transition(t, "flare", { color, peak, x, y, out, in })` floods the lens on it. For a wipe, let something real cover the lens and cut there (a car over a low camera, a camera that ends inside the bodywork). `endCard({ sweep: 0.6 })`: a tail light crosses the frame and leaves the mark behind it.
+- Captions: `captions([{ t, dur, text }])` draws plain subtitles, placed for each shape and clear of a phone app's buttons, and writes `captions.srt`.
+- Streets: `way(points)` measures a street: `at(s, right, up)`, `yaw(s)`, `near(x, z)`, `line(s0, s1, right)`, all in metres along it.
 - Sound: `setMusic(file, { at, offset, gain, fadeOut, duckRatio, dialogueGain })`. Game sound effects are recorded from the sim and rendered to their own stem.
 - `audio.cue(file, { gain })` inside `at()` drops a sound from `media/` or `director/sfx/` on that moment, as its own stem (`cues.wav`).
 - The picture only (never the simulation): `sky({...})`, `extras.keepOff((x, z) => bool, from, to)` (people out of a camera's way), `extras.clearLens(r, from, to)` (passing cars right at the lens), `effects.burst(x, y, z, dir, { sparks, smoke, speed, size })` (more of the game's own sparks and smoke, for a real hit reported by `onImpact`).
@@ -98,9 +103,13 @@ Targets anywhere (cameras, looks, focus) can be the host, a car, a pedestrian, `
 
 `free` is the film camera: `at` and `look` are points or functions of the time since the cut, and an operator with weight does the rest (`weight` is how far the pan lags, in seconds; `handheld`; `vibration` that rises with speed; `shake` from real hits).
 
+`travel` is a move told in a car's own frame: `keys: [{ t, at: [left, up, forward], look, focal, roll }]`, through as many places as it needs, eased at both ends. `overtake`, `skim` (a hand above the road by a front wheel) and `sweep` (round a wreck) are ready-made ones (`dur`, `side`). `arc` slides a long lens round a point (`at, radius, from, to, height, dur`).
+
+Every shot should do something: move against its subject, zoom a little, roll a degree or three. Any rig takes `focalAt(s)`, `roll(s)` and `travel(s)` for that.
+
 Kinds: `still`, `path`/`dolly`/`crane`/`spline` (keys `{ t, at, look }`), `follow`/`track`, `chase`/`pursuit`, `mount`/`interior` (an offset in the car's frame), `orbit`/`drone`/`helicopter`, `closeup`, `reveal`/`zoomOut` (rises to map scale).
 
-Shared options: `focal` (mm, 24 mm gate) or `fov`, `roll`, `handheld` (0 to 1), `shake` (impact shake from real hits near the camera), `dof: { focus, fstop }` (thin lens from the game's depth, focus can be a target and pulls as it moves), `grade`, `zoom`. Motion blur follows the camera with a 180 degree shutter.
+Shared options: `focal` (mm, 24 mm gate) or `fov`, `roll` (radians, or a function of the time since the cut), `travel(s)` (metres right, up and forward of where the rig would be), `handheld` (0 to 1), `shake` (impact shake from real hits near the camera), `dof: { focus, fstop }` (thin lens from the game's depth, focus can be a target and pulls as it moves), `grade`, `zoom`. Motion blur follows the camera with a 180 degree shutter.
 
 ## Determinism
 
@@ -136,6 +145,7 @@ Films render on the game's Ultra settings with a cinematic config (more traffic,
 | `actors.js`, `cast.js` | Host and cars; Theo's look and voice |
 | `extract.js`, `atmosphere.js` | The scene written down for `tools/cine`; the picture's own sky |
 | `check.js` | Checks every shot in every shape while the film is simulated |
+| `joins.js` | Transitions, and places measured along a street |
 | `cameras.js`, `post.js`, `titles.js`, `audio.js` | Camera rigs, finishing pass, captions and end cards, voices and the dialogue stem |
 | `index.html`, `app.js`, `editor.*` | The editor page |
 | `sound.html` | Renders the recorded game sound effects to a stem |

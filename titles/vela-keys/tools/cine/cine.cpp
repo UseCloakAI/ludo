@@ -140,7 +140,8 @@ static Surf surface(Hit& h, V d, float cone) {
   switch (m.kind) {
     case PAINT: {
       float paint = g.paint.empty() ? 1 : W3(g.paint), glow = g.glow.empty() ? 0 : W3(g.glow); s.base = tex * vc * (paint > .5f ? T.col : V(1));
-      if (glow > .02f) { s.emit = s.base * (glow * kGlow * T.lit); s.source = true; s.coat = 1; s.rough = .3f; break; }
+      if (glow > .02f) { float top = std::max({s.base.x, s.base.y, s.base.z, .01f}); V hue = s.base * (1 / top); float e = 2 + 4 * (1 - std::min({hue.x, hue.y, hue.z})); s.emit = V(std::pow(hue.x, e), std::pow(hue.y, e), std::pow(hue.z, e)) * (top * glow * kGlow * T.lit);   // a red lamp stays red however bright it is
+        s.source = true; s.coat = 1; s.rough = .3f; break; }
       if (paint > .5f) { s.coat = 1; s.coatRough = .02f; s.rough = .34f; s.metal = .55f; s.spec = .04f; s.base = s.base * (s.base * .35f + V(.65f)); }
       else { float l = lum(s.base); s.rough = l > .3f ? .18f : .55f; s.metal = l > .3f ? .8f : 0; s.spec = l > .3f ? .6f : .04f; if (l < .03f) { s.coat = .5f; s.coatRough = .25f; } }
       break; }
@@ -292,7 +293,7 @@ static void shoot(Film& F, const View& v, int spp, int frame, bool cut) {
   std::unordered_map<uint32_t, int> seen; vector<Puff> puffs; const int TS = 24; int tw = w / TS + 1, th = h / TS + 1; vector<vector<int>> tiles(tw * th); (void)frame;
   // a spark is white hot and drawn as the line it flies along, not as a dot
   for (auto s : S->sprites) { if (s.add && s.tex < 0) { V back = s.q - s.p; s.q = s.p + back * std::min(5.f, .4f / std::max(len(back), 1e-4f)); s.c = s.c * kSparks; }
-    V r = s.p - v.now.p; float z = dot(r, v.now.f); if (z < .05f) continue; Puff p{s, V(1), 0, 0, 0}; if (s.tex < 0 && !s.add && s.w > .3f) { p.s.w *= 1.9f; p.s.h *= 1.9f; p.s.a *= .3f; s = p.s; } if (!s.add) { V E = S->hemiUp + S->amb * 1.2f + S->sunCol * (.35f * kSun); for (int i : nearby(s.p)) { const Lamp& L = lamps[i]; V q = s.p - L.p; float d2 = dot(q, q) + 1.2f; if (L.type != 4) E += power(L) * (cone(L, norm(q)) / d2 * .28f); } p.lit = E; }
+    V r = s.p - v.now.p; float z = dot(r, v.now.f); if (z < .05f) continue; Puff p{s, V(1), 0, 0, 0}; if (s.tex < 0 && !s.add && s.w > .3f) { p.s.w *= 2.7f; p.s.h *= 2.7f; p.s.a *= .3f; s = p.s; } if (!s.add) { p.s.a *= sat((z - .3f) / 1.2f); V E = (S->hemiUp + S->amb * 1.2f) * std::max(1.f, kAmb) + S->sunCol * (.35f * kSun); for (int i : nearby(s.p)) { const Lamp& L = lamps[i]; V q = s.p - L.p; float d2 = dot(q, q) + 1.2f; if (L.type != 4) E += power(L) * (cone(L, norm(q)) / d2 * .28f); } p.lit = E; }
     float f = h / (2 * v.now.tan); p.px = dot(r, v.now.r) / z * f + w * .5f; p.py = h * .5f - dot(r, v.now.u) / z * f; p.R = std::max(s.w, s.h) * .75f / z * f + 2; V r0 = s.q - v.was.p; float z0 = std::max(.05f, dot(r0, v.was.f)); float qx = dot(r0, v.was.r) / z0 * f + w * .5f, qy = h * .5f - dot(r0, v.was.u) / z0 * f; int id = int(puffs.size()); puffs.push_back(p);
     int x0 = int((std::min(p.px, qx) - p.R) / TS), x1 = int((std::max(p.px, qx) + p.R) / TS), y0 = int((std::min(p.py, qy) - p.R) / TS), y1 = int((std::max(p.py, qy) + p.R) / TS); for (int y = std::max(0, y0); y <= std::min(th - 1, y1); y++) for (int x = std::max(0, x0); x <= std::min(tw - 1, x1); x++) tiles[y * tw + x].push_back(id); }
   float lens = v.fstop > 0 ? .012f / v.now.tan / (2 * v.fstop) : 0;
@@ -304,7 +305,11 @@ static void shoot(Film& F, const View& v, int spp, int frame, bool cut) {
       Aux A; float dist = 1e6f; V c = trace(o, d, .5f + .5f * time, 0, 0, cn, r, &A, &dist); if (kHaze > 0) c += beams(o, d, dist, .5f + .5f * time, r);
       const auto& list = tiles[(y / TS) * tw + x / TS]; if (!list.empty()) {
         struct Q { float z, a; V c; int add; }; static thread_local vector<Q> qs; qs.clear();
-        for (int i : list) { const Puff& p = puffs[i]; V at = mix(p.s.q, p.s.p, .5f + .5f * time), e = at - o; float z = dot(e, P.f); if (z < .05f) continue; float t = z / dot(d, P.f); V m = o + d * t - at; float u = dot(m, P.r) / p.s.w, q = dot(m, P.u) / p.s.h, cs = std::cos(p.s.rot), sn = std::sin(p.s.rot), U1 = u * cs + q * sn, V1 = q * cs - u * sn; if (std::fabs(U1) > .5f || std::fabs(V1) > .5f) continue; float px[4] = {1, 1, 1, 1}; if (p.s.tex >= 0) W.texs[p.s.tex]->at(0, U(U1 + .5f, V1 + .5f), px); else px[3] = ramp(.5f, .0f, std::hypot(U1, V1)); float near = sat((dist - t) / std::max(.3f, p.s.w * .35f)) * sat((t - .3f) / 1.5f); float al = px[3] * p.s.a * near; if (al < .003f) continue; qs.push_back({t, al, V(px[0], px[1], px[2]) * p.s.c * (p.s.add ? V(kGlow * .8f) : p.lit), p.s.add}); }
+        for (int i : list) { const Puff& p = puffs[i]; V at = mix(p.s.q, p.s.p, .5f + .5f * time), e = at - o; float z = dot(e, P.f); if (z < .05f) continue; float t = z / dot(d, P.f); V m = o + d * t - at; float u = dot(m, P.r) / p.s.w, q = dot(m, P.u) / p.s.h, cs = std::cos(p.s.rot), sn = std::sin(p.s.rot), U1 = u * cs + q * sn, V1 = q * cs - u * sn; if (std::fabs(U1) > .5f || std::fabs(V1) > .5f) continue; float px[4] = {1, 1, 1, 1}; if (p.s.tex >= 0) W.texs[p.s.tex]->at(0, U(U1 + .5f, V1 + .5f), px); else px[3] = ramp(.5f, .0f, std::hypot(U1, V1)); float shade = 1;
+          if (!p.s.add && p.s.w > .5f) {   // smoke is torn and folded, not a soft ball: noise eats into it from the rim, lit from above
+            float ox = float(p.s.key & 1023) * .37f, oy = float((p.s.key >> 10) & 1023) * .53f, n = fbm(U1 * 3.4f + ox, V1 * 3.4f + oy, 4), rim = 1 - 2 * std::hypot(U1, V1); px[3] = (p.s.tex >= 0 ? std::min(1.f, px[3] * 1.4f) : 1) * ramp(.0f, .75f, rim + (n - .5f) * 2.1f) * ramp(.0f, .3f, rim); shade = .62f + .5f * n + .35f * q;
+          }
+          float near = sat((dist - t) / std::max(.3f, p.s.w * .35f)) * sat((t - .3f) / 1.5f); float al = px[3] * p.s.a * near; if (al < .003f) continue; qs.push_back({t, al, V(px[0], px[1], px[2]) * p.s.c * (p.s.add ? V(kGlow * .8f) : p.lit * (shade * .8f)), p.s.add}); }
         std::sort(qs.begin(), qs.end(), [](const Q& a, const Q& b) { return a.z > b.z; }); for (auto& q : qs) { c = q.add ? c + q.c * q.a : mix(c, q.c, q.a); A.albedo = mix(A.albedo, V(1), q.a); }
       }
       if (!(c.x + c.y + c.z < 1e9f)) c = V(); sum += clampV(c, 60); al += A.albedo; no += A.normal;
@@ -326,7 +331,7 @@ static void blur(vector<V>& a, int w, int h, float rx, float ry) {   // three pa
     a.swap(t); } }
 static void develop(Film& F, int frame, const string& png, const string& over, int padH) {
   int w = F.w, h = F.h; size_t N = size_t(w) * h; auto G = [&](const char* k, float d) { auto i = SET.find(k); return i != SET.end() ? i->second : S->get(k, d); };
-  float expo = EXPO, bloom = G("bloom", .13f), streak = G("streak", .05f), satu = G("sat", 1), con = G("contrast", 1), warm = G("warm", 0), vig = G("vig", .3f), grain = G("grain", .5f), fade = G("fade", 0); V lift(G("lift0", 0), G("lift1", 0), G("lift2", 0)), gain(G("gain0", 1), G("gain1", 1), G("gain2", 1));
+  float expo = EXPO, bloom = G("bloom", .13f), streak = G("streak", .05f), satu = G("sat", 1), con = G("contrast", 1), warm = G("warm", 0), vig = G("vig", .3f), grain = G("grain", .5f), fade = G("fade", 0), gam = 1 / G("gamma", 1); V lift(G("lift0", 0), G("lift1", 0), G("lift2", 0)), gain(G("gain0", 1), G("gain1", 1), G("gain2", 1)), flash(G("flash0", 0), G("flash1", 0), G("flash2", 0)); float fx = G("flashX", .5f), fy = G("flashY", .5f); bool lit = flash.x + flash.y + flash.z > 0;
   int qw = w / 4, qh = h / 4; vector<V> hot(size_t(qw) * qh); 
   #pragma omp parallel for
   for (int y = 0; y < qh; y++) for (int x = 0; x < qw; x++) { V s; for (int j = 0; j < 4; j++) for (int i = 0; i < 4; i++) { V c = F.hdr[size_t(y * 4 + j) * w + x * 4 + i] * expo; float l = std::max({c.x, c.y, c.z}); s += clampV(c * ramp(.7f, 2.2f, l), 14) / 16.f; } hot[size_t(y) * qw + x] = s; }
@@ -338,9 +343,11 @@ static void develop(Film& F, int frame, const string& png, const string& over, i
   for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
     auto glow = [&](const vector<V>& g) { float X = std::clamp((x + .5f) / 4 - .5f, 0.f, qw - 1.01f), Y = std::clamp((y + .5f) / 4 - .5f, 0.f, qh - 1.01f); int i = int(X), j = int(Y); size_t o = size_t(j) * qw + i; return mix(mix(g[o], g[o + 1], X - i), mix(g[o + qw], g[o + qw + 1], X - i), Y - j); };
     size_t i = size_t(y) * w + x; float p = (x + .5f) / w - .5f, q = (y + .5f) / h - .5f; V v = F.hdr[i] * expo + glow(a) * V(1.05f, .9f, .82f) * bloom + glow(b) * V(1.2f, .78f, .62f) * (bloom * 1.1f) + glow(c) * V(.9f, .95f, 1.1f) * (streak * 4); v *= 1 - vig * 1.6f * (p * p + q * q); v *= V(.93f + warm * .4f, .955f, 1.06f - warm * .4f) * gain;
-    v = v * (v * 2.51f + V(.03f)) / 1.f * V(1 / (v.x * (2.43f * v.x + .59f) + .14f), 1 / (v.y * (2.43f * v.y + .59f) + .14f), 1 / (v.z * (2.43f * v.z + .59f) + .14f)); for (int k = 0; k < 3; k++) v[k] = std::pow(std::clamp(v[k], 0.f, 1.f), 1 / 2.2f);
+    v = v * (v * 2.51f + V(.03f)) / 1.f * V(1 / (v.x * (2.43f * v.x + .59f) + .14f), 1 / (v.y * (2.43f * v.y + .59f) + .14f), 1 / (v.z * (2.43f * v.z + .59f) + .14f)); for (int k = 0; k < 3; k++) v[k] = std::pow(std::clamp(v[k], 0.f, 1.f), gam / 2.2f);
     float l = lum(v); v = V(l) + (v - V(l)) * satu; for (int k = 0; k < 3; k++) { float t = v[k]; v[k] = mix(t, t * t * (3 - 2 * t), .14f * con) + lift[k] * (1 - t); }
-    float g = gr[(size_t(x) + size_t(y) * 1553 + size_t(frame) * 7193 * 13) & 262143] * .035f * grain * (1 - .6f * l); v += V(g); v *= 1 - fade;
+    float g = gr[(size_t(x) + size_t(y) * 1553 + size_t(frame) * 7193 * 13) & 262143] * .035f * grain * (1 - .6f * l); v += V(g);
+    if (lit) { float X = (p + .5f - fx) * w / h, Y = q + .5f - fy, e = 1.3f * std::exp(-(X * X + Y * Y) * 5) + .7f * std::exp(-std::abs(Y) * 26) + .35f; for (int k = 0; k < 3; k++) v[k] = 1 - (1 - v[k]) * std::exp(-flash[k] * e); }   // a light in the lens (post.js has the same)
+    v *= 1 - fade;
     if (O) { const uint8_t* t = O + ((size_t(y + padH)) * w + x) * 4; float A = t[3] / 255.f; v = v * (1 - A) + V(t[0], t[1], t[2]) * (A / 255.f); }
     uint8_t* o = &px[(size_t(y + padH) * w + x) * 3]; for (int k = 0; k < 3; k++) o[k] = uint8_t(std::clamp(v[k], 0.f, 1.f) * 255 + .5f);
   }

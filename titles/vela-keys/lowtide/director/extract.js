@@ -176,7 +176,8 @@ export class Extractor {
     const F = this.api.vehicles.fleet, white = { r: 1, g: 1, b: 1 };
     this.headlamps = []; this.beacons = [];
     // light bars flash and broken glass falls on the simulation's clock, whichever steps are written down
-    const now = this.rt.time; F.t = now; F.shards?.tick(Math.max(0, Math.min(0.1, now - (this.last ?? now)))); this.last = now;
+    const now = this.rt.time, gone = Math.max(0, now - (this.last ?? now)); F.t = now; F.shards?.tick(Math.min(0.1, gone)); this.last = now;
+    for (const c of cars) if (gone) c.detail?.advanceDent(gone);   // metal folds over a few hundredths of a second, on that clock too
     const nf = F.nf; F.nf = Math.max(nf, 0.75);   // lamps are lamps at any hour; how much they show is the renderer's business
     const flat = (im) => im === F.shadows || im === F.halos;
     for (const c of cars) {
@@ -186,7 +187,8 @@ export class Extractor {
       render([c], cam, 0); this.lit = c.lightsOn && !c.charred ? 1 : 0.03;
       if (c.detail && c.detail.group.visible) this.walk(w, c.detail.group, "c" + id);
       for (const im of F.meshes) if (!flat(im)) for (let i = 0; i < im.count; i++) {
-        if (im.material === F.brakes.material) { im.getMatrixAt(i, _m); im.getColorAt(i, _c); const k = c.brake ? 9 : 2.6; _c.multiplyScalar(k); this.inst(w, this.geometry(im.geometry, im), this.material(im.material, im), hash(id + "b" + i), _m, _c, c.brake ? 1 : this.lit); continue; }
+        if (im.material === F.brakes.material) { im.getMatrixAt(i, _m); im.getColorAt(i, _c); const k = c.brake ? 9 : 2.6; _c.multiplyScalar(k); if (c.brake) { _c.g *= 0.12; _c.b *= 0.1; }   // bright enough to burn out: keep it red, not white
+          this.inst(w, this.geometry(im.geometry, im), this.material(im.material, im), hash(id + "b" + i), _m, _c, c.brake ? 1 : this.lit); continue; }
         im.getMatrixAt(i, _m); if (_m.elements[0] === 0 && _m.elements[5] === 0) continue; if (im.instanceColor) im.getColorAt(i, _c);
         if (im === F.barR || im === F.barB) this.beacons.push({ x: _m.elements[12], y: _m.elements[13] + 0.12, z: _m.elements[14], r: im === F.barR ? 1 : 0.02, g: im === F.barR ? 0.015 : 0.13, b: im === F.barR ? 0.01 : 1, k: 1 });
         this.inst(w, this.geometry(im.geometry, im), this.material(im.material, im), hash(id + im.geometry.uuid + i), _m, im.instanceColor ? _c : white, this.lit);

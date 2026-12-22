@@ -83,6 +83,41 @@ test("a jump in brightness on a cut is reported, a fade to black is not", () => 
   assert.equal(exposures([{ t: 3, before: 0.05, after: 0.4 }]).length, 1);
 });
 
+import { Joins, way } from "../lowtide/director/joins.js?v=dev";
+test("a whip leaves one shot and arrives in the next still turning the same way",  () => {
+  const film = new Joins(); film.add(10, "whip", { turn: 40, out: 0.1, in: 0.2 });
+  const yaw = (t, t0) => film.whipAt(t, t0)?.[0] || 0;
+  assert.equal(yaw(9.8, 8), 0); assert.equal(yaw(10.25, 10), 0);
+  assert.ok(yaw(9.99, 8) < yaw(9.95, 8) && yaw(9.95, 8) < 0, "the first shot swings away faster and faster");
+  assert.ok(yaw(10, 10) > 0.6 && yaw(10.1, 10) < yaw(10.02, 10), "the next one starts off to the side and settles");
+  assert.ok(yaw(10.02, 10) - yaw(10, 10) < 0 && yaw(9.99, 8) - yaw(9.97, 8) < 0, "both turn the same way");
+});
+test("a flare is brightest on the cut and gone before and after it",  () => {
+  const film = new Joins(); film.add(5, "flare", { color: [1, 0.5, 0], peak: 2, out: 0.1, in: 0.3 });
+  assert.deepEqual(film.flareAt(5).flash, [2, 1, 0]); for (const t of [4.89, 5.31]) assert.deepEqual(film.flareAt(t).flash, [0, 0, 0]);
+});
+test("a camera told in a car's frame overtakes it, zooms and rolls on the way", async () => {
+  const { RIGS } = await import("../lowtide/director/cameras.js?v=dev"), film = {}, car = { x: 5, y: 0, z: 0, a: 0, vx: 0, vz: 20 };
+  const rig = new RIGS.travel(film, { target: car, keys: [{ t: 0, at: [2, 1, -5], look: [0, 1, 0], focal: 24, roll: 0.1 }, { t: 1, at: [3, 1, 0], look: [0, 1, 0], focal: 30, roll: 0 }, { t: 2, at: [2, 1, 5], look: [0, 1, 0], focal: 48, roll: -0.1 }] });
+  const ahead = []; for (let i = 0; i <= 60; i++) { car.z = 20 * i / 30; rig.solve(i / 30, 0, 1 / 30); ahead.push(rig.pos.z - car.z); }
+  assert.ok(Math.abs(ahead[0] + 5) < 1e-6 && Math.abs(ahead[60] - 5) < 1e-6); assert.ok(ahead.every((v, i) => !i || v >= ahead[i - 1] - 1e-6), "it never backs up");
+  assert.ok(rig.lens(0, 0) > rig.lens(2, 0)); assert.ok(rig.o.roll(0) > 0 && rig.o.roll(2) < 0);
+  for (const kind of ["overtake", "skim", "sweep"]) assert.ok(new RIGS[kind](film, { target: car }).keys.length > 1);
+});
+test("places along a street follow its bends",  () => {
+  const W = way([[0, 0], [100, 0], [100, 100]]);
+  assert.equal(W.length, 200); assert.equal(W.near(100, 40), 140); const p = W.at(50, 3); assert.ok(Math.abs(p.x - 50) < 1e-6 && Math.abs(p.z - 3) < 1e-6);
+  assert.ok(W.yaw(50) > W.yaw(100) && W.yaw(100) > W.yaw(150));
+});
+test("captions are written out as a subtitle file, and a long one splits near its middle", async () => {
+  const { srt, lines } = await import("../lowtide/director/titles.js?v=dev");
+  assert.equal(srt([{ t: 1.2, dur: 2, text: "One." }, { t: 61.05, dur: 1, text: "Two." }]), "1\n00:00:01,200 --> 00:00:03,200\nOne.\n\n2\n00:01:01,050 --> 00:01:02,050\nTwo.\n");
+  assert.deepEqual(lines({ measureText: (t) => ({ width: t.length }) }, "stay as long as you like", 14), ["stay as long", "as you like"]);
+});
+test("a shot that hardly moves, is dark or runs long is called out next to the intro", async () => {
+  const { pace, dull } = await import("./cine/cuts.mjs"), still = Array.from({ length: 120 }, () => new Uint8Array(64).fill(20)), busy = Array.from({ length: 30 }, (_, i) => new Uint8Array(64).fill(i % 2 ? 90 : 108));
+  const shots = pace([...busy, ...still], [0, 30], 30), said = dull(shots); assert.equal(said.length, 1); assert.match(said[0], /1\.00 s: little moves .*dark .*held 4\.0 s/);
+});
 test("the film renderer stays out of the game and out of the package", () => {
   const build = readFileSync(new URL("../../../tools/build_vela.py", import.meta.url), "utf8");
   assert.match(build, /'tools'/); assert.match(build, /'director'/);
