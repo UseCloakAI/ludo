@@ -1754,10 +1754,11 @@ function dressPlayer(entry) {
 
 /* Smart Mix moved on to another song: the now playing page follows it. The player loads the song too, silent, for
    its waveform and lyrics, and so it can carry on from the same spot when the mix stops. */
+let mixLoad = null;   // that silent load, done or not
 async function showMixSong(entry) {
   if (!entryById(entry.id)) guests.set(entry.id, entry);
   activeEntryId = entry.id;
-  const loaded = player.load(entry.active, { separated: dressPlayer(entry) }).catch(() => null);
+  const loaded = mixLoad = player.load(entry.active, { separated: dressPlayer(entry) }).catch(() => null);
   if (liveMix()) player._mediaKeepAlive(!mix.paused);   // loading let go of it (iPhone)
   renderLibrary();
   syncTransport();
@@ -3156,8 +3157,8 @@ async function leaveMix() {
       collections.removeFromQueue(collections.queue.indexOf(item.entry.id));
     }
     const same = activeEntryId === item.entry.id && player.song === item.entry.active;
-    if (same && !player.ready) await waitReady(item.entry);
-    else if (!same) await showMixSong(item.entry);
+    if (!same) await showMixSong(item.entry);
+    else if (!player.ready) await mixLoad;
     if (session !== mix) return;
     const playing = !session.paused;
     if (player.ready) {

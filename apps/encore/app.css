@@ -4359,6 +4359,7 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-btn:active { transform: scale(0.88); }
 .np-bar-play svg { width: 22px; height: 22px; }
 .np-bar-btn:not(.np-bar-play) svg { width: 21px; height: 21px; }
+.encore:has(.stage.has-np-bar) .queue-toast { bottom: calc(100px + var(--sb, 0px)); }   /* above the bar, not over its title */
 .np-bar-seek {
   position: absolute;
   left: 76px;
