@@ -8,6 +8,7 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { social, dropUserSnaps } from "./social.ts";
 import { store } from "./store.ts";
+import { live } from "./live.ts";
 
 const URL_ = Deno.env.get("SUPABASE_URL")!;
 const ANON = Deno.env.get("SUPABASE_ANON_KEY")!;
@@ -238,6 +239,10 @@ Deno.serve(async (req) => {
         }
         return json({ rev: r.o_rev, updated_at: r.o_at });
       }
+
+      // ---- Cloak Brain only (shared key, checked in live.ts): online servers' builds and players' progress ----
+      case "live-build": case "live-load": case "live-save":
+        return await live(req, b.action, b, { admin, json, fail });
 
       // ---- Store: licenses and private game delivery (store.ts). `catalog` works signed out ----
       case "catalog": case "licenses": case "license-get": case "deliver": case "license-grant": case "license-revoke": {

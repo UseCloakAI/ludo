@@ -59,24 +59,44 @@ export class PropView {
       scene.remove(source);
       scene.add(draw);
       source.geometry.computeBoundingSphere();
-      this.groups.push({source,draw,slots:new Int32Array(source.count),version:-1});
+      this.groups.push({source,draw,slots:new Int32Array(source.count),version:-1,near:new Int32Array(source.count),ball:new Float32Array(source.count*4),ats:null,nearby:0});
     }
     this.sphere = new THREE.Sphere();
     this.matrix = new THREE.Matrix4();
   }
+  // Which ones could be in range, and their bounds. Worked out again only
+  // once you've moved a few metres or an owner has changed one.
+  gather(group, eye, r) {
+    const {source,near,ball} = group, im = source.instanceMatrix, src = im.array, a = group.ats;
+    if (a && a.v===im.version && a.r===r && a.n===source.count && Math.abs(a.x-eye.x)<6 && Math.abs(a.z-eye.z)<6) return;
+    group.ats = {v:im.version,r,n:source.count,x:eye.x,z:eye.z};
+    const s = this.sphere, q = (r+9)*(r+9);
+    let n = 0;
+    for (let i=0; i<source.count; i++) {
+      const o=i*16, x=src[o+12]-eye.x, z=src[o+14]-eye.z;
+      if (x*x+z*z>q || (src[o]===0 && src[o+1]===0 && src[o+2]===0)) continue;
+      s.copy(source.geometry.boundingSphere).applyMatrix4(this.matrix.fromArray(src,o));
+      const b=n*4;
+      ball[b]=s.center.x; ball[b+1]=s.center.y; ball[b+2]=s.center.z; ball[b+3]=s.radius*1.0001;
+      near[n++]=i;
+    }
+    group.nearby = n;
+  }
   update(frustum, eye, range, aerial) {
-    const m = this.matrix, s = this.sphere;
+    const s = this.sphere;
     for (const group of this.groups) {
       const {source,draw,slots} = group;
       if (!source.visible) { draw.visible = false; continue; }
       const im = source.instanceMatrix, src = im.array;
       const r = aerial ? Infinity : range*(source.userData.landscape ? 1.45 : 1);
+      this.gather(group,eye,r);
+      const {near,ball} = group;
       let n = 0, changed = im.version !== group.version || source.instanceColor?.version !== group.colorVersion;
-      for (let i=0; i<source.count; i++) {
-        const o=i*16, x=src[o+12]-eye.x, z=src[o+14]-eye.z;
-        if (x*x+z*z>r*r || (src[o]===0 && src[o+1]===0 && src[o+2]===0)) continue;
-        m.fromArray(src,o);
-        s.copy(source.geometry.boundingSphere).applyMatrix4(m);
+      for (let j=0; j<group.nearby; j++) {
+        const i=near[j], o=i*16, b=j*4, x=src[o+12]-eye.x, z=src[o+14]-eye.z;
+        if (x*x+z*z>r*r) continue;
+        s.center.set(ball[b],ball[b+1],ball[b+2]);
+        s.radius=ball[b+3];
         if (!frustum.intersectsSphere(s)) continue;
         if (slots[n]!==i) { slots[n]=i; changed=true; }
         n++;

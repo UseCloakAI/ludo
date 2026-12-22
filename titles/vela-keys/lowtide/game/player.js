@@ -238,6 +238,13 @@ export class Player {
       const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
       if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
     }
+    // on a server the limbs are left for settle(), once a tick and only when somebody could hit them
+    if (this.unposed !== undefined) { this.unposed += dt; this.model.position.copy(this.pos); this.model.rotation.set(0, this.yaw, 0, "YXZ"); return; }
+    this.limbs(dt);
+  }
+  settle() { const dt = this.unposed; if (!(dt > 0)) return; this.unposed = undefined; try { this.limbs(Math.min(dt, 0.25)); } finally { this.unposed = 0; } }
+  limbs(dt) {
+    const v = this.speed, A = this.act;
     this.motion?.restoreClip();
     this.mixer.update(dt);
     this.motion?.saveClip();

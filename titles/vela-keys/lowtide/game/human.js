@@ -224,7 +224,9 @@ function buildFallbackClips(H) {
   ];
 }
 
-export function buildClips(D, H) {
+export function buildClips(D, H) { const it = clipsOf(D, H); for (;;) { const s = it.next(); if (s.done) return s.value; } }
+// (one clip at a time, for somebody being made while the game's running)
+function* clipsOf(D, H) {
   const mo = D && D.motion;
   if (!mo || !mo.clips) return buildFallbackClips(H);
   const si = Object.fromEntries(mo.bones.map((b, i) => [b, i])), v3 = (a) => new THREE.Vector3(a[0], a[1], a[2]);
@@ -241,7 +243,8 @@ export function buildClips(D, H) {
   }
   const ratio = H.heads[0].y / (mo.hipRest || 1.04);
   const W = bones.map(() => new THREE.Quaternion()), tmp = new THREE.Quaternion(), idQ = new THREE.Quaternion();
-  return mo.clips.map((clip) => {
+  const made = [];
+  for (const clip of mo.clips) {
     const n = clip.frames, times = Array.from({ length: n }, (_, i) => Math.min(clip.duration, i / clip.fps));
     const vals = bones.map(() => new Float32Array(n * 4)), hip = new Float32Array(n * 3);
     for (let f = 0; f < n; f++) {
@@ -263,8 +266,9 @@ export function buildClips(D, H) {
       }
     });
     tracks.push(new THREE.VectorKeyframeTrack(bones[0].name + ".position", times, hip));
-    return finishClip(new THREE.AnimationClip(clip.name, clip.duration, tracks), H.height);
-  });
+    made.push(finishClip(new THREE.AnimationClip(clip.name, clip.duration, tracks), H.height)); yield;
+  }
+  return made;
 }
 
 /* ---------------- random citizen generator ---------------- */
@@ -323,7 +327,13 @@ export class Human {
     this.headMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
     this.body = null;
 
-    this.update(this.p, true);
+    if (!opts.later) this.update(this.p, true);
+  }
+  // the same person, made a piece at a time: a few milliseconds of it a frame, so nobody turning up costs you a hitch
+  static async slowly(D, params, opts = {}, ms = 5) {
+    const h = new Human(D, params, { ...opts, later: true }); let t = performance.now();
+    for (const _ of h.build(h.p)) if (performance.now() - t > ms) { await new Promise((r) => requestAnimationFrame(r)); t = performance.now(); }
+    return h;
   }
 
   _clearMeshes() {
@@ -356,7 +366,8 @@ export class Human {
     return m;
   }
 
-  update(params, rebuildParts = true) {
+  update(params, rebuildParts = true) { for (const _ of this.build(params)); return this; }
+  *build(params) {
     const p = this.p = JSON.parse(JSON.stringify(params || this.p));
     this._clearMeshes();
 
@@ -376,28 +387,28 @@ export class Human {
     }
 
     // 2) Paint pure-code low-res PS1 textures (96x96 face, 32x32 skin, 64x64 hair/outfit, 32x32 shoes/hat)
-    const faceTex = paintFaceTexture(p, this.lite);
+    const faceTex = paintFaceTexture(p, this.lite); yield;
     const skinTex = paintSkinTexture(p);
     const outfitTex = paintOutfitTexture(p);
     const shoesTex = paintShoesTexture(p.shoes);
-    this._texes.push(faceTex, skinTex, outfitTex, shoesTex);
+    this._texes.push(faceTex, skinTex, outfitTex, shoesTex); yield;
 
     this.bodyMat.map = skinTex; this.bodyMat.color.setHex(0xffffff); this.bodyMat.needsUpdate = true;
     this.headMat.map = faceTex; this.headMat.color.setHex(0xffffff); this.headMat.needsUpdate = true;
 
     // 3) Build & bind sculpted low-poly PS1 meshes
-    this.body = this._addSkinned("body", buildBodyGeometry(M, p.outfit), this.bodyMat);
+    this.body = this._addSkinned("body", buildBodyGeometry(M, p.outfit), this.bodyMat); yield;
 
     const headMesh = this._addSkinned("head", buildHeadGeometry(M), this.headMat);
-    if (headMesh) this.parts.head = { mesh: headMesh, id: "head" };
+    if (headMesh) this.parts.head = { mesh: headMesh, id: "head" }; yield;
 
     const outfitMat = new THREE.MeshLambertMaterial({ map: outfitTex, color: 0xffffff, side: THREE.DoubleSide });
     const outfitMesh = this._addSkinned("outfit", buildOutfitGeometry(M, p.outfit), outfitMat, true);
-    if (outfitMesh) this.parts.outfit = { mesh: outfitMesh, id: p.outfit };
+    if (outfitMesh) this.parts.outfit = { mesh: outfitMesh, id: p.outfit }; yield;
 
     const shoesMat = new THREE.MeshLambertMaterial({ map: shoesTex, color: 0xffffff });
     const shoesMesh = this._addSkinned("shoes", buildShoesGeometry(M), shoesMat);
-    if (shoesMesh) this.parts.shoes = { mesh: shoesMesh, id: p.shoes };
+    if (shoesMesh) this.parts.shoes = { mesh: shoesMesh, id: p.shoes }; yield;
 
     const hairGeo = buildHairGeometry(M, p.hair);
     if (hairGeo) {
@@ -418,8 +429,7 @@ export class Human {
     }
 
     // 4) Retarget animations cleanly to this skeleton
-    this.clips = buildClips(this.D, this);
-    return this;
+    yield; this.clips = yield* clipsOf(this.D, this);
   }
 
   headPosition() {
@@ -435,9 +445,9 @@ export class Human {
   }
 }
 
-export async function createHuman(params) {
+export async function createHuman(params, slowly = false) {
   const D = await loadHumanData();
   const p = Object.assign(JSON.parse(JSON.stringify(HOLLIS)), params || {});
   p.detail = Object.assign({}, HOLLIS.detail, (params && params.detail) || {});
-  return new Human(D, p);
+  return slowly ? Human.slowly(D, p) : new Human(D, p);
 }

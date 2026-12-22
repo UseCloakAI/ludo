@@ -13,7 +13,7 @@ export function nearestPanel(c, p, limit) {
     best = {c,key,label,distance,x:c.x+u*cs+v*sn,z:c.z-u*sn+v*cs,y:(c.y||0)+y};
   };
   const moving = c.ai || c.occ || Math.abs(c.speed||0)>.6 || Math.hypot(c.vx||0,c.vz||0)>.6;
-  if (side>0 || !moving) {
+  if (side>0 || !moving || c.by) {
     offer(side>0?"door":"door2",side>0?"driver door":"passenger door",side*m.W/2,cab.zB+.18,cab.belt-.12,side>0?2.3:1.55);
   }
   if (!moving) {

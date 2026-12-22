@@ -96,6 +96,14 @@ tests['touch: start-up, launch, message, setting'] = [{ ...PHONE, q: '/' }, asyn
 }];
 
 /* ---------- switching half-way ---------- */
+tests['join: a friend on a game server is one press away'] = [{}, async (p) => {
+  await home(p); await p.evaluate(() => import('/src/core/state.js').then((m) => m.go('social', 'friends')));
+  await until(p, () => p.evaluate(() => /Playing/.test(document.body.innerText)), 'Rae shown as playing');
+  await p.evaluate(() => import('/src/core/actions.js').then((m) => m.run('menu:person:milo'))); await p.waitForTimeout(200); ok(!(await p.evaluate(() => /Join Game/.test(document.body.innerText))), 'a private server has nothing to join');
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.evaluate(() => import('/src/core/actions.js').then((m) => m.run('menu:person:rae_k'))); await until(p, () => p.evaluate(() => /Join Game/.test(document.body.innerText)), 'Join Game');
+  await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Join Game').click());
+  await until(p, async () => (await st(p)).phase === 'game', 'the game', 15000); is(await p.evaluate(() => document.querySelector('.gameframe').contentWindow.location.hash), '#join=K7QXW', 'where the game was sent');
+}];
 tests['switch: a half-typed message, the page and the scroll survive'] = [{}, async (p) => {
   await home(p); await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('messages', 'rae_k')));
   await until(p, () => p.$('[data-field="msg:rae_k"]'), 'the chat'); await p.click('[data-field="msg:rae_k"]'); await p.keyboard.type('wait for m');

@@ -303,6 +303,69 @@ function onFootAndAlert(pd) {
   return pd.active === "foot" && !pd.dead && !pd.incap && !pd.ko && !(pd.down > 0) && !pd.rag;
 }
 
+// an officer's kit: one of each, shown as it's used
+export function gearUp(pd, scene) {
+  if (pd.gun) return pd;
+  pd.gun = copGun(); pd.gun.visible = false; scene.add(pd.gun);
+  pd.shotgun = copShotgun(); pd.shotgun.visible = false; scene.add(pd.shotgun);
+  pd.carbine = swatCarbine(); pd.carbine.visible = false; scene.add(pd.carbine);
+  pd.taser = copTaser(); pd.taser.visible = false; scene.add(pd.taser);
+  pd.baton = copBaton(); pd.baton.visible = false; scene.add(pd.baton);
+  pd.muzzle = new THREE.Vector3();
+  return pd;
+}
+// how an officer stands and moves: walk, run, or ducked behind something
+export function copLegs(pd, dt, mv, run, duck) {
+  const k = Math.min(1, dt * 8);
+  pd.wW += ((mv && !run ? 1 : 0) - pd.wW) * k; pd.rW += ((run ? 1 : 0) - pd.rW) * k;
+  pd.cW = (pd.cW || 0) + (duck - (pd.cW || 0)) * k;
+  if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
+  pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW); pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
+  pd.act.walk.timeScale = pd.limp ? 0.85 : 1.2; pd.act.run.timeScale = pd.run / 4.8;
+  pd.mixer.update(dt);
+}
+/* an officer's arms and whatever's in them. o: { prop: "taser" | "baton" | "shotgun" | "carbine" | "gun", aiming, swing (a baton
+   coming down), x, y, z: what they're pointing it at, w: how quickly the arms come up } */
+export function copArms(pd, dt, t, o) {
+  const g = pd.h.group;
+  const B = pd.B || (pd.B = findBones(g)); g.updateMatrixWorld(true);
+  if (B) {
+    wpos(B.chest, _vC); _vF.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); _vRT.set(-_vF.z, 0, _vF.x);
+    if (pd.limp) {
+      const sgn = pd.limp === "L" ? 1 : -1, st = Math.max(0, Math.sin((pd.act.walk ? pd.act.walk.time : t) * 5.2));
+      _lq.setFromAxisAngle(_vF, sgn * (0.14 + st * 0.16)); turnWorld(B.spine, _lq);
+      _lq.setFromAxisAngle(_vRT, 0.12 + st * 0.08); turnWorld(B.chest, _lq);
+      const leg = pd.limp === "L" ? B.legL : B.legR;
+      _lq.setFromAxisAngle(_vRT, 0.28 * st); turnWorld(leg[1], _lq);
+    }
+    const aimDir = _vA.set(o.x - _vC.x, o.y - _vC.y, o.z - _vC.z).normalize();
+    pd.aimW = (pd.aimW || 0) + ((o.aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8 * o.w);
+    if (o.swing) {
+      const sw = Math.sin((1 - pd.swingT / 0.42) * Math.PI);
+      _vT.copy(_vC).addScaledVector(_vF, 0.35 + sw * 0.32).addScaledVector(_vU, 0.42 - sw * 0.58).addScaledVector(_vRT, -0.18 + sw * 0.22);
+      _vPole.set(0, -1, 0).addScaledVector(_vRT, -0.8);
+      ik(B.armR, _vT, _vPole, 1);
+    } else if (pd.aimW > 0.02) {
+      _vT.copy(_vC).addScaledVector(aimDir, 0.5).addScaledVector(_vU, 0.12).addScaledVector(_vRT, -0.04);
+      _vPole.set(0, -1, 0).addScaledVector(_vRT, -0.8);
+      ik(B.armR, _vT, _vPole, pd.aimW);
+      if (o.prop !== "taser") {
+        _vTmp.copy(_vT).addScaledVector(_vRT, 0.05).addScaledVector(_vU, -0.03);
+        _vPole.set(0, -1, 0).addScaledVector(_vRT, 0.8);
+        ik(B.armL, _vTmp, _vPole, pd.aimW);
+      }
+    }
+    wpos(B.armR[2], _vHand); wpos(B.armR[3], _vFing).sub(_vHand).normalize();
+    _vDir.copy(_vFing).lerp(aimDir, pd.aimW).normalize();
+    _hideCopProps(pd);
+    const prop = pd[o.prop];
+    const off = o.prop === "taser" || o.prop === "baton" ? 0.04 : o.prop === "shotgun" ? -0.12 : o.prop === "carbine" ? -0.06 : 0.05;
+    prop.position.copy(_vHand).addScaledVector(_vDir, off);
+    _vLook.copy(prop.position).add(_vDir); prop.lookAt(_vLook); prop.visible = true;
+    pd.muzzle.copy(prop.position).addScaledVector(_vDir, o.prop === "shotgun" ? 0.72 : o.prop === "carbine" ? 0.65 : 0.18);
+  }
+}
+
 export class Police {
   constructor(o) {
     Object.assign(this, o);   // scene, world, player, peds, traffic, vehicles, life, hud, input, sfx, fx, arsenal, cops, camera, rig, root, outfit(), say(text, pd), threats
@@ -330,14 +393,7 @@ export class Police {
     this._heliTarget = { c: null, r: 2.4, hit: (dmg, at) => this.heliHit(dmg, at) };
 
     if (this.vehicles && this.vehicles.blastHooks) this.vehicles.blastHooks.push((x, y, z, size) => this.blastWreck(x, y, z, size));
-    for (const pd of this.cops) {
-      pd.gun = copGun(); pd.gun.visible = false; this.scene.add(pd.gun);
-      pd.shotgun = copShotgun(); pd.shotgun.visible = false; this.scene.add(pd.shotgun);
-      pd.carbine = swatCarbine(); pd.carbine.visible = false; this.scene.add(pd.carbine);
-      pd.taser = copTaser(); pd.taser.visible = false; this.scene.add(pd.taser);
-      pd.baton = copBaton(); pd.baton.visible = false; this.scene.add(pd.baton);
-      pd.muzzle = new THREE.Vector3();
-    }
+    for (const pd of this.cops) gearUp(pd, this.scene);
     this.strips = []; this.stripT = 0; this.searchTime = 0; this.recycleT = 0; this.rockets = [];
     this.heli = null; this.t = 0; this.lookT = 0; this.busted = 0; this.lastLine = -9;
     this.spotFill = 0; this.lostGraceT = 0; this.hotCar = null; this.hotOutfit = ""; this.carKnown = true;
@@ -368,6 +424,7 @@ export class Police {
 
   // zero-alloc camera frustum visibility test (true = off-screen / safe to spawn)
   offscreen(q) {
+    if (this.unseen) return this.unseen(q);   // online: out of everyone's sight
     const cam = this.camera; if (!cam) return true;
     _proj.set(q.x, (q.y || 0) + 1, q.z).project(cam);
     return _proj.z > 1 || Math.abs(_proj.x) > 1.08 || Math.abs(_proj.y) > 1.08;
@@ -380,6 +437,8 @@ export class Police {
       const pd = this.cops[i];
       if (!pd.active && !pd.dead && !pd.incap && !pd.breachCop) out.push(pd);
     }
+    // online every player has their own case, and officers are signed out to it from one shared force
+    if (out.length < need && this.reserve) for (let pd; out.length < 3 && this.cops.length < 12 && (pd = this.reserve.take(this)); ) { gearUp(pd, this.scene); this.cops.push(pd); out.push(pd); }
     if (out.length < need && this.level > 0) {
       const P = this.player.pos;
       while (out.length < need) {
@@ -403,6 +462,9 @@ export class Police {
     return out;
   }
 
+  signOff() {
+    for (let i = this.cops.length - 1; i >= 0; i--) { const pd = this.cops[i]; if (!pd.active && !pd.dead && !pd.incap && !pd.exiting && !pd.boarding) { this.cops.splice(i, 1); this.reserve.give(pd); } }
+  }
   // opts.seen defaults to true (direct sightings/debug), false preserves stealth search on unseen crime escalations!
   setLevel(n, opts = {}) {
     n = Math.max(0, Math.min(MAX_LEVEL, n));
@@ -738,8 +800,9 @@ export class Police {
     const proxFoot = loud ? 24 : (cleanCar ? 5 : sneaking ? 6 : 9.5);
     const proxCar = loud ? 30 : (cleanCar ? 8 : 15);
 
-    for (let i = 0; i < this.cops.length; i++) {
-      const pd = this.cops[i];
+    const eyes = this.eyes || this.cops;   // any officer who can see, whoever's case they're on
+    for (let i = 0; i < eyes.length; i++) {
+      const pd = eyes[i];
       if ((only && only.pd!==pd) || !onFootAndAlert(pd)) continue;
       const g = pd.h.group.position;
       if (!inVisionCone(g.x, g.z, pd.h.group.rotation.y, x, z, Math.min(range, 60) * visMul, 0.48, proxFoot)) continue;
@@ -979,7 +1042,7 @@ export class Police {
         c.active = false; this.traffic.hide(c); this.traffic.uncop(c); this.patrols.splice(i, 1);
       }
     }
-    const wantPatrols = this.level === 0 ? this.P.patrols : 0;
+    const wantPatrols = this.level === 0 ? (this.patrolWant ? this.patrolWant() : this.P.patrols) : 0;
     if (wantPatrols > this.patrols.length && (this.patrolT -= dt) <= 0) {
       this.patrolT = 3.8;
       const unseen = (q) => this.offscreen(q);
@@ -1300,6 +1363,7 @@ export class Police {
   update(dt) {
     this.t += dt;
     this._frame++;
+    if (this.reserve && this.level === 0 && this.cops.length && !(this._frame & 31)) this.signOff();
     const P = this.player.pos, life = this.life;
     for (let i = this.pending.length - 1; i >= 0; i--) { const q = this.pending[i]; if ((q.t -= dt) <= 0) { this.pending.splice(i, 1); q.go(); } }
     if (life.dead || life.busted) {
@@ -1950,7 +2014,7 @@ export class Police {
     for (let i = 0; i < this.cops.length; i++) {
       const pd = this.cops[i];
       if (pd.active !== "foot" || pd.boarding) continue;
-      const g = pd.h.group;
+      const g = pd.h.group; if (this.at) this.at(g.position);
       if (pd.dead || pd.incap) {
         _hideCopProps(pd);
         pd.deadT = (pd.deadT || 0) + dt;
@@ -2230,55 +2294,16 @@ export class Police {
         if (!aiming) face = moveFace;
       } else { pd.vx = pd.vz = 0; }
       let dy = face - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); g.rotation.y += dy * Math.min(1, dt * 9.5);
-      const mv = goal && speed > 0, run = !pd.limp && mv && speed > pd.speed * 1.5, k = Math.min(1, dt * 8);
-      pd.wW += ((mv && !run ? 1 : 0) - pd.wW) * k; pd.rW += ((run ? 1 : 0) - pd.rW) * k;
+      const mv = !!(goal && speed > 0), run = !pd.limp && mv && speed > pd.speed * 1.5;
       const duck = (pd.inCover && !mv && (pd.fireT > 0.45 || pd.reloadT > 0 || !this.tokens.has(pd.k, this.t))) ? 1 : 0;
-      pd.cW = (pd.cW || 0) + (duck - (pd.cW || 0)) * k;
-      if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
-      pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW); pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
-      pd.act.walk.timeScale = pd.limp ? 0.85 : 1.2; pd.act.run.timeScale = pd.run / 4.8;
-      pd.mixer.update(dt);
+      copLegs(pd, dt, mv, run, duck);
+      pd.duck = duck; pd.pointing = aiming; pd.prop = usingTaser ? "taser" : !lethal ? "baton" : pd.arm === "shotgun" || pd.arm === "carbine" ? pd.arm : "gun";
 
       // Performance-scaled bone IK & weapon attachment (zero allocations!)
       const distPlayer = Math.hypot(g.position.x - P.x, g.position.z - P.z);
       const runIK = distPlayer < prof.ikRange && (((this._frame + pd.k) % prof.ikSkip) === 0 || pd.swingT > 0);
       if (runIK) {
-        const B = pd.B || (pd.B = findBones(g)); g.updateMatrixWorld(true);
-        if (B) {
-          wpos(B.chest, _vC); _vF.set(Math.sin(g.rotation.y), 0, Math.cos(g.rotation.y)); _vRT.set(-_vF.z, 0, _vF.x);
-          if (pd.limp) {
-            const sgn = pd.limp === "L" ? 1 : -1, st = Math.max(0, Math.sin((pd.act.walk ? pd.act.walk.time : this.t) * 5.2));
-            _lq.setFromAxisAngle(_vF, sgn * (0.14 + st * 0.16)); turnWorld(B.spine, _lq);
-            _lq.setFromAxisAngle(_vRT, 0.12 + st * 0.08); turnWorld(B.chest, _lq);
-            const leg = pd.limp === "L" ? B.legL : B.legR;
-            _lq.setFromAxisAngle(_vRT, 0.28 * st); turnWorld(leg[1], _lq);
-          }
-          const aimDir = _vA.set(targetX - _vC.x, (P.y + 1.1) - _vC.y, targetZ - _vC.z).normalize();
-          pd.aimW = (pd.aimW || 0) + ((aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8 * prof.ikSkip);
-          if (pd.swingT > 0 && arrest && !usingTaser) {
-            const sw = Math.sin((1 - pd.swingT / 0.42) * Math.PI);
-            _vT.copy(_vC).addScaledVector(_vF, 0.35 + sw * 0.32).addScaledVector(_vU, 0.42 - sw * 0.58).addScaledVector(_vRT, -0.18 + sw * 0.22);
-            _vPole.set(0, -1, 0).addScaledVector(_vRT, -0.8);
-            ik(B.armR, _vT, _vPole, 1);
-          } else if (pd.aimW > 0.02) {
-            _vT.copy(_vC).addScaledVector(aimDir, 0.5).addScaledVector(_vU, 0.12).addScaledVector(_vRT, -0.04);
-            _vPole.set(0, -1, 0).addScaledVector(_vRT, -0.8);
-            ik(B.armR, _vT, _vPole, pd.aimW);
-            if (!usingTaser) {
-              _vTmp.copy(_vT).addScaledVector(_vRT, 0.05).addScaledVector(_vU, -0.03);
-              _vPole.set(0, -1, 0).addScaledVector(_vRT, 0.8);
-              ik(B.armL, _vTmp, _vPole, pd.aimW);
-            }
-          }
-          wpos(B.armR[2], _vHand); wpos(B.armR[3], _vFing).sub(_vHand).normalize();
-          _vDir.copy(_vFing).lerp(aimDir, pd.aimW).normalize();
-          _hideCopProps(pd);
-          const prop = usingTaser ? pd.taser : !lethal ? pd.baton : (pd.arm === "shotgun" ? pd.shotgun : pd.arm === "carbine" ? pd.carbine : pd.gun);
-          const off = usingTaser ? 0.04 : !lethal ? 0.04 : (pd.arm === "shotgun" ? -0.12 : pd.arm === "carbine" ? -0.06 : 0.05);
-          prop.position.copy(_vHand).addScaledVector(_vDir, off);
-          _vLook.copy(prop.position).add(_vDir); prop.lookAt(_vLook); prop.visible = true;
-          pd.muzzle.copy(prop.position).addScaledVector(_vDir, pd.arm === "shotgun" ? 0.72 : pd.arm === "carbine" ? 0.65 : 0.18);
-        }
+        copArms(pd, dt, this.t, { prop: pd.prop, aiming, swing: pd.swingT > 0 && arrest && !usingTaser, x: targetX, y: P.y + 1.1, z: targetZ, w: prof.ikSkip });
       } else if (distPlayer >= prof.ikRange) {
         _hideCopProps(pd);
         pd.muzzle.set(g.position.x, g.position.y + 1.4, g.position.z);
@@ -2319,7 +2344,7 @@ export class Police {
   }
 
   carShoot(c, d) {
-    const P = this.player.pos;
+    const P = this.player.pos; if (this.at) this.at(c);
     _vA.set(c.x, (c.y || 0) + 1.3, c.z);
     _vB.set(P.x, P.y + 1.15, P.z);
     if (!this._losClear(_vA, _vB, true)) return;

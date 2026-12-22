@@ -24,7 +24,7 @@ function tex(w, h, draw) {
 export function homeFront(scene, grid, e, opt = {}) {
   const f = e.frame; if (!f) return null;
   // the building's frame: u along the front, v into the building (the street is v < 0). Local x = -u, z = v.
-  const root = new THREE.Group(); root.position.set(f.ox, f.oy || 0, f.oz); root.rotation.y = Math.atan2(f.nx, f.nz); scene.add(root);
+  const root = new THREE.Group(); root.name = "home front"; root.position.set(f.ox, f.oy || 0, f.oz); root.rotation.y = Math.atan2(f.nx, f.nz); scene.add(root);
   const L = (o) => new THREE.MeshLambertMaterial(o);
   const glow = (c) => new THREE.MeshBasicMaterial({ color: c });
   const put = (geo, mat, u, v, y, o = {}) => { const m = new THREE.Mesh(geo, mat); m.position.set(-u, y, v); if (o.rx) m.rotation.x = o.rx; if (o.ry) m.rotation.y = o.ry; if (o.rz) m.rotation.z = o.rz; m.castShadow = !!o.cast; root.add(m); return m; };

@@ -10,14 +10,17 @@ import { listen } from '../announce.js';
 import { on, onMenu, onField } from '../core/actions.js';
 import { dialog, menu, notify, toast, lightbox, dropPersonal } from '../core/overlays.js';
 import { sfx } from '../sfx.js';
-import { setPlayed } from './titles.js';
+import { setPlayed, nameOf } from './titles.js';
+import { GAMES } from '../games.js';
+import { BETA_HOST, isBeta } from '../channel.js';
+import * as game from '../core/game.js';
 
 const SNAP_MAX = 10 * 1024 * 1024, SNAP_SIDE = 1600, POLL = 3 * 60e3;
 export const MSG_MAX = 500;
 export const REASONS = [['bullying', 'Bullying or mean messages'], ['inappropriate', 'Inappropriate pictures or words'], ['scam', 'Asking for personal info or a scam'], ['spam', 'Spam'], ['other', 'Something else']];
 export const DM = [['everyone', 'Everyone'], ['known', 'Only players I’ve messaged'], ['nobody', 'Nobody']];
 
-export const P = { ov: null, err: '', fr: null, frErr: '', threads: {}, terr: {}, results: [], searching: false, found: '', reports: null, prof: null, profErr: '' };
+export const P = { ov: null, err: '', fr: null, frErr: '', threads: {}, terr: {}, results: [], searching: false, found: '', reports: null, prof: null, profErr: '', live: {} };
 const wait = (ms) => new Promise((r) => setTimeout(r, Math.max(0, ms)));
 const convos = () => (P.ov ? P.ov.conversations : []);
 export const conversations = convos;
@@ -48,8 +51,21 @@ export async function loadFriends() {
   if (!account.signedIn) return;
   const id = me();
   try { const r = await call('friends', {}, true); if (me() !== id) return; P.fr = r; P.frErr = ''; } catch (e) { if (me() !== id) return; P.frErr = e.message; }
-  redraw();
+  redraw(); if (online().length) loadLive(id);
 }
+// which friends are on a game's server right now (worker/live.js; private servers don't say which one)
+async function loadLive(id) {
+  const now = {};
+  try {
+    const auth = { Authorization: 'Bearer ' + await account.accessToken() };
+    for (const g of GAMES) if (g.live) {
+      const r = await fetch(new URL('/api/live/worlds?game=' + g.id, isBeta() ? BETA_HOST : location.origin), { headers: auth });
+      for (const f of r.ok ? (await r.json()).friends || [] : []) now[f.user] = { ...f, g };
+    }
+  } catch (e) { /* no servers to join is all this means */ }
+  if (me() === id) { P.live = now; redraw(); }
+}
+export const playing = (u) => (P.live[u] ? `Playing ${nameOf(P.live[u].g.id)}` : 'Online');
 export async function loadProfile() {
   if (!account.signedIn) return;
   const id = me();
@@ -201,6 +217,7 @@ onMenu({
     const u = person2(name), st = stateOf(name), bl = isBlocked(name);
     return { title: u.display_name, text: '@' + u.username, items: [
       !bl && reading() !== name && { label: 'Message', icon: 'chat', run: () => openChat(name) },
+      !bl && P.live[name]?.code && P.live[name].players < P.live[name].max && { label: 'Join Game', icon: 'play', run: () => game.launch(P.live[name].g, { join: P.live[name].code }) },
       !bl && st === 'incoming' && { label: 'Accept Request', icon: 'check', run: () => act('friend-respond', u, { accept: true }, `You and ${u.display_name} are friends`) },
       !bl && st === 'incoming' && { label: 'Decline Request', icon: 'close', run: () => act('friend-respond', u, { accept: false }, 'Request declined') },
       !bl && st === 'requested' && { label: 'Cancel Request', icon: 'close', run: () => act('friend-remove', u, {}, `Request to ${u.display_name} cancelled`) },

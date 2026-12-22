@@ -66,9 +66,10 @@ export function terrainY(x, z) {
   return Math.max(0, bluff + dt + pk);
 }
 
+let bridgeBase = null;   // where the bridge starts: always the same, and asked for by every step anyone takes
 export function bridgeDeckY(x, z) {
   if (x < BRIDGE.x0 - 2 || x > BRIDGE.x1 || Math.abs(z - BRIDGE.zc) > BRIDGE.hw) return null;
-  const base = terrainY(BRIDGE.x0, BRIDGE.zc);
+  const base = bridgeBase ??= terrainY(BRIDGE.x0, BRIDGE.zc);
   if (x <= BRIDGE.x0) return base;
   if (x >= BRIDGE.rampX) return BRIDGE.deckY;
   const t = (x - BRIDGE.x0) / (BRIDGE.rampX - BRIDGE.x0);
@@ -250,11 +251,24 @@ function instanced(scene, geo, mat, list, opt = {}) {
 const L = (o) => new THREE.MeshLambertMaterial(o);
 
 const breathe = () => new Promise((r) => { let done = false; if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => { done = true; r(); }); setTimeout(() => { if (!done) r(); }, 60); });
-function rasterPoly(mask, P, v) {
-  const c = document.createElement("canvas"); c.width = mask.w; c.height = mask.h;
-  const g = c.getContext("2d"); g.fillStyle = "#fff"; g.beginPath();
-  P.forEach((p, k) => (k ? g.lineTo(p.x - mask.x0, p.z - mask.z0) : g.moveTo(p.x - mask.x0, p.z - mask.z0))); g.closePath(); g.fill();
-  const d = g.getImageData(0, 0, mask.w, mask.h).data; for (let i = 0; i < mask.w * mask.h; i++) if (d[i * 4 + 3] > 127) mask.a[i] = v;
+// the squares of a mask that are more than half inside a polygon. Worked out, not drawn on a canvas: a server has no
+// canvas, and it has to stand on the same island as everyone's browser.
+export function rasterPoly(mask, P, v) {
+  const { w, h, x0, z0 } = mask, N = 8, cover = new Float32Array(w), xs = [];
+  for (let r = 0; r < h; r++) {
+    cover.fill(0);
+    for (let k = 0; k < N; k++) {
+      const y = r + (k + 0.5) / N; xs.length = 0;
+      for (let i = 0, j = P.length - 1; i < P.length; j = i++) { const ay = P[j].z - z0, by = P[i].z - z0; if (ay <= y !== by <= y) xs.push(P[j].x - x0 + (y - ay) / (by - ay) * (P[i].x - P[j].x)); }
+      xs.sort((p, q) => p - q);
+      for (let i = 0; i + 1 < xs.length; i += 2) {
+        const s = Math.max(0, xs[i]), e = Math.min(w, xs[i + 1]); if (e <= s) continue;
+        const c0 = Math.floor(s), c1 = Math.min(w - 1, Math.floor(e));
+        if (c0 === c1) cover[c0] += (e - s) / N; else { cover[c0] += (c0 + 1 - s) / N; for (let c = c0 + 1; c < c1; c++) cover[c] += 1 / N; cover[c1] += (e - c1) / N; }
+      }
+    }
+    for (let c = 0; c < w; c++) if (cover[c] > 0.5) mask.a[r * w + c] = v;
+  }
 }
 
 export async function buildWorld(scene, opts = {}) {
@@ -1372,10 +1386,21 @@ export async function buildWorld(scene, opts = {}) {
   const shade = new StreetShade([...chunks.filter(m=>!m.userData.batch.detail),scene.getObjectByName("Palm Square paving")],occluders,trees,palms);
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
+  // (asked for every joint of everybody on the ground, so the platforms are kept by place: 16 m squares)
+  let places = null, placed = 0; const SQ = 16, squareOf = (x, z) => Math.floor(x / SQ) * 8192 + Math.floor(z / SQ), none = [];
+  const placePlatforms = () => {
+    places = new Map(); placed = platforms.length;
+    for (const pl of platforms) {
+      const ex = pl.ob ? Math.abs(pl.cs) * pl.hx + Math.abs(pl.sn) * pl.hz + 0.01 : 0, ez = pl.ob ? Math.abs(pl.sn) * pl.hx + Math.abs(pl.cs) * pl.hz + 0.01 : 0;
+      const x0 = pl.ob ? pl.cx - ex : pl.x0, x1 = pl.ob ? pl.cx + ex : pl.x1, z0 = pl.ob ? pl.cz - ez : pl.z0, z1 = pl.ob ? pl.cz + ez : pl.z1;
+      for (let i = Math.floor(x0 / SQ); i <= Math.floor(x1 / SQ); i++) for (let j = Math.floor(z0 / SQ); j <= Math.floor(z1 / SQ); j++) { const k = i * 8192 + j; let l = places.get(k); if (!l) places.set(k, l = []); l.push(pl); }
+    }
+  };
   const platformY = (x, z) => {
-    let best = -Infinity;
-    for (let i = 0; i < platforms.length; i++) {
-      const pl = platforms[i];
+    if (!places || placed !== platforms.length) placePlatforms();
+    let best = -Infinity; const here = places.get(squareOf(x, z)) || none;
+    for (let i = 0; i < here.length; i++) {
+      const pl = here[i];
       if (pl.ob) {
         const dx = x - pl.cx, dz = z - pl.cz;
         const lx = dx * pl.cs + dz * pl.sn, lz = -dx * pl.sn + dz * pl.cs;

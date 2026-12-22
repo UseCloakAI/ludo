@@ -10,6 +10,7 @@ import { lanePoint, HOSPITAL_POS } from "./world.js?v=dev";
 import { STATION } from "./police.js?v=dev";
 import { FLOAT, SWIM_DEPTH } from "./player.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";
+import { cues, deciding } from "../sim/shared.js?v=dev";
 
 const LINES = ["DEAD"];
 export const HOSPITAL = HOSPITAL_POS;   // Marlowe General, authored landmark on Salt Street
@@ -45,8 +46,17 @@ function playHeartbeat(intensity, sfx) {
   } catch (e) { /* audio blocked */ }
 }
 
+// what everyone sees of it (H: whoever it happened to; sim/shared.js)
+const at = (H) => H.player.pos;
+const SHOW = {
+  fling: cues.cue("hero.fling", (H, hit, secs) => H.life._fling(hit, secs), { at }),
+  die: cues.cue("hero.die", (H, hit) => H.life._die(hit), { at }),
+  bust: cues.cue("hero.bust", (H) => H.life._bust(), { at }),
+  risen: cues.cue("hero.risen", (H) => H.life._risen(), { at })
+};
 export class Life {
   constructor({ player, world, rig, hud, root, blit, sfx, vehicles }) {
+    this.owner = { life: this, player }; this.guard = 3;   // guard: seconds nothing can hurt you after waking up
     Object.assign(this, { player, world, rig, hud, root, blit, sfx: sfx || {}, vehicles });
     this.health = 100; this.armor = 0; this.dead = false; this.rag = null; this.t = 0; this.knock = 0; this.timeScale = 1; this.grey = 0; this.iframes = 0;
     this.lowHp = 0; this.beatPh = 0; this.beat = 0; this.travel = null;
@@ -86,7 +96,7 @@ export class Life {
   }
   // amount: health to take. hit: { point, dir (THREE.Vector3), force, cause }
   damage(amount, hit = {}) {
-    if (this.dead || this.busted || amount <= 0 || this.iframes > 0) return;
+    if (!deciding() || this.dead || this.busted || amount <= 0 || this.iframes > 0) return;
     let hpDmg = amount;
     if (this.armor > 0 && hit.cause !== "fall") {
       const absorb = Math.min(this.armor, amount * 0.8);
@@ -123,7 +133,8 @@ export class Life {
     this.rag = new Ragdoll(P.B, this.world, P.vel, { zone: hit.zone, point: hit.point || P.pos.clone().setY(P.pos.y + 1), dir, force: hit.force || 5, calm: hit.cause === "fall" });
     return true;
   }
-  fling(hit, secs) {
+  fling(hit, secs) { if (!this.dead && !this.busted) SHOW.fling(this.owner, hit, secs); }
+  _fling(hit, secs) {
     if (this.dead || this.busted) return;
     const P = this.player;
     if (this.rag) {
@@ -179,7 +190,9 @@ export class Life {
     this.rag = null;
   }
 
-  die(hit) {
+  die(hit) { SHOW.die(this.owner, hit); }
+  _die(hit) {
+    this.health = 0;
     this.dead = true; this.t = 0;
     Pulse.reset(this); this.player.blend = null;
     if (!this.rag) this.ragdoll(hit);
@@ -190,7 +203,8 @@ export class Life {
     if (this.el) { this.el.querySelector("b").textContent = "DEAD"; this.el.classList.add("on"); }   // no death sting (Weston, Dec 15); ARRESTED keeps it
   }
   // arrested: the world slows and drains like a death, ARRESTED, then fast-travels from the arrest spot to the station
-  bust() {
+  bust() { if (!this.dead && !this.busted && deciding()) SHOW.bust(this.owner); }
+  _bust() {
     if (this.dead || this.busted) return;
     Pulse.reset(this); this.player.blend = null;
     this.busted = true; this.t = 0; this.player.vel.set(0, 0, 0);
@@ -254,15 +268,21 @@ export class Life {
     this._spawnCache[key] = H;
     return H;
   }
+  // back on your feet, wherever that is
+  _risen() {
+    const P = this.player;
+    this.busted = false; if (this.el) this.el.classList.remove("busted", "on");
+    Pulse.reset(this); P.blend = null; P.resetLanding?.();
+    this.dead = false; this.rag = null; this.knock = 0; this.health = 100; this.iframes = this.guard; this.lowHp = 0; this.beat = 0; this.sync();
+    if (P.model) P.model.visible = true;
+  }
   respawn() {
+    if (!deciding()) return;
     const P = this.player, jail = !!this.busted, H = this._nearestSpawn(jail);
     if (this._rattleTimer) { clearTimeout(this._rattleTimer); this._rattleTimer = 0; }
-    this.busted = false; if (this.el) this.el.classList.remove("busted", "on");
     if (this.vehicles && this.vehicles.driving) this.vehicles.exit(true);
     if (this.onRespawn) this.onRespawn(jail);
-    Pulse.reset(this); P.blend = null; P.resetLanding?.();
-    this.dead = false; this.rag = null; this.knock = 0; this.health = 100; this.iframes = 3; this.lowHp = 0; this.beat = 0; this.sync();
-    if (P.model) P.model.visible = true;
+    SHOW.risen(this.owner);
 
     // when arrested, animate from the arrest spot to the police station using the fast-travel switch!
     if (jail && this.travel && this.travel.start({ ok: true, x: H.x, z: H.z, name: STATION.name, tint: "police" }, () => {

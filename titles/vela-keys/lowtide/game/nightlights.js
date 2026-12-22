@@ -124,6 +124,17 @@ export const NIGHT = {
       }
     }
     for (let i = n; i < NL; i++) P[i].w = 0;
+    if (n || this.lit) this.stamp++; this.lit = n;
     this.cars.length = this.barCount = 0;
+  },
+  // Three sends all sixty of these vectors again for every material it draws with. Once a frame for each shader is
+  // enough, and by day, when nothing's lit, never again
+  stamp: 1, lit: 0, _taught: new WeakSet(),
+  sendOnce(programs) {
+    const last = programs[programs.length - 1]; if (this._count === programs.length && this._last === last) return; this._count = programs.length; this._last = last;
+    for (const p of programs) {
+      if (this._taught.has(p)) continue; this._taught.add(p); const map = p.getUniforms().map;
+      for (const id of ["nlP", "nlD", "nlC"]) { const u = map[id], send = u && u.setValue; if (send) { let had = 0; u.setValue = (...a) => { if (had === this.stamp) return; had = this.stamp; send.apply(u, a); }; } }
+    }
   }
 };

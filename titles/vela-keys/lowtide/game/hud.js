@@ -1,6 +1,7 @@
 /* HUD: a rotating radar drawn from the world's own layout, area names as you
    cross into a district, a help box, cash and wanted stars. Plain canvas and
    DOM, so it costs next to nothing. */
+import { WHEEL } from "../data/weapons.js?v=dev";
 import { DISTRICT_NAMES, waterline, promenade, inMarina, BRIDGE, MARINA } from "./world.js?v=dev";
 
 const S = 1.25;   // map pixels per metre (expanded 860m island)
@@ -208,7 +209,7 @@ export class Hud {
     const next = Math.max(0, Math.round(Number(val) || 0));
     const actual = next - prev;
     this._cash = next;
-    try { localStorage.setItem("lowtide_cash", String(this._cash)); } catch (e) { /* */ }
+    if (!this.served) try { localStorage.setItem("lowtide_cash", String(this._cash)); } catch (e) { /* */ }
     if (!this.cashEl || !this._cashReady) return this._cash;
     if (silent || actual === 0) {
       this._cashShown = next;
@@ -484,7 +485,7 @@ export class Hud {
       const ICON = { null: '<svg viewBox="0 0 40 40"><path d="M9 14q0-4 4-4h3q2-3 5-1 3-2 5 1 4-1 5 3v12q0 9-9 9h-5q-8 0-8-8z"/></svg>',
         pistol: this.root.querySelector(".i-pistol").outerHTML, shotgun: this.root.querySelector(".i-shotgun").outerHTML, melee: this.root.querySelector(".i-melee").outerHTML,
         machete: this.root.querySelector(".i-machete") ? this.root.querySelector(".i-machete").outerHTML : "" };
-      const NAMES = ["Unarmed", "Melee", "Pistol", "SMG", "Shotgun", "Rifle", "Sniper", "Machete"], IDS = [null, "melee", "pistol", "smg", "shotgun", "rifle", "sniper", "machete"];
+      const NAMES = ["Unarmed", "Melee", "Pistol", "SMG", "Shotgun", "Rifle", "Sniper", "Machete"], IDS = WHEEL;
       this.wsl = IDS.map((id, i) => {
         const d = document.createElement("div"); d.className = "ws"; d.style.setProperty("--a", (i * 45) + "deg");
         d.innerHTML = (ICON[id] || "") + "<small>" + NAMES[i] + "</small>"; d.dataset.id = id; el.appendChild(d); return d;
@@ -777,7 +778,7 @@ export class Hud {
     }
     // pass 2: unit blips
     for (const b of blips) {
-      if (b.drone || b.interaction) continue;
+      if (b.drone || b.interaction || b.player) continue;
       const bx = (b.x - player.pos.x) * S, bz = (b.z - player.pos.z) * S, rr = (b.heli ? 9 : b.swat ? 8 : b.foot ? 5 : 7) / k;
       if (b.witness) {
         const q = 6.5 / k; g.fillStyle = flash ? "#FFB830" : "#FFF0A0"; g.strokeStyle = "#0A0A0A"; g.lineWidth = 2 / k;
@@ -815,6 +816,11 @@ export class Hud {
       g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.4; g.stroke();
       g.beginPath(); g.arc(ix, iy, 2.3, 0, Math.PI * 2);
       g.fillStyle = "#F7F2EA"; g.fill();
+    }
+    for (const b of blips) {   // other players online
+      if (!b.player) continue;
+      const [sx, sy] = worldToScreen(b.x, b.z), [ix, iy, edge] = clampRect(sx, sy);
+      g.beginPath(); g.arc(ix, iy, edge ? 5.5 : 7.5, 0, Math.PI * 2); g.fillStyle = b.passive ? "#7FB6A8" : b.wanted ? (flash ? "#E5484D" : "#F7F2EA") : "#F7F2EA"; g.fill(); g.strokeStyle = "#0A0A0A"; g.lineWidth = 2.4; g.stroke();
     }
     for (const b of blips) {
       if (!b.drone) continue;

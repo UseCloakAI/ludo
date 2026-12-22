@@ -224,7 +224,7 @@ export class Traffic {
     }
     // the cars: a pool, each one of the island's models (vehicles.js gives them their model and physics: attach)
     this.cars = [];
-    for (let i = 0; i < POOL; i++) this.cars.push({ i, active: false, ai: false, x: 0, z: 0, y: 0, a: 0, speed: 0, steer: 0, roll: 0, health: 100, hidden: true });
+    for (let i = 0; i < (opts.pool ?? POOL); i++) this.cars.push({ i, active: false, ai: false, x: 0, z: 0, y: 0, a: 0, speed: 0, steer: 0, roll: 0, health: 100, hidden: true });
     this.threat = 0; this.meshes = []; this.lampMeshes = [];
     this.signals = world.props ? world.props.signals : [];
     // kerbside spaces along each lane, in the order you reach them
@@ -432,8 +432,28 @@ export class Traffic {
   canStop(c, uLine, k = 1.3) { const d = uLine - (c.S ? c.S.hl : 2.2) - 0.4; return d > 0.5 && c.speed * c.speed / (2 * d) < Math.max(2.4 * k / 1.3, (c.brk || 2) * k) * roadGrip(c,this.wetness || 0); }
   // a siren car coming up to a junction: anything already in it that crosses its way
   busy(c) { const w = c.next; return !!w && this.boxed(c, w); }
+  /* Whoever's playing. Alone it's you; online it's everyone on the server: cars fill the roads round all of them, and
+     each car answers to whoever's nearest it (this.P, this.you). crew: [{ player, vehicle(), riding(), armed(), life }] */
+  alone(player, vehicles) {
+    const h = this.solo || (this.solo = { player: null, vehicle: null, armed: () => !!(this.armed && this.armed()), life: null });
+    h.player = player; h.life = this.life; h.vehicle = () => (vehicles && vehicles.car) || null; this.crew = this.solo1 || (this.solo1 = [h]); this.each = this.limit;
+  }
+  heed(c) {
+    const l = this.crew; if (!l || !l.length) return;
+    let b = l[0]; if (l.length > 1) { let bd = Infinity; for (const h of l) { const p = h.player.pos, d = (p.x - c.x) ** 2 + (p.z - c.z) ** 2; if (d < bd) { bd = d; b = h; } } }
+    this.you = b; this.P = b.player.pos;
+  }
+  away(c) { let d = Infinity; for (const h of this.crew) { const p = h.player.pos, q = (c.x - p.x) ** 2 + (c.z - p.z) ** 2; if (q < d) d = q; } return Math.sqrt(d); }
+  // round whom the next car should turn up: whoever has the emptiest roads
+  thinnest() {
+    const l = this.crew; if (l.length === 1) return l[0].player.pos;
+    let best = l[0], bn = Infinity;
+    for (const h of l) { let n = 0; const p = h.player.pos; for (const c of this.cars) if (c.active && c.ai && !c.cop && Math.abs(c.x - p.x) < FAR_SPAWN && Math.abs(c.z - p.z) < FAR_SPAWN) n++; h.traffic = n; if (n < bn) { bn = n; best = h; } }
+    return bn < this.each ? best.player.pos : null;
+  }
   // everything a driver might brake for: other cars, yours, you, people in the road (pooled zero-alloc)
   obstacles(player, vehicles, peds) {
+    if (!this.crew || this.crew === this.solo1) this.alone(player, vehicles);
     const o = this._obs || (this._obs = []);
     const pool = this._obsPool || (this._obsPool = []);
     let len = 0;
@@ -450,22 +470,22 @@ export class Traffic {
     };
     for (let i = 0; i < this.cars.length; i++) {
       const c = this.cars[i];
-      if (c.active && !c.hidden && c !== vehicles?.car) put(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, c.speed, c.a, c, false, false, false, c);
+      if (c.active && !c.hidden && !c.by) put(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, c.speed, c.a, c, false, false, false, c);
     }
     if (vehicles) {
       const vc = vehicles.cars;
       for (let i = 0; i < vc.length; i++) {
         const p = vc[i];
-        if (p !== vehicles.car && !p.ai && !p.hidden && (p.obb || p.wreck || vehicles.dyn.has(p)) && Math.abs(p.x - player.pos.x) < 200 && Math.abs(p.z - player.pos.z) < 200) {
+        if (!p.by && !p.ai && !p.hidden && (p.obb || p.wreck || vehicles.dyn.has(p)) && (this.crew.length > 1 ? this.away(p) < 200 : Math.abs(p.x - player.pos.x) < 200 && Math.abs(p.z - player.pos.z) < 200)) {
           put(p.x, p.z, p.S ? p.S.hw : 0.95, p.S ? p.S.hl : 2.2, 0, p.a, p, false, false, false, p);
         }
       }
     }
-    if (vehicles && vehicles.car) {
-      const vc = vehicles.car;
-      put(vc.x, vc.z, vc.S ? vc.S.hw : 0.95, vc.S ? vc.S.hl : 2.2, vc.speed, vc.a, null, true, false, false, vc);
-    } else if (!(this.life && this.life.dead)) {
-      put(player.pos.x, player.pos.z, 0.45, 0.45, 0, 0, null, true, true, this.threat > 0, player);
+    for (const h of this.crew) {
+      const vc = h.vehicle(), player = h.player;
+      if (h.riding && h.riding()) continue;
+      if (vc) put(vc.x, vc.z, vc.S ? vc.S.hw : 0.95, vc.S ? vc.S.hl : 2.2, vc.speed, vc.a, null, true, false, false, vc);
+      else if (!(h.life && h.life.dead)) put(player.pos.x, player.pos.z, 0.45, 0.45, 0, 0, null, true, true, this.threat > 0, player);
     }
     // Include the sidewalk so drivers can anticipate a crossing or see someone behind a parking space.
     if (peds) {
@@ -489,6 +509,7 @@ export class Traffic {
 
   // a pool car made over as a new one: a model, a paint, no dents, nobody's yet
   fresh(c, m) {
+    if (this.onNew) this.onNew(c);   // online: a different car, as far as anyone's screen is concerned
     this.uncommit(c);
     if (this.nav) { this.nav.cancel("civ:" + c.i); this.nav.cancel("cop:" + c.i); }
     if (c.park && c.park.slot && c.park.slot.car === c) c.park.slot.car = null;
@@ -594,21 +615,24 @@ export class Traffic {
     this.t += dt;
     this.wetness = vehicles?.env?.wetness || 0;
     if (this.nav && this.nav.stepBudget) this.nav.stepBudget();
-    const P = player.pos, obs = this.obstacles(player, vehicles, peds), W = this.world, V = this.V;
-    this.obs = obs; this.P = P;
-    let n = 0; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
+    // alone, the crew is you; a server sets its own (this.crew) and passes nobody
+    if (player) this.alone(player, vehicles);
+    if (!this.crew.length) return;
+    const obs = this.obstacles(this.crew[0].player, vehicles, peds), W = this.world, V = this.V;
+    this.obs = obs; this.heed(this.crew[0].player.pos);
+    let n = 0, at; for (const c of this.cars) if (c.active && c.ai && !c.cop) n++;
     for (const c of this.cars) {
-      if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (Math.hypot(c.x - P.x, c.z - P.z) > RECYCLE || (c.still > 18 && Math.hypot(c.x - P.x, c.z - P.z) > 60))) { const wasCop = c.cop; if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (!wasCop) n--; }
-      if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit && this.spawn(c, P)) n++;
+      if (c.active && c.ai && !c.pursue && !c.unpark && !(c.occ && c.occ.own && c.occ.pd) && (this.away(c) > RECYCLE || (c.still > 18 && this.away(c) > 60))) { const wasCop = c.cop; if (c.park && c.park.slot.car === c) c.park.slot.car = null; this.release(c); if (!wasCop) n--; }
+      if (!c.active && !c.taken && !c.wreck && !c.cop && n < this.limit) { if (at === undefined) at = this.thinnest(); if (at && this.spawn(c, at)) { n++; at = undefined; } }
     }
     // reclaim the pool: stolen, burnt out or abandoned cars used to stay out of it forever, so traffic and police slowly ran dry
     if ((this.reclaimT = (this.reclaimT || 0) - dt) <= 0) {
       this.reclaimT = 2;
       for (const c of this.cars) {
         if (c.cop || c.ai || c.held || c.pursue || (c.trunk && (c.trunk.bodies.length || c.trunk.parts.length)) || !(c.wreck || c.taken || !c.active)) continue;
-        if (V && (c === V.car || V.dyn.has(c) || (V.act && V.act.c === c))) continue;
+        if (V && (c.by || V.dyn.has(c) || V.crew.some((h) => h.act && h.act.c === c))) continue;
         if (c.occ && c.occ.pd) continue;
-        if (Math.hypot(c.x - P.x, c.z - P.z) < RECYCLE) continue;
+        if (this.away(c) < RECYCLE) continue;
         if (c.active || c.taken) this.release(c);
         c.wreck = false; c.charred = false;
       }
@@ -619,10 +643,10 @@ export class Traffic {
     for (const c of this.cars) {
       if (c.active && c.ai && c.cop && c.siren && !c.hidden && c.speed > 3) this.sirens.push(c);
     }
-    const driver = vehicles?.car;
-    if (driver?.siren && driver.speed > 3) this.sirens.push(driver);
+    for (const h of this.crew) { const driver = h.vehicle(); if (driver?.siren && driver.speed > 3) this.sirens.push(driver); }
     for (const c of this.cars) {
       if (!c.active || !c.ai || c.held || (V && V.dyn.has(c))) continue;
+      this.heed(c); const P = this.P, you = this.you, player = you.player; if (this.at) this.at(c);
       if (c.honk2 > 0) { c.honk2 -= dt; if (c.honk2 <= 0 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); }
       if (c.unpark) { this.unparking(c, dt, c.unpark.s < 2 && this.traffic(c)); continue; }
       if (c.park && c.park.w) { this.parking(c, dt); continue; }
@@ -631,9 +655,9 @@ export class Traffic {
         if (c.stun <= 0 && this.sfx.horn) { const d = Math.hypot(c.x - P.x, c.z - P.z); this.sfx.horn(d); if (c.style !== "calm") c.honk2 = 0.38; }
         continue;
       }
-      if (c.cop && c.pursue) { this.pursue(c, dt, P, vehicles); continue; }
+      if (c.cop && c.pursue) { { const T = c.quarry || you; this.you = T; this.P = T.player.pos; this.vehicleOf = T.vehicle; } this.pursue(c, dt, this.P, vehicles); continue; }
       // a gun pointed at the driver (LOS-verified so walls block aiming): slow drivers bail out, others floor it
-      if (!c.cop && c.occ && !c.occ.dead && this.armed && this.armed() && player.aimYaw !== null && !(vehicles && vehicles.driving)) {
+      if (!c.cop && c.occ && !c.occ.dead && you.armed && you.armed() && player.aimYaw !== null && !you.vehicle()) {
         const dx = c.x - P.x, dz = c.z - P.z, dd = Math.hypot(dx, dz);
         if (dd < 16 && Math.abs(Math.atan2(Math.sin(Math.atan2(dx, dz) - player.aimYaw), Math.cos(Math.atan2(dx, dz) - player.aimYaw))) < 0.25 + 1.5 / Math.max(2, dd) && !c.aimed) {
           _cA.set(P.x, P.y + 1.45, P.z);
@@ -659,7 +683,7 @@ export class Traffic {
     for (let i = 0; i < this.cars.length; i++) {
       const a = this.cars[i]; if (!a.active || !a.ai || a.held || (V && V.dyn.has(a))) continue;
       for (let j = i + 1; j < this.cars.length; j++) {
-        const b = this.cars[j]; if (!b.active || b.hidden || (V && (b===V.car || V.dyn.has(b))) || Math.abs(a.y-b.y)>2.3 || Math.abs(a.x - b.x) > 7 || Math.abs(a.z - b.z) > 7) continue;
+        const b = this.cars[j]; if (!b.active || b.hidden || (V && (b.by || V.dyn.has(b))) || Math.abs(a.y-b.y)>2.3 || Math.abs(a.x - b.x) > 7 || Math.abs(a.z - b.z) > 7) continue;
         const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz), maxR = (a.S && b.S ? a.S.hl + b.S.hl : 4.6) + 0.5;
         if (d < maxR && d > 1e-4) {
           const ct = a.S && b.S ? boxBox(a.x, a.z, a.a, a.S.hw, a.S.hl, b.x, b.z, b.a, b.S.hw, b.S.hl) : (d < 2.5 ? { n: [dx / d, dz / d], depth: 2.5 - d } : null);
@@ -911,7 +935,7 @@ export class Traffic {
       const cfx = Math.sin(c.a), cfz = Math.cos(c.a);
       for (let j = 0; j < L.length; j++) {
         const o = L[j];
-        if (o === c || !o.active || o.hidden || !o.S || !o.ai || o.held || (V && (o === V.car || V.dyn.has(o)))) continue;
+        if (o === c || !o.active || o.hidden || !o.S || !o.ai || o.held || (V && (o.by || V.dyn.has(o)))) continue;
         if (Math.abs(o.y-c.y)>2.3 || (o.cop && o.pursue && j < i)) continue;   // two cruisers: once
         const dx = o.x - c.x, dz = o.z - c.z; if (Math.abs(dx) > 7 || Math.abs(dz) > 7) continue;
         const ct=boxBox(o.x,o.z,o.a,o.S.hw,o.S.hl,c.x,c.z,c.a,c.S.hw,c.S.hl);
@@ -984,7 +1008,7 @@ export class Traffic {
     const inside = (x, z) => { const rx = x - c.x, rz = z - c.z, lx = rx * co - rz * sn, lz = rx * sn + rz * co; return Math.abs(lx) < hw && lz > -hl && lz < hl + 0.3; };
     if (peds && peds.crush) peds.crush(c, false);   // bodies in the road go under the tyres
     if (peds) for (const pd of peds.peds) {
-      if (pd.dead || pd.inCar || !pd.h.group.visible) continue; const g = pd.h.group.position;   // (not anyone sitting in a car: their own driver least of all)
+      if (pd.dead || pd.inCar || pd.hero || !pd.h.group.visible) continue; const g = pd.h.group.position;   // (not anyone sitting in a car: their own driver least of all)
       if (Math.abs(g.y-c.y)>1.8 || !inside(g.x, g.z)) continue;
       // one hit per car per person, not one a frame while they're still under the bumper
       if (pd.hitBy === c && performance.now() / 1000 - (pd.hitT || 0) < 1.5) continue; pd.hitBy = c; pd.hitT = performance.now() / 1000;   // one clock for both hit paths (vehicles.js uses the same)
@@ -995,11 +1019,14 @@ export class Traffic {
       if (pd.rag && pd.rag.carry) pd.rag.carry(c);
       c.speed *= 0.9; if (this.sfx.impact) this.sfx.impact("flesh", far, 0); peds.alarm(c.x, c.z, 30, true, "car");
     }
-    const L = this.life;
-    if (L && !L.dead && !(vehicles && vehicles.driving) && Math.abs(L.player.pos.y-c.y)<=1.8 && inside(L.player.pos.x, L.player.pos.z) && L.iframes <= 0) {
+    for (const h of this.crew || (this.life ? [{ life: this.life, vehicle: () => vehicles && vehicles.car }] : [])) {
+      const L = h.life;
+      if (!L || L.dead || h.vehicle() || (h.riding && h.riding())) continue;
+      if (Math.abs(L.player.pos.y-c.y)<=1.8 && inside(L.player.pos.x, L.player.pos.z) && L.iframes <= 0) {
       L.damage(c.speed * 7.5, { point: L.player.pos.clone().setY(L.player.pos.y + 1), dir: new THREE.Vector3(fx, 0.4, fz).normalize(), force: Math.min(10, c.speed * 0.8), cause: "car" });
       L.rag?.carry(c);
       L.iframes = Math.max(L.iframes, 0.6); c.speed *= 0.85; if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
+      }
     }
   }
   /* ---- police cars ---- */
@@ -1176,7 +1203,7 @@ export class Traffic {
     const memory=c.investigateSpot || c.chaseTarget;
     const searching = !memory && !!c.target;
     const T = memory || c.target || P;
-    const driving = memory ? (memory.moving && memory) : !searching && vehicles?.car;
+    const driving = memory ? (memory.moving && memory) : !searching && (this.you ? this.you.vehicle() : vehicles?.car);
     const tx0 = driving ? driving.x : T.x, tz0 = driving ? driving.z : T.z;
     const ty0 = driving ? (driving.y || 0) + 1.05 : (T.y !== undefined ? T.y : W.heightAt(tx0, tz0)) + 1.25;
     const d = Math.hypot(tx0 - c.x, tz0 - c.z);

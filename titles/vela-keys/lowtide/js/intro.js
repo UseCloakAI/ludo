@@ -262,6 +262,8 @@
   }
   function begin() {
     if (state !== "gate") return;
+    var join = /^#join=([A-Z2-9]{5})$/.exec(location.hash);   // Ludo opened the game on a friend's server
+    if (join) { location.replace(location.pathname + "?scene=online&to=" + join[1]); return; }
     fullscreen();
     state = "loading";
     try { LT.init(); } catch (e) { console.warn("Offshore: audio", e); }   // resume audio inside the gesture
@@ -448,7 +450,7 @@
           return m.start({
             mount: gl, hud: $("#game .hud"),
             progress: function (p) { real = p; },
-            sfx: LT.sfx, onLock: onLock, character: character
+            sfx: LT.sfx, onLock: onLock, character: character, online: NET ? NET.ui.hooks : undefined
           });
         }),
         timed
@@ -463,7 +465,7 @@
       });
     }
     Promise.all([attemptLoad(), minimumTime]).then(function (results) {
-      GAME = results[0];
+      GAME = results[0]; if (NET) NET.ui.connect(GAME, NET.to);
       real = 1;
       bar.style.transform = "scaleX(1)";
     }).then(function () {
@@ -556,20 +558,22 @@
     else LT.ui.tab();
   }
 
-  /* ---- Vela Keys Online: the city loads as for Story Mode, then game/online.js joins the public server ---- */
+  /* ---- Vela Keys Online: pick a server (game/onlineui.js), load the city, join. One city is loaded per page, so going
+     online after Story Mode, or back, starts the page again: ?scene=online&to=<server> comes straight here ---- */
   var NET = null;
-  function startOnline() {
-    LT.ui.select();
-    import(new URL("game/online.js?v=dev", document.baseURI).href).then(function (m) {
-      if (!m.available()) { m.note("Vela Keys Online plays in Ludo. Open the game from Ludo to join a server."); return; }
-      NET = m;
-      if (!GAME) character = m.onlineCharacter() || character;   // online, you're the one from the creator's Online tab
-      startGame();
-      var wait = setInterval(function () {
-        if (GAME && state === "game") { clearInterval(wait); m.start(GAME); }
-        else if (state === "menu" || state === "load-error") clearInterval(wait);
-      }, 250);
-    }).catch(function (e) { console.error(e); });
+  function startOnline(to) {
+    state = "online"; LT.ui.select();
+    import(new URL("game/onlineui.js?v=dev", document.baseURI).href).then(function (m) { return m.createOnlineUI(LT).then(function (o) { return [m, o]; }); }).then(function (x) {
+      var m = x[0], o = x[1];
+      return (to ? Promise.resolve(to) : (el.title.classList.add("online"), o.lobby())).then(function (where) {
+        el.title.classList.remove("online");
+        if (!where) { state = "menu"; return; }
+        if (GAME) { location.href = location.pathname + "?scene=online&to=" + where; return; }
+        var mine = m.onlineCharacter(); if (mine) character = mine;   // online, you're the one from the creator's Online tab
+        NET = { ui: o, to: where }; o.hooks.play = function () { if (state === "game") clickToPlay(!document.pointerLockElement); };
+        startGame();
+      });
+    }).catch(function (e) { console.error(e); el.title.classList.remove("online"); state = "menu"; LT.ui.error && LT.ui.error(); });
   }
 
   /* ---- Ludo's quick menu pauses the game under it (js/ludo.js) ---- */
@@ -585,7 +589,7 @@
   var hubAll = $$(".p-hub-list li");
   function hubVisible() {
     var ig = ingame();
-    return hubAll.filter(function (li) { return ig || !li.classList.contains("only-ingame"); });
+    return hubAll.filter(function (li) { return li.classList.contains("only-online") ? ig && NET : ig || !li.classList.contains("only-ingame"); });
   }
   function setHubSel(i, quiet) {
     var vis = hubVisible(); if (!vis.length) return;
@@ -597,6 +601,7 @@
   function activateHub() {
     var vis = hubVisible(), li = vis[hubSel]; if (!li) return;
     var act = li.dataset.hub;
+    if (act === "online") { LT.ui.select(); state = "online"; NET.ui.menu(function () { state = "pause"; showHub(true); }); return; }
     if (act === "resume") { closePause(); return; }
     pauseFromHub = true;
     LT.ui.select();
@@ -627,7 +632,7 @@
     if (base === "game" && GAME && GAME.traveling) return;
     if (pauseAnim) { pauseAnim.cancel(); pauseAnim = null; }
     state = "pause"; show("pause"); LT.ui.select(); LT.pause(true);
-    el.pause.classList.toggle("ingame", base === "game");
+    el.pause.classList.toggle("ingame", base === "game"); el.pause.classList.toggle("online", !!NET && base === "game");
     if (base === "game") GAME.pause();
     if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
     MV.pick = null; MV.hover = null; MV.zoom = 1; MV.cx = MV.cz = null;
@@ -1073,7 +1078,7 @@
     return ingame() ? [
       { label: "Resume", sub: "Back to Vela Keys", go: function () { closePause(); } },
       { label: "Map and fast travel", sub: GAME.travelBlock() || "Ready", go: function () { enterPanel(0); } },
-      { label: "Quit to title", sub: "Unsaved progress on the island is lost", go: function () { location.href = location.pathname + "?scene=menu"; } }
+      { label: "Quit to title", sub: NET ? "Leaves the server. Your money and stats are saved" : "Unsaved progress on the island is lost", go: function () { if (NET) return NET.ui.leave(); location.href = location.pathname + "?scene=menu"; } }
     ] : [{ label: "Back", sub: "To the main menu", go: function () { closePause(); } }];
   }
   function renderGame() {
@@ -1118,7 +1123,7 @@
       return;
     }
     if (state === "load-error") { if (k === "Enter" || k === " " || k === "r" || k === "R") location.reload(); return; }
-    if (state === "creator" || state === "loading-game") return;
+    if (state === "creator" || state === "loading-game" || state === "online") return;
     if (state === "pause") {
       if (pauseMode === "hub") {
         if (k === "ArrowDown" || k === "s" || k === "S") { e.preventDefault(); setHubSel(hubSel + 1); }
@@ -1203,6 +1208,7 @@
     show("title"); placeLogo(); state = "title";
     if (q === "reveal") { T0 = clock(); logoReveal(0.3); tagIn(2.05, 1700); pressIn(3.3); }
     else if (q !== "title") openMenu(true);
+    if (q === "online") { var to = sp.get("to"); history.replaceState(null, "", location.pathname + "?scene=menu"); startOnline(/^(quick|new|[A-Z2-9]{5})$/.test(to || "") ? to : ""); }
     if (q === "pause") {
       var qTab = sp.get("tab"), qCat = sp.get("cat");
       if (qCat) setSettingsCat(qCat, true);

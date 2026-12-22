@@ -76,9 +76,17 @@ export class Seats {
     w.g.rotation.copy(_e); w.g.updateMatrixWorld(true);
   }
 
+  // on a server (blind) nobody watches them sit: once posed they keep the pose, and only their place moves with the car
+  sat(w, c, key, x, z) {
+    if (!this.blind) return false;
+    if (w.sat === key && ++w.satN % 45) { const k = this.keys(c); w.g.position.copy(this.body(c, _v.set(x, k.floor - 0.1, z))); w.g.rotation.set((c.pitch || 0) - (c.gp || 0), c.a, (c.roll || 0) + (c.gr || 0)); return true; }
+    if (w.sat !== key) w.satN = Math.floor(Math.random() * 45); w.sat = key; return false;
+  }
+
   /* at the wheel. o: { steer, dead, look (world point), react (0..1: hands up, a startled lean), dt } */
   drive(w, c, o = {}) {
     if (!w.body || !w.body.ok) return;
+    { const k = this.keys(c); if (this.sat(w, c, c.m.id + (o.dead ? "x" : o.react > 0.5 ? "r" : "d"), k.sx, k.sz - 0.1)) return; }
     clips(w, 0, o.dt || 0); w.body.reset();
     // headroom: each person in each model sits as low and leans back as far as it takes to clear the roof
     const k = this.keys(c), fit = this.fit(w, c), hip = this.body(c, _v.set(k.S.x, k.S.y - fit.down, k.S.z - fit.down * 0.4)), fl = this.body(c, _v.set(k.sx, k.floor - 0.1, k.sz - 0.1));
@@ -93,6 +101,18 @@ export class Seats {
     const ahead = o.look || this.body(c, _v.set(st * 2.2, 1.2, 18));
     w.body.place({ hip, lean: -0.22 - fit.back - 0.15 * react, feet: { L: this.body(c, k.footL), R: this.body(c, k.footR) }, hands, grip: 0.85 * (1 - react),
       poles: { L: this.body(c, _v.set(k.sx + 0.9, k.sy - 0.4, k.sz - 0.3)).sub(hip), R: this.body(c, _v.set(k.sx - 0.9, k.sy - 0.4, k.sz - 0.3)).sub(hip) }, look: ahead, lookW: 0.8 });
+  }
+
+  /* riding: beside the driver (seat 0), or in the back (1 behind the passenger, 2 behind the driver) */
+  sit(w, c, seat = 0, o = {}) {
+    if (!w.body || !w.body.ok) return;
+    { const k = this.keys(c); if (this.sat(w, c, c.m.id + seat, seat === 2 ? k.sx : -k.sx, k.sz - (seat ? 0.86 : 0) - 0.1)) return; }
+    clips(w, 0, o.dt || 0); w.body.reset();
+    const k = this.keys(c), fit = this.fit(w, c), sx = seat === 2 ? k.sx : -k.sx, back = seat ? 0.86 : 0, z = k.sz - 0.14 - back;
+    const hip = this.body(c, _v.set(sx, k.S.y - fit.down, z - fit.down * 0.4)), at = (x, y, dz) => this.body(c, _v.set(sx + x, y, k.sz - back + dz));
+    this.put(w, c, at(0, k.floor - 0.1, -0.1), 0, 1);
+    w.body.place({ hip, lean: -0.24 - fit.back, feet: { L: at(0.11, k.floor, seat ? 0.42 : 0.56), R: at(-0.11, k.floor, seat ? 0.42 : 0.58) },
+      hands: { L: at(0.13, k.sy + 0.14, 0.24), R: at(-0.13, k.sy + 0.14, 0.24) }, grip: 0.15, look: o.look || this.body(c, _v.set(sx, 1.2, 18)), lookW: 0.7 });
   }
 
   // how much lower (and further back) this person sits in this car: measured once, on a seated pose
@@ -113,6 +133,7 @@ export class Seats {
   seatS(w, c) { const k = this.keys(c), f = this.fit(w, c); return new THREE.Vector3(k.S.x, k.S.y - f.down, k.S.z - f.down * 0.4); }
   /* an action in progress: { kind: "enter" | "exit" | "jack" | "bail", c, w (the person), t, victim, on... } */
   start(kind, w, c, opts = {}) {
+    w.sat = null;
     const a = Object.assign({ kind, c, w, t: 0, from: w.g.position.clone(), yaw0: w.g.rotation.y, done: false, fired: {} }, opts);
     a.T = kind === "enter" ? 2.15 : kind === "jack" ? 3.1 : kind === "exit" ? 1.65 : 0.34;
     if (w.body && w.body.ok && w.hs === null) { clips(w, 0, 0); w.body.reset(); w.hs = w.body.standHip(); }

@@ -19,5 +19,5 @@ export function cors(req, env, pub) {
   const o = req.headers.get('origin');
   const allow = pub ? '*' : o && originOk(req, env) ? o : null;
   return allow ? { 'access-control-allow-origin': allow, 'access-control-allow-methods': 'GET,POST,OPTIONS',
-    'access-control-allow-headers': 'content-type,x-ludo-app', 'access-control-max-age': '86400', vary: 'origin' } : {};
+    'access-control-allow-headers': 'content-type,x-ludo-app,authorization', 'access-control-max-age': '86400', vary: 'origin' } : {};
 }
