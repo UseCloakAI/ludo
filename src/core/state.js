@@ -4,6 +4,7 @@
 export const S = {
   phase: 'power',                 // power | setup | account | boot | home | game
   launching: null,                // id of the title being launched
+  landing: null,                  // id of the title just closed, while its picture goes back to its cover
   shell: 'desktop',               // console | desktop | mobile (decided in core/input.js)
   compact: false,                 // Console on a phone-sized screen
   mod: 'mouse',                   // pad | key | mouse | touch: what's being used right now
@@ -54,8 +55,6 @@ export function goBack() {
 
 /* ---------- layers ---------- */
 let n = 0;
-const gone = new Set();
-export const onLayerGone = (f) => gone.add(f);
 export const topLayer = () => S.layers[S.layers.length - 1] || null;
 export function openLayer(l) {
   l.id = l.kind + '-' + (++n);
@@ -64,7 +63,6 @@ export function openLayer(l) {
 }
 export function closeLayer(l = topLayer()) {
   const i = S.layers.indexOf(l); if (i < 0) return;
-  gone.forEach((f) => f(l));
   S.layers.splice(i, 1);
   l.closed && l.closed();
   redrawNow();

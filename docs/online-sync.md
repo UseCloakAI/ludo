@@ -43,7 +43,7 @@ New to this? Adding a feature? Start with [adding-content.md](adding-content.md)
 
 ## One step of the server (30 a second)
 
-1. Run each player's waiting buttons through their character or car. Nobody can run more time than has passed.
+1. Run each player's waiting buttons through their character or car. Nobody can run more time than has passed. Buttons that arrive in clumps (a lost packet holds up what's behind it) are played back at an even pace, up to a quarter of a second late, so nobody else sees them stall and leap (`pacing` in `lge/live/session.js`).
 2. Step the shared world: loose cars, police, weather, clock every step; traffic and people on foot 15 times a second, on alternating steps, because that's how often they're sent.
 3. Remember where everyone is, for lag compensation (up to 0.6 s back).
 4. Every second step, send each player what changed near them.
@@ -53,6 +53,8 @@ The server has no screen, so it doesn't do a screen's work. People's limbs are o
 ## On the player's screen
 
 `game/online.js` is the client half. Your own character, or the car you're driving, runs each step at once and remembers it; when the server's answer for that step comes back and differs, the difference is eased in. A command covers at least 13 ms, so a 144 Hz screen doesn't cost the server more than a 60 Hz one. Everybody else is shown from buffered snapshots. Loose cars near you run the real physics locally between snapshots, so bumping into one feels right.
+
+A weak computer shows fewer people, not different ones: the nearest 36, 22 or 15 by Graphics level, fewer on the lower two when players are standing around you. People a few metres off are drawn as one piece, and so are guns in others' hands (`crowdview.js`, `oneGun`).
 
 `game/onlineui.js` is everything you read and press: the lobby, chat, the feed, the player list, and the screens for a full, closed or updated server. Pausing opens a menu and sends "no buttons"; the world carries on.
 
@@ -77,11 +79,10 @@ Measured with `titles/vela-keys/tools/online/load.mjs` (a 2.8 GHz cloud core, pl
 
 | Players | Average step | 95% | Sent to each player |
 |---|---|---|---|
-| 8 | 14.2 ms | 25.4 ms | 5.6 KB/s |
-| 12 | 12.7 ms | 18.2 ms | 5.9 KB/s |
-| 16 | 18.3 ms | 30.7 ms | 6.8 KB/s |
+| 8 | 14.7 ms | 22.5 ms | 6.4 KB/s |
+| 16 | 20 ms | 34 ms | 6.4 KB/s |
 
-With all 16 in the same neighbourhood, over real sockets through the Brain's own code, it was about 24 ms and 12 to 17 KB/s each.
+With all 16 in the same neighbourhood, over real sockets through the Brain's own code, it was 21 to 29 ms and 14 to 17 KB/s each.
 
 The cap is 16. A server that averages over 24 ms gets no more quick joins while the Brain can start another. If you make the server's work heavier, run `load.mjs` again and update this table.
 

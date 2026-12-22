@@ -29,13 +29,13 @@ export function step(o) {
   if (!L) return;
   const osk = layer('osk'); if (osk) closeLayer(osk);
   for (const f of o.fields || []) { if (f.pick) L.picks[f.id] ??= f.value || 0; else if (f.value != null || f.type === 'password') S.text[F(f.id)] = f.value || ''; }
-  Object.assign(L, { step: o, err: '', busy: null, hint: {}, n: (L.n || 0) + 1 });
+  Object.assign(L, { step: o, err: '', busy: null, hint: {}, n: (L.n || 0) + 1, dir: L.back1 ? -1 : 1, back1: false });
   redrawNow();
   const f = (o.fields || [])[0];
   focus.set(o.at || (f ? (f.pick ? 'fp:' : 'fi:') + f.id : 'fb:0'), { quiet: true });
   if (f && !f.pick && S.mod !== 'pad' && S.mod !== 'touch') document.querySelector(`[data-key="fi:${o.at ? o.at.slice(3) : f.id}"]`)?.focus();
 }
-function back() { const b = L.step?.back; if (L.busy != null) return; if (!b) return sfx.bump(0); sfx.back(); b(); }
+function back() { const b = L.step?.back; if (L.busy != null) return; if (!b) return sfx.bump(0); sfx.back(); L.back1 = true; b(); }
 function fail(m) { if (!L) return; L.err = m; sfx.error(); redrawNow(); }
 async function press(i) {
   const l = L, b = l && l.step.btns[i]; if (!b || l.busy != null || (b.wait && b.wait())) return;
@@ -58,7 +58,7 @@ export function formView(l) {
   const field = (f) => f.pick ? html`<button class="fld pickf" ${at('fp:' + f.id, 'menu:fpick:' + f.id)}><small>${f.label}</small><span>${f.pick[l.picks[f.id]]}</span>${ico('drop')}</button>`
     : html`<label class="fld"><small>${f.label}${f.opt ? html` <i>${f.opt}</i>` : ''}</small><input ${at('fi:' + f.id)} data-field="${F(f.id)}" type="${f.type === 'password' && l.show ? 'text' : f.type || 'text'}" value="${val(f.id)}" maxlength="${f.max || 80}" aria-label="${f.label}" autocomplete="${f.auto || 'off'}" autocapitalize="off" spellcheck="false">${f.hint || l.hint[f.id] ? html`<em class="${l.hint[f.id]?.[1] || ''}">${l.hint[f.id]?.[0] || f.hint}</em>` : ''}</label>`;
   const pw = (o.fields || []).some((f) => f.type === 'password'), list = o.list;
-  return html`<div class="scrim deep"></div><section class="form ${list ? 'aslist' : ''}" role="dialog" aria-modal="true" aria-label="${o.title}"><div class="fin" data-scroll="y" data-key="fs${l.n}">
+  return html`<div class="scrim deep"></div><section class="form ${list ? 'aslist' : ''}" role="dialog" aria-modal="true" aria-label="${o.title}"><div class="fin" data-scroll="y" data-pane="step" data-key="fs${l.n}">
     ${o.back ? html`<div class="fback">${ib('back', 'Back', 'fback', 'fback:')}</div>` : ''}
     <header>${o.who ? face(o.who, { c: 'huge' }) : o.icon === 'mark' ? mark('huge') : html`<span class="ficon">${ico(o.icon)}</span>`}<h2>${o.title}</h2>${o.text ? html`<p>${o.text}</p>` : ''}${o.body || ''}</header>
     ${o.fields ? html`<div class="flds" data-g="flds" data-dir="y">${o.fields.map(field)}${pw ? html`<button class="reveal" ${at('freveal', 'freveal:')}>${ico('eye')}${l.show ? 'Hide' : 'Show'} password</button>` : ''}</div>` : ''}

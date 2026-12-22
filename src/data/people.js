@@ -80,6 +80,8 @@ export async function loadThread(u, quiet) {
     if (me() !== id) return;
     // sends still in flight (or just confirmed but not in this read yet) stay on screen, newest last; so do older pages
     const ids = new Set(t.messages.map((m) => m.id)), oldest = t.messages[0]?.id ?? Infinity;
+    // one you sent keeps the key it was drawn with, so the server's copy is the same bubble and not a new one
+    for (const m of old?.messages || []) if (m.key && m.id) { const s = t.messages.find((x) => x.id === m.id); if (s) s.key = m.key; }
     outbox.filter((o) => o.to === u).forEach((o) => { if (o.id && ids.has(o.id)) outbox.splice(outbox.indexOf(o), 1); else t.messages.push(o); });
     if (old && old.paged) { t.messages = [...old.messages.filter((m) => m.id && m.id < oldest), ...t.messages]; t.paged = true; t.start = old.start; }
     else t.start = t.messages.length < 50;

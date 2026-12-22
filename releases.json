@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.7.0-alpha",
+      "date": "2026-12-22",
+      "title": "New motion in every layout",
+      "notes": [
+        "Motion is rebuilt across Console, Desktop and Mobile: only what changes moves, and the sidebar, tabs, headers and backgrounds stay still.",
+        "Covers, logos and buttons travel between pages, so a game opens out of its cover and goes back into it, including when you play and quit.",
+        "New messages, friends and downloads slide in on their own while the rest makes room.",
+        "On a phone, sheets, tabs, the shelf and screenshots follow your finger and carry on from where you let go.",
+        "Everything can be interrupted: turn back or press something else half-way and it follows. Reduce Motion now uses plain fades."
+      ]
+    },
+    {
       "version": "0.6.0-alpha",
       "date": "2026-12-22",
       "title": "A cleaner look, a focus ring and new sounds",

@@ -15,6 +15,7 @@ import { account } from '../account.js';
 import { sfx } from '../sfx.js';
 import * as pad from './pad.js';
 import { toast } from './overlays.js';
+import { time, lands } from './motion.js';
 
 let gframe = null, frameFor = null, hooks = {};
 export const setHooks = (h) => { hooks = h; };       // { get(g), beforePlay(id), closed(id), update(id), input(name) }
@@ -85,7 +86,7 @@ function unmuzzle() {
 }
 
 /* ---------- launching ---------- */
-const fade = (on, color) => { const f = $('#fade'); if (color) f.style.background = color; f.classList.toggle('on', on); };
+const fade = (on, color, fast = false) => { const f = $('#fade'); if (color) f.style.background = color; f.classList.toggle('fast', fast); f.classList.toggle('on', on); };
 let timer = 0;
 export function launch(g, { join } = {}) {
   if (S.launching || S.phase !== 'home') return;
@@ -189,7 +190,8 @@ export function closeQuick() {
     if (gframe) { gframe.focus(); try { gframe.contentWindow.focus(); } catch (e) {} }
   });
 }
-// Close the game and land where you left Ludo: from the quick menu, or the game's own Quit.
+// Close the game and land where you left Ludo: from the quick menu, or the game's own Quit. It's the launch the other
+// way round and quicker: black over the game while its frame goes, then its picture settles back into its cover.
 export function closeGame() {
   if (S.phase !== 'game') return;
   const id = frameFor;
@@ -197,7 +199,7 @@ export function closeGame() {
   playtime.stop();
   if (quickOpen()) { pad.pulse(false); hooks.quick(false); hide(); }
   if (document.fullscreenElement === gframe) goFullscreen();
-  leaveGameFullscreen(); sfx.close(); fade(true, '#000');
+  leaveGameFullscreen(); sfx.close(); fade(true, '#000', true);
   setTimeout(() => {
     if (gframe) { gframe.remove(); gframe = null; frameFor = null; }
     document.body.classList.remove('ingame');
@@ -205,8 +207,9 @@ export function closeGame() {
     S.phase = 'home'; window.focus();
     pad.wake({ seeded: true }); setTimeout(pad.dsOpen, 800);
     redrawNow(); hooks.closed(id);
-    setTimeout(() => fade(false), 120);
-  }, 480);
+    if (lands(id)) { S.landing = id; redrawNow(); }
+    setTimeout(() => { fade(false, '', true); if (S.landing) setTimeout(() => { S.landing = null; redrawNow(); }, 90); }, 60);
+  }, time('t2') + 40);
 }
 // The controller went away in the middle of a game that was using it: hold the game.
 export function padLost() { if (inGame() && !quickOpen() && !pad.gameHasPad()) openQuick(); }
