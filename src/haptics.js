@@ -9,7 +9,7 @@
      keyboard or mouse, and never more than one click per 45 ms however fast the selector repeats.
    - Notice haptics: one pattern per type. Critical buzzes hard and long; the rest are a tap or two.
    A pattern is a list of pulses: [start ms, length ms, strong (left, low) 0..1, weak (right, high) 0..1]. */
-import { prefs } from './settings.js';
+import { prefs } from './core/prefs.js';
 
 const P = {
   // menu: the big motor is the left grip, the small one the right, so a sideways move travels across the pad

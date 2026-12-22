@@ -2,7 +2,8 @@
 
 Browser game console. Static site, no build step.
 
-- `index.html`, `src/` — console UI (power screen, controller setup, boot, home, quick menu, ambient background, synthesised SFX)
+- `index.html`, `src/`: the app. One set of data and components (`src/core`, `src/data`), three layouts (`src/shells`): Console for controllers, Desktop for mouse and keyboard, Mobile for touch
+- `tools/shelltest/`: runs Ludo with a pretend controller, keyboard and finger (`node tools/shelltest/run.js`)
 - `brand/` — brand sheet and mark
 
 ## Build a game with LGE
@@ -20,15 +21,17 @@ python3 -m http.server 8000
 Ludo installs itself on the first visit and every game is downloaded from the Store, so after that it all runs from the player's disk with no connection.
 - `sw.js`: service worker. Serves Ludo and `installed/<game>/` from the installed version, never the network.
 - `src/disk.js`: downloads a version listed in a `ludo.json` manifest (made by `tools/manifest.py` at deploy: every file with its size and sha256), checks every hash, reuses unchanged files and only then switches over. An interrupted download leaves the old version in place.
-- Updates are never automatic. Ludo updates through Settings > System > Update Ludo, and games through their Update button. A blue dot marks what's available.
+- Updates install in the background, never while a game is running. Turn that off in Settings > Updates, then use Update Ludo or a title's Update button. An orange dot marks what's available.
 - [The Vela Keys](titles/vela-keys/README.md) builds separately from this repository. Its private release workflow publishes licensed downloads and beta builds.
 
 ## Controls
-Keyboard: arrows move, Enter selects, Esc goes back, F full screen (Ludo starts windowed; games marked `fullscreen` take it while they run), M toggles sound.
-Mouse: moving it swaps the selector for a pointer UI (hover, back button, wheel, right click = back); any key or pad press brings the selector back.
-Controller (any standard pad): D-pad or left stick moves (hold to repeat), A / Cross selects, B / Circle goes back, LB / RB switches tabs, Start powers on.
-Power on: Enter, click, or A / Cross. With no controller connected, a setup screen walks you through connecting one (Skip with Esc); an unpaired DualSense gets a walk-through for its light bar, haptics and adaptive triggers (WebHID, Chrome/Edge).
-In a game: the quick menu opens from the game (mouse held on the left edge for 2 s, the ` key or Home, or hold Create / Share / View). Close Game goes straight back to the home screen; so does the game's own Quit.
+Ludo follows whatever you pick up: a controller button opens Console, a mouse or keyboard opens Desktop, touch opens Mobile. Lock one in Settings > Interface > Layout. Your page, selection, scroll and half-typed messages carry over.
+
+- **Controller:** D-pad or left stick moves (hold to speed up), A / Cross selects, B / Circle goes back, X / Square opens options, Y / Triangle searches, LB / RB switches sections, LT / RT switches tabs, right stick scrolls, View / Create / Share opens the quick menu.
+- **Keyboard:** `/` or Ctrl+K searches and runs commands, 1 to 4 go to Home, Library, Store and Social, C opens friends and chat, N opens the notification on screen, `,` Settings, `?` lists every shortcut. Arrows, Tab, Enter and Esc work everywhere.
+- **Mouse:** right-click a title, friend or message for its menu. Double-click a cover to play.
+- **Touch:** press and hold for options, swipe Home's covers, drag sheets down to close.
+- **In a game:** input belongs to the game. Open the quick menu by holding the mouse on the left edge for 2 s, with the ` key or Home, or by holding Create / Share / View. Close Game goes back to where you were; so does the game's own Quit.
 
 ## Deploy
 `sh tools/build.sh` builds the site into `_site/` (files + `ludo.json` manifest + `_headers`) for Cloudflare.

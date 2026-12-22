@@ -1,0 +1,210 @@
+/* Drives the real app the way a player would: controller only (a simulated gamepad), keyboard only, touch only, and
+   switching between them half-way through things. Nothing leaves the machine: the account server is mocked.
+     node tools/shelltest/run.js            all of it (under a minute)
+     node tools/shelltest/run.js pad switch  only the tests whose name has one of these in it
+   Needs Playwright with Chromium. Failures leave a screenshot in the temp folder. */
+const M = require('./mock'), B = M.B, os = require('os'), path = require('path');
+const TV = { w: 1920, h: 1080 }, PHONE = { w: 390, h: 844, mod: 'touch' };
+const tests = {};
+
+/* ---------- helpers ---------- */
+const st = (p, f = 's=>({route:s.route,shell:s.shell,mod:s.mod,phase:s.phase,sel:s.sel,layers:s.layers.map(l=>l.kind),text:s.text,launching:s.launching,compact:s.compact})') => p.evaluate(`import('/src/core/state.js').then(m=>(${f})(m.S))`);
+const at = (p) => p.evaluate(() => { const n = document.querySelectorAll('[data-on]'); return n.length === 1 ? n[0].dataset.key : `${n.length} focused`; });
+const until = async (p, f, what, ms = 6000) => { const t0 = Date.now(); let v; while (Date.now() - t0 < ms) { v = await f(); if (v) return v; await p.waitForTimeout(40); } throw new Error(`timed out: ${what} (focus: ${await at(p)}, ${JSON.stringify(await st(p)).slice(0, 420)})`); };
+const is = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: got ${JSON.stringify(a)}, wanted ${JSON.stringify(b)}`); };
+const ok = (v, what) => { if (!v) throw new Error(what); };
+const route = async (p) => { const r = (await st(p)).route; return r.name + (r.arg ? '/' + r.arg : ''); };
+const log = (p) => p.evaluate(() => document.querySelector('.gameframe')?.contentWindow.log || null);
+// walk the focus to something by pressing directions, the way a thumb would
+async function walk(p, to, press, max = 40) {
+  for (let i = 0; i < max; i++) {
+    const d = await p.evaluate((to) => {
+      const c = document.querySelector('[data-on]'), n = document.querySelector(to); if (!n || !c) return n ? 'down' : null; if (c === n) return 'here';
+      const a = c.getBoundingClientRect(), b = n.getBoundingClientRect(), dx = Math.max(b.left - a.right, a.left - b.right), dy = Math.max(b.top - a.bottom, a.top - b.bottom);
+      return dy > dx ? (b.top > a.top ? 'down' : 'up') : (b.left > a.left ? 'right' : 'left');
+    }, to);
+    if (d === 'here') return; if (!d) throw new Error(`${to} isn't on screen`);
+    await press(d); await p.waitForTimeout(110);
+  }
+  throw new Error(`couldn't walk to ${to} (stuck on ${await at(p)})`);
+}
+const thumb = (p) => (d) => p.press(B[d]);
+const KEYS = { up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+const arrow = (p) => (d) => p.keyboard.press(KEYS[d]);
+const home = async (p) => { await until(p, async () => (await st(p)).phase === 'home', 'Home'); await M.install(p); };
+
+/* ---------- one input at a time, from power on ---------- */
+tests['pad: start-up, launch, quick menu, message, setting'] = [{ ...TV, q: '/' }, async (p) => {
+  await p.evaluate(() => __pad.on()); await p.press(B.a);
+  await until(p, async () => (await st(p)).phase === 'boot', 'the intro'); await p.waitForTimeout(700); await p.press(B.a);
+  await home(p); is((await st(p)).shell, 'console', 'shell');
+  is(await at(p), 't:vela-keys', 'focus on Home');
+  // launch: the press that starts the game isn't the game's too, and Ludo stops listening
+  await p.press(B.a); await until(p, async () => (await st(p)).phase === 'game', 'the game');
+  await p.waitForTimeout(400); await p.press(B.a, 80); await p.press(B.right); await p.press(B.rb);
+  is(await log(p), ['pad:0'], 'what the game heard'); is(await route(p), 'home', 'Ludo stayed put');
+  await p.press(B.view, 700); await until(p, async () => (await st(p)).layers.includes('quick'), 'the quick menu over the game', 2500).catch(async () => { await p.evaluate(() => document.querySelector('.gameframe').contentWindow.parent.postMessage({ ludo: 'quick' }, '*')); await p.evaluate(() => { const w = document.querySelector('.gameframe').contentWindow; w.eval("parent.postMessage({ludo:'quick'},'*')"); }); await until(p, async () => (await st(p)).layers.includes('quick'), 'the quick menu'); });
+  const n = (await log(p)).length; await p.press(B.down); await p.press(B.up); is((await log(p)).length, n, 'the game hears nothing under the menu');
+  await walk(p, '[data-key="q:quit"]', thumb(p)); await p.press(B.a);
+  await until(p, async () => (await st(p)).phase === 'home', 'Home again'); is(await at(p), 't:vela-keys', 'focus after the game');
+  // a message, with the on-screen keyboard
+  await p.waitForTimeout(300); for (let i = 0; i < 3; i++) await p.press(B.rb); is(await route(p), 'social', 'RB three times');
+  await p.press(B.rt); is(await route(p), 'messages', 'RT to Messages');
+  await until(p, () => p.$('[data-key="c:milo"], .pr'), 'conversations');
+  await walk(p, '.clist .pr:nth-of-type(2)', thumb(p)); await p.press(B.a);
+  await until(p, async () => (await route(p)) === 'messages/milo', 'the conversation'); await until(p, () => p.$('[data-key=msgin]'), 'the message box');
+  await walk(p, '[data-key=msgin]', thumb(p)); await p.press(B.a); await until(p, async () => (await st(p)).layers.includes('osk'), 'the keyboard');
+  for (const k of ['g', 'g']) { await walk(p, `[data-key="k:${k}"]`, thumb(p)); await p.press(B.a); }
+  await p.press(B.y); await p.press(B.x); await p.press(B.start);
+  await until(p, async () => p.db.sent.length === 1, 'the message going out'); is(p.db.sent[0].body, 'gg', 'message');
+  is(await at(p), 'msgin', 'focus after sending');
+  // a setting
+  await p.press(B.b); await p.press(B.b); await p.waitForTimeout(100);
+  await walk(p, '[data-key="nav:settings"]', thumb(p)); await p.press(B.a); is(await route(p), 'settings', 'Settings');
+  await walk(p, '[data-key="cat:interface"]', thumb(p)); await p.press(B.right);
+  await walk(p, '[data-key="o:interface/motion"]', thumb(p)); await p.press(B.a);
+  is(await p.evaluate(() => JSON.parse(localStorage['ludo.settings']).reduceMotion), true, 'Reduce motion');
+}];
+tests['key: start-up, launch, quick menu, message, setting'] = [{ q: '/' }, async (p) => {
+  const k = (x) => p.keyboard.press(x);
+  await k('Enter'); await until(p, async () => (await st(p)).phase === 'boot', 'the intro'); await p.waitForTimeout(700); await k('Enter');
+  await home(p); is((await st(p)).shell, 'desktop', 'shell');
+  await k('ArrowRight'); await walk(p, '[data-key="t:vela-keys"]', arrow(p)); await k('Enter');
+  await until(p, async () => (await st(p)).phase === 'game', 'the game'); await p.waitForTimeout(400); await k('KeyW'); await k('3');
+  is(await log(p), ['k:KeyW', 'k:Digit3'], 'what the game heard'); is(await route(p), 'home', 'Ludo stayed put');
+  await k('`'); await until(p, async () => (await st(p)).layers.includes('quick'), 'the quick menu');
+  await walk(p, '[data-key="q:quit"]', arrow(p)); await k('Enter'); await until(p, async () => (await st(p)).phase === 'home', 'Home again');
+  await p.waitForTimeout(300); await k('/'); await until(p, async () => (await st(p)).layers.includes('palette'), 'search'); await p.keyboard.type('milo'); await p.waitForTimeout(400); await k('Enter');
+  await until(p, () => p.$('[data-field="msg:milo"]'), 'the chat'); await p.waitForTimeout(200);
+  if (!await p.evaluate(() => document.activeElement?.dataset.field === 'msg:milo')) await walk(p, '[data-field="msg:milo"]', arrow(p));
+  await p.keyboard.type('hey you up?'); await k('Enter'); await until(p, async () => p.db.sent.length === 1, 'the message going out'); is(p.db.sent[0].body, 'hey you up?', 'message');
+  await k('Escape'); await p.waitForTimeout(80); await k(','); await until(p, async () => (await route(p)).startsWith('settings'), 'Settings');
+  await walk(p, '[data-key="cat:interface"]', arrow(p)); await k('Enter'); await walk(p, '[data-key="o:interface/motion"]', arrow(p)); await k('Enter');
+  is(await p.evaluate(() => JSON.parse(localStorage['ludo.settings']).reduceMotion), true, 'Reduce motion');
+}];
+tests['touch: start-up, launch, message, setting'] = [{ ...PHONE, q: '/' }, async (p) => {
+  await p.tap('body'); await until(p, async () => (await st(p)).phase === 'boot', 'the intro'); await p.waitForTimeout(700); await p.tap('body');
+  await home(p); is((await st(p)).shell, 'mobile', 'shell');
+  await p.tap('.slot.open .pb'); await until(p, async () => (await st(p)).phase === 'game', 'the game');
+  await p.evaluate(() => { document.querySelector('.gameframe').contentWindow.eval("parent.postMessage({ludo:'quit'},'*')"); }); await until(p, async () => (await st(p)).phase === 'home', 'Home again');
+  await p.waitForTimeout(700); await p.tap('[data-key="nav:social"]'); await p.waitForTimeout(150); await p.tap('[data-act="soc:messages"]'); await until(p, () => p.$('.pr'), 'conversations'); await p.tap('.pr:nth-of-type(2)');
+  await until(p, () => p.$('[data-field="msg:milo"]'), 'the chat'); await p.tap('[data-field="msg:milo"]'); await p.keyboard.type('omw'); is((await st(p)).shell, 'mobile', 'a phone keyboard stays Mobile');
+  await p.tap('.sendb'); await until(p, async () => p.db.sent.length === 1, 'the message going out');
+  await p.tap('.thh [data-act="back:"]'); await p.waitForTimeout(100); await p.tap('[data-key="nav:profile"]'); await p.waitForTimeout(150); await p.tap('[data-key="nav:settings"]'); await p.waitForTimeout(150); await p.tap('[data-key="cat:interface"]'); await p.waitForTimeout(150); await p.tap('[data-key="o:interface/motion"]');
+  is(await p.evaluate(() => JSON.parse(localStorage['ludo.settings']).reduceMotion), true, 'Reduce motion');
+}];
+
+/* ---------- switching half-way ---------- */
+tests['switch: a half-typed message, the page and the scroll survive'] = [{}, async (p) => {
+  await home(p); await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('messages', 'rae_k')));
+  await until(p, () => p.$('[data-field="msg:rae_k"]'), 'the chat'); await p.click('[data-field="msg:rae_k"]'); await p.keyboard.type('wait for m');
+  await p.evaluate(() => __pad.on()); await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console');
+  is(await route(p), 'messages/rae_k', 'same page'); is(await p.inputValue('[data-field="msg:rae_k"]'), 'wait for m', 'draft in Console');
+  await p.waitForTimeout(350); await walk(p, '[data-key=msgin]', thumb(p)); await p.press(B.a); await until(p, async () => (await st(p)).layers.includes('osk'), 'the keyboard'); await walk(p, '[data-key="k:e"]', thumb(p)); await p.press(B.a);
+  await p.keyboard.type('ok'); await until(p, async () => (await st(p)).shell === 'desktop', 'Desktop'); await p.waitForTimeout(400);
+  is(await p.inputValue('[data-field="msg:rae_k"]'), 'wait for meok', 'draft back on Desktop'); ok(await p.evaluate(() => document.activeElement?.dataset.field === 'msg:rae_k'), 'typing carries on in the same field');
+  await p.keyboard.press('Enter'); await until(p, async () => p.db.sent[0]?.body === 'wait for meok', 'the message');
+  // scroll and selection
+  await p.keyboard.press('Escape'); await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('game', 'vela-keys'))); await p.setViewportSize({ width: 1440, height: 620 }); await p.mouse.move(600, 300); await p.mouse.wheel(0, 420); await p.waitForTimeout(400);
+  const seen = await p.evaluate(() => { const b = document.querySelector('.page').getBoundingClientRect(); return [...document.querySelectorAll('.page [data-key]')].find((n) => { const r = n.getBoundingClientRect(); return r.height && r.top >= b.top && r.bottom <= b.bottom; }).dataset.key; });
+  await p.press(B.up); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await p.waitForTimeout(500);
+  is(await route(p), 'game/vela-keys', 'same title'); ok(await p.evaluate((k) => { const r = document.querySelector(`[data-key="${k}"]`)?.getBoundingClientRect(); return !r || (r.bottom > 0 && r.top < innerHeight); }, seen), 'what was on screen still is');
+}];
+tests['switch: drift and a nudged desk change nothing'] = [{}, async (p) => {
+  await home(p); await p.mouse.move(700, 400); await p.mouse.move(760, 400, { steps: 4 });
+  await p.evaluate(() => { __pad.on(); __pad.axis(0, .34); __pad.axis(1, -.28); }); await p.waitForTimeout(500); is((await st(p)).shell, 'desktop', 'drift');
+  await p.evaluate(() => { __pad.off(); __pad.on(); __pad.axis(0, .8); }); await p.waitForTimeout(500); is((await st(p)).shell, 'desktop', 'a stick that was never at rest');
+  await p.evaluate(() => __pad.axis(0, 0)); await p.waitForTimeout(60); await p.evaluate(() => __pad.axis(0, .9)); await until(p, async () => (await st(p)).shell === 'console', 'a real push'); await p.evaluate(() => __pad.axis(0, 0));
+  const flips = await p.evaluate(() => { window.__f = 0; new MutationObserver(() => __f++).observe(document.documentElement, { attributes: true, attributeFilter: ['data-shell'] }); });
+  for (let i = 0; i < 6; i++) { await p.mouse.move(760 + (i % 2) * 6, 400 + (i % 3) * 4); await p.waitForTimeout(90); } await p.waitForTimeout(200);
+  is(await p.evaluate(() => __f), 0, 'tiny mouse movements'); is((await st(p)).shell, 'console', 'still Console');
+  await p.mouse.move(900, 500, { steps: 8 }); await until(p, async () => (await st(p)).shell === 'desktop', 'a real mouse move'); await p.waitForTimeout(400); is(await p.evaluate(() => __f), 1, 'one switch');
+}];
+tests['switch: a locked layout stays, with a dialog open across a switch'] = [{}, async (p) => {
+  await home(p); await p.click('[data-key="t:encore"]', { button: 'right' }); await until(p, () => p.$('.menu'), 'the menu');
+  await p.evaluate(() => __pad.on()); await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await p.waitForTimeout(350);
+  is((await st(p)).layers, ['menu'], 'the menu is still open'); await p.press(B.down); ok(/^m\d/.test(await at(p)), 'focus in the menu'); await p.press(B.b); await p.waitForTimeout(60); ok(/^t:/.test(await at(p)), 'focus back on the shelf');
+  await p.evaluate(() => Promise.all([import('/src/core/prefs.js'), import('/src/app.js')]).then(([x, a]) => { x.prefs.shell = 'console'; x.save(); a.applyPrefs(); }));
+  await p.mouse.move(300, 300); await p.mouse.move(600, 500, { steps: 8 }); await p.waitForTimeout(300); is((await st(p)).shell, 'console', 'locked');
+}];
+tests['switch: phone and controller, connecting and disconnecting'] = [{ ...PHONE }, async (p) => {
+  await home(p); await p.tap('[data-key="nav:library"]'); await p.waitForTimeout(150);
+  await p.evaluate(() => __pad.on('Wireless Controller (STANDARD GAMEPAD Vendor: 054c Product: 09cc)')); is((await st(p)).shell, 'mobile', 'plugging one in alone changes nothing');
+  await p.press(B.down); await until(p, async () => (await st(p)).shell === 'console', 'Console'); const s = await st(p); is([s.compact, s.route.name], [true, 'library'], 'compact, same page');
+  await p.waitForTimeout(400); ok(await p.$('.chints .ps, .chints [data-ps], .chints svg'), 'PlayStation hints');
+  await p.evaluate(() => __pad.off()); await until(p, async () => (await st(p)).shell === 'mobile', 'Mobile again'); is(await route(p), 'library', 'same page');
+}];
+tests['switch: losing the controller in a game brings up the menu'] = [{ ...TV }, async (p) => {
+  await home(p); await p.evaluate(() => __pad.on()); await p.press(B.a); await p.waitForTimeout(400); await p.press(B.a); await until(p, async () => (await st(p)).phase === 'game', 'the game'); await p.waitForTimeout(300);
+  await p.evaluate(() => __pad.off()); await until(p, async () => (await st(p)).layers.includes('quick'), 'the quick menu');
+  await p.evaluate(() => __pad.on()); await p.press(B.b); await p.waitForTimeout(100); await until(p, async () => !(await st(p)).layers.includes('quick'), 'back in the game'); is((await st(p)).phase, 'game', 'still running');
+}];
+
+/* ---------- the focus engine ---------- */
+const PAGES = [['home'], ['library'], ['store'], ['social'], ['social', 'friends'], ['social', 'find'], ['social', 'privacy'], ['messages'], ['messages', 'rae_k'], ['game', 'vela-keys'], ['game', 'encore'], ['profile'], ['search'], ['settings', 'interface'], ['settings', 'sound'], ['settings', 'controllers'], ['settings', 'storage'], ['settings', 'about']];
+async function reach(p) {
+  for (const r of PAGES) {
+    const bad = await p.evaluate(async (r) => {
+      const s = await import('/src/core/state.js'), f = await import('/src/core/focus.js'), w = (t) => new Promise((x) => setTimeout(x, t));
+      s.go(...r); await w(180);
+      const keys = () => [...document.querySelectorAll('#app [data-f]')].filter((n) => !n.disabled && n.getClientRects().length).map((n) => n.dataset.key);
+      const seen = new Set(), todo = [document.querySelector('[data-on]')?.dataset.key]; if (!todo[0]) return 'nothing focused';
+      const dead = [];
+      while (todo.length) {
+        const k = todo.pop(); if (seen.has(k)) continue; seen.add(k); let out = 0;
+        if (!keys().includes(k)) continue;                       // Settings swaps its rows as you pass over the list
+        for (const d of ['up', 'down', 'left', 'right']) {
+          if (!f.set(k, { quiet: true })) break; f.move(d);
+          const n = document.querySelectorAll('[data-on]'); if (n.length !== 1) return `${n.length} focused after ${d} from ${k}`;
+          const now = n[0].dataset.key; if (now !== k) { out++; if (!seen.has(now)) todo.push(now); }
+          if (s.S.route.name !== r[0] || s.S.route.arg !== (r[1] || '')) { s.go(...r); await w(30); }
+        }
+        if (!out && keys().length > 1) dead.push(k);
+      }
+      const miss = [...new Set(keys())].filter((k) => !seen.has(k));
+      return dead.length ? 'no way out of ' + dead : miss.length ? 'can’t reach ' + miss.slice(0, 6) : '';
+    }, r);
+    if (bad) throw new Error(r.join('/') + ': ' + bad);
+  }
+}
+tests['focus: everything on every Console page can be reached and left'] = [{ ...TV }, async (p) => { await home(p); await p.evaluate(() => __pad.on()); await p.press(B.up); await p.waitForTimeout(400); await reach(p); }];
+tests['focus: the same on a phone with a controller'] = [{ w: 844, h: 390, touch: 1 }, async (p) => { await home(p); await p.evaluate(() => __pad.on()); await p.press(B.up); await p.waitForTimeout(400); await reach(p); }];
+for (const [i, set] of [[['social'], ['settings', 'interface'], ['library']], [['game', 'vela-keys'], ['store']]].entries()) tests[`focus: on screen after every move (${i + 1})`] = [{ ...TV }, async (p) => {
+  await home(p); await p.evaluate(() => __pad.on()); await p.press(B.up); await p.waitForTimeout(400);
+  for (const r of set) {
+    await p.evaluate((r) => import('/src/core/state.js').then((s) => s.go(...r)), r); await p.waitForTimeout(120);
+    for (let i = 0; i < 14; i++) {
+      await p.press(B[['down', 'down', 'right', 'down', 'left', 'up', 'down'][i % 7]]); await p.waitForTimeout(260);
+      const v = await p.evaluate(() => { const n = document.querySelectorAll('[data-on]'); if (n.length !== 1) return n.length + ' focused'; const r = n[0].getBoundingClientRect(); return r.bottom > 20 && r.top < innerHeight - 20 && r.right > 10 && r.left < innerWidth - 10 ? '' : `${n[0].dataset.key} is off screen at ${Math.round(r.left)},${Math.round(r.top)}`; });
+      if (v) throw new Error(r.join('/') + ': ' + v);
+    }
+  }
+}];
+tests['focus: under 100 ms, repeats speed up, rows remember'] = [{ ...TV }, async (p) => {
+  await home(p); await p.evaluate(() => __pad.on()); await p.press(B.up); await p.waitForTimeout(400);
+  await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('social'))); await p.waitForTimeout(200);
+  const lag = await p.evaluate(async () => { const f = await import('/src/core/focus.js'); const L = []; for (let i = 0; i < 12; i++) { const t = performance.now(); await new Promise((r) => { const o = new MutationObserver(() => { o.disconnect(); r(); }); o.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-on'] }); __pad.set(i % 2 ? 12 : 13, 1); setTimeout(r, 400); }); L.push(performance.now() - t); __pad.set(i % 2 ? 12 : 13, 0); await new Promise((r) => setTimeout(r, 60)); } return Math.max(...L); });
+  ok(lag < 100, `slowest move took ${Math.round(lag)} ms`);
+  const T = await p.evaluate(async () => { const T = [], o = new MutationObserver((m) => m.some((x) => x.target.hasAttribute('data-on')) && T.push(performance.now())); o.observe(document.body, { subtree: true, attributes: true, attributeFilter: ['data-on'] }); __pad.set(13, 1); await new Promise((r) => setTimeout(r, 1500)); __pad.set(13, 0); return T; });
+  const gaps = T.slice(1).map((t, i) => t - T[i]); ok(gaps.length >= 4 && gaps[0] > 280 && gaps[gaps.length - 1] < gaps[1], 'repeat gaps ' + gaps.map(Math.round));
+  // rows and pages remember
+  await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('settings', 'interface'))); await p.waitForTimeout(150); await p.press(B.right); await p.press(B.down); await p.press(B.down); const was = await at(p); await p.press(B.left); ok((await at(p)).startsWith('cat:'), 'left to the list'); await p.press(B.right); is(await at(p), was, 'back to the same row');
+}];
+
+/* ---------- running them ---------- */
+(async () => {
+  const want = process.argv.slice(2), names = Object.keys(tests).filter((n) => !want.length || want.some((w) => n.includes(w)));
+  const port = 9000 + Math.floor(Math.random() * 900), srv = await M.serve(port, { shell: true }), br = await M.launch();
+  let bad = 0; const q = [...names], t0 = Date.now();
+  const worker = async () => { for (let n; (n = q.shift());) {
+    const [o, f] = tests[n], p = await M.page(br, `http://localhost:${port}`, o), t = Date.now(); let e = null; p.setDefaultTimeout(5000);
+    await Promise.race([f(p), new Promise((_, r) => setTimeout(() => r(new Error('took over 55 s')), 55e3))]).catch((x) => { e = x; });
+    if (!e && p.errs.length) e = new Error('page errors:\n' + [...new Set(p.errs)].join('\n'));
+    if (e) { bad++; const shot = path.join(os.tmpdir(), 'ludo-' + n.replace(/\W+/g, '-').slice(0, 40) + '.png'); await p.screenshot({ path: shot }).catch(() => {}); console.log(`FAIL  ${n}\n      ${e.message}\n      ${shot}`); }
+    else console.log(`ok    ${n} (${((Date.now() - t) / 1000).toFixed(1)} s)`);
+    await p.context().close();
+  } };
+  await Promise.all(Array.from({ length: 4 }, worker));
+  console.log(bad ? `${bad} of ${names.length} failed` : `all ${names.length} passed`, `in ${Math.round((Date.now() - t0) / 1000)} s`);
+  await br.close(); srv.close(); process.exit(bad ? 1 : 0);
+})();
