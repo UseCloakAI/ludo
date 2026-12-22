@@ -56,6 +56,10 @@ The server has no screen, so it doesn't do a screen's work. People's limbs are o
 
 A weak computer shows fewer people, not different ones: the nearest 36, 22 or 15 by Graphics level, fewer on the lower two when players are standing around you. People a few metres off are drawn as one piece, and so are guns in others' hands (`crowdview.js`, `oneGun`).
 
+Only so many people are animated each frame (9 on Low, 5 on Very Low), the nearest and longest-waiting first (`game/pace.js`). The rest move in one piece, gun and all, until their turn: where they are is right every frame, only their limbs wait. The same file draws every shadow at once and every name at once, and skips whatever's hidden. If you give people something new to carry in the scene, tell `pace.carry` about it, or it will trail behind them between turns.
+
+Cars far from you aren't touched each frame (`vehicles.js` `look`), entities at rest aren't either (`mirror.js` `busy`), and someone new is built a few milliseconds a frame (`human.js` `slowly`). To check speed, slow the CPU in Chrome's performance panel, use Very Low, and stand in a crowd: the floor is 30 fps.
+
 `game/onlineui.js` is everything you read and press: the lobby, chat, the feed, the player list, and the screens for a full, closed or updated server. Pausing opens a menu and sends "no buttons"; the world carries on.
 
 ## Getting in

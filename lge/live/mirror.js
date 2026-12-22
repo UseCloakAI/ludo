@@ -9,6 +9,7 @@ export class Mirror {
   constructor(schema, cues, hooks) {
     this.schema = schema; this.cues = cues; this.hooks = hooks;
     this.ents = new Map(); this.objs = new WeakMap(); this.base = new Map(); this.queue = []; this.lastCue = 0;
+    this.busy = new Set();   // the entities with something to do this frame; one at rest waits outside until news of it arrives
     this.offset = null; this.jitter = 0; this.gap = 1 / 15; this.lastT = 0; this.now = 0; this.delay = 0.14; this.stats = { bytes: 0, frames: 0, cues: 0, late: 0 };
     cues.refs = { name: (o) => this.objs.get(o), find: (d) => { if (typeof d === "number") { const e = this.ents.get(d); if (e && !e.obj) this.missing = e; return e ? e.obj : null; } return hooks.find ? hooks.find(d) : null; }, vec: hooks.vec };
   }
@@ -30,10 +31,10 @@ export class Mirror {
     this.clock(t, local);
     if (full) {   // joining, or back after a drop: start from what the server says
       for (const e of [...this.ents.values()]) if (!e.base) this.remove(e);
-      for (const e of this.base.values()) { e.p = e.p0.slice(); e.buf = [{ t: t - 1, p: e.p0.slice() }]; e.goneAt = 0; this.ents.set(e.id, e); this.objs.set(e.obj, e.id); }
+      for (const e of this.base.values()) { e.p = e.p0.slice(); e.buf = [{ t: t - 1, p: e.p0.slice() }]; e.goneAt = 0; this.ents.set(e.id, e); this.objs.set(e.obj, e.id); this.busy.add(e); }
       this.queue.length = 0;
     }
-    const n = r.uint(); for (let i = 0; i < n; i++) { const id = r.uint(), e = this.ents.get(id); if (e) e.goneAt = t; }
+    const n = r.uint(); for (let i = 0; i < n; i++) { const id = r.uint(), e = this.ents.get(id); if (e) { e.goneAt = t; this.busy.add(e); } }
     r.need(2); let k = r.v.getUint16(r.n); r.n += 2;
     while (k--) this.update(r, t, full);
     const c = r.uint();
@@ -59,7 +60,7 @@ export class Mirror {
       if (!e || (!e.base && e.goneAt)) { if (e) this.remove(e); e = { id, kind, obj: null, p: kind.zero.slice(), buf: [], lag: 0, marks: null, shown: null }; this.ents.set(id, e); }
     }
     if (!e) throw new Error("Ludo Live: an update for something unknown");
-    e.goneAt = 0;
+    e.goneAt = 0; this.busy.add(e);
     const F = e.kind.fields, before = e.p.slice(); let i = -1; const m = r.uint();
     for (let q = 0; q < m; q++) { i += r.uint() + 1; const f = F[i]; if (!f) throw new Error("Ludo Live: unknown field"); e.p[i] = f.read(r, e.p[i]); }
     if (bits & 2) { const c = r.uint(), l = []; for (let q = 0; q < c; q++) l.push(r.bytes().slice()); e.marks = e.marks && !e.marked ? e.marks.concat(l) : l; e.marked = false; }
@@ -78,27 +79,27 @@ export class Mirror {
   }
   held(obj) { const e = this.ents.get(this.objs.get(obj)); return e && e.hold ? e.seen : null; }
   release(obj) {
-    const e = this.ents.get(this.objs.get(obj)); if (!e || !e.hold) return; const h = e.hold, s = e.seen; e.hold = null; e.seen = null;
+    const e = this.ents.get(this.objs.get(obj)); if (!e || !e.hold) return; this.busy.add(e); const h = e.hold, s = e.seen; e.hold = null; e.seen = null;
     e.kind.fields.forEach((f, i) => { if (!h.has(f.key) || f.ref) return; if (s[f.key] !== undefined) f.set(obj, s[f.key], false); if (e.shown) e.shown[i] = undefined; });
   }
   // the game has put this thing's object away (too far off to draw): it'll be asked for a new one when it's wanted
-  shelve(obj) { const e = this.ents.get(this.objs.get(obj)); this.objs.delete(obj); if (e) { e.obj = null; e.marked = false; e.shown = null; e.hold = null; } }
+  shelve(obj) { const e = this.ents.get(this.objs.get(obj)); this.objs.delete(obj); if (e) { e.obj = null; e.marked = false; e.shown = null; e.hold = null; this.busy.add(e); } }
   // something that stays on its owner (a wound) is kept with them, so it's put back if their figure is built again
   playCue(b) {
     this.missing = null; const d = this.cues.play(b, this.late), opt = d && d.opt; if (!opt || !opt.keep) return;
     const o = this.cues.lastKeep, e = o ? this.ents.get(this.objs.get(o)) : this.missing; if (!e || e.base) return;
-    (e.marks || (e.marks = [])).push(b); if (e.marks.length > 40) e.marks.shift(); if (o) e.marked = true;
+    (e.marks || (e.marks = [])).push(b); if (e.marks.length > 40) e.marks.shift(); if (o) e.marked = true; this.busy.add(e);
   }
-  remove(e) { if (e.obj && this.hooks.despawn) this.hooks.despawn(e.kind, e.obj, e.id, e.base); if (e.obj) this.objs.delete(e.obj); e.shown = null; e.hold = null; if (!e.base) e.obj = null; this.ents.delete(e.id); }
+  remove(e) { if (e.obj && this.hooks.despawn) this.hooks.despawn(e.kind, e.obj, e.id, e.base); if (e.obj) this.objs.delete(e.obj); e.shown = null; e.hold = null; if (!e.base) e.obj = null; this.ents.delete(e.id); this.busy.delete(e); }
 
   // bring everything to the moment being shown
   show(local, dt) {
     if (this.offset === null) return;
     const now = local - this.offset - this.delay;
     this.now = now > this.now + 0.5 || now < this.now - 0.5 ? now : Math.max(this.now, this.now + dt + Math.max(-dt * 0.12, Math.min(dt * 0.12, (now - this.now - dt) * 0.15)));
-    for (const e of [...this.ents.values()]) {
+    for (const e of this.busy) {
       if (e.goneAt && e.goneAt <= this.now) { this.remove(e); continue; }
-      if (!e.buf.length) continue;
+      if (!e.buf.length) { this.busy.delete(e); continue; }
       const lagWant = ((e.step || 1) - 1) * this.gap; e.lag += Math.max(-dt * 0.3, Math.min(dt * 0.3, lagWant - e.lag));
       const T = this.now - e.lag, B = e.buf;
       if (B[0].t > T && !e.obj) continue;   // not there yet
@@ -108,6 +109,7 @@ export class Mirror {
       if (!e.obj) { e.askAt = local + 0.1; const v = this.values(e, a.p); const obj = this.hooks.spawn(e.kind, e.id, v); if (!obj) continue; e.obj = obj; this.objs.set(obj, e.id); e.shown = null; e.still = null; e.marked = false; }
       if (e.still !== a || b) this.apply(e, a, b, T);
       if (e.marks && !e.marked) { e.marked = true; for (const m of e.marks) this.cues.play(m); }
+      if (e.still === a && B.length === 1 && !e.goneAt && Math.abs(lagWant - e.lag) < 1e-4) this.busy.delete(e);
     }
     while (this.queue.length && this.queue[0].t <= this.now) { const q = this.queue.shift(); this.late = this.now - q.t > 1.5; this.playCue(q.b); this.stats.cues++; }   // late: the page was asleep; catch up quietly
   }

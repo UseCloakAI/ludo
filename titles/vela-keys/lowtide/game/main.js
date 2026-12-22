@@ -38,6 +38,7 @@ import { StreetLife } from "./streetlife.js?v=dev";
 import { Drones, describe } from "./drones.js?v=dev";
 import { DebugMenu } from "./debug.js?v=dev";
 import { Feel } from "./feel.js?v=dev";
+import { byShader } from "./pace.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
 import { PS1, configure, setPs1Grit, applyPS1, makeBlit, crunch } from "./ps1.js?v=dev";
 import { ROOMS_ON, setRoomDetail } from "./city/build.js?v=dev";
@@ -433,6 +434,7 @@ export async function start(o) {
     props.update(world.surfaces.frustum,cam.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
   };
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
+  let net = null;   // online: the server's world (online.js)
   const draw = (cam = camera) => {
     refreshView(cam);
     updateMouths(performance.now());
@@ -449,7 +451,7 @@ export async function start(o) {
     world.skyline.update(Math.min(.1,drawTime));
     const simCam = vehicles.camera; vehicles.camera = cam;   // car detail follows the view being drawn
     try { vehicles.draw(drawTime); } finally { vehicles.camera = simCam; }
-    NIGHT.update(cam, world.heightAt);
+    NIGHT.update(cam, world.heightAt); if (seen.frame > 1) NIGHT.sendOnce(renderer.info.programs);
     // hidden top-level groups (pooled people, far props) skip the per-frame matrix walk; shown again, they update this same frame
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
     const post=blit.mat.uniforms;
@@ -468,6 +470,7 @@ export async function start(o) {
     renderer.setRenderTarget(rt);
     try {
       if (peds) crowdView.begin(peds.peds,cam,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
+      if (net) { scene.matrixWorldAutoUpdate = false; net.pose(cam, tier); byShader.rank(renderer, scene, seen.frame); }   // online works out its own transforms, and only the ones that changed (pace.js)
       renderer.render(scene, cam);
     } finally {
       crowdView.restore();
@@ -477,6 +480,7 @@ export async function start(o) {
     seen.culledWalkers = crowdView.culled;
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     if (local) localSun.draw(renderer,cam,lightDir,post,world,player,peds,vehicles);
+    if (net) { scene.matrixWorldAutoUpdate = true; net.posed(); }
     seen.sunCalls = local ? localSun.calls : 0;
     seen.sunTris = local ? localSun.triangles : 0;
     post.uClip.value.set(cam.near,cam.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
@@ -516,7 +520,7 @@ export async function start(o) {
   draw();
   await step(1);
 
-  let running = false, last = 0, t = 0, raf = 0, net = null, menu = false;
+  let running = false, last = 0, t = 0, raf = 0, menu = false;
   const perf = { n: 0, sum: 0, stage: 0, cap30: false }, work = { ms: 0, n: 0 };   // work: time spent per frame (for testing)
   const PEDS0 = peds ? peds.limit : 0, CARS0 = traffic.limit;
   if (veryLowLoad && qLoad === "auto") perf.stage = 3;
@@ -927,10 +931,11 @@ export async function start(o) {
   if (ON) {
     const { createOnline } = await import("./online.js?v=dev");
     const dress = (g, pd) => {
-      blob(g); g.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
+      g.userData.blob = blob(g); g.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
       crunch(g, ps1, pavingSamples); if (low || ps1) liteHumans(true, g); if (pd) crowdView.prepare(pd);
     };
-    net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, tier: () => tier, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
+    renderer.setOpaqueSort(byShader.sort);
+    net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, crunch: (g) => crunch(g, ps1, pavingSamples), tier: () => tier, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
     hud.served = true; hud.blips = () => net.radar(); arsenal.targets = null; hud.home = null; arsenal.xBlocked = () => true;
   }
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it

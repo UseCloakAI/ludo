@@ -456,9 +456,10 @@ export async function spawnPeds(scene, world, o = {}) {
   }
 
   const newLook = (seed) => { seed = seed ?? (R() * 4294967296) >>> 0; const r = seeded(seed); const p = randomPerson(r), kind = typeOf(seed); if (kind) Object.assign(p, kind.look); return { seed, r, p, kind }; };
+  const human = (p, opts) => (o.shown ? Human.slowly(D, p, opts) : new Human(D, p, opts));   // online, people arrive while you play
   async function make(near, look) {
     const { seed, r, p, kind } = newLook(look);
-    const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
+    const h = await human(p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) { m.castShadow = m.name === "body"; m.receiveShadow = false; } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
@@ -479,7 +480,7 @@ export async function spawnPeds(scene, world, o = {}) {
   // the police: the same people, in navy, kept off the street until they're called (police.js drives them)
   async function makeCop(look) {
     const { seed, r, p } = newLook(look); p.outfit = p.sex < 0.5 ? "female_casualsuit02" : "male_worksuit01"; p.shoes = "shoes01"; p.hat = null; p.age = 26 + ((r() * 22) | 0);
-    const h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
+    const h = await human(p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (!m.isMesh) return; m.receiveShadow = false; if (m.name === "outfit" || m.name === "shoes") { m.material = m.material.clone(); m.material.color.set(m.name === "outfit" ? 0x2b3b6e : 0x151515); } });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
@@ -505,7 +506,7 @@ export async function spawnPeds(scene, world, o = {}) {
   // someone behind a counter: an ordinary person, kept off the street (interiors.js places them)
   // someone to drive the cars near the player (vehicles.js seats them), kept off the street until then
   async function makeDriver(look) {
-    const { seed, r, p } = newLook(look), h = new Human(D, p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
+    const { seed, r, p } = newLook(look), h = await human(p, { lod: p.sex < 0.5 ? "female1605" : "male1591" });
     h.group.traverse((m) => { if (m.isMesh) m.receiveShadow = false; });
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
@@ -919,7 +920,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (!o.blind || pd.mixed === undefined || (frameN + i) % 45 === 0) return false;
     pd.settle ||= () => { if (pd.acc > 0) { pd.mixer.update(Math.min(pd.acc, 1)); pd.acc = 0; } }; return true;
   };
-  function pose(pd, g, dt, d, vs, toPx, toPz, idx) {
+  function pose(pd, g, dt, d, vs, toPx, toPz, idx, now) {
     // the legs from how fast they're really going: walking, running, or standing
     const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
     pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
@@ -930,7 +931,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (pd.gW > 0.001) { pd.gW *= Math.max(0, 1 - dt * 4); for (const n of GESTURES) if (pd.act[n]) pd.act[n].setEffectiveWeight(n === pd.gest ? pd.gW : 0); }
     pd.acc = (pd.acc || 0) + dt;
     if (unseen(pd, idx)) return d >= NEAR ? null : (toPx * Math.sin(g.rotation.y) + toPz * Math.cos(g.rotation.y)) / (d || 1);
-    const stepAnim = pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
+    const stepAnim = now || pd.mixed === undefined || poseDue(lod,d,frameN,idx,dt);
     pd.mixed = stepAnim;
     if (stepAnim) {
       gait(pd.act,vs,pd.rW,pd.h.height);
@@ -1078,7 +1079,7 @@ export async function spawnPeds(scene, world, o = {}) {
     else if (pd.rag) Pulse.handback(pd, g, n.y);
     pd.rag = null; pd.dead = false; pd.ko = pd.incap = pd.getup = pd.brawl = null; pd.down = 0;
   }
-  function puppet(pd, dt, v) {
+  function puppet(pd, dt, v, step = dt) {   // step: how long since they were last posed (0: not their turn this frame, see pace.js)
     const n = pd.net, g = pd.h.group; if (!n || pd.inCar || pd.acting) return;
     crewView = true;
     const d = Math.hypot(n.x - v.x, n.z - v.z), idx = pd._idx || 0;
@@ -1105,8 +1106,9 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.cower = n.cower ? 1 : 0; pd.fear = n.fear ? (pd.fear || { x: v.x, z: v.z, t: 1 }) : null; pd.hands = n.hands ? 1 : 0; pd.waiting = n.waiting; pd.limp = n.limp || null;
     if (n.gest) { if (pd.gest !== n.gest && pd.act[n.gest]) pd.act[n.gest].time = 0; pd.gest = n.gest; pd.gW = Math.min(0.8, pd.gW + dt * 6); }
     if (n.phone) { const c = pd.calling || (pd.calling = { el: 0, dial: 0 }); c.el += dt; c.dial = n.phone === 1 ? 1 : 0; } else if (pd.calling) { pd.calling = null; clearPhone(pd); }
-    const facing = pose(pd, g, dt, d, vs, v.x - n.x, v.z - n.z, idx);
-    if (n.fists && facing !== null) { const F0 = pd.fists || (pd.fists = { punch: 0, hand: "R" }); if (n.punch && !pd.punched) { F0.punch = 0.0001; F0.hit = true; F0.hand = n.punch === 2 ? "L" : "R"; } pd.punched = n.punch; fists(pd, g, dt, F0, d, v.x - n.x, v.z - n.z); }
+    if (!step || (pd.cop && d < NEAR && !n.fists)) return d < NEAR;   // (an officer's limbs are police.js's)
+    const facing = pose(pd, g, step, d, vs, v.x - n.x, v.z - n.z, idx, true);
+    if (n.fists && facing !== null) { const F0 = pd.fists || (pd.fists = { punch: 0, hand: "R" }); if (n.punch && !pd.punched) { F0.punch = 0.0001; F0.hit = true; F0.hand = n.punch === 2 ? "L" : "R"; } pd.punched = n.punch; fists(pd, g, step, F0, d, v.x - n.x, v.z - n.z); }
     return d < NEAR;
   }
 

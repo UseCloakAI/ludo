@@ -432,7 +432,8 @@ export class Ragdoll {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
         this.joints();
-        for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
+        // (quick: online on a weak computer, where a street can have several down at once and the server has the real one)
+        if (!Ragdoll.quick || it === NI - 1) for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
       }
       if (this.t >= this.nextLanding && !(this.wet >= 4) && this.ctl?.state !== "rise") {
         const drop = Math.max(this.pen[0] ? hipDrop : 0, this.pen[2] ? chestDrop : 0);

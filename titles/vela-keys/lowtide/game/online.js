@@ -23,6 +23,8 @@ import { Player } from "./player.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
 import { Life } from "./life.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";
+import { Ragdoll } from "./rig.js?v=dev";
+import { Pace, Names, fuse } from "./pace.js?v=dev";
 import { gearUp, copLegs, copArms } from "./police.js?v=dev";
 
 const SYNCED = new Set(KEYS), MOVE = ["x", "y", "z", "a", "flip", "vx", "vz", "om", "speed", "airT", "roll", "pitch", "airPitchV", "steer", "brake", "door", "door2"];
@@ -56,28 +58,24 @@ export function createOnline(G, on = {}) {
 
   /* ---------- everyone else's bodies ---------- */
   const bodies = new Map(), none = document.createElement("div");
+  const pace = new Pace(scene, camera, world.surfaces.frustum), names = new Names(scene);   // who's animated this frame, and the names over them
   const quiet = { root: null, hitmark() {}, reticle() {}, ammo() {}, weapon() {} }, hushed = new Proxy(quiet, { get: (t, k) => t[k] || (() => {}) });
-  function tag(name) {
-    const c = document.createElement("canvas"); c.width = 256; c.height = 64; const g = c.getContext("2d");
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false, toneMapped: false })); s.scale.set(2.1, 0.525, 1); s.renderOrder = 5; s.visible = false; scene.add(s);
-    s.userData.write = (text, color) => { if (s.userData.text === text + color) return; s.userData.text = text + color; g.clearRect(0, 0, 256, 64); g.font = "700 42px Chivo, system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.lineWidth = 8; g.strokeStyle = "rgba(6,10,16,.8)"; g.strokeText(text, 128, 32, 248); g.fillStyle = color; g.fillText(text, 128, 32, 248); t.needsUpdate = true; };
-    s.userData.write(name, "#F7F2EA"); return s;
-  }
   function meet(v) {
     let b = bodies.get(v.pid); const key = JSON.stringify(v.look);
     if (b && b.key !== key) { bodies.delete(v.pid); b = null; }
-    if (!b) { b = { key, h: null }; bodies.set(v.pid, b); createHuman(v.look || EXAMPLE_BLONDE_MALE).catch(() => createHuman(EXAMPLE_BLONDE_MALE)).then((h) => { b.h = h; }); }
+    if (!b) { b = { key, h: null }; bodies.set(v.pid, b); createHuman(v.look || EXAMPLE_BLONDE_MALE, true).catch(() => createHuman(EXAMPLE_BLONDE_MALE, true)).then((h) => { b.h = h; }); }
     if (!b.h) return null; bodies.delete(v.pid);
     const h = b.h, player = new Player(scene, world, { scene: h.group, clips: h.clips, human: h }); player.human = h;
-    const H = { net: {}, pid: v.pid, player, body: h, name: v.name, act: null, slow: 0 };
+    const H = { net: {}, pid: v.pid, player, body: h, name: v.name, act: null, sink: 0 };
     H.arsenal = new Arsenal({ scene, camera, world, player, rig: null, hud: hushed, peds: null, sfx: G.sfx, fx: arsenal.fx }); H.arsenal.owner = H; if (arsenal.fun) H.arsenal.setFun(true);
     H.arsenal.near = () => ear(player.pos);
     H.life = new Life({ player, world, rig: null, hud: null, root: none, blit: null, sfx: {}, vehicles: null }); H.life.owner = H; H.life.gore = gore;
     H.ride = V.hero({ player, owner: H }); H.you = H.ride.you; V.others.push(H.ride);
     player.onStep = (n, surface) => { const e = ear(player.pos); if (e.d < 22 && G.sfx.step) G.sfx.step((0.35 + n * 0.45) / (1 + e.d / 5), surface, e.pan); };
     H.ped = { hero: H, npc: true, h: { group: player.model, height: 1.8 }, B: H.arsenal.B, hp: 100, voice: { female: !!(v.look && v.look.sex < 0.5), pitch: 1, age: 30 }, figure: h, get dead() { return H.life.dead; }, get rag() { return H.life.rag; }, get inCar() { return H.ride._car || (H.ride.ride && H.ride.ride.c) || null; }, down: 0, ko: null, incap: null, wounds: null };
-    G.dress(h.group, H.ped); peds.peds.push(H.ped); H.tag = tag(v.name); heroes.set(v.pid, H); return H;
+    G.dress(h.group, H.ped); peds.peds.push(H.ped); H.tag = names.add();
+    H.fig = pace.figure(h.group, h.skeleton, 1.8, h.group.userData.blob); const A = H.arsenal; for (const m of [...Object.values(A.realModels), ...Object.values(A.funModels), A.realBat, A.realBlade, A.funBat, A.funBlade]) pace.carry(H.fig, m);
+    heroes.set(v.pid, H); return H;
   }
   /* A gun in someone else's hands is a handful of little parts, each drawn on its own. From a few metres off nobody can
      tell: draw them as one. (The parts stay where they are, out of sight, for whatever moves them.) */
@@ -99,7 +97,7 @@ export function createOnline(G, on = {}) {
     heroes.delete(H.pid); H.gone = true; if (H.ride._car && H.ride._car.by === H.ride) H.ride._car.by = null;
     V.others.splice(V.others.indexOf(H.ride), 1); peds.peds.splice(peds.peds.indexOf(H.ped), 1); V.npcActs = V.npcActs.filter((n) => n.a.hero !== H);
     if (H.arsenal.dispose) H.arsenal.dispose(); else for (const m of [...Object.values(H.arsenal.realModels), ...Object.values(H.arsenal.funModels), H.arsenal.realBat, H.arsenal.realBlade, H.arsenal.funBat, H.arsenal.funBlade]) scene.remove(m);
-    scene.remove(H.body.group); if (H.body.dispose) H.body.dispose(); scene.remove(H.tag); H.tag.material.map.dispose(); H.tag.material.dispose();
+    scene.remove(H.body.group); if (H.body.dispose) H.body.dispose(); names.drop(H.tag);
   }
   const ear = (p) => { const dx = p.x - camera.position.x, dz = p.z - camera.position.z, d = Math.hypot(dx, dz); return { d, pan: d < 1 ? 0 : clamp((dx * Math.cos(rig.yaw) - dz * Math.sin(rig.yaw)) / d * Math.min(1, d / 4), -0.8, 0.8) }; };
 
@@ -110,9 +108,7 @@ export function createOnline(G, on = {}) {
     const drives = n.seat === 1 && c ? c : null; if (R._car !== drives) { if (R._car && R._car.by === R) R._car.by = null; R._car = drives; if (drives) drives.by = R; }
     R.ride = n.seat > 1 && c ? { c, seat: n.seat - 2 } : null; R.passive = !!n.passive; R.act = H.act;
     const t = H.tag; t.visible = d < TAG && !L.dead && !(c && Math.abs(c.flip || 0) > 1);
-    if (t.visible) { t.userData.write(n.name || H.name, n.away ? "#9AA0A6" : n.passive ? "#9FD8C6" : n.wanted > 0 ? "#FF9C86" : "#F7F2EA"); const k = Math.max(1, d / 8); t.scale.set(2.1 * k, 0.525 * k, 1); }
-    // a long way off nobody sees their feet move: pose them less often
-    H.slow += dt; const q = G.tier(), every = d < [40, 16, 10][q] ? 0 : d < [90, 45, 24][q] ? 0.05 : 0.12; const due = H.slow >= every || L.rag || H.act; const step = H.slow; if (due) H.slow = 0;
+    if (t.visible) { names.write(t, n.name || H.name, n.away ? "#9AA0A6" : n.passive ? "#9FD8C6" : n.wanted > 0 ? "#FF9C86" : "#F7F2EA"); t.size = Math.max(1, d / 8); }
     if (H.act) {
       if (L.down || L.rag) H.act = null; else { if (!V.seats.step(H.act, dt)) H.act = null; const m = B.model.position; B.pos.set(m.x, world.heightAt(m.x, m.z), m.z); B.model.visible = !far; H.arsenal.hideMeshes = true; H.arsenal.pose(dt); t.position.set(m.x, m.y + 2.1, m.z); return; }
     }
@@ -130,12 +126,20 @@ export function createOnline(G, on = {}) {
     }
     if (n.body === "up" && L.dead) replay(() => L._risen());
     B.model.visible = !far; B.pos.set(n.x, n.y, n.z); B.yaw = n.yaw; B.speed = n.speed; B.ground = n.ground; B.swim = n.swim; B.vel.set(Math.sin(n.yaw) * n.speed, 0, Math.cos(n.yaw) * n.speed); t.position.set(n.x, n.y + 2.1, n.z);
-    if (far || !due) return;
+    if (far) return; const step = pace.take(H.fig);
+    if (!step) { const m = B.model, lay = B.swimLay || 0; m.position.set(n.x, n.y + H.sink, n.z); m.rotation.set(lay * 1.15, n.yaw, (B.lean || 0) * 0.6, "YXZ"); return; }   // not their turn to be posed: they carry on as they are
     const A = H.arsenal, w = A.weapon; if ((w ? w.id : "") !== n.weapon) A.equipId(n.weapon || null);
     A.hideMeshes = false; B.aimYaw = A.atk ? A.atk.yaw ?? null : n.aiming ? n.look1 + Math.PI : null;
     if (!(A.kick > 0.3)) { const cp = Math.cos(n.look2); A.target.set(n.x - Math.sin(n.look1) * cp * 25, n.y + 1.5 - Math.sin(n.look2) * 25, n.z - Math.cos(n.look1) * cp * 25); }
     if (w && A.models[w.id]) oneGun(A.models[w.id], d > (G.tier() ? 7 : 14));
-    A.showStep(step, n.aiming); B.animate(step); if (B.blend) Pulse.settle(B, B.model, step);
+    A.showStep(step, n.aiming); B.animate(step); if (B.blend) Pulse.settle(B, B.model, step); H.sink = B.model.position.y - n.y;
+  }
+  // whose turn it is to be animated (game/pace.js): everyone on their feet asks, the ones who most need it get it
+  function turns(dt) {
+    const q = G.tier(); pace.begin(); Ragdoll.quick = q === 2;
+    for (const H of heroes.values()) { const n = H.net, L = H.life; if (n.x === undefined || H.act || n.seat > 0 || n.body !== "up" || L.rag || L.dead || H.player.blend) continue; pace.ask(H.fig, n.x, n.y, n.z, dt, q); }
+    for (const pd of shownPeds) { const n = pd.net; if (n.x === undefined || !n.on || n.pedCar || pd.inCar || pd.acting || pd.thrown || pd.rag || pd.dead || pd.blend || n.body !== "up") continue; pace.ask(pd.fig, n.x, n.y, n.z, dt, q); }
+    pace.share(q);
   }
   // a ragdoll here and the server's are never quite the same: keep it near where the server has it
   function drag(rag, ex, ez, y, dt) {
@@ -145,7 +149,7 @@ export function createOnline(G, on = {}) {
   const replay = (fn) => { cues.replaying++; try { return fn(); } finally { cues.replaying--; } };
 
   /* ---------- pedestrians, drivers and officers: figures made from their number, kept for next time ---------- */
-  const figs = new Map(), asked = new Map(), shownPeds = new Set(); let making = false;
+  const GEAR = ["gun", "shotgun", "carbine", "taser", "baton"], figs = new Map(), asked = new Map(), shownPeds = new Set(); let making = false;
   const kindOf = (v) => v.type + ":" + v.seed, reach = () => (G.tier() ? 72 : 145);   // how many people this computer can show, and how far off (Graphics)
   const away = (p) => Math.hypot(p.x - camera.position.x, p.z - camera.position.z);
   // how many people this computer can show (Graphics). On a weak one, players standing around you count towards it
@@ -173,11 +177,11 @@ export function createOnline(G, on = {}) {
     for (const pd of [...shownPeds]) if (!pd.inCar && away(pd.net) > reach() + 12) { mirror.shelve(pd); putBack(pd); }
     if (making || !asked.size) return; let best = null; for (const [k, a] of asked) { if (clock - a.t > 0.4) asked.delete(k); else if (!best || a.d < best.d) best = { ...a, k }; } if (!best) return;
     if (!makeRoom(best.d)) return;
-    if (figs.size >= room() + 14) { const old = [...figs].find(([, pd]) => !pd.out2); if (old) { figs.delete(old[0]); const pd = old[1]; scene.remove(pd.h.group); for (const g of ["gun", "shotgun", "carbine", "taser", "baton"]) if (pd[g]) scene.remove(pd[g]); peds.peds.splice(peds.peds.indexOf(pd), 1); if (pd.h.dispose) pd.h.dispose(); } }
+    if (figs.size >= room() + 24) { const old = [...figs].find(([, pd]) => !pd.out2); if (old) { figs.delete(old[0]); const pd = old[1]; scene.remove(pd.h.group); for (const g of GEAR) if (pd[g]) scene.remove(pd[g]); peds.peds.splice(peds.peds.indexOf(pd), 1); if (pd.h.dispose) pd.h.dispose(); } }
     const { v, k } = best; asked.delete(k); making = true;
-    (v.type === "cop" ? peds.makeCop(v.seed) : v.type === "driver" ? peds.makeDriver(v.seed) : peds.make(v, v.seed)).then((pd) => { if (v.type === "cop") gearUp(pd, scene); pd.h.group.visible = false; pd.seatW = person(pd.h.group, pd.mixer, pd.act); G.dress(pd.h.group, pd); figs.set(k, pd); scene.remove(pd.h.group); }).catch((e) => console.warn("Vela Keys Online: someone couldn't be drawn", e)).finally(() => { making = false; });
+    (v.type === "cop" ? peds.makeCop(v.seed) : v.type === "driver" ? peds.makeDriver(v.seed) : peds.make(v, v.seed)).then((pd) => { if (v.type === "cop") gearUp(pd, scene); pd.h.group.visible = false; pd.seatW = person(pd.h.group, pd.mixer, pd.act); G.dress(pd.h.group, pd); pd.fig = pace.figure(pd.h.group, pd.h.skeleton, pd.h.height, pd.h.group.userData.blob); for (const g of GEAR) pace.carry(pd.fig, pd[g]); figs.set(k, pd); scene.remove(pd.h.group); }).catch((e) => console.warn("Vela Keys Online: someone couldn't be drawn", e)).finally(() => { making = false; });
   }
-  const props = (pd, id) => { for (const g of ["gun", "shotgun", "carbine", "taser", "baton"]) if (pd[g]) pd[g].visible = g === id; };
+  const props = (pd, id) => { for (const g of GEAR) if (pd[g]) pd[g].visible = g === id; };
   function seatPed(pd, c) { if (pd.inCar === c) return; unseat(pd); pd.inCar = c; V.drivers.push({ pd, w: pd.seatW, car: c, own: true }); }
   function unseat(pd) { const i = V.drivers.findIndex((d) => d.pd === pd); if (i >= 0) { const c = V.drivers[i].car; if (c && c.occ && c.occ.pd === pd) c.occ.pd = null; V.drivers.splice(i, 1); } pd.inCar = null; }
   function showPeds(dt) {
@@ -191,22 +195,22 @@ export function createOnline(G, on = {}) {
       if (n.pedCar) { const c = n.pedCar, near = away(c) < 46 && !c.hidden; if (n.body === "dead") pd.dead = true; if (near) { seatPed(pd, c); if (c.occ) c.occ.pd = pd; } else { unseat(pd); pd.inCar = c; pd.h.group.visible = false; } if (pd.cop) props(pd, ""); continue; }
       if (pd.inCar) { unseat(pd); pd.dead = false; pd.shownBefore = false; }
       if (pd.cop) { if (n.swat !== pd.swat) peds.setSwat(pd, n.swat); }
-      const near = peds.puppet(pd, dt, v); if (!pd.cop) continue;
+      const asked = pd.fig.frame === pace.frame, step = asked ? pace.take(pd.fig) : dt, near = peds.puppet(pd, dt, v, step); if (!pd.cop || !step) continue;
       const g = pd.h.group; if (!near || pd.rag || !g.visible) { props(pd, ""); continue; }
-      const vs = Math.hypot(pd.vx || 0, pd.vz || 0); copLegs(pd, dt, vs > 0.3, vs > 3, n.duck ? 1 : 0);
-      if (n.prop) copArms(pd, dt, clock, { prop: n.prop, aiming: n.pointing, swing: false, x: n.x + Math.sin(n.yaw) * 8, y: n.y + 1.2, z: n.z + Math.cos(n.yaw) * 8, w: 1 }); else props(pd, "");
+      const vs = Math.hypot(pd.vx || 0, pd.vz || 0); copLegs(pd, step, vs > 0.3, vs > 3, n.duck ? 1 : 0);
+      if (n.prop) copArms(pd, step, clock, { prop: n.prop, aiming: n.pointing, swing: false, x: n.x + Math.sin(n.yaw) * 8, y: n.y + 1.2, z: n.z + Math.cos(n.yaw) * 8, w: 1 }); else props(pd, "");
     }
   }
 
   /* ---------- cars ---------- */
   function newCar(v) {
     const m = MODEL[v.model]; if (!m) return null;
-    const c = V.init({ active: true, ai: false, x: v.x, z: v.z, y: v.y, a: v.a, speed: 0, steer: 0, roll: 0, health: 100, wheelRot: 0, online: true }, m, v.paint); traffic.cars.push(c); return c;
+    const c = V.init({ active: true, ai: false, x: v.x, z: v.z, y: v.y, a: v.a, speed: 0, steer: 0, roll: 0, health: 100, wheelRot: 0, online: true }, m, v.paint); traffic.cars.push(c); V.close = V.close && [...V.close, c]; return c;
   }
   function dropCar(c, base) {
     if (me._car === c) { V.exit(true); } if (me.act && me.act.c === c) me.act = null; if (me.ride && me.ride.c === c) me.ride = null;
     loans.delete(c); V.dyn.delete(c); solid(c, false); c.hidden = true; if (base) return;
-    V.fleet.drop(c); const i = traffic.cars.indexOf(c); if (i >= 0) traffic.cars.splice(i, 1);
+    V.fleet.drop(c); const i = traffic.cars.indexOf(c); if (i >= 0) traffic.cars.splice(i, 1); V.close = V.close && V.close.filter((o) => o !== c);
   }
   function solid(c, on) {
     if (c.obb && (!on || Math.abs(c.x - c.solidX) + Math.abs(c.z - c.solidZ) + Math.abs(c.a - c.solidA) > 0.03)) { world.grid.remove(c.obb); c.obb = null; }
@@ -338,8 +342,10 @@ export function createOnline(G, on = {}) {
     self, vec: (x, y, z) => new THREE.Vector3(x, y, z)
   });
   mirror.baseline("car", V.cars); mirror.baseline("lamp", world.props.lamps); mirror.baseline("hydrant", world.props.hydrants);
+  { const find = cues.refs.find; cues.refs.find = (d) => { const who = find(d); if (who) pace.touch(who.fig); return who; }; }   // something's about to happen to them: their bones are needed where they are now
   const mineNow = new Set(["crash", "glass"]);
   showOn({ sfx: G.sfx, fx: arsenal.fx, ear: () => ({ x: camera.position.x, z: camera.position.z, yaw: rig.yaw }), heard: (name, x, z) => mineNow.has(name) && me._car && Math.hypot(x - me._car.x, z - me._car.z) < 5 });
+  { const front = scene.getObjectByName("home front"); fuse(front); if (front) G.crunch(front); }
   const stats = { err: 0, worst: 0, jumps: 0, forced: 0, fps: 0 };
 
   const blips = [], pool = [];
@@ -351,7 +357,9 @@ export function createOnline(G, on = {}) {
   }
 
   const self0 = {
-    mirror, stats, heroes, players, you, W, radar, get link() { return link; }, get ready() { return ready && !first; }, get lag() { return lag(); }, loans, shownPeds,
+    mirror, stats, heroes, players, you, W, radar, pace,
+    pose(cam, tier) { names.update(cam); pace.walk(tier); }, posed() { pace.drawn(); },   // round the drawing of a frame (main.js)
+    get link() { return link; }, get ready() { return ready && !first; }, get lag() { return lag(); }, loans, shownPeds,
     /* a socket's up: transport = { send(bytes), close() }. The caller passes what arrives to receive() */
     open(transport) {
       ready = false; hist.length = 0; pend = null; fresh = true;
@@ -372,7 +380,7 @@ export function createOnline(G, on = {}) {
     frame(dt, live) {
       clock += dt; const now = performance.now() / 1000; tick++; hands.locked0 = live;
       mirror.show(now, dt); if (!ready || W.clock === null || !you.net) return false; if (first) { first = false; if (on.joined) on.joined(); }
-      makePeds(); showCars(dt); settleLoans(dt);
+      V.look(); makePeds(); showCars(dt); settleLoans(dt);
       carry = Math.min(180, carry + dt * 1000); stepping = true;
       try {
         // (a very fast screen moves you every other frame: the server has to take every one of these steps too)
@@ -383,7 +391,7 @@ export function createOnline(G, on = {}) {
         }
       } finally { stepping = false; }
       mend(dt); if ((sinceSend += dt) >= 0.03) { sinceSend = 0; link.flush(); }
-      V.shared(dt); V.chart(); V.physics(dt, null); for (const H of heroes.values()) showHero(H, dt); showPeds(dt); V.people(dt); if (me.ride) V.rideIn(dt);
+      V.shared(dt); V.chart(); V.physics(dt, null); turns(dt); for (const H of heroes.values()) showHero(H, dt); showPeds(dt); V.people(dt); if (me.ride) V.rideIn(dt);
       gore.update(dt); traffic.t = W.lightsT; traffic.lights(dt); return true;
     }
   };

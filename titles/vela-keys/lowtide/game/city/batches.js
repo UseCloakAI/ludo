@@ -39,6 +39,8 @@ export class SurfaceBatch {
     }
     this.index = new THREE.BufferAttribute(new Index(count),1).setUsage(THREE.DynamicDrawUsage);
     geo.setIndex(this.index);
+    this.close = [];
+    this.at = null;
     geo.setDrawRange(0,0);
     mesh.frustumCulled = false;
     mesh.visible = false;
@@ -46,7 +48,20 @@ export class SurfaceBatch {
 
   update(frustum, eye, ranges, aerial) {
     let dirty = false;
-    for (const c of this.cells) {
+    // The blocks that could be in range: only these need a look each frame,
+    // and the list holds until you've moved a few metres.
+    const a = this.at;
+    if (!a || a.aerial!==aerial || a.far!==ranges.ground || a.ranges.some((v,i)=>v!==ranges[i]) ||
+        Math.abs(a.x-eye.x)+Math.abs(a.y-eye.y)+Math.abs(a.z-eye.z)>8) {
+      this.at = {x:eye.x,y:eye.y,z:eye.z,aerial,far:ranges.ground,ranges:Array.from(ranges)};
+      this.close.length = 0;
+      for (const c of this.cells) {
+        const r = (this.ground ? ranges.ground : ranges[c.band])+9;
+        if (aerial || vertex.copy(eye).clamp(c.box.min,c.box.max).distanceToSquared(eye)<r*r) this.close.push(c);
+        else if (c.visible) { c.visible = false; dirty = true; }
+      }
+    }
+    for (const c of this.close) {
       const range = this.ground ? ranges.ground : ranges[c.band];
       const visible = frustum.intersectsBox(c.box) &&
         (aerial || vertex.copy(eye).clamp(c.box.min,c.box.max).distanceToSquared(eye) < range*range);

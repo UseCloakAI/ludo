@@ -139,10 +139,20 @@ export class Vehicles {
   get busy() { return !!this.act; }
   // every car there is (parked, in traffic, the police, yours)
   all() {
+    if (this.close) return this.close;   // online, on your screen: the ones near enough to matter (look)
     const out = this._all || (this._all = []); out.length = 0;
     for (const c of this.cars) out.push(c);
     if (this.traffic) for (const c of this.traffic.cars) if (c.active || c.taken) out.push(c);
     return out;
+  }
+  // online there are hundreds of cars across town and every part of a frame goes through them: work out now and then
+  // which are anywhere near you, and leave the rest be
+  look(now = false) {
+    const p = this.camera.position, at = this.lookAt || (this.lookAt = { n: 0, x: 1e9, z: 0 }); if (!now && --at.n > 0 && Math.abs(p.x - at.x) + Math.abs(p.z - at.z) < 15) return;
+    const was = this.close, r = Math.max(210, this.fleet.range + 30), out = []; at.n = 10; at.x = p.x; at.z = p.z; at.no = (at.no || 0) + 1;
+    for (const c of this.cars) out.push(c); for (const c of this.traffic.cars) if (c.active || c.taken) out.push(c);
+    let n = 0; for (const c of out) if ((Math.abs(c.x - p.x) < r && Math.abs(c.z - p.z) < r) || c === this.car) { c.looked = at.no; out[n++] = c; } out.length = n;
+    if (was) for (const c of was) if (c.looked !== at.no && c.detail) c.detail.hide(); this.close = out;
   }
   /* ---- explosions: a flash, debris, scorch marks ---- */
   boomKit(scene) {
