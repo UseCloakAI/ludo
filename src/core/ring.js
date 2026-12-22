@@ -22,8 +22,12 @@ function goal() {
   const t = partOf(el), b = t.getBoundingClientRect(), cs = getComputedStyle(ring), pad = (parseFloat(cs.columnGap) || 3) + (parseFloat(cs.paddingTop) || 2);
   const tr = getComputedStyle(t).borderTopLeftRadius, rad = tr.endsWith('%') ? parseFloat(tr) / 100 * Math.min(b.width, b.height) : parseFloat(tr) || 0;
   // clipped to what scrolls it, so it never hangs over a header
-  const s = t.closest('[data-scroll]'), c = s && s.getBoundingClientRect(), y = s && s.dataset.scroll === 'y';
-  const clip = c && { top: y ? c.top : -1e5, bottom: y ? c.bottom : 1e5, left: y ? -1e5 : c.left, right: y ? 1e5 : c.right };
+  // every scroller it sits in counts, each along its own axis (a row of shots inside a page that scrolls down)
+  let clip = null;
+  for (let sc = t.closest('[data-scroll]'); sc; sc = sc.parentElement?.closest('[data-scroll]')) {
+    const c = sc.getBoundingClientRect(), y = sc.dataset.scroll === 'y'; clip ||= { top: -1e5, bottom: 1e5, left: -1e5, right: 1e5 };
+    if (y) { clip.top = Math.max(clip.top, c.top); clip.bottom = Math.min(clip.bottom, c.bottom); } else { clip.left = Math.max(clip.left, c.left); clip.right = Math.min(clip.right, c.right); }
+  }
   return { x: b.left - pad, y: b.top - pad, w: b.width + pad * 2, h: b.height + pad * 2, rad: rad ? rad + pad : Math.min(b.height, b.width) * .14 + pad, pad, clip, up: !!t.closest('.layer, #quick'), gone: !b.width && !b.height };
 }
 function paint(g) {
