@@ -618,8 +618,8 @@ export class Vehicles {
     c.om *= 1 - Math.min(1, h * 2.5); c.a += c.om * h; c.x += c.vx * h; c.z += c.vz * h; c.speed = fwdSpeed(c);
     if (sp > 2 && this.fx && Math.random() < h * 30) { this.fx.sparks(new THREE.Vector3(c.x, c.y + 0.1, c.z), 3, new THREE.Vector3(-c.vx, 1, -c.vz).normalize(), 3, 0xffc070, 0.3); if (this.damage && Math.random() < 0.3) this.damage.ignite(c.x, c.z, 1.5, 0.35); }
   }
-  // the cars that could be within reach of p. A server sorts them by place once a tick (chart), because it asks for
-  // every player; alone, it's simply all of them
+  // the cars that could be within reach of p. Online they're sorted by place once a tick (chart): a server asks for
+  // every player, a screen for everybody on the ground; alone, it's simply all of them
   chart() {
     const M = this.places || (this.places = new Map()); for (const l of M.values()) l.length = 0;
     for (const c of this.all()) { const k = cellOf(c.x, c.z); let l = M.get(k); if (!l) M.set(k, l = []); l.push(c); }
@@ -704,7 +704,7 @@ export class Vehicles {
   // boxes for ragdolls to land on: near (x, z), each car as a box with its roofline
   boxesNear(x, z, rag) {
     const out = this._boxes || (this._boxes = []); out.length = 0;
-    for (const c of this.all()) {
+    for (const c of this.about({ x, z })) {
       if (c.hidden || !c.S || Math.abs(c.x - x) > 5 || Math.abs(c.z - z) > 5) continue;
       if (rag && rag.skip === c && rag.t < (rag.skipT || 0.8)) continue;
       out.push(c);

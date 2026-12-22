@@ -102,11 +102,11 @@ export class Mirror {
       const lagWant = ((e.step || 1) - 1) * this.gap; e.lag += Math.max(-dt * 0.3, Math.min(dt * 0.3, lagWant - e.lag));
       const T = this.now - e.lag, B = e.buf;
       if (B[0].t > T && !e.obj) continue;   // not there yet
-      while (B.length > 2 && B[1].t <= T) B.shift();
+      while (B.length > 1 && B[1].t <= T) B.shift();
       const a = B[0], b = B[1] && B[1].t > a.t ? B[1] : null;
       if (!e.obj && e.askAt > local) continue;   // the game wasn't ready for it a moment ago
-      if (!e.obj) { e.askAt = local + 0.1; const v = this.values(e, a.p); const obj = this.hooks.spawn(e.kind, e.id, v); if (!obj) continue; e.obj = obj; this.objs.set(obj, e.id); e.shown = null; e.marked = false; }
-      this.apply(e, a, b, T);
+      if (!e.obj) { e.askAt = local + 0.1; const v = this.values(e, a.p); const obj = this.hooks.spawn(e.kind, e.id, v); if (!obj) continue; e.obj = obj; this.objs.set(obj, e.id); e.shown = null; e.still = null; e.marked = false; }
+      if (e.still !== a || b) this.apply(e, a, b, T);
       if (e.marks && !e.marked) { e.marked = true; for (const m of e.marks) this.cues.play(m); }
     }
     while (this.queue.length && this.queue[0].t <= this.now) { const q = this.queue.shift(); this.late = this.now - q.t > 1.5; this.playCue(q.b); this.stats.cues++; }   // late: the page was asleep; catch up quietly
@@ -115,16 +115,18 @@ export class Mirror {
   apply(e, a, b, T) {
     const F = e.kind.fields, first = !e.shown, S = e.shown || (e.shown = new Array(F.length)), landed = b && b.t <= T;
     if (b && landed) { a = b; b = null; }
+    let rest = !b;   // nothing on its way, and pointing at nobody: no need to look at it again until it changes
     let k = b ? Math.max(0, Math.min(1, (T - a.t) / (b.t - a.t))) : 0;
     // a jump (a respawn, a door) is a jump, not a slide across town
     if (b && e.kind.x !== undefined) { const fx = F[e.kind.x], dx = (b.p[e.kind.x] - a.p[e.kind.x]) * fx.step0, dz = (b.p[e.kind.z] - a.p[e.kind.z]) * fx.step0; if (Math.hypot(dx, dz) > Math.max(4, (b.t - a.t) * 90)) k = k < 0.5 ? 0 : 1; }
     for (let i = 0; i < F.length; i++) {
-      const f = F[i]; let v = a.p[i];
+      const f = F[i]; let v = a.p[i]; if (f.ref && v) rest = false;
       if (f.blend && b && b.p[i] !== v) v = f.blend === "turn" ? v + ((((b.p[i] - v) % 1024) + 1536) % 1024 - 512) * k : v + (b.p[i] - v) * k;
       if (!first && S[i] === v && !f.ref) continue;
       S[i] = v; if (e.hold && !f.ref) { e.seen[f.key] = f.unpack(v); if (e.hold.has(f.key)) continue; }
       f.set(e.obj, f.ref ? this.objOf(v) : f.unpack(v), first);
     }
+    e.still = rest && !e.hold ? a : null;
   }
   // each kind's entities that are up right now
   *each(name) { for (const e of this.ents.values()) if (e.obj && e.kind.name === name) yield e; }

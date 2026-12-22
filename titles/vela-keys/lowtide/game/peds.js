@@ -1093,7 +1093,7 @@ export async function spawnPeds(scene, world, o = {}) {
       pd.dead = n.body === "dead"; pd.shownBefore = true;
       const R0 = pd.rag; if (!R0) return;
       const h = R0.p[0], ex = n.x - h.x, ez = n.z - h.z, e = Math.hypot(ex, ez);
-      if (e > 0.7) { const k = e > 6 ? 1 : Math.min(1, dt * 2.5), y = e > 6 ? n.y - h.y : 0; for (let i = 0; i < R0.p.length; i++) { R0.p[i].x += ex * k; R0.p[i].z += ez * k; R0.p[i].y += y; R0.o[i].x += ex * k; R0.o[i].z += ez * k; R0.o[i].y += y; } if (R0.sleep) R0.sleep = 0; }
+      if (e > (R0.sleep > 1.5 ? 1.4 : 0.7)) { const k = e > 6 ? 1 : Math.min(1, dt * 2.5), y = e > 6 ? n.y - h.y : 0; for (let i = 0; i < R0.p.length; i++) { R0.p[i].x += ex * k; R0.p[i].z += ez * k; R0.p[i].y += y; R0.o[i].x += ex * k; R0.o[i].z += ez * k; R0.o[i].y += y; } if (e > 1.4) R0.sleep = 0; }
       if (d < NEAR) { if (pd.incap && !Pulse.ctl(pd)) R0.writhe(dt, pd.incap); if (Pulse.step(R0, dt, sfx, v)) R0.pose(!!pd.headless); }
       return;
     }

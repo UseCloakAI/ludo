@@ -147,8 +147,8 @@ export class CrowdView {
   }
 
   prepare(pd) {
-    const h = pd.h;
-    if (!h.lite || pd.cop || pd.npc || !h.body?.isSkinnedMesh) return;
+    const h = pd.figure || pd.h;   // figure: another player's whole person, online
+    if (!pd.hero && (!h.lite || pd.cop || pd.npc) || !h.body?.isSkinnedMesh) return;
     const geo = walkingMesh(h.p, h.parts.outfit?.mesh.material.color, h.parts.shoes?.mesh.material.color);
     this.models.set(h,{h,geo,small:false,close:false,body:h.body,geometry:null,material:null,detail:null});
   }
@@ -161,7 +161,7 @@ export class CrowdView {
     this.allowHigh = tier===0 && allowHigh;
     let candidate=null, nearest=Infinity;
     for (let i=0; i<peds.length; i++) {
-      const pd=peds[i], h=pd.h, g=h.group;
+      const pd=peds[i], h=pd.figure || pd.h, g=h.group;
       // Ragdolls can move away from the animation root. Passengers and
       // carried bodies may use transforms relative to another actor.
       if (!g.visible || pd.rag || pd.inCar || pd.stowedIn || pd.carried ||
@@ -179,7 +179,7 @@ export class CrowdView {
       if (!m || m.body!==h.body || !m.body.visible || pd.headless || pd.dead ||
           pd.wounds?.length || pd.ko || pd.incap) continue;
       const depth=-(e[2]*c.x+e[6]*c.y+e[10]*c.z+e[14]);
-      m.close = this.allowHigh && depth>0 && focal*h.height>(m.close ? 103 : 125)*depth;
+      m.close = this.allowHigh && !pd.hero && depth>0 && focal*h.height>(m.close ? 103 : 125)*depth;
       if (m.close) {
         m.small=false;
         const detail=m.detail;

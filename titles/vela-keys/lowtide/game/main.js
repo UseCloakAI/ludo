@@ -930,7 +930,7 @@ export async function start(o) {
       blob(g); g.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
       crunch(g, ps1, pavingSamples); if (low || ps1) liteHumans(true, g); if (pd) crowdView.prepare(pd);
     };
-    net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, low: () => low, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
+    net = createOnline({ scene, camera, world, player, input, rig, hud, peds, arsenal, vehicles, traffic, life, gore, sky, sfx: o.sfx || {}, you, dress, tier: () => tier, look: (player.human && player.human.p) || EXAMPLE_BLONDE_MALE }, ON);
     hud.served = true; hud.blips = () => net.radar(); arsenal.targets = null; hud.home = null; arsenal.xBlocked = () => true;
   }
   window.__offshore = window.__lowtide = api;   // __lowtide kept for older scripts   // handy in the console; tests drive the player through it

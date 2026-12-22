@@ -66,9 +66,10 @@ export function terrainY(x, z) {
   return Math.max(0, bluff + dt + pk);
 }
 
+let bridgeBase = null;   // where the bridge starts: always the same, and asked for by every step anyone takes
 export function bridgeDeckY(x, z) {
   if (x < BRIDGE.x0 - 2 || x > BRIDGE.x1 || Math.abs(z - BRIDGE.zc) > BRIDGE.hw) return null;
-  const base = terrainY(BRIDGE.x0, BRIDGE.zc);
+  const base = bridgeBase ??= terrainY(BRIDGE.x0, BRIDGE.zc);
   if (x <= BRIDGE.x0) return base;
   if (x >= BRIDGE.rampX) return BRIDGE.deckY;
   const t = (x - BRIDGE.x0) / (BRIDGE.rampX - BRIDGE.x0);
@@ -1385,10 +1386,21 @@ export async function buildWorld(scene, opts = {}) {
   const shade = new StreetShade([...chunks.filter(m=>!m.userData.batch.detail),scene.getObjectByName("Palm Square paving")],occluders,trees,palms);
 
   /* ---- unified 3D height query (pier, bridge, walkable platforms/docks, beach, hills + curbs) ---- */
+  // (asked for every joint of everybody on the ground, so the platforms are kept by place: 16 m squares)
+  let places = null, placed = 0; const SQ = 16, squareOf = (x, z) => Math.floor(x / SQ) * 8192 + Math.floor(z / SQ), none = [];
+  const placePlatforms = () => {
+    places = new Map(); placed = platforms.length;
+    for (const pl of platforms) {
+      const ex = pl.ob ? Math.abs(pl.cs) * pl.hx + Math.abs(pl.sn) * pl.hz + 0.01 : 0, ez = pl.ob ? Math.abs(pl.sn) * pl.hx + Math.abs(pl.cs) * pl.hz + 0.01 : 0;
+      const x0 = pl.ob ? pl.cx - ex : pl.x0, x1 = pl.ob ? pl.cx + ex : pl.x1, z0 = pl.ob ? pl.cz - ez : pl.z0, z1 = pl.ob ? pl.cz + ez : pl.z1;
+      for (let i = Math.floor(x0 / SQ); i <= Math.floor(x1 / SQ); i++) for (let j = Math.floor(z0 / SQ); j <= Math.floor(z1 / SQ); j++) { const k = i * 8192 + j; let l = places.get(k); if (!l) places.set(k, l = []); l.push(pl); }
+    }
+  };
   const platformY = (x, z) => {
-    let best = -Infinity;
-    for (let i = 0; i < platforms.length; i++) {
-      const pl = platforms[i];
+    if (!places || placed !== platforms.length) placePlatforms();
+    let best = -Infinity; const here = places.get(squareOf(x, z)) || none;
+    for (let i = 0; i < here.length; i++) {
+      const pl = here[i];
       if (pl.ob) {
         const dx = x - pl.cx, dz = z - pl.cz;
         const lx = dx * pl.cs + dz * pl.sn, lz = -dx * pl.sn + dz * pl.cs;
