@@ -2,117 +2,49 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Ludo</title>
-<meta name="theme-color" content="#050506">
+<meta name="theme-color" content="#0b0b0d">
 <link rel="icon" href="brand/mark.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Sora:wght@600&family=Chivo:wght@700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="src/style.css">
+<link rel="preload" href="src/fonts/anybody.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="src/fonts/atkinson-next.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="src/css/tokens.css">
+<link rel="stylesheet" href="src/css/base.css">
+<link rel="stylesheet" href="src/css/console.css">
+<link rel="stylesheet" href="src/css/desktop.css">
+<link rel="stylesheet" href="src/css/mobile.css">
+<link rel="stylesheet" href="src/css/pages.css">
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<svg id="defs" aria-hidden="true"><defs>
   <symbol id="mark" viewBox="0 0 100 100">
     <rect x="16" y="10" width="24" height="80" rx="12" fill="currentColor"/>
     <path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="currentColor"/>
   </symbol>
 </defs></svg>
 
-<canvas id="ambient" aria-hidden="true"></canvas>
-<canvas id="ambientFx" aria-hidden="true"></canvas>
-<div id="backdrop" aria-hidden="true"></div>
+<div id="art" aria-hidden="true" data-mode="off"></div>
+<div id="app"></div>
+<div id="over"></div>
+<div id="ghosts" aria-hidden="true" inert></div>
+<div id="starting"></div>
 
-<!-- Power screen: needed so the browser allows audio -->
-<section id="power" class="screen on">
-  <button id="powerBtn" class="power" aria-label="Power on">
-    <svg viewBox="0 0 100 100"><use href="#mark"/></svg>
-  </button>
-  <p class="hint">Press Enter or click</p>
-</section>
-
-<!-- Controller setup: before the boot animation -->
-<section id="setup" class="screen" aria-label="Controller setup"></section>
-<section id="account" aria-label="Ludo account"></section>
-
-<!-- Boot -->
-<section id="boot" class="screen" aria-label="Ludo">
+<!-- The intro: a pre-rendered video with its sound baked in (src/boot.js) -->
+<section id="boot" aria-label="Ludo">
   <video class="boot-video" playsinline disablepictureinpicture disableremoteplayback preload="auto" aria-hidden="true">
     <source src="brand/boot.mp4" type='video/mp4; codecs="avc1.4d4028, mp4a.40.2"'>
     <source src="brand/boot.webm" type='video/webm; codecs="vp9, opus"'>
   </video>
-  <div class="boot-logo" aria-hidden="true">
-    <svg class="boot-mark" viewBox="0 0 100 100">
-      <defs>
-        <linearGradient id="bootFill" gradientUnits="userSpaceOnUse" x1="14" y1="8" x2="86" y2="94">
-          <stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#dff8ff"/><stop offset="1" stop-color="#9cc4f4"/>
-        </linearGradient>
-      </defs>
-      <rect x="16" y="10" width="24" height="80" rx="12" fill="url(#bootFill)"/>
-      <path d="M52 34 A12 12 0 0 1 71.2 24.4 A32 32 0 0 1 71.2 75.6 A12 12 0 0 1 52 66 Z" fill="url(#bootFill)"/>
-    </svg>
-    <div class="boot-word">ludo</div>
-  </div>
+  <svg class="mark boot-still" viewBox="0 0 100 100" aria-hidden="true"><use href="#mark"/></svg>
 </section>
 
-<!-- Home -->
-<section id="home" class="screen">
-  <div class="keyart" id="keyart" aria-hidden="true"></div>
-  <header class="top">
-    <nav class="tabs" id="tabs">
-      <button data-tab="games" class="tab">Games</button>
-      <button data-tab="apps" class="tab">Apps</button>
-    </nav>
-    <div class="status">
-      <button class="ico gear" id="search" title="Search" aria-label="Search"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5l5 5"/></svg></button>
-      <button class="ico gear" id="socialBtn" title="Social" aria-label="Social"><svg viewBox="0 0 24 24"><path d="M5 5.5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-8l-4.5 3.5v-3.5H5a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2z"/></svg></button>
-      <button class="ico gear" id="gear" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" class="fill"><path fill-rule="evenodd" d="M19.19 9.54L21.76 9.82L21.76 14.18L19.19 14.46L18.83 15.34L20.44 17.36L17.36 20.44L15.34 18.83L14.46 19.19L14.18 21.76L9.82 21.76L9.54 19.19L8.66 18.83L6.64 20.44L3.56 17.36L5.17 15.34L4.81 14.46L2.24 14.18L2.24 9.82L4.81 9.54L5.17 8.66L3.56 6.64L6.64 3.56L8.66 5.17L9.54 4.81L9.82 2.24L14.18 2.24L14.46 4.81L15.34 5.17L17.36 3.56L20.44 6.64L18.83 8.66Z M12 8.4a3.6 3.6 0 1 0 0 7.2a3.6 3.6 0 1 0 0-7.2Z"/></svg></button>
-      <button class="avatar" id="avatar" title="Account" aria-label="Account"><b></b><svg viewBox="0 0 24 24"><circle cx="12" cy="9" r="4"/><path d="M4.5 20c1-4 4-6 7.5-6s6.5 2 7.5 6"/></svg><i></i></button>
-      <span class="clock" id="clock">--:--</span>
-    </div>
-  </header>
-
-  <div class="rowwrap"><div class="row" id="row"></div></div>
-
-  <div class="hero" id="hero">
-    <div class="hero-meta" id="heroMeta"></div>
-    <h1 class="hero-title" id="heroTitle"></h1>
-    <p class="hero-blurb" id="heroBlurb"></p>
-    <div class="actions" id="actions">
-      <button class="btn primary" data-act="play">Play</button>
-      <button class="btn round" data-act="more" aria-label="More">•••</button>
-    </div>
-  </div>
-
-  <div class="cardwrap"><div class="cards" id="cards"></div></div>
-</section>
-
-<!-- Settings and Store: full-screen pages over the home screen -->
-<section id="settings" class="page" aria-label="Settings"></section>
-<section id="store" class="page" aria-label="Store"></section>
-<section id="social" class="page" aria-label="Social"></section>
-<section id="profile" class="page" aria-label="Profile"></section>
-<div id="dialog" role="dialog"></div>
-<div id="lightbox" role="dialog" aria-label="Media viewer"></div>
-<div id="cursor" aria-hidden="true"><i></i></div>
-
-<!-- Launch overlay -->
-<section id="launch" class="overlay">
-  <div class="launch-card">
-    <div class="launch-art" id="launchArt"></div>
-    <div class="spinner"></div>
-  </div>
-</section>
-
-<!-- Quick menu: over a running game -->
-<section id="quick" popover="manual" aria-label="Quick menu"></section>
-
-<div class="toast" id="toast"></div>
-<div id="notice" role="status" aria-live="polite"></div>
-<div id="fade" aria-hidden="true"></div>
-
+<!-- Over a running game too, in the browser's top layer -->
+<div id="quick" popover="manual"><div id="quickv"></div></div>
+<div id="alerts" aria-live="polite"></div>
+<div id="fade"></div>
 <script type="module" src="src/app.js"></script>
 </body>
 </html>

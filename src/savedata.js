@@ -5,7 +5,7 @@
 import { GAMES } from './games.js';
 
 const SPECS = {
-  ludo: { keys: ['ludo.settings'], local: { 'ludo.settings': ['perf'] } },
+  ludo: { keys: ['ludo.settings'], local: { 'ludo.settings': ['perf', 'shell', 'dock'] } },
   ...Object.fromEntries(GAMES.filter((g) => g.save).map((g) => [g.id, g.save])),
 };
 export const SLOTS = Object.keys(SPECS);
