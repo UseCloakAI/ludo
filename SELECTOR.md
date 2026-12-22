@@ -1,4 +1,4 @@
-# Focus motion on Ludo 0.7.0-alpha
+# Focus motion on Ludo 0.8.1-alpha
 
 ## Reference measurements
 
@@ -20,10 +20,17 @@ The clearest home transfer is Share Factory to Astro’s Playroom. In a 1280 × 
 
 The frame dims before most of the movement. Roughly 45% of the displacement is complete after 35 ms and 80% after 70 ms. The row settles around 160 ms, while the highlight continues recovering until about 300 ms. There is no clear overshoot. The selected outline spans about 120 px versus roughly 73 px for compact art, with a narrow, unevenly illuminated border. The trophy list at 0.87–1.39 s shows the lower outline fading, a brief intermediate selection, then the upper outline gaining contrast. The recording does not establish precise controller repeat timing or a complete reversal curve.
 
-## Adaptation and checks
+## Current implementation
 
-The redesigned Console keeps its wide title and focuses its action button. The selector follows that button instead of transplanting the reference's square geometry. The shelf uses a 160 ms deceleration. The edge dims to 9% and starts a 160 ms recovery 136 ms into the move. Interrupted moves reuse the rendered box, shorten travel and raise the minimum visibility to 28%. Those values and the idle lighting cycle are Ludo choices. Desktop retains its existing cover expansion. Lite drops idle lighting and reduced motion skips frame travel.
+The classic rotating light, art tint, stroke, gap, glow and press feedback are retained. The frame wraps the entire search box with one outline. All distances use a directional wipe, including small moves in Lite mode.
 
-Headless Chromium at 1280 × 720, local server with external requests blocked, returning via `/?home`. In Console and Desktop, move from Encore to Store, down and back up, alternate left and right 12 times at about 48 ms intervals, continue at the boundary, then switch to mouse and back with reduced motion. A separate simulated Gamepad API run held right, reversed across the shelf and navigated to Sign in and the top tabs. The mouse hid the frame and reduced motion kept the edge at full strength. An initial recording exposed an empty outline during title entry. Starting the face at 68% opacity kept the action visible on the second capture.
+The frame stays at the outgoing control during an 85 ms gradient wipe. It changes bounds while transparent and reveals the incoming control in the same direction over 130 ms. The new control receives its highlight after the reveal. These timings are Ludo choices. The measured shelf motion above is separate from the outline animation.
 
-In the final Console trace the button reached its resting x by 150 ms and edge opacity reached 99% at 300 ms, relative to the first sampled frame of that step. Across 233 samples the callback intervals had a 17 ms median, 34 ms 95th percentile and 67 ms maximum. This does not establish sustained 60 FPS. Physical controllers and Chromebook hardware were not tested.
+Logical focus (`data-on`) updates immediately so Enter or the controller confirm button always acts on the latest destination. Only the visual highlight (`data-lit`) waits. A direction change consumes the remaining visible portion of the old outline and replaces the pending destination. Reduced motion bypasses the wipe. Pointer input uses native hover and editing.
+
+## Navigation checks
+
+- Use arrows or the D-pad for spatial movement. On cards with a separate primary action, Right enters the action and Left returns to the card.
+- Tab and Shift+Tab cycle within the active page or overlay. Clicking the right or left controller stick does the same. Disabled items and outgoing views are skipped.
+- Type into a clicked field, a controller-selected field and the on-screen keyboard. Check that letters bound to shortcuts, spaces, caret keys and Backspace edit the text. Enter completes the on-screen keyboard.
+- Run `node tools/shelltest/run.js inputs` with Playwright Chromium for the focused regression tests. The complete suite also exercises simulated controllers, the different layouts, mock accounts and the quick menu.

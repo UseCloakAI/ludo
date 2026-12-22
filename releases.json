@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.8.1-alpha",
+      "date": "2026-12-22",
+      "title": "The classic selector is back",
+      "notes": [
+        "The selector is back to how it looked and moved before the redesign: a ring of slowly turning light that jumps from one thing to the next, glides on small steps, and tightens when you press. It now takes its colour from the game art.",
+        "Search boxes, like Find in Social, show one outline around the whole box when they're selected, instead of two."
+      ]
+    },
+    {
       "version": "0.8.0-alpha",
       "date": "2026-12-22",
       "title": "A new Home",

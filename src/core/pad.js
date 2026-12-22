@@ -10,7 +10,7 @@ import { haptics } from '../haptics.js';
 import * as ds from '../dualsense.js';
 import { kindOf } from '../setup.js';
 
-const BTN = { 0: 'ok', 1: 'back', 2: 'options', 3: 'alt', 4: 'prev', 5: 'next', 6: 'pageup', 7: 'pagedown', 8: 'quick', 9: 'menu', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
+const BTN = { 0: 'ok', 1: 'back', 2: 'options', 3: 'alt', 4: 'prev', 5: 'next', 6: 'pageup', 7: 'pagedown', 8: 'quick', 9: 'menu', 10: 'focusPrev', 11: 'focusNext', 12: 'up', 13: 'down', 14: 'left', 15: 'right' };
 const REPEAT = new Set(['up', 'down', 'left', 'right', 'pageup', 'pagedown']);
 const FIRST = 340, FASTEST = 62, SLOWEST = 150;
 const IN = .6, OUT = .4, REST = .25;

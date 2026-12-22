@@ -44,7 +44,7 @@ export const hero = (t) => html`<section class="hero" data-key="hero:${t.id}" da
 export function card(t) {
   const p = primary(t), go = p.icon === 'play';
   return html`<div class="card" role="button" tabindex="0" ${at('t:' + t.id, go ? p.act : 'go:game/' + t.id, { menu: 'title:' + t.id })} aria-label="${t.name}. ${go ? p.label : 'Details'}"><span class="cv" ${carry('art', t.id)}>${pic(t, true)}</span>
-    <span class="tx"><b>${t.name}</b><small>${lately(t) || lineFor(t)}</small></span><button class="btn" data-act="${p.act}" tabindex="-1" aria-label="${p.label} ${t.name}">${ico(p.icon)}${t.job ? t.pct + '%' : p.label}</button>${t.job ? html`<i class="fill" style="scale:${t.pct / 100} 1"></i>` : ''}</div>`;
+    <span class="tx"><b>${t.name}</b><small>${lately(t) || lineFor(t)}</small></span><button class="btn" ${at('primary:' + t.id, p.act)} aria-label="${p.label} ${t.name}">${ico(p.icon)}${t.job ? t.pct + '%' : p.label}</button>${t.job ? html`<i class="fill" style="scale:${t.pct / 100} 1"></i>` : ''}</div>`;
 }
 export const storeCard = () => html`<button class="card shop" ${at('t:store', 'go:store')}><span class="cv">${ico('store')}</span><span class="tx"><b>Find more to play</b><small>Browse the Store</small></span></button>`;
 

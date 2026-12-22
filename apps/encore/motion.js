@@ -79,10 +79,13 @@ export function flip(container, selector = '[data-id]') {
     for (const el of container.querySelectorAll(selector)) {
       const was = before.get(el.dataset.id);
       if (!was) { if (!el.classList.contains('is-entering')) fresh.push(el); continue; }
-      const now = el.getBoundingClientRect();
-      const dx = was.left - now.left, dy = was.top - now.top;
-      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) continue;
+      let now = el.getBoundingClientRect();
+      if (Math.abs(was.left - now.left) < 0.5 && Math.abs(was.top - now.top) < 0.5) continue;
       if (reduced()) continue;
+      // Still gliding from the last change: measure where it really belongs now, and set off from where it's seen.
+      const prev = running.get(el);
+      if (prev) { running.delete(el); prev.cancel(); now = el.getBoundingClientRect(); }
+      const dx = was.left - now.left, dy = was.top - now.top;
       animate(el, [{ transform: `translate3d(${dx}px, ${dy}px, 0)` }, { transform: 'none' }], spring('smooth'));
     }
     if (before.size) enter(fresh); // first render of a list isn't an "add": the caller decides how it arrives

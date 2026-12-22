@@ -173,25 +173,31 @@ kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em
 @media (prefers-reduced-motion: reduce) { *:not(.fuse), *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; } }
 .calm *:not(.fuse), .calm *::before, .calm *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
 
-/* ---------- the focus ring (core/ring.js) ----------
-   One ring, over everything, around whatever has focus; it dims during transfers. Width and gap come from the shell
-   (padding and column-gap here, so the script reads them in pixels). */
-#ring { position: fixed; left: 0; top: 0; z-index: 65; pointer-events: none; padding: var(--ring); column-gap: var(--ring-gap); opacity: 0; transition: opacity 120ms ease; will-change: transform; }
+/* ---------- the selector (core/ring.js) ----------
+   One floating ring over everything, around whatever has focus, as Ludo had it before 0.5.0: a ring of slowly turning
+   light with a soft glow, in today's colours (white, tinted by the art). Width and gap come from the shell (padding and
+   column-gap here, so the script reads them in pixels). The ring is a mask (just the stroke); behind it a square of
+   conic gradient turns. Turning a layer is the compositor's job, so the spin costs no repaint (cheap on Chromebooks).
+   The square is sized in ring.js from the ring's longer side, in power-of-two steps, so its corners never show. */
+#ring { position: fixed; left: 0; top: 0; z-index: 65; pointer-events: none; padding: var(--ring); column-gap: var(--ring-gap); opacity: 0; transition: opacity .25s ease; will-change: transform, width, height; }
 :root:is([data-mod=pad], [data-mod=key]) #ring.on { opacity: 1; }
 :root:is([data-phase=game], [data-phase=boot], [data-phase=power]) #ring:not(.up), .launching #ring { opacity: 0 !important; }
-#ring::before { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: 0 0 calc(var(--ring) * 3) oklch(90% .06 var(--h) / .36); opacity: calc(.5 * var(--strength)); }
-#ring i { position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); opacity: var(--strength);
-  background: conic-gradient(from 140deg, #ffffff55, oklch(90% .08 var(--h) / .45) 65deg, #fff 135deg, #ffffff65 210deg, oklch(86% .12 calc(var(--h) + 80) / .8) 295deg, #ffffff55);
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-/* Crossfade two light directions without repainting a gradient on every idle frame. */
-@keyframes focus-light { from { opacity: 0; } to { opacity: .85; } }
-@media (prefers-reduced-motion: no-preference) {
-  :root:not(.lite, .calm):is([data-mod=key], [data-mod=pad]) #ring.on i::before {
-    content: ''; position: absolute; inset: 0; background: inherit; rotate: 180deg;
-    animation: focus-light 2.8s ease-in-out infinite alternate;
-  }
-}
-.lite #ring::before { display: none; }
+#ring i { position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 6px oklch(88% .1 var(--h) / .44)); }
+.lite #ring i { filter: none; }
+#ring i::before { content: ''; position: absolute; left: 50%; top: 50%; width: var(--sq, 512px); aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(#fff 0deg, oklch(95% .04 var(--h)) 36deg, oklch(90% .08 var(--h)) 86deg, oklch(86% .12 var(--h)) 132deg, oklch(93% .05 var(--h)) 174deg, #fff 208deg,
+    oklch(95% .04 calc(var(--h) + 80)) 246deg, oklch(90% .08 calc(var(--h) + 80)) 298deg, oklch(86% .12 calc(var(--h) + 80)) 330deg, #fff 360deg);
+  animation: spin-ring 4s linear infinite; will-change: transform; }
+@keyframes spin-ring { to { rotate: 360deg; } }
+/* the light that sweeps through it toward the next item on a jump */
+#ring .glow { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+#ring .glow b { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, rgb(255 255 255 / .46), oklch(90% .08 var(--h) / .24) 38%, oklch(86% .12 calc(var(--h) + 80) / .1) 68%, transparent); }
+.lite #ring .glow { display: none; }
+/* a text field wears the ring, not an outline of its own as well */
+:root:is([data-mod=pad], [data-mod=key]) :is(.flt:has(input[data-on]), input[data-on], textarea[data-on]) { box-shadow: none !important; outline: none !important; }
 
 /* materials: what sits over the page lets it show through, blurred (solid in Lite, where blur costs too much) */
 :root:not(.lite) :is(.menu, .dialog, .notice, .palette, .qp, .dockp) { background: var(--mat); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); }

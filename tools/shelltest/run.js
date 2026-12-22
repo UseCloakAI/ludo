@@ -267,6 +267,87 @@ for (const shell of ['console', 'desktop', 'mobile']) {
   }];
 }
 
+tests['inputs: directional wipe keeps the frame on the two controls'] = [{ prefs: { shell: 'console' } }, async (p) => {
+  await home(p);
+  await p.keyboard.press('ArrowRight');
+  await p.waitForTimeout(350);
+  const trace = await p.evaluate(async () => {
+    const f = await import('/src/core/focus.js'), ring = document.querySelector('#ring');
+    f.set('nav:home', { quiet: true });
+    await new Promise(requestAnimationFrame);
+    const from = ring.getBoundingClientRect().x;
+    f.move('right');
+    const dest = f.current(), pending = !dest.hasAttribute('data-lit');
+    const frames = [];
+    for (let i = 0; i < 22; i++) {
+      await new Promise(requestAnimationFrame);
+      frames.push([ring.getBoundingClientRect().x, ring.style.maskImage, dest.hasAttribute('data-lit')]);
+    }
+    return { from, pending, frames, key: dest.dataset.key };
+  });
+  is(trace.key, 'nav:library', 'logical focus moves immediately');
+  ok(trace.pending, 'the fill waits for the ring');
+  const end = trace.frames.at(-1)[0];
+  ok(end > trace.from && trace.frames.every(([x]) => Math.min(Math.abs(x - trace.from), Math.abs(x - end)) < 1), 'no interpolated positions');
+  is(trace.frames.at(-1).slice(1), ['', true], 'fully visible at rest');
+  await p.keyboard.press('ArrowLeft'); await p.keyboard.press('ArrowRight'); await p.keyboard.press('Enter');
+  is(await route(p), 'library', 'activate the latest target during a reversal');
+}];
+
+tests['inputs: mouse fields, keyboard editing and modal Tab order'] = [{ signedIn: false }, async (p) => {
+  await home(p);
+  await p.click('[data-key="nav:library"]');
+  const field = '[data-field="libq"]';
+  await p.click(field); await p.keyboard.type('mcf /1'); await p.keyboard.press('Home'); await p.keyboard.press('ArrowLeft'); await p.keyboard.type('x');
+  is(await p.inputValue(field), 'xmcf /1', 'shortcuts are text and caret stays in the filter');
+  await p.keyboard.press('Control+k');
+  await p.waitForSelector('.palette input'); await p.keyboard.type('vela');
+  await p.keyboard.press('Tab'); is(await at(p), 'sclr', 'Tab reaches Clear');
+  await p.keyboard.press('Enter'); is(await p.inputValue('.palette input'), '', 'Enter clears instead of opening the first result');
+  await p.keyboard.press('Escape');
+  await p.evaluate(() => { import('/src/shells/forms.js').then(m => m.signInFlow()); });
+  await p.click('.form [data-key="fb:0"]');
+  await p.click('[data-field="f:pass"]'); await p.keyboard.type('M f/c!');
+  is(await p.inputValue('[data-field="f:pass"]'), 'M f/c!', 'typing in a mouse-selected password field');
+  await p.keyboard.press('Shift+Tab'); is(await at(p), 'fi:user', 'back to username');
+}];
+
+tests['inputs: locked Console accepts a real keyboard with and without the virtual keyboard'] = [{ prefs: { shell: 'console' } }, async (p) => {
+  await home(p);
+  await p.evaluate(() => __pad.on()); await p.press(B.up);
+  await p.evaluate(() => import('/src/core/state.js').then(s => s.go('search')));
+  await until(p, async () => (await at(p)) === 'search', 'search field');
+  await p.keyboard.type('mc/f'); is(await p.inputValue('[data-field=search]'), 'mc/f', 'first key from pad focus');
+  await p.press(B.a); await p.waitForSelector('.osk');
+  await p.keyboard.type(' x'); await p.keyboard.press('Backspace'); await p.keyboard.type('y'); await p.keyboard.press('Enter');
+  is((await st(p)).layers, [], 'Enter finishes typing');
+  is(await p.inputValue('[data-field=search]'), 'mc/f y', 'virtual and physical keyboards share the draft');
+  await p.press(11); is(await at(p), 'sclr', 'right stick click moves to Clear');
+  await p.press(10); is(await at(p), 'search', 'left stick click moves back');
+}];
+
+tests['inputs: the same menu action works with mouse, keyboard and pad'] = [{ prefs: { shell: 'console' } }, async (p) => {
+  await home(p);
+  const open = async () => {
+    await p.evaluate(async () => {
+      const { menu } = await import('/src/core/overlays.js');
+      window.chosen = '';
+      menu({ items: ['First', 'Unavailable', 'Last'].map((label, i) => ({ label, off: i === 1, run: () => { window.chosen = label; } })) });
+    });
+    await p.waitForSelector('.menu:not([inert]) [data-key=m2]');
+  };
+  const check = async () => {
+    is(await p.evaluate(() => window.chosen), 'Last', 'activated the intended row');
+    await p.waitForSelector('.menu', { state: 'detached' });
+  };
+  await open(); await p.click('.menu [data-key=m2]'); await check();
+  await p.keyboard.press('ArrowRight');
+  await open(); await p.keyboard.press('ArrowDown'); is(await at(p), 'm2', 'keyboard skips disabled row');
+  await p.keyboard.press('Enter'); await check();
+  await p.evaluate(() => __pad.on()); await open(); await p.press(B.down);
+  is(await at(p), 'm2', 'controller skips disabled row'); await p.press(B.a); await check();
+}];
+
 /* ---------- running them ---------- */
 (async () => {
   const want = process.argv.slice(2), names = Object.keys(tests).filter((n) => !want.length || want.some((w) => n.includes(w)));

@@ -20,13 +20,17 @@ export const setHooks = (h) => { hook = h; };   // { moved(el, dir, repeat), edg
 const ctxId = () => { const l = topLayer(); return l ? 'l:' + l.id : 'r:' + routeKey(); };
 const root = () => { const l = topLayer(); return l ? document.querySelector(`[data-layer="${l.id}"]`) : document.getElementById('app'); };
 const ctx = () => (mem[ctxId()] ||= {});
-const shown = (n) => n.offsetParent !== null || n.getClientRects().length > 0;
-const all = (r = root()) => r ? $$('[data-f]', r).filter((n) => !n.disabled && shown(n)) : [];
+const shown = (n) => !n.disabled && !n.closest('[inert], [data-ghost]') && n.getClientRects().length > 0 && getComputedStyle(n).visibility === 'visible';
+const all = (r = root()) => r ? $$('[data-f]', r).filter(shown) : [];
 const find = (r, key) => r && key ? r.querySelector(`[data-f][data-key="${CSS.escape(key)}"]`) : null;
 const groupOf = (n) => n.closest('[data-g]');
 const gkey = (g) => ctxId() + '/' + g.dataset.g;
 
 export const current = () => (el && el.isConnected ? el : null);
+export function clearRing() {
+  ring.off();
+  current()?.setAttribute('data-lit', '');
+}
 export const keyMode = () => S.mod === 'pad' || S.mod === 'key';
 
 /* ---------- geometry: where things will be once scrolling settles ---------- */
@@ -65,6 +69,12 @@ export function move(dir, repeat = false) {
   const cur = current();
   if (!cur) { ensure(true); return true; }
   const hor = dir === 'left' || dir === 'right', g = groupOf(cur), list = all();
+  // Cards have a separate action on their right. Do not let it steal
+  // vertical movement between cards, or skip it when leaving the card.
+  const parent = cur.parentElement.closest('[data-f]');
+  if (dir === 'left' && parent) return set(parent, { dir, repeat });
+  const child = dir === 'right' && cur.querySelector('[data-f]');
+  if (child && shown(child)) return set(child, { dir, repeat });
   let to = null;
   if (g) {
     const axis = g.dataset.dir, along = axis === 'grid' || (axis === 'x') === hor;
@@ -78,29 +88,40 @@ export function move(dir, repeat = false) {
     if (!to) return edge(cur, dir);
     if (repeat && g && g.dataset.hold) return edge(cur, dir);        // holding a direction stops at the end of a long list
     const h = groupOf(to);
-    if (h && h !== g && (h.dataset.dir === 'x') === !hor && h.dataset.dir !== 'grid') to = find(h, groups[gkey(h)]) || h.querySelector('[data-first][data-f]') || to;
+    if (h && h !== g && (h.dataset.dir === 'x') === !hor && h.dataset.dir !== 'grid') {
+      const choices = list.filter(n => groupOf(n) === h);
+      to = choices.find(n => n.dataset.key === groups[gkey(h)]) || choices.find(n => n.hasAttribute('data-first')) || to;
+    }
   }
   set(to, { dir, repeat });
   return true;
+}
+// Tab stays inside the frontmost layer, even when its contents change.
+export function cycle(backward) {
+  const list = all();
+  if (!list.length) return false;
+  const i = list.indexOf(current()), d = backward ? -1 : 1;
+  return set(list[i < 0 ? (backward ? list.length - 1 : 0) : (i + d + list.length) % list.length]);
 }
 function edge(n, dir) { hook.edge?.(n, dir); ring.nudge(); return true; }
 
 export function set(n, { dir = '', repeat = false, quiet = false, scroll = true } = {}) {
   if (typeof n === 'string') n = find(root(), n);
-  if (!n) return false;
+  if (!n || !shown(n)) return false;
   const was = current(), c = ctx(), g = groupOf(n);
-  if (was && was !== n) was.removeAttribute('data-on');
+  if (was && was !== n) { was.removeAttribute('data-on'); was.removeAttribute('data-lit'); was.removeAttribute('data-from'); }
   el = n; c.key = n.dataset.key;
   c.group = g ? g.dataset.g : ''; c.i = g ? $$('[data-f]', g).indexOf(n) : 0;
   if (g) groups[gkey(g)] = c.key;
   if (dir) n.setAttribute('data-from', dir); else n.removeAttribute('data-from');
   n.setAttribute('data-on', '');
-  if (keyMode()) {
+  if (!keyMode()) { ring.off(); n.setAttribute('data-lit', ''); }
+  else {
     const field = n.matches('input, textarea');
     if (S.mod === 'pad' && field) document.activeElement?.blur?.();   // a phone's own keyboard stays away
     else if (document.activeElement !== n && !(topLayer()?.kind === 'osk')) n.focus({ preventScroll: true });
     if (scroll) reveal(n, repeat);
-    ring.track(n, !quiet && was !== n);
+    ring.track(n, !quiet && was !== n, dir);
   }
   if (!quiet && was !== n && hook.moved) hook.moved(n, dir, repeat);
   return true;
@@ -123,8 +144,8 @@ export function ensure(show) {
 // After a redraw: same key, maybe a new element.
 export function sync() {
   const c = ctx(), n = find(root(), c.key);
-  if (n && n === el && n.hasAttribute('data-on')) { if (keyMode()) ring.nudge(); return; }
-  if (el && el !== n) el.removeAttribute('data-on');
+  if (n && n === el && n.hasAttribute('data-on') && shown(n)) { if (keyMode()) ring.nudge(); return; }
+  if (el) { el.removeAttribute('data-on'); el.removeAttribute('data-lit'); el.removeAttribute('data-from'); }
   if (n && shown(n)) return set(n, { quiet: true, scroll: !!el });
   el = null; ring.off();
   if (keyMode()) ensure();
