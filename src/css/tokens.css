@@ -12,8 +12,7 @@
    and anything that crosses the screen. Leaving is quicker than arriving: --t-out for surfaces, --t-back for a phone's
    page. --glide is for movement: off at once, a long soft stop. --spring is for what lands on top (a menu, a notice, a
    switch): the same with a trace of give. --ease is for fades and state, --leave for going away. --shift is how far a
-   page or a tab travels as it fades. --spring-ring is the focus ring's: what it rides on keeps its time. */
-@property --ring-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+   page or a tab travels as it fades. */
 @font-face { font-family: Atkinson; src: url(../fonts/atkinson-next.woff2) format('woff2'); font-weight: 200 800; font-display: swap; }
 @font-face { font-family: Atkinson; src: url(../fonts/atkinson-next-ext.woff2) format('woff2'); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
 
@@ -36,7 +35,8 @@
   --glide: cubic-bezier(.22, 1, .36, 1);
   --leave: cubic-bezier(.4, 0, 1, 1); --t-out: 180ms; --t-back: 320ms; --shift: 14px;
   --spring: cubic-bezier(.22, 1.08, .36, 1);
-  --spring-ring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 19.4%, 1.067, 1.099 24.3%, 1.108 26%, 1.1 27.8%, 1.078 30.1%, 1.002 38.2%, .981 42.4%, .976 46.3%, .984 54.3%, 1.002 70%, 1);
+  --focus-travel: 160ms; --focus-recover: 160ms;
+  --focus-slide: cubic-bezier(.32, .76, .55, 1);
 
   /* Desktop */
   /* macOS text styles: Body 13, Callout 12, Title 3 15, Title 1 22, Large Title 26 (Ludo's lists read a point up) */
@@ -55,6 +55,6 @@
   --u: min(1vw, 1.7778vh); --shift: calc(2.3 * var(--u));
   /* tvOS text styles at 1080p (1u = 19.2 px): Body 29, Footnote 23, Headline 38, Title 3 48, Title 1 76 (scaled to Ludo's grid) */
   --fs-b: calc(1.45 * var(--u)); --fs-s: calc(1.2 * var(--u)); --fs-l: calc(1.5 * var(--u)); --fs-h3: calc(1.8 * var(--u)); --fs-h2: calc(2.4 * var(--u)); --fs-h1: calc(3.5 * var(--u)); --fs-hero: calc(5.4 * var(--u));
-  --ctl: calc(4.3 * var(--u)); --gap: calc(1.2 * var(--u)); --px: calc(4.6 * var(--u)); --r: calc(1 * var(--u)); --r-s: calc(.55 * var(--u)); --ring: calc(.26 * var(--u)); --ring-gap: calc(.4 * var(--u));
+  --ctl: calc(4.3 * var(--u)); --gap: calc(1.2 * var(--u)); --px: calc(4.6 * var(--u)); --r: calc(1 * var(--u)); --r-s: calc(.55 * var(--u)); --ring: max(1.5px, calc(.15 * var(--u))); --ring-gap: max(2px, calc(.22 * var(--u)));
 }
 :root[data-shell=console][data-compact] { --u: 10.6px; --px: max(18px, env(safe-area-inset-left), env(safe-area-inset-right)); }

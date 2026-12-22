@@ -83,7 +83,7 @@ export function move(dir, repeat = false) {
   set(to, { dir, repeat });
   return true;
 }
-function edge(n, dir) { hook.edge && hook.edge(n, dir); return true; }
+function edge(n, dir) { hook.edge?.(n, dir); ring.nudge(); return true; }
 
 export function set(n, { dir = '', repeat = false, quiet = false, scroll = true } = {}) {
   if (typeof n === 'string') n = find(root(), n);

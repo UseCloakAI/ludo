@@ -56,13 +56,13 @@ function leave(el, to, d = 't1', e = 'leave', both) {
 const x = (dir, k = 1) => (dir ? `calc(var(--shift) * ${dir * k}) 0` : 'none');
 
 /* ---------- presses ----------
-   In fast, back out on a spring, by a size's worth: a small button dips more than a card. A press during the last
+   In fast, ease back out, by a size's worth: a small button dips more than a card. A press during the last
    one carries on from there. The focus ring rides on what it's round, so these times are the ring's: leave them. */
 const depth = (el) => 1 - Math.min(.045, 7 / Math.max(el.offsetWidth, el.offsetHeight, 1));
-export const pressIn = (el) => { const s = getComputedStyle(el).scale; return el.animate([{ scale: s === 'none' ? 1 : s }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' }); };
+export const pressIn = (el) => { nudge(); const s = getComputedStyle(el).scale; return el.animate([{ scale: s === 'none' ? 1 : s }, { scale: depth(el) }], { duration: 80, easing: 'ease-out', fill: 'forwards' }); };
 export function pressOut(el, a) {
   const k = a && a.effect.getComputedTiming().progress < .8 ? getComputedStyle(el).scale : depth(el);
-  a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: 480, easing: curve('spring-ring') });
+  a?.cancel(); el.animate([{ scale: k }, { scale: 1 }], { duration: ms('focus-travel'), easing: curve('focus-slide') });
 }
 // what was pressed last: what opens next opens from there
 let cause = null;
@@ -366,8 +366,8 @@ function shelf(f) {
   for (const k of L) {
     const wider = k.n.width - k.o.r.width;
     if (con) {
-      if (!k.open && !k.o.open) { if (Math.abs(k.dx) > 1) play(k.el, { translate: `${k.dx}px 0` }, 't3'); }
-      else if (k.open && !k.o.open) play(k.pane, { opacity: 1 }, 't1', 'ease', { to: { opacity: 0 }, both: { translate: `${k.dx}px 0` } });
+      if (!k.open && !k.o.open) { if (Math.abs(k.dx) > 1) play(k.el, { translate: `${k.dx}px 0` }, 'focus-travel', 'focus-slide'); }
+      else if (k.open && !k.o.open) play(k.pane, { opacity: 1 }, 'focus-travel', 'focus-slide', { to: { opacity: 0 }, both: { translate: `${k.dx}px 0` } });
     }
     else if (wider > 2) open(k.pane, k.o);
     else if (wider < -2) {
@@ -378,11 +378,17 @@ function shelf(f) {
   }
   // the ones that came into the row, or went out of it, move with their end of it
   const ends = L.filter((k) => !con || (!k.open && !k.o.open)), by = (start) => (start ? ends[0] : ends[ends.length - 1])?.dx || 0;
-  for (const n of added) if (n.parentElement === f.box && !n.classList.contains('open')) play(n, { opacity: 0, translate: `${by(mine.indexOf(n) < 1)}px 0` }, 't3');
-  for (const g of left) if (g.f === f) { const k = by(!L[0] || g.at.r.left < L[0].o.r.left); gone(g, leave(g.n, { opacity: 0, translate: `${-k}px 0` }, 't2', 'glide')); g.handled = true; }
+  for (const n of added) if (n.parentElement === f.box && !n.classList.contains('open')) play(n, { opacity: 0, translate: `${by(mine.indexOf(n) < 1)}px 0` }, con ? 'focus-travel' : 't3', con ? 'focus-slide' : 'glide');
+  for (const g of left) if (g.f === f) { const k = by(!L[0] || g.at.r.left < L[0].o.r.left); gone(g, leave(g.n, { opacity: 0, translate: `${-k}px 0` }, con ? 'focus-travel' : 't2', con ? 'focus-slide' : 'glide')); g.handled = true; }
 }
-// the open title's words. On Console the ring sits on its play button, so they keep the ring's time
-const face = (slot) => S.shell === 'console' ? play(slot.querySelector('.face'), { opacity: 0, transform: 'translateX(calc(2.4 * var(--u)))' }, 560, 'spring-ring') : play(slot.querySelector('.face'), { opacity: 0 }, 't2', 'ease', { delay: 60 });
+// On Console the frame wraps the action inside the face. Keep the button
+// visible on the first frame of a swap, even before the ring starts dimming.
+function face(slot) {
+  const content = slot.querySelector('.face');
+  if (S.shell !== 'console') return play(content, { opacity: 0 }, 't2', 'ease', { delay: 60 });
+  const offset = slot.dataset.from === 'left' ? -.8 : .8;
+  return play(content, { opacity: .68, transform: `translateX(calc(${offset} * var(--u)))` }, 'focus-travel', 'focus-slide');
+}
 // a swipe moved the shelf by hand: where it was let go is where it moves on from
 export const keep = (box) => { if (box && !calm() && !lite()) held = snapshot(box); };
 export function letGo(box, fn) { if (calm() || lite()) return fn(); const f = snapshot(box); fn(); added = []; left = []; shelf(f); held = null; }
