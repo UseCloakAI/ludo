@@ -38,6 +38,7 @@ function step(t) {
   if (!el || !el.isConnected) { off(); return; }
   const g = goal(), dt = Math.min(.034, (t - last) / 1000 || .016); last = t;
   let moving = false;
+  if (calm()) { r = g; v = { x: 0, y: 0, w: 0, h: 0, rad: 0 }; paint(g); return; }   // Reduce Motion: it stays on its control, no spring
   for (const k of ['x', 'y', 'w', 'h', 'rad']) {
     const a = -K * (r[k] - g[k]) - D * v[k]; v[k] += a * dt; r[k] += v[k] * dt;
     if (Math.abs(r[k] - g[k]) > .3 || Math.abs(v[k]) > 4) moving = true; else { r[k] = g[k]; v[k] = 0; }
