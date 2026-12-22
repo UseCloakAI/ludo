@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.5.1-alpha",
+      "date": "2026-12-22",
+      "title": "Shared device fixes",
+      "notes": [
+        "Signing out now clears the last player's message pop-ups, unsent messages and open chat right away.",
+        "Signing in as a different player on a shared device loads your own conversations and play time, not the last player's."
+      ]
+    },
+    {
       "version": "0.5.0-alpha",
       "date": "2026-12-21",
       "title": "A new look for every way you play",

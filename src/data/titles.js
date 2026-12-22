@@ -16,11 +16,19 @@ export const nameOf = (id) => id === 'ludo' ? 'Ludo' : cut(byId(id)?.title || id
 const LS = 'ludo.played';
 let server = (() => { try { return JSON.parse(localStorage.getItem(LS)) || {}; } catch (e) { return {}; } })();   // { uid, games: [...] }
 export function setPlayed(games) {
-  server = { uid: account.profile?.id, games: games || [] };
+  // base: this device's totals when the account's rows were read, so play since then counts as the account's
+  const base = {}; for (const l of playtime.local()) base[l.game] = { s: l.seconds - playtime.unsent(l.game), n: l.plays };   // play not sent yet stays theirs
+  server = { uid: account.profile?.id, games: games || [], base };
   try { localStorage.setItem(LS, JSON.stringify(server)); } catch (e) {}
 }
 export function played(id) {
-  const l = playtime.local().find((x) => x.game === id), s = account.signedIn && server.uid === account.profile.id ? server.games.find((x) => x.game === id) : null;
+  const l = playtime.local().find((x) => x.game === id), mine = account.signedIn && server.uid === account.profile.id, s = mine ? server.games.find((x) => x.game === id) : null;
+  // the account's own rows are in and this title isn't one: only play on this device since they were read is theirs
+  // (the device's older history may be someone else's)
+  if (mine && !s) {
+    const b = server.base?.[id] || { s: 0, n: 0 }, sec = Math.max(0, (l?.seconds || 0) - b.s), n = Math.max(0, (l?.plays || 0) - b.n);
+    return sec || n ? { seconds: sec, plays: n, last: +new Date(l?.last_played || 0) || 0 } : { seconds: 0, plays: 0, last: 0 };
+  }
   const at = Math.max(+new Date(l?.last_played || 0), +new Date(s?.last_played || 0));
   return { seconds: s ? s.seconds + playtime.unsent(id) : l?.seconds || 0, plays: Math.max(s?.plays || 0, l?.plays || 0), last: at || 0 };
 }
