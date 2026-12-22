@@ -27,6 +27,10 @@ rewrite; branch claude/encore-dj-brain), 0.8.1-alpha (Codex review fixes on #73:
 - Queue (app.js and queue-mix.js) runs Smart Mix on background decks. Queue edits replace pending
   picks, with edits during a transition applied after the incoming track takes over. Search adds
   recordings in the background. Suggestions use recent queue entries and fall back to local tracks and sets.
+- The queue page (app.js renderUpNext) keeps its rows and updates them in place. `tp` in app.js is what's audible,
+  the player or the mix; the now playing page and mini bar read and move the song through it. The player loads the
+  mix's song silently (showMixSong), so its waveform and lyrics show and Smart Mix off carries on from the same spot
+  (leaveMix). Songs the mix found that aren't in the library live in `guests` until the + saves them.
 - DJ mode (dj/view.js) takes over the current position and loads the next deck when available.
   The user chooses transitions, cues and effects. The queue planner stops on takeover.
 
@@ -70,6 +74,7 @@ remain outside the app.
 
 Open Queue, expand a set to inspect its songs or press Play to start. The track list in
 `dj/sets.js` supplies a starting order and approximate tempos for browsing. The recording
-determines each transition. Tracks resolve one deck ahead using saved audio first, then
-Encore search. The next recording must pass the measured mixability check. After the
+determines each transition. All of a set's tracks are searched when it starts (queue-mix.js findAll, two at a
+time, waiting out the search limit), using saved audio first, then Encore search. A result whose title or upload
+name says live, remix, unplugged and so on is passed over and searched again without it. The next recording must pass the measured mixability check. After the
 curated list, Web Mix continues using the set genre. These sets do not edit saved playlists.
