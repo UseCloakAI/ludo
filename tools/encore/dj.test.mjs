@@ -565,3 +565,33 @@ test('a busy recording cache passes Retry-After to the bounded queue finder', as
   const [item] = setItems(SETS[0], []);
   await assert.rejects(item.resolve(new AbortController().signal), { status: 429, retryMs: 45000 });
 });
+
+test('each adjacent pair has one final decision per mode on the current recordings', async () => {
+  const { rows } = JSON.parse(await readFile(new URL('auditions.json', import.meta.url)));
+  const accepted = rows.filter(r => r.final);
+  const slots = new Set();
+  assert.equal(new Set(rows.map(r => r.file)).size, rows.length);
+  for (const r of rows) {
+    assert.match(r.sha256, /^[a-f0-9]{64}$/);
+    assert.match(r.observation, /^\d+:\d\d/);
+    assert.equal(r.final, r.verdict === 'accepted');
+    if (!r.final) {
+      assert.ok(accepted.some(a => a.file === r.retest && a.pair === r.pair && a.mode === r.mode));
+      continue;
+    }
+    const [i, j] = r.pair.split('.').map(Number);
+    const { tracks } = SETS[i - 1];
+    assert.ok(['mix', 'dj'].includes(r.mode));
+    assert.deepEqual(r.recordings, [tracks[j - 1], tracks[j]].map(p => recordingFor(p).hash));
+    assert.ok(r.start * r.bpm[0] / 60 >= 32);
+    assert.ok(r.entry >= r.start && r.end >= r.entry);
+    assert.ok((r.duration - r.end) * r.bpm[1] / 60 >= 32);
+    assert.equal(r.stems, r.mode === 'dj' && !r.fallback);
+    if (r.loop) assert.ok(r.stems && r.loop.beats === 16 && r.technique === 'exchange');
+    slots.add(r.pair + '-' + r.mode);
+  }
+  assert.equal(slots.size, accepted.length);
+  assert.equal(slots.size, SETS.reduce((n, s) => n + 2 * (s.tracks.length - 1), 0));
+  assert.ok(accepted.some(r => r.loop));
+  assert.ok(accepted.some(r => r.fallback));
+});
