@@ -152,7 +152,7 @@ export function buildRig(pack, V, kind = "full") {
     const across = unit(sub(at("finger2-1_" + s), at("finger5-1_" + s)));
     for (let f = 1; f <= 5; f++) for (let k = 1; k <= 3; k++) {
       const n = `finger${f}-${k}_${s}`; if (!(n in index)) continue;
-      const d = unit(sub(end(n), at(n))), palm = unit(cross(across, d)), want = f === 1 ? unit(cross(d, unit(sub(at("finger5-1_" + s), at("finger1-2_" + s))))) : across.map((q) => q * (s === "L" ? 1 : 1));
+      const d = unit(sub(end(n), at(n))), palm = unit(cross(across, d)), want = f === 1 ? unit(cross(d, unit(sub(at("finger5-1_" + s), at("finger1-2_" + s))))) : across.map((q) => q * (s === "L" ? -1 : 1));
       const cx = unit(sub(want, d.map((q) => q * dot(want, d)))); B(n).bind = cols(cx, d, cross(cx, d)); B(n).finger = true; B(n).palm = palm;
     }
   }
@@ -162,7 +162,10 @@ export function buildRig(pack, V, kind = "full") {
     const p = b.parent < 0 ? null : bones[b.parent];
     if (!p) { b.at = [...b.bindAt]; b.offset = b.at; return; }
     b.offset = app(T3(p.bind), sub(b.bindAt, p.bindAt));
-    b.world = straight(b) || mul(p.world, mul(T3(p.bind), b.bind)); b.rest = mul(T3(p.world), b.world);
+    b.world = straight(b) || mul(p.world, mul(T3(p.bind), b.bind));
+    const f = /^finger([245])-1_(.)/.exec(b.name);   // the hands were sculpted with the fingers spread: at rest they sit closer to the middle one
+    if (f && index["finger3-1_" + f[2]] !== undefined) { const m = B("finger3-1_" + f[2]), dir = (q) => [q[1], q[4], q[7]], mine = dir(b.world), mid = dir(mul(p.world, mul(T3(p.bind), m.bind))); b.world = mul(between(mine, unit(mine.map((q, a) => q * 0.45 + mid[a] * 0.55))), b.world); }
+    b.rest = mul(T3(p.world), b.world);
     b.at = app(p.world, b.offset).map((q, a) => q + p.at[a]);
   });
   // straight legs are a touch longer than relaxed ones: lift the hips so the soles still meet the ground

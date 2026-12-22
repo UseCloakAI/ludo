@@ -132,6 +132,17 @@ API: `Pulse.setTier(t)`, `Pulse.frame()`, `new Active(ragdoll, { inj, state, dyi
 `Injuries.of(owner).add(zone, damage, kind, point, pts, energy)`, `buoy`, `snapshot` / `blendIn` (handback blend).
 Higher priority bodies retain their slots first. Equal priorities (default 0) compete by distance. All priorities share the same tier limit.
 
+### Clips and blending (`pulse/graph.js`)
+
+Plays authored clips from one small binary file and mixes them. It has no dependency on three.js: a pose is a typed array and
+`Body.write()` hands it to any bones.
+
+- **Moving:** walks and runs blend by speed with their footfalls lined up; walking and running are separate families.
+- **Changing:** switches are inertialized: only the new clip is read, and what is left of the old motion dies away on top.
+- **Layers:** a clip on part of the body (`layer("talk", { mask: "arms" })`), two at a time.
+- **Carriage:** `carry({ old: 0.8 }, 0.6)` sets posture and how loosely the arms swing, once per person.
+- Nothing allocates per tick. `tools/motion-bench.mjs` in Vela Keys measures it.
+
 ### Animation (`pulse/animate.js`)
 An `Animator` per person adds to the pose the mixer just wrote:
 
