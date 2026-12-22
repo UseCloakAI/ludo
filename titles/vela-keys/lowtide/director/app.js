@@ -18,7 +18,9 @@ async function run() {
   // the script creates the film, sets the scene up and calls film.render(); the editor wraps create() to take over playback
   const D = Object.assign({}, Director, {
     async create(o = {}) {
-      const film = await Director.create(Object.assign({}, o, headless ? {} : { resolution: o.preview || [Math.round(o.resolution[0] / 2), Math.round(o.resolution[1] / 2)], supersample: 1 }, { progress }));
+      // the editor previews at half size, or a film in several shapes in one of them (?shape=tall)
+      const [w, h] = o.resolution || [1920, 1080], small = o.formats ? { preview: true, shape: new URLSearchParams(location.search).get("shape") || undefined } : { resolution: o.preview || [Math.round(w / 2), Math.round(h / 2)] };
+      const film = await Director.create(Object.assign({}, o, headless ? {} : { ...small, supersample: 1 }, { progress }));
       document.body.classList.add("dm-ready");
       if (editor) editor.attach(film);
       return film;

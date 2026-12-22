@@ -1,11 +1,11 @@
 /* Chromebook Trailer: a 9:16 reel. Theo, the host, shows off The Vela Keys from his front walk,
    introduces his car and the local police, and then doesn't pull over.
    Everything on screen is the real game: its city, people, cars, police AI and crash physics. */
-import { caption, endCard, loadWordmark, loadFonts } from "../titles.js?v=dev";
+import { caption, endCard, loadMark, loadFonts } from "../titles.js?v=dev";
 
 export default async function (Director) {
   const film = await Director.create({ quality: "ultra", fps: 30, resolution: [1080, 1920], supersample: 1.5, seed: 42, duration: 44.5, peds: 34, cars: 28, gore: "none" });
-  await Promise.all([loadWordmark(), loadFonts()]);
+  await Promise.all([loadMark(), loadFonts()]);
   const api = film.api, S = api.world.spawn;
   api.debug.flags.god = true;   // a trailer, not a game over
 
@@ -102,7 +102,7 @@ export default async function (Director) {
   film.grade(37.3, "dusk", { blend: 1 });
 
   /* ---- 9. the title ---- */
-  film.title(40.0, 4.5, endCard({ cta: "PLAY NOW ON CHROMEBOOKS AND PCs", url: "ludo.usecloak.org/vela" }));
+  film.title(40.0, 4.5, endCard({ cta: "PLAYABLE ON CHROMEBOOK", url: "ludo.usecloak.org" }));
   if (film.o.trace) for (const t of [33.5, 33.9, 34.2]) film.at(t, () => { const c = car.car; console.log("block", t, JSON.stringify(film.police.cruisers.filter((k) => Math.hypot(k.x - c.x, k.z - c.z) < 70).map((k) => [+k.x.toFixed(1), +k.z.toFixed(1), +k.a.toFixed(2), Math.round(Math.hypot(k.vx || 0, k.vz || 0))])), "car", c.x.toFixed(1), c.z.toFixed(1), c.a.toFixed(2)); });
   if (film.o.trace) film.trace(0.5, () => {
     const c = car.car, P = api.player.pos, T = host.task;

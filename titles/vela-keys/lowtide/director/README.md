@@ -13,6 +13,8 @@ From the Ludo root:
 node titles/vela-keys/tools/director-render.mjs chromebook-trailer
 # fast low-res check of one stretch
 node titles/vela-keys/tools/director-render.mjs chromebook-trailer --res 270x480 --preview --range 19-38
+# final quality: every frame ray traced by tools/cine, both shapes at once
+node titles/vela-keys/tools/director-render.mjs example-film --film
 # the editor in a browser
 python3 -m http.server 8000 --bind 127.0.0.1
 # open http://127.0.0.1:8000/titles/vela-keys/lowtide/director/?project=chromebook-trailer
@@ -20,7 +22,9 @@ python3 -m http.server 8000 --bind 127.0.0.1
 
 The CLI installs puppeteer-core and @sparticuz/chromium on first run into `~/.cache/vela-director` (or `$DIRECTOR_DEPS`), or uses `$CHROME`. It needs `ffmpeg` on the path. It renders on SwiftShader, so it works on machines with no GPU.
 
-CLI flags: `--res WxH`, `--fps n`, `--ss n` (supersample), `--seed n`, `--out dir`, `--preview` (fast encode), `--range a-b` (seconds; the sim still runs from 0), `--no-draw` (simulate only, for timing), `--trace` (the project's trace logs), `--no-frames` (delete the PNGs after encoding). Interrupted renders resume from the last saved frame.
+CLI flags: `--res WxH`, `--fps n`, `--ss n` (supersample), `--seed n`, `--out dir`, `--preview` (fast encode), `--range a-b` (seconds; the sim still runs from 0), `--no-draw` (simulate only, for timing), `--trace` (the project's trace logs), `--no-frames` (delete the PNGs after encoding). Interrupted renders resume from the last saved frame, and the finished frames are the same ones an uninterrupted render makes.
+
+With `--film`: `--shape name` (one shape), `--spp n` (rays per pixel, default 4), `--scale n` (smaller frames for checking), `--frames 40,95-99` (stills), `--keep` and `--regrade` (keep the light, then grade again without tracing), `--export` (write the scene for `tools/cine` and stop). It writes `film/<shape>/%05d.png` and `<project>-<shape>.mp4`.
 
 Output: `frames/<camera>/%05d.png`, `dialogue.wav`, `sfx.wav`, `<project>.mp4` (mixed with music, ducked under dialogue) and one mp4 per extra camera from `film.record`.
 
@@ -45,6 +49,28 @@ export default async function (Director) {
 }
 ```
 
+## Two renderers
+
+| | Real time (default) | Film (`--film`) |
+| --- | --- | --- |
+| Drawn by | The game's own renderer, plus `post.js` | `tools/cine`, an offline path tracer (see its README) |
+| Good for | Previews, timing, footage that should look like play | Trailers and ads |
+| Per frame, 1080x1920 | 5 to 9 s | 7 to 10 s |
+
+Both film the same simulation, so check the edit in real time and render the film once. A film is made in one or more shapes, each with its own camera on the same take:
+
+```js
+const film = await Director.create({ fps: 30, formats: { wide: [1920, 810], tall: [1080, 1920] }, duration: 6 });
+film.sky({ from: "sunny", clock: "20:16", clouds: 0.34, wet: 0.8, fog: 0.3 });        // the picture's sky; the simulation keeps its own
+film.shot(2, { wide: film.camera("free", {...}), tall: film.camera("free", {...}) }, { subject: car });
+```
+
+What makes it look directed rather than generated: few shots, each with one subject; one hour of the day that only moves forward; cameras with weight (`free` below); cuts on the beat; type that is small and still.
+
+## Checks (`check.js`)
+
+Give a shot a `subject` and every run with `--film` or `--no-draw` reports shots where it leaves the picture, where the camera is inside a car or the ground, or where something stands in the way, in every shape. `{ clear: false }` skips the last two for cameras that are meant to be that close. `--film` also reports cuts that jump more than 1.6 stops in brightness. Run `--no-draw` before any long render.
+
 ## The film API (`api.js`)
 
 - `Director.create(o)`: `quality` (default ultra), `fps`, `resolution`, `supersample`, `seed`, `duration`, `peds`, `cars`, `gore` (`"none"` for ads), `settle` (ms of real time for the city to load before the clock freezes).
@@ -54,7 +80,9 @@ export default async function (Director) {
 - Cameras: `camera(kind, o)` then `shot(t, rig, { blend, name })` for the edit, `record(name, rig, { from, to })` for another camera on the same take.
 - Time and look: `speed(t, scale, { ramp })` (slow motion and speed ramps; the sim steps smaller, so outcomes stay physical), `grade(t, look, { blend })` (looks: film, clean, dusk, night), `title(t, dur, draw)` with `caption()` and `endCard()` from `titles.js`.
 - Sound: `setMusic(file, { at, offset, gain, fadeOut, duckRatio, dialogueGain })`. Game sound effects are recorded from the sim and rendered to their own stem.
-- Police: `police.startPursuit(car, { level })`, `police.level(n)`, `police.stop()`, `police.cruisers`, `police.nearest(to)`.
+- `audio.cue(file, { gain })` inside `at()` drops a sound from `media/` or `director/sfx/` on that moment, as its own stem (`cues.wav`).
+- The picture only (never the simulation): `sky({...})`, `extras.keepOff((x, z) => bool, from, to)` (people out of a camera's way), `extras.clearLens(r, from, to)` (passing cars right at the lens), `effects.burst(x, y, z, dir, { sparks, smoke, speed, size })` (more of the game's own sparks and smoke, for a real hit reported by `onImpact`).
+- Police: `police.unit({ at, yaw, speed })` (a cruiser already on the case), `police.castOnly()` (no others join), `police.keepSight()`, `police.startPursuit(car, { level })`, `police.level(n)`, `police.stop()`, `police.cruisers`, `police.nearest(to)`.
 - Traffic: `traffic.clear(near, r)`, `traffic.clearRoute(points, r, { parked })`, `traffic.panic(near, r)`.
 - Debug: `trace(every, fn)` (runs only with `--trace`).
 
@@ -67,6 +95,8 @@ The host drives with the game's own car controls through a virtual gamepad, so t
 Targets anywhere (cameras, looks, focus) can be the host, a car, a pedestrian, `"camera"`, `[x, y, z]` or a function returning a point.
 
 ## Cameras (`cameras.js`)
+
+`free` is the film camera: `at` and `look` are points or functions of the time since the cut, and an operator with weight does the rest (`weight` is how far the pan lags, in seconds; `handheld`; `vibration` that rises with speed; `shake` from real hits).
 
 Kinds: `still`, `path`/`dolly`/`crane`/`spline` (keys `{ t, at, look }`), `follow`/`track`, `chase`/`pursuit`, `mount`/`interior` (an offset in the car's frame), `orbit`/`drone`/`helicopter`, `closeup`, `reveal`/`zoomOut` (rises to map scale).
 
@@ -87,7 +117,7 @@ Films render on the game's Ultra settings with a cinematic config (more traffic,
 
 ## The editor
 
-`director/?project=<id>` opens the editor around a live half-resolution preview: project picker, play/pause/step, scrubbing (re-simulates from the start to keep the take exact), free camera (F; WASD, Q/E, drag, wheel), shot library, scene tree, inspector (shot start, blend, focal, hand-held, shake, aperture; host voice), timeline lanes for cameras, dialogue, titles and events, undo/redo, save/load of edits as JSON, and Hide UI (H). Edits are kept in the browser and apply on top of the project script; copy settled edits into the script.
+`director/?project=<id>` (add `&shape=tall` for one shape of a film made in several) opens the editor around a live half-resolution preview: project picker, play/pause/step, scrubbing (re-simulates from the start to keep the take exact), free camera (F; WASD, Q/E, drag, wheel), shot library, scene tree, inspector (shot start, blend, focal, hand-held, shake, aperture; host voice), timeline lanes for cameras, dialogue, titles and events, undo/redo, save/load of edits as JSON, and Hide UI (H). Edits are kept in the browser and apply on top of the project script; copy settled edits into the script.
 
 ## Limits
 
@@ -104,10 +134,13 @@ Films render on the game's Ultra settings with a cinematic config (more traffic,
 | `runtime.js` | Boots the game with the director hooks, steps the sim, renders through `post.js` |
 | `api.js` | The film: timeline, shots, police, traffic, render protocol |
 | `actors.js`, `cast.js` | Host and cars; Theo's look and voice |
+| `extract.js`, `atmosphere.js` | The scene written down for `tools/cine`; the picture's own sky |
+| `check.js` | Checks every shot in every shape while the film is simulated |
 | `cameras.js`, `post.js`, `titles.js`, `audio.js` | Camera rigs, finishing pass, captions and end cards, voices and the dialogue stem |
 | `index.html`, `app.js`, `editor.*` | The editor page |
 | `sound.html` | Renders the recorded game sound effects to a stem |
 | `json.js` | JSON projects |
 | `projects/` | Chromebook Trailer and examples |
 | `../../tools/director-render.mjs` | The render CLI |
-| `../../tools/director.test.mjs` | Tests: determinism, camera math, gameplay isolation, packaging |
+| `../../tools/cine/` | The film renderer |
+| `../../tools/director.test.mjs` | Tests: determinism, camera math, shot checks, gameplay isolation, packaging (`DIRECTOR_FILM=1` adds the scene export, about a minute) |

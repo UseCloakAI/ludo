@@ -212,5 +212,15 @@ export class Car {
     if (V.wake) V.wake(c);
     return this;
   }
-  lights(on = true) { this.car.lights = on; return this; }
+  // head and tail lamps, and the light bar and siren of a police car; the game would switch a parked car's lamps off again
+  // good as new, as Customs would do it: for a car that took knocks while nobody was filming. { bodyOnly } mends
+  // what shows and leaves the way it drives alone
+  repair(o = {}) {
+    const c = this.car; if (o.bodyOnly) { this.film.api.vehicles.fleet.refit(c); return this; }
+    c.health = 100; c.dmg = null; c.lastImpact = null; c.structure = null; c.miss = 0; c.stalled = false; c.pwr = 1; c.flats = false; c.bent = null; c.camber = null;
+    this.film.api.vehicles.fleet.refit(c); return this;
+  }
+  lights(on = true) { this.lit = on; this.hold(); return this; }
+  siren(on = true) { this.car.siren = on; this.bar = on; this.hold(); return this; }
+  hold() { if (this.held) return; this.held = true; this.film.rt.after.push((p) => { if (p !== "after") return; if (this.lit !== undefined) this.car.lightsOn = this.lit && !this.car.wreck; if (this.bar !== undefined) this.car.siren = this.bar; }); }
 }

@@ -25,6 +25,7 @@ import { Fleet } from "./carrender.js?v=dev";
 import { initPhys, step, ride, kin, impulse, boxBox, circleBox, gridBox, fwdSpeed, tumble } from "./carphys.js?v=dev";
 import { Damage, dmgOf } from "./cardamage.js?v=dev";
 import { Seats, person } from "./occupants.js?v=dev";
+import { seated } from "./riders.js?v=dev";
 import { Ragdoll } from "./rig.js?v=dev";
 import { Pulse } from "./pulse.js?v=dev";   // LGE: Pulse: a car hitting someone already in a ragdoll
 import { Boom } from "./boom.js?v=dev";
@@ -36,7 +37,6 @@ const PAVED = ["road","road","road","road"];
 const HZ = 120, REST = { thr: 0, brk: 0, steer: 0, hand: true, park: true }, COAST = { thr: 0, brk: 0.06, steer: 0, hand: false };
 const WRECK = { thr: 0, brk: 0.28, steer: 0, hand: false };   // a burnt-out shell: no handbrake, just dragging on its rims
 const FLOODED = { thr: 0, brk: 0.1, steer: 0, hand: false };   // the sea got in
-const SHIRTS = [0x3a4a6a, 0x6a3a3a, 0x2f2f33, 0xd8d2c4, 0x4a6a4a, 0x8a6a3a, 0x5a4a6a, 0x7a8a9a, 0xa04a3a, 0x2a5a6a];
 const hash = (x, z) => { const s = Math.sin(x * 12.9898 + z * 78.233) * 43758.5453; return s - Math.floor(s); };
 const seeded = (x, z) => { let k = 0; return () => hash(x + (k += 1.618), z - k * 0.7); };
 
@@ -68,7 +68,7 @@ export class Vehicles {
     }
     if (traffic) traffic.attach(this);
     this.car = null; this.near = null; this.on = null; this.act = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
-    this.dyn = new Set(); this.npcActs = []; this.drivers = []; this.assignT = 0; this.unparkT = 8;
+    this.dyn = new Set(); this.npcActs = []; this.drivers = []; this.faces = 0; this.assignT = 0; this.unparkT = 8;
     this.props = world.props || { lamps: [], hydrants: [] };
     for (const L of this.props.lamps) if (L.obj) L.obj.lamp = L;
     for (const H of this.props.hydrants) if (H.obj) H.obj.hydrant = H;
@@ -91,7 +91,6 @@ export class Vehicles {
   init(c, m, paint) {
     c.panels = null; c.door2 = 0; c.lastImpact=null; c.structure=null; c.airPitchV=0; c.righting=false; c.rockT=0;
     c.i = this.nextI++; initPhys(c, m); c.paint = paint; c.health = c.health ?? 100; c.door = 0; c.hidden = false; c.dmg = null; c.stalled = false; c.flood = false; c.inWater = false; c.wet = false; c.pwr = 1; c.miss = 0; c.mods = null; c.factory = undefined;   // a fresh car: no garage work on it
-    c.shirt = SHIRTS[(Math.random() * SHIRTS.length) | 0];
     return c;
   }
   get driving() { return !!this.car; }
@@ -671,7 +670,8 @@ export class Vehicles {
   }
   // drawn last thing before the frame, once every system has moved its cars
   draw(dt) {
-    for (const c of this.all()) { c.dummy = !!(c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead); c.lightsOn = !c.wreck && !c.charred && (c === this.car || ((c.ai || c.cop) && !c.hidden) || !!(c.occ && !c.occ.dead)); }
+    if (this.peds && !this.peopled) this.castRiders();   // indoors at the start, before the cars have moved
+    for (const c of this.all()) { c.riders = c.occ && !c.occ.player && !c.occ.pd && !c.occ.dead ? this.crewOf(c) : null; c.lightsOn = !c.wreck && !c.charred && (c === this.car || ((c.ai || c.cop) && !c.hidden) || !!(c.occ && !c.occ.dead)); }
     this.fleet.player = this.car;
     this.fleet.render(this.all(), this.camera, dt);
   }
@@ -1038,10 +1038,29 @@ export class Vehicles {
   }
 
   /* ---- the people at the wheel ---- */
+  // who's in a car nobody is being animated in: the same faces for as long as it's the same car and crew
+  crewOf(c) {
+    const kind = c.cop ? (c.swat ? "swat" : "police") : "driver", n = Math.max(1, Math.min(3, c.crew || 1)), R = this.fleet.riders;
+    if (c._crew && c._crew.kind === kind && c._crew.occ === c.occ && c._crew.length === n && c._crew.of === R.length) return c._crew;
+    let who = R.map((r, i) => i).filter((i) => R[i].kind === kind); if (!who.length && kind === "swat") who = R.map((r, i) => i).filter((i) => R[i].kind === "police");
+    if (!who.length) return null;
+    const crew = []; for (let k = 0; k < n; k++) crew.push(kind === "driver" && c.look !== undefined && k === 0 ? c.look : who[(c.face ??= this.faces++) + k] ?? who[(c.face + k) % who.length]);
+    crew.kind = kind; crew.occ = c.occ; crew.of = R.length; return (c._crew = crew);
+  }
+  // each driver, and a couple of officers, as someone who can sit in any car: one a step, once they've loaded
+  castRiders() {
+    const pool = this.peds.drivers || [];
+    if (!this.drivers.length && pool.length) this.drivers = pool.map((pd) => ({ pd, w: person(pd.h.group, pd.mixer, pd.act), car: null }));
+    const cast = this.cast ||= new Set(), add = (pd, kind, key) => { cast.add(key); try { const m = seated(this.seats, person(pd.h.group, pd.mixer, pd.act), pd.h); if (m) return this.fleet.addRider(kind, m); } catch (e) { console.warn("Offshore: nobody to put in the cars", e); } };
+    for (const d of this.drivers) if (!d.own && !d.car && !d.pd.out && !d.pd.dead && !cast.has(d.pd)) { d.pd.rider = add(d.pd, "driver", d.pd); return; }
+    const cops = this.peds.cops.filter((q) => !q.active && !q.dead && !q.rag && !cast.has(q));
+    if (cops.length && this.fleet.riders.filter((r) => r.kind === "police").length < 2) return void add(cops[0], "police", cops[0]);
+    if (cops.length && !cast.has("swat")) { const q = cops[0], was = q.swat; this.peds.setSwat(q, true); add(q, "swat", "swat"); this.peds.setSwat(q, was); }
+  }
   // real drivers go to the cars nearest the camera; everyone further off is a figure through the glass
   people(dt) {
-    const pool = this.peds && this.peds.drivers ? this.peds.drivers : [];
-    if (!this.drivers.length && pool.length) this.drivers = pool.map((pd) => ({ pd, w: person(pd.h.group, pd.mixer, pd.act), car: null }));
+    if (this.peds) this.castRiders();
+    this.peopled = true;
     const cam = this.camera.position;
     if ((this.assignT -= dt) <= 0) {
       this.assignT = 0.3;
@@ -1050,7 +1069,7 @@ export class Vehicles {
       want.sort((a, b) => a[0] - b[0]);
       const keep = new Set(want.slice(0, this.drivers.length).map((x) => x[1]));
       for (const d of this.drivers) if (d.car && !d.own && (!keep.has(d.car) || d.car.occ == null || d.car.occ.pd !== d.pd)) if (!d.busy) this.unseat(d);
-      for (const [, c] of want) { if (!keep.has(c) || c.occ.pd) continue; const d = this.drivers.find((x) => !x.car && !x.busy && !x.pd.out && !x.own); if (!d) break; this.seat(d, c); }
+      for (const [, c] of want) { if (!keep.has(c) || c.occ.pd) continue; const free = (x) => !x.car && !x.busy && !x.pd.out && !x.own, d = this.drivers.find((x) => free(x) && x.pd.rider !== undefined && x.pd.rider === c._crew?.[0]) || this.drivers.find(free); if (!d) break; this.seat(d, c); }
       // someone from the crowd who drove off: back to the crowd once they're well away
       for (let i = this.drivers.length - 1; i >= 0; i--) { const d = this.drivers[i]; if (!d.own || d.busy) continue; const c = d.car; if (!c || c.hidden || !c.active || !c.occ || c.occ.pd !== d.pd || Math.hypot(c.x - cam.x, c.z - cam.z) > 90) { if (c && c.occ && c.occ.pd === d.pd) { c.occ.pd = null; c.occ.own = false; } d.pd.inCar = null; if (this.peds) this.peds.hide(d.pd); this.drivers.splice(i, 1); } }
     }
@@ -1074,7 +1093,7 @@ export class Vehicles {
     // other people's comings and goings
     for (let i = this.npcActs.length - 1; i >= 0; i--) { const n = this.npcActs[i]; if (n.a.cop && (n.a.cop.dead || n.a.cop.rag)) { n.a.cop.exiting = false; n.a.cop.boarding = false; this.npcActs.splice(i, 1); continue; } if (!this.seats.step(n.a, dt)) this.npcActs.splice(i, 1); }
   }
-  seat(d, c) { d.car = c; c.occ.pd = d.pd; d.pd.inCar = c; d.pd.out = false; d.pd.dead = false; d.pd.rag = null; d.pd.h.group.visible = true; }
+  seat(d, c) { d.car = c; if (d.pd.rider !== undefined) { c.look = d.pd.rider; c._crew = null; } c.occ.pd = d.pd; d.pd.inCar = c; d.pd.out = false; d.pd.dead = false; d.pd.rag = null; d.pd.h.group.visible = true; }
   unseat(d) { if (d.car && d.car.occ && d.car.occ.pd === d.pd) d.car.occ.pd = null; d.car = null; d.pd.inCar = null; if (!d.pd.out) d.pd.h.group.visible = false; }
   // a car's driver as a real person, right now (a carjack needs one)
   realDriver(c, force) {
@@ -1121,7 +1140,7 @@ export class Vehicles {
     const A = this.seats.ground(c, k.A.x, k.A.z);
     this.peds.goTo(pd, A.x, A.z, () => {
       if (!c.obb || c.occ || this.car === c) { this.peds.walkBack(pd); return; }
-      c.occ = { pd, own: true, shirt: 0 }; pd.inCar = c;
+      c.occ = { pd, own: true }; pd.inCar = c;
       const w = person(pd.h.group, pd.mixer, pd.act);
       this.world.grid.remove(c.obb); c.obb = null;
       const a = this.seats.start("enter", w, c, { onSfx: () => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 30) this.sfx.door(); },
@@ -1132,7 +1151,7 @@ export class Vehicles {
           this.cars.splice(this.cars.indexOf(c), 1); if (c.slot) c.slot.car = null; c.hidden = true;   // the parked copy is gone: no ghost left sharing its damage
           if (c.detail) { t.detail = c.detail; t.detail.c = t; c.detail = null; }
           // the one who got in is the one driving it away
-          t.occ = { pd, own: true, shirt: c.shirt }; pd.inCar = t; this.drivers.push({ pd, w, car: t, own: true });
+          t.occ = { pd, own: true }; pd.inCar = t; this.drivers.push({ pd, w, car: t, own: true });
         } });
       a.from = pd.h.group.position.clone(); a.yaw0 = pd.h.group.rotation.y;
       this.npcActs.push({ a });

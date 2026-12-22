@@ -1,8 +1,6 @@
 import * as T from "three";
-import { SceneCells, sceneBudget, activityPeriod, surfaceMoisture } from "../../lge/scene.js?v=dev";
-import { seeded } from "../../lge/runtime.js?v=dev";
+import { SceneCells, sceneBudget, surfaceMoisture } from "../../lge/scene.js?v=dev";
 import { daylight, puddleGLSL } from "./surfaces.js?v=dev";
-import { at, lanePoint } from "./roads.js?v=dev";
 
 import { marketMesh } from "./square.js?v=dev";
 
@@ -73,13 +71,10 @@ export class Boulevard {
     this.solid=batch(this.root,new T.BoxGeometry(),new T.MeshLambertMaterial(),3000);
     this.trim=batch(this.root,new T.BoxGeometry(),new T.MeshBasicMaterial(),540);
     this.spill=batch(this.root,new T.PlaneGeometry().rotateX(-Math.PI/2),spillMaterial(),280);
-    this.walk=batch(this.root,new T.CylinderGeometry(.54,.43,1,7),new T.MeshLambertMaterial(),480);
-    this.hats=batch(this.root,new T.CylinderGeometry(.24,.98,.33,10),new T.MeshLambertMaterial(),50);
     this.clock=0;
     this.next=0;
     this.x=Infinity;
     this.z=Infinity;
-    const rand=seeded(4491);
     const put=(x,z,a,kind,seed,source=null)=>{
       const district=world.districtAt(x,z), colors=accents[district]||neutral;
       this.cells.add(x,z,{x,z,a,kind,source,district,y:world.heightAt(x,z),color:colors[seed%colors.length],seed});
@@ -91,29 +86,16 @@ export class Boulevard {
     for(const l of world.props.lamps)put(l.x,l.z,Math.atan2(l.dx,l.dz),"lamp",l.i,l);
     this.market=marketMesh(world);
     this.root.add(this.market);
-    // Divide long lanes so the spatial bounds also cover both endpoints.
-    for(const l of world.lanes) {
-      const n=Math.ceil(l.L/22);
-      if(l.L<8)continue;
-      for(let i=0;i<n;i++){
-        const length=l.L/n, mid=length*(i+.5), p=lanePoint(l,mid);
-        this.cells.add(p.x,p.z,{kind:"walk",x:p.x,z:p.z,l,mid,length,offset:rand(),seed:Math.floor(rand()*9999)});
-      }
-    }
-    this.walkDistance=0;
-    this.point={};
-    this.routes=[];
     this.lights=[];
   }
 
   rebuild(eye,b) {
     this.x=eye.x; this.z=eye.z;
-    this.solid.count=this.trim.count=this.hats.count=0;
-    this.routes.length=this.lights.length=0;
-    for(const cell of this.cells.query(eye.x,eye.z,Math.max(b.detailRadius,90)))for(const item of cell.items) {
+    this.solid.count=this.trim.count=0;
+    this.lights.length=0;
+    for(const cell of this.cells.query(eye.x,eye.z,b.detailRadius))for(const item of cell.items) {
       const {x,y,z,a,color,kind,seed,district}=item;
       const dist=Math.hypot(eye.x-x,eye.z-z);
-      if(kind==="walk"){if(dist<90)this.routes.push(item);continue;}
       if(dist>b.detailRadius)continue;
       const sn=Math.sin(a),cs=Math.cos(a);
       const part=(u,v,h,w,d,size,c,mesh=this.solid)=>stamp(mesh,x+u*cs+v*sn,y+h,z-u*sn+v*cs,a,w,size,d,c);
@@ -160,43 +142,7 @@ export class Boulevard {
     finish(this.solid); finish(this.trim);
   }
 
-  // Mid-distance pedestrians follow the same sidewalk curves as the interactive crowd.
-  people(t,eye,b,period,rain) {
-    const m=this.walk;
-    m.count=this.hats.count=0;
-    const count=Math.round(b.actors*(period==="late"?.42:1)*(rain>.45?.68:1));
-    const shirts=[0xe7a459,0xe1dace,0x4c889c,0xad4952,0x567460,0x635577];
-    const body=(x,y,z,a,seed,stride,scale,umbrella)=>{
-      const dx=Math.cos(a)*scale,dz=-Math.sin(a)*scale;
-      const skin=[0xa46745,0xd79e75,0x875338,0xe7b88d][seed%4];
-      stamp(m,x,y+1.13*scale,z,a,.41*scale,.61*scale,.245*scale,shirts[seed%6]);
-      stamp(m,x,y+1.59*scale,z,a,.225*scale,.31*scale,.23*scale,skin);
-      stamp(m,x,y+1.73*scale,z,a,.24*scale,.1*scale,.25*scale,0x33251e);
-      for(const s of [-1,1]){
-        const step=-s*stride*.39;
-        stamp(m,x+s*dx*.112+Math.sin(a)*step*scale,y+(.44+.02*Math.abs(stride))*scale,z+s*dz*.112+Math.cos(a)*step*scale,a,.17*scale,.84*scale,.19*scale,steel,s*stride);
-        stamp(m,x+s*dx*.112+Math.sin(a)*(step+.04)*scale,y+.063*scale,z+s*dz*.112+Math.cos(a)*(step+.04)*scale,a,.175*scale,.126*scale,.31*scale,0x231f23);
-        stamp(m,x+s*dx*.255,y+1.14*scale,z+s*dz*.255,a,.102*scale,.61*scale,.125*scale,skin,-s*stride);
-      }
-      if(umbrella)stamp(this.hats,x,y+2.02*scale,z,a,.72,1,.72,shirts[seed%6]);
-    };
-    let n=0;
-    for(const s of this.routes) {
-      if(n>=count)break;
-      const u=(s.offset+t/(2*s.length))%1;
-      const p=at(s.l,s.mid+(.5-Math.abs(u*2-1))*(s.length-2),this.point);
-      const d=Math.hypot(p.x-eye.x,p.z-eye.z);
-      if(d<22 || d>86)continue;
-      const scale=.93+s.offset*.13;
-      const a=Math.atan2(p.tx,p.tz)+(u>.5?Math.PI:0);
-      body(p.x,this.world.heightAt(p.x,p.z),p.z,a,s.seed,.39*Math.sin(t*5+s.seed),scale,rain>.35 && scale>.8);
-      n++;
-    }
-    finish(m);finish(this.hats);
-    this.extras=n;
-  }
-
-  update(dt,eye,sky,hour,tier,pressure,ultra,hidden,cars) {
+  update(dt,eye,sky,tier,pressure,ultra,hidden,cars) {
     this.root.visible=!hidden;
     this.market.visible=(eye.x-10)**2+(eye.z-14)**2<90**2;
     this.clock+=dt;
@@ -211,12 +157,9 @@ export class Boulevard {
     daylight.coastCity.value+=(skyline-daylight.coastCity.value)*(1-Math.exp(-dt*2));
     const night=sky.nightFactor;
     this.trim.material.color.setScalar(.52+night*2.2);
-    const period=activityPeriod(hour);
-    this.walkDistance+=dt*(sky.rainLevel>.4?1.8:period==="morning"?1.62:1.16);
     if(this.wet<=.06 && this.spill.visible){this.spill.count=0;this.spill.visible=false;}
     if(this.clock<this.next)return;
     this.next=this.clock+b.interval;
-    this.people(this.walkDistance,eye,b,period,sky.rainLevel);
     const m=this.spill;
     m.count=0;
     const wetVis=Math.max(0,Math.min(1,(this.wet-.06)/.74));
