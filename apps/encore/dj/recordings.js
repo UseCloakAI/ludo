@@ -72,6 +72,7 @@ const cues = new Map([
   ["c5ef6a24ddace4db22989d54511aa49cd1fe2d0b0fe9e4e88146c584e1c8ad82", { earlyLead: true }], // Turn Off the Lights
   ["f7a5cfb378233be62c1f6770ffed8a616a7dec73612aef2e6253d64cac627bcf", { exit: 225.52, dry: true }], // Just Dance
   ["1bdcea8c32995ed897cfb540a166273e8f553eb352df0e04d6604b6951f4fbf5", { dry: true }], // Can’t Get You Out of My Head
+  ["a0bafc2ab023e8d8105661ccd930ec78a7e91ca32b887d8ffc6a361c74173740", { stemExit: 192.428 }], // We Found Love
   ["b1b359780b4a42d1f4150c2552db2cdba660c7f70dd34f966323760ea26b1bd6", { exit: 223.24 }], // Firework
   ["31b95cc155c55b6a2cce84adf19c033cf382c85745ee064f81fe2b68e3cbb6b4", { dry: true }], // Still D.R.E.
   ["304bd77610de85a1d7471a0698154df16eef9638aa6f3630ab487843041dad71", { exit: 197.22, dry: true }], // Hypnotize

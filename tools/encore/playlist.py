@@ -84,20 +84,37 @@ def run(args):
             finally:
                 browser.terminate()
                 server.shutdown()
-    if any(e['event'] == 'error' for e in trace):
+    check_trace(trace, len(entries), args.background)
+
+
+def check_trace(trace, count, background):
+    """Reject partial runs even if a later event claims the last position."""
+    if not trace or any(e['event'] == 'error' for e in trace):
         raise SystemExit('Playback error')
-    end = trace[-1]
-    if end['event'] != 'end' or end['position'] != len(entries) - 1 or len(end['events']) != len(entries) - 1:
+    # Browser reports arrive via independent requests. Sort by audio time.
+    ordered = sorted(trace, key=lambda e: e['time'])
+    end = ordered[-1]
+    if end['event'] != 'end' or len(end['events']) != count - 1:
         raise SystemExit('Incomplete run')
     if any(e in ('waiting', 'skip') for e in end['events']):
         raise SystemExit('Playlist stalled or skipped a song')
-    if args.background:
-        ticks = [e for e in trace if e['event'] == 'tick']
-        if any(e['event'] == 'visibility' and e['visibility'] != 'hidden' for e in trace):
-            raise SystemExit('Playback tab returned to the foreground')
-        if {e['position'] for e in ticks} != set(range(len(entries))) or any(
-                e['visibility'] != 'hidden' or e['state'] != 'running' for e in ticks):
-            raise SystemExit('Could not verify background playback')
+    positions = []
+    for event in ordered:
+        if event['event'] == 'tick' and (not positions or positions[-1] != event['position']):
+            positions.append(event['position'])
+    if positions != list(range(count)):
+        raise SystemExit('Unexpected playback order')
+    if any(e['state'] != 'running' for e in ordered if e['event'] in ('tick', 'context')):
+        raise SystemExit('Audio context interrupted')
+    if background:
+        hidden = False
+        for event in ordered:
+            if event['event'] == 'visibility' and event['visibility'] == 'hidden':
+                hidden = True
+            if (hidden or event['event'] == 'tick') and event['visibility'] != 'hidden':
+                raise SystemExit('Playback tab was visible')
+        if not hidden:
+            raise SystemExit('No hidden tab event')
 
 
 if __name__ == '__main__':

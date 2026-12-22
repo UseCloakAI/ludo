@@ -1,3 +1,18 @@
+# Encore 0.9.1-alpha listening checkpoint
+
+22 December 2026 · Codex · [Per-take evidence](master-auditions.json)
+
+I heard all 80 stereo MP3 captures via 24 kHz mono audio input. Smart Mix passed 40/40 and Smart DJ passed 39/40. The production Chromium master at be46811 peaked at 0.876627 across these renders, with a maximum decoded MP3 sample of 0.854626. Neither measurement includes intersample peaks. Stress tests reached ±0.9375 at 44.1 and 48 kHz.
+
+17 recordings supplied aligned stems for 13 pairs, up from seven. Eight exchanges, three vocal handoffs and two drum swaps ran. The remaining 27 DJ pairs used full songs.
+
+- 4.4 DJ at 0:17 started another Rihanna line at the 194.303 s exit. I heard the revised 192.428 s exit clear the line before Perry entered. Only the stem cue changed.
+- 2.3 DJ remains open. At 0:24 the 169.276 s exit catches an unfinished phrase. A 168.784 s trial still left a syllable. Next try 168.48 s and listen again. Neither trial shipped.
+- Set 2 completed in foreground Chromium with a test player and cached media. Sets 7 and 8 completed in hidden Chromium tabs with EncorePlayer. All three ran without seeks through five handoffs, with discovery disabled. Set 2 used the earlier stem inventory and no genre hint. These transport checks do not establish uninterrupted speaker output.
+- Stopped sets 1 and 3–6 at wrap-up. Repeat with `python tools/encore/playlist.py 1 --mode mix --background --cache ../scratch/byhash` and substitute each set number. Physical phones remain unverified. Live search tuning stays deferred.
+
+Run `node --test tools/encore/dj.test.mjs`, `python tools/encore/master_test.py`, `python tools/encore/playlist_test.py` and `bash tools/build.sh`. The historical log below describes the prior release.
+
 # Encore 0.9.0-alpha listening log
 
 **22 December 2026 · Reviewer — Codex, using audio input**

@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.9.1-alpha",
+      "date": "2026-12-22",
+      "title": "Cleaner transitions",
+      "notes": [
+        "Smart Mix, Smart DJ and the manual decks leave a little more room for loud drum hits to prevent clipping.",
+        "Smart DJ adjusts the vocal handoff from We Found Love into Firework when both songs have matching stems."
+      ]
+    },
+    {
       "version": "0.9.0-alpha",
       "date": "2026-12-22",
       "title": "Smart DJ in Queue",

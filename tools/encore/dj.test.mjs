@@ -595,3 +595,39 @@ test('each adjacent pair has one final decision per mode on the current recordin
   assert.ok(accepted.some(r => r.loop));
   assert.ok(accepted.some(r => r.fallback));
 });
+
+test('master auditions cover every current pair with bounded output and verified stem sources', async () => {
+  const { rows } = JSON.parse(await readFile(new URL('master-auditions.json', import.meta.url)));
+  const library = JSON.parse(await readFile(new URL('recordings.json', import.meta.url)));
+  const slots = new Map(rows.map(r => [r.pair + '-' + r.mode, r]));
+  assert.equal(slots.size, rows.length);
+  assert.equal(slots.size, SETS.reduce((n, s) => n + 2 * (s.tracks.length - 1), 0));
+  for (const [i, set] of SETS.entries()) {
+    for (let j = 1; j < set.tracks.length; j++) {
+      const pair = (i + 1) + '.' + j;
+      const sources = [library[pair], library[(i + 1) + '.' + (j + 1)]];
+      for (const mode of ['mix', 'dj']) {
+        const row = slots.get(pair + '-' + mode);
+        assert.ok(row, pair + '-' + mode);
+        assert.match(row.sha256, /^[a-f0-9]{64}$/);
+        assert.match(row.observation, /^\d+:\d\d /);
+        assert.deepEqual(row.recordings, sources.map(s => s.sha256));
+        assert.ok(row.peak > row.rms && row.rms > 0 && row.peak <= 0.9375);
+        assert.ok(row.decodedPeak > 0 && row.decodedPeak < 1);
+        assert.ok(row.start * row.bpm[0] / 60 >= 32);
+        assert.ok((row.duration - row.end) * row.bpm[1] / 60 >= 32);
+        const separated = mode === 'dj' && sources.every(s => s.stems);
+        assert.equal(row.quality.length, 2);
+        assert.equal(Boolean(row.fallback), mode === 'dj' && !separated);
+        if (separated) {
+          assert.deepEqual(row.stemHashes, sources.map(s => s.stems));
+          assert.ok(row.quality.every(q => q.ok && q.residual ** 2 < 0.12));
+          assert.ok(['exchange', 'vocals', 'drums'].includes(row.technique));
+        } else assert.deepEqual(row.quality, [null, null]);
+        const cues = cuesFor(sources[0].sha256);
+        const exit = (separated && cues.stemExit) || cues.exit;
+        if (exit != null) assert.ok(Math.abs(row.exitSeconds - exit) < 0.01, row.file);
+      }
+    }
+  }
+});
