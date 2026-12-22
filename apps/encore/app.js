@@ -24,6 +24,7 @@ import {
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 import { onLite, isLite, isAuto, reportSlow } from './quality.js';
+import { rejected, studio } from './dj/catalog.js';
 import { SETS, setItems } from './dj/sets.js';
 import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
@@ -367,7 +368,13 @@ const tp = {
     if (m) { m.seek(sec); updatePlayheadsAndCanvases(); if (lyricsOn) lyrics.update(tp.time(), { instant: true }); }
     else player.seek(sec);
   },
-  toggle() { const m = liveMix(); if (m) m.toggle(); else player.togglePlay(); },
+  toggle() {
+    const m = liveMix();
+    if (m) return m.toggle();
+    const start = !mix && !player.playing && queueMode !== 'off' && recording(entryById(activeEntryId));
+    player.togglePlay();
+    if (start) startMix(null, null, false);
+  },
 };
 
 const player = new EncorePlayer({
@@ -594,7 +601,7 @@ function hasNowPlaying() {
 // The song the bar and the queue call "now": what's audible, or the first song of a mix that's still loading.
 function nowPlayingEntry() {
   if (mix && !mix.started && !player.playing) return mix.current()?.entry || null;
-  return liveMix()?.current()?.entry || entryById(activeEntryId);
+  return liveMix()?.landing().item?.entry || entryById(activeEntryId);
 }
 
 function syncNowBar() {
@@ -718,6 +725,7 @@ function addNowToLibrary() {
   if (!entry?.id || inLibrary(entry)) return;
   library = [Object.assign(entry, { addedAt: Date.now(), activeIndex: 0 }), ...library];
   guests.delete(entry.id);
+  syncAddButtons(entry);
   saveLibrary(library);
   renderLibrary(entry.id);
   renderUpNext();
@@ -1245,7 +1253,7 @@ function renderPullSteps(p) {
   if (p.frac != null && p.frac > 0) bits.push(`${Math.round(p.frac * 100)}%`);
   bits.push(pullClock(now - p.startedAt));
   const quiet = now - p.lastEventAt;
-  if (quiet > 45_000) bits.push(`waiting on Cloak Brain ${pullClock(quiet)}`);
+  if (quiet > 45_000) bits.push(`waiting for the recording ${pullClock(quiet)}`);
   box.querySelector('.pull-step-line').textContent = bits.join(' · ');
 }
 
@@ -1344,7 +1352,7 @@ async function runPull(p) {
     p.abortCtl = null;
     p.state = 'error';
     setPullDone(p, 0, 0);
-    if (stalled) setPullStatus(p, 'Cloak Brain stopped answering, so this one was stopped. Try again in a minute.', { problem: true });
+    if (stalled) setPullStatus(p, 'The music service stopped answering, so this one was stopped. Try again in a minute.', { problem: true });
     else if (timedOut) setPullStatus(p, 'This song is taking too long to get ready. Try again in a moment.', { problem: true });
     else setPullStatus(p, err.message || 'Something went wrong finding that song.', { problem: true });
     renderPullActions(p);
@@ -1863,7 +1871,7 @@ function renderTrackHeader(entry, song) {
   if (isSeparated(song)) {
     meta.push(`${count} stem${count === 1 ? '' : 's'}`);
     if (song.split === 'source') meta.push('Isolated MP3 stems');
-    else if (song.split === 'brain') meta.push('Neural MP3 stems');
+    else if (song.split === 'brain') meta.push('Smart stems');
     else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
   } else {
     meta.push('Full song');
@@ -2716,7 +2724,8 @@ const similarStatus = new PullStatusDisplay(el.similarStatus);
 
 // Songs Smart Mix found that aren't in the library (yet): playable and shown like any other until the page closes.
 const guests = new Map();
-const inLibrary = (e) => !!e && library.some((x) => x.id === e.id);
+const inLibrary = (e) => !!e && library.some((x) => x.id === e.id ||
+  (e.active?.audio?.sha256 && x.active?.audio?.sha256 === e.active.audio.sha256));
 const entryById = (id) => library.find((x) => x.id === id) || guests.get(id) || null;
 const entryTitle = (e) => e?.active?.title || e?.target?.title || e?.query || 'Song';
 const entryArtist = (e) => e?.active?.artist || e?.target?.artist || '';
@@ -2840,14 +2849,16 @@ function paintCover(box, url) {
   const img = document.createElement('img');
   img.alt = '';
   if (seenArt.has(url)) img.className = 'is-instant';
+  const current = () => img.parentNode === box && box.querySelector('img:last-of-type') === img;
   img.addEventListener('load', () => {
+    if (!current()) return;
     seenArt.add(url);
     img.classList.add('is-in');
     box.classList.remove('is-loading', 'is-none');
     box.classList.add('is-loaded');
     setTimeout(() => { while (img.previousElementSibling?.tagName === 'IMG') img.previousElementSibling.remove(); }, 400);
   }, { once: true });
-  img.addEventListener('error', () => { img.remove(); if (!box.querySelector('img')) noCover(box); }, { once: true });
+  img.addEventListener('error', () => { if (!current()) return; img.remove(); if (!box.querySelector('img')) noCover(box); }, { once: true });
   img.src = url;
   box.append(img);
 }
@@ -2858,7 +2869,10 @@ async function playEntry(id, { context = null } = {}) {
   const stay = !el.stagePlaylist.hidden || upNextOpen();
   playContext = context;
   const ok = await selectLibraryEntry(id, { reveal: !stay, stay });
-  if (ok && activeEntryId === id && player.ready && !player.playing) await player.play();
+  if (ok && activeEntryId === id && player.ready && !player.playing) {
+    await player.play();
+    if (!mix && queueMode !== 'off' && activeEntryId === id) startMix();
+  }
   syncPlaylistPlaying();
   renderUpNext();
 }
@@ -2998,7 +3012,7 @@ function setUpNextOpen(open) {
 function queueSearch(query, song = null) {
   const q = query.trim();
   if (q.length < 2) return;
-  const saved = library.find((e) => [entryTitle(e), entryTitle(e) + ' ' + entryArtist(e)].some((v) => v.toLowerCase() === q.toLowerCase()));
+  const saved = library.find((e) => !rejected(e.active) && [entryTitle(e), entryTitle(e) + ' ' + entryArtist(e)].some((v) => v.toLowerCase() === q.toLowerCase()));
   if (saved) {
     collections.addToQueue(saved.id);
     showToast('Added “' + entryTitle(saved) + '” to the queue');
@@ -3022,7 +3036,7 @@ let passed = [];                           // refreshed away: not offered again 
 let picksFor = null;                       // the song the cards were picked for
 let picksAsk = null, picksTimer = 0;
 const keyOf = (s) => songKey(s.title, s.artist);
-const upcomingItems = () => (mix ? mix.order.slice(mix.pos + (nowPlayingEntry() === mix.current()?.entry ? 1 : 0)).map((i) => mix.items[i]) : []);
+const upcomingItems = () => (mix ? mix.order.slice(mix.pos + (mix.started ? (mix.landing().deck === mix.deck ? 1 : 2) : nowPlayingEntry() === mix.current()?.entry ? 1 : 0)).map((i) => mix.items[i]) : []);
 
 function stopSuggesting() {
   picksAsk?.abort();
@@ -3144,12 +3158,21 @@ function endMix() {
 
 /* Smart Mix off: the song that's playing stays, at the same spot. The player already has it loaded (showMixSong),
    so it picks up where the deck is and the mix fades out under it. */
-async function leaveMix() {
+// Off leaves the remaining set dormant. Only resume it for this recording,
+// and retain descriptors rather than deck nodes, requests or timers.
+let leaving, suspendedSet;
+function leaveMix() {
+  if (mixLeaving) return leaving;
+  return leaving = transferToPlayer();
+}
+async function transferToPlayer() {
   const session = mix;
   if (!session || mixLeaving) return;
   if (!session.started) return endMix();   // it hasn't taken over yet: whatever was playing still is
-  const { item, deck } = session.landing();
   mixLeaving = true;
+  session.transferring = true;
+  session.dropTransition();
+  const { item, deck } = session.landing();
   renderUpNext();
   try {
     if (item.queued && !item.consumed) {
@@ -3161,7 +3184,18 @@ async function leaveMix() {
     else if (!player.ready) await mixLoad;
     if (session !== mix) return;
     const playing = !session.paused;
+    if (!player.ready) {
+      rememberMode(session.mode);
+      showToast('Keeping the mix playing until the player is ready.');
+      return;
+    }
     if (player.ready) {
+      const remaining = session.order.slice(session.pos + 1).map(i => session.items[i])
+        .filter(it => !it.queued && !it.discovered)
+        .map(({ entry, resolve, curated }) => ({ entry, resolve, curated }));
+      suspendedSet = remaining.length ? {
+        remaining, entry: item.entry, genre: session.genre, name: session.name, curated: item.curated,
+      } : null;
       if (playing) await player._wake();
       if (session !== mix) return;
       player.seek(deck.posAt(session.engine.ctx.currentTime + 0.025));
@@ -3169,39 +3203,74 @@ async function leaveMix() {
     }
     endMix();
   } finally {
+    session.transferring = false;
     mixLeaving = false;
     renderUpNext();
   }
 }
 
-async function startMix(set = null, playlist = null) {
+const MODES = { off: 'Off', mix: 'Smart Mix', dj: 'Smart DJ' };
+let queueMode = 'off', selection = 0;
+try {
+  const saved = localStorage.getItem('encore_queue_mode');
+  if (Object.hasOwn(MODES, saved)) queueMode = saved;
+} catch {}
+const automatic = () => queueMode === 'dj' ? 'dj' : 'mix';
+function rememberMode(mode) {
+  queueMode = mode;
+  try { localStorage.setItem('encore_queue_mode', mode); } catch {}
+  for (const radio of document.querySelectorAll('[name=queueMode]')) radio.checked = mode === radio.value;
+  put($('#setHeading'), 'Play with ' + MODES[automatic()]);
+  put(el.plMixBtn, MODES[automatic()]);
+}
+async function selectMode(mode) {
+  selection++;
+  rememberMode(mode);
+  renderUpNext();
+  if (mode === 'off') { mixRun++; return leaveMix(); }
+  if (mix && !mixLeaving) return mix.setMode(mode);
+  if (mixLeaving) { await leaving; if (mode !== queueMode) return; }
+  if (recording(entryById(activeEntryId)) || queuedEntries().length) return startMix(null, null, true);
+}
+
+async function startMix(set = null, playlist = null, preservePause = false) {
   player.unlock();
+  const ticket = ++selection;
+  rememberMode(automatic());
+  if (mixLeaving) await leaving;
+  if (ticket !== selection) return;
   await leaveMix();   // a mix that's on hands its song to the player, which plays until the new one takes over
+  if (ticket !== selection) return;
   endMix();
-  setUpNextOpen(true);
+  if (set || playlist) setUpNextOpen(true);
   const run = mixRun;
   const queued = queuedEntries().map((entry) => ({ entry, queued: true }));
   const current = entryById(activeEntryId);
+  const resume = !set && !playlist && current && current === suspendedSet?.entry ? suspendedSet : null;
+  suspendedSet = null;
   let items;
   if (set) items = setItems(set, library);
   else if (playlist) items = playlist.songs.map(entryById).filter(recording).map((entry) => ({ entry }));
   else {
     items = queued;
     // The song that's on, playing or paused part-way, stays on.
-    if (recording(current) && (player.playing || player.getCurrentTime() > 0 || !items.length)) {
-      items = [{ entry: current }, ...items.filter((it) => it.entry !== current)];
+    if (recording(current) && (resume || player.playing || player.getCurrentTime() > 0 || !items.length || preservePause)) {
+      items = [{ entry: current, curated: resume?.curated }, ...items.filter(it => it.entry !== current)];
+    }
+    if (resume) {
+      items.push(...resume.remaining.filter(it => !it.entry.id || !items.some(i => i.entry.id === it.entry.id)));
     }
   }
   if (!items.length) return showToast('Search for a song or choose a mix below.');
   try {
     const { QueueMix } = await import('./queue-mix.js');
-    if (run !== mixRun) return;
+    if (run !== mixRun || ticket !== selection) return;
     playContext = null;
-    const session = mix = new QueueMix(player, items, set?.genre, (id) => {
+    const session = mix = new QueueMix(player, items, set?.genre || resume?.genre, (id) => {
       const index = collections.queue.indexOf(id);
       if (index >= 0) collections.removeFromQueue(index);
-    });
-    session.name = set?.name || playlist?.name || 'Smart Mix';
+    }, queueMode, preservePause && !player.playing && items[0].entry === current);
+    session.name = set?.name || playlist?.name || resume?.name;
     session.addEventListener('change', () => {
       if (session !== mix) return;
       if (!session.running) {
@@ -3209,7 +3278,7 @@ async function startMix(set = null, playlist = null) {
         endMix();
         return;
       }
-      const now = session.started && !session.engine.transition && !mixLeaving && session.current().entry;
+      const now = session.started && !mixLeaving && session.landing().item?.entry;
       if (now && (now.id !== activeEntryId || player.song !== now.active)) showMixSong(now);
       syncTransport();
       syncNowBar();
@@ -3219,7 +3288,7 @@ async function startMix(set = null, playlist = null) {
     await started;
     if (session === mix && (set || playlist)) session.updateQueue(queuedEntries());
   } catch (err) {
-    if (run === mixRun) { endMix(); showToast(err.message || 'Couldn’t start Smart Mix.'); }
+    if (run === mixRun) { endMix(); showToast(err.message || 'Couldn’t start ' + MODES[queueMode] + '.'); }
   }
 }
 
@@ -3246,11 +3315,13 @@ function queueRows() {
   const lined = upcomingItems();
   for (const it of lined) {
     if (it.queued) continue;
-    rows.push({ id: `m:${it.i}`, kind: it.state === 'missing' ? 'mix is-missing' : 'mix', cover: it.entry, title: entryTitle(it.entry), sub: entryArtist(it.entry), tag: MIX_TAG[it.state] || 'Smart Mix' });
+    const removable = it !== mix.current() && (!mix.engine.transition || it !== mix.upcoming());
+    rows.push({ id: `m:${it.i}`, x: removable && 'Remove ' + entryTitle(it.entry),
+      drop: () => mix?.removeFuture(it), kind: it.state === 'missing' ? 'mix is-missing' : 'mix', cover: it.entry, title: entryTitle(it.entry), sub: entryArtist(it.entry), tag: MIX_TAG[it.state] || MODES[queueMode] });
   }
   if (!lined.length && mix.started) {
     const looking = !!mix.next || mix.retryAt != null || !!mix.engine.transition;
-    rows.push({ id: 'm:next', kind: 'mix', cover: null, still: !looking, title: looking ? 'Finding the next song' : 'Nothing lined up', sub: looking ? 'Something that mixes well with this one' : 'Search above to add a song', tag: 'Smart Mix' });
+    rows.push({ id: 'm:next', kind: 'mix', cover: null, still: !looking, title: looking ? 'Finding the next song' : 'Nothing lined up', sub: looking ? 'Something that mixes well with this one' : 'Search above to add a song', tag: MODES[queueMode] });
   }
   return rows;
 }
@@ -3289,6 +3360,7 @@ function drawQueueRow(row, item) {
   put(row.querySelector('.upnext-song-title'), item.title);
   put(row.querySelector('.upnext-song-sub'), item.sub);
   put(row.querySelector('.upnext-kicker'), item.tag || '');
+  row.querySelector('.upnext-x').hidden = !item.x;
   if (item.x) row.querySelector('.upnext-x').setAttribute('aria-label', item.x);
   const cover = row.querySelector('.cover');
   if (item.still && !item.cover) { if (!cover.firstChild) setCover(cover, null); noCover(cover); }
@@ -3310,13 +3382,12 @@ function renderUpNext() {
   const settle = [flip(list, '.upnext-row'), flip(page, 'section[data-id]')];
 
   el.upNextClear.hidden = !ids.length;
-  const toggle = $('#smartMix');
-  put(toggle, on ? 'Stop Smart Mix' : 'Smart Mix');
-  toggle.setAttribute('aria-pressed', String(on));
-  toggle.disabled = mixLeaving;
-  put($('#mixStatus'), !on ? 'Smart Mix blends your queue and keeps it going with similar songs.'
-    : mix.engine.transition ? `Mixing into ${entryTitle(mix.upcoming()?.entry)}`
-      : mix.status || (mix.started ? `${mix.name} · Songs you add play first` : `Starting ${mix.name}`));
+  const label = MODES[queueMode];
+  const help = { off: 'Play your queue in order, then stop.', mix: 'Blend songs and continue with similar music.',
+    dj: 'Mix live with stems and loops when the songs fit.' };
+  put($('#mixStatus'), !on ? help[queueMode]
+    : mix.engine.transition ? label + ' · Mixing into ' + entryTitle(mix.upcoming()?.entry)
+      : mix.status || (mix.started ? (mix.name || label) + ' · Songs you add play first' : 'Starting ' + (mix.name || label)));
 
   const now = nowPlayingEntry(), card = $('#upNextNow');
   card.hidden = !now;
@@ -3504,7 +3575,7 @@ function similarSeeds(pl) {
 
 function libraryMatch(s) {
   const k = songKey(s.title, s.artist);
-  return library.find((e) => songKey(entryTitle(e), entryArtist(e)) === k) || null;
+  return library.find((e) => !rejected(e.active) && songKey(entryTitle(e), entryArtist(e)) === k) || null;
 }
 
 function similarRow(s, i) {
@@ -3800,7 +3871,10 @@ function bindCollections() {
   for (const t of ['pointerup', 'pointercancel']) el.upNextList.addEventListener(t, () => requestAnimationFrame(renderUpNext));
 
   $('#queueStart').onclick = () => setUpNextOpen(true);
-  $('#smartMix').onclick = () => mix ? leaveMix() : startMix();
+  rememberMode(queueMode);
+  for (const radio of document.querySelectorAll('[name=queueMode]')) {
+    radio.addEventListener('change', () => { if (radio.checked) selectMode(radio.value); });
+  }
   $('#queueRefresh').onclick = () => queueSuggestions(true);
   $('#queueSets').innerHTML = SETS.map((set, i) => `
     <div class="dj-set-row">
@@ -4166,6 +4240,8 @@ async function openDJ(opts = {}) {
     // only the recordings, never the planner or its generated markers.
     if (mix?.started && !opts.load && !opts.recipe) {
       const source = mix;
+      source.transferring = true;
+      source.dropTransition();
       const decks = [source.deck];
       if (source.next?.ok) decks.push(source.next.deck);
       const [a] = d.engine.decks;
@@ -4176,15 +4252,15 @@ async function openDJ(opts = {}) {
         deck.sync = false;
         await deck.load({ ...from.track, planIn: null, planOut: null });
       }));
-      if (source === mix && source.deck === decks[0]) {
-        d.engine.setXfade(0);
-        d.engine.setMaster(a.id);
-        if (source.paused) a.seek(source.deck.pos());
-        else {
-          const at = d.engine.ctx.currentTime + d.engine.lead;
-          a.play({ at, input: source.deck.posAt(at) });
-          await new Promise((resolve) => setTimeout(resolve, d.engine.lead * 1000));
-        }
+      if (source !== mix || source.deck !== decks[0]) return;
+      d.engine.setXfade(0);
+      d.engine.setMaster(a.id);
+      if (source.paused) a.seek(source.deck.pos());
+      else {
+        const at = d.engine.ctx.currentTime + d.engine.lead;
+        a.play({ at, input: source.deck.posAt(at) });
+        await new Promise(resolve => d.engine.at(at, resolve));
+        if (source !== mix) { a.stop(); return; }
       }
     }
     endMix();
@@ -4194,6 +4270,7 @@ async function openDJ(opts = {}) {
     showToast('DJ mode couldn’t start in this browser.');
     console.error(err);
   } finally {
+    if (mix) mix.transferring = false;
     el.djBtn.disabled = false;
   }
 }
@@ -4412,6 +4489,29 @@ async function boot() {
   await fetch('/api/health').catch(() => {});
   library = loadLibrary();
   collections.prune(new Set(library.map((x) => x.id)));
+  // A stale finder result may still be in the persisted queue. Keep its
+  // place and its original library save while resolving the studio record.
+  const stale = collections.queue.filter(id => rejected(entryById(id)?.active));
+  if (stale.length) {
+    const saved = library.find(e => e.active?.audio?.sha256 === studio);
+    const pending = 'encore-studio-' + studio;
+    const replace = id => collections.setQueue(collections.queue.map(k => stale.includes(k) ? id : k));
+    if (saved) replace(saved.id);
+    else {
+      const slot = setItems({ tracks: [{ artist: 'Katy Perry', title: 'Firework', bpm: 124 }] }, [])[0];
+      guests.set(pending, { ...slot.entry, id: pending });
+      replace(pending);
+      slot.resolve(new AbortController().signal).then(entry => {
+        if (!collections.queue.includes(pending)) return;
+        guests.set(entry.id, entry);
+        collections.setQueue(collections.queue.map(k => k === pending ? entry.id : k));
+      }).catch(() => {
+        if (!collections.queue.includes(pending)) return;
+        collections.removeFromQueue(collections.queue.indexOf(pending));
+        showToast('The studio recording of Firework is unavailable.');
+      }).finally(() => guests.delete(pending));
+    }
+  }
   renderPlaylistList();
   renderUpNext();
 
@@ -4419,7 +4519,7 @@ async function boot() {
     el.app.dataset.mode = 'workspace';
     caret.setOnboardingMode(false);
     renderLibrary();
-    const first = library.find((x) => !x.active?.mashup) || library[0];
+    const first = library.find((x) => !x.active?.mashup && !rejected(x.active)) || library[0];
     activeEntryId = first.id;
     selectLibraryEntry(first.id, { reveal: false });
   } else {

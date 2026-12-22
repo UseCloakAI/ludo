@@ -202,9 +202,10 @@ export class Deck {
 
   /* track: { id, title, artist, art, duration, analysis, key, stems: [{ role, buffer }] } */
   async load(track) {
-    const ctx = this.ctx;
     this.stop(true);
     const old = this.node;
+    this.original?.dispose();
+    this.original = null;
     const oldGains = [...this.stemGains.values()];
     this.track = track;
     this.loop = null;
@@ -218,6 +219,21 @@ export class Deck {
     for (const r of Object.keys(this.stemState)) this.stemState[r] = { vol: 1, mute: false, solo: false };
     this.segs = [{ t: 0, input: this.cue, rate: this.tempo, semis: this.wantSemis(this.tempo), playing: false, loop: null }];
 
+    const source = await this.prepareSource(track);
+    if (this.track !== track) { source.dispose(); return; }
+    this.installSource(source);
+    this.sched(this.now(), { input: this.cue, playing: false });
+    this.applyStems();
+    // Old node: fade out, then free.
+    for (const g of oldGains) cancelHold(g.gain, this.now()), g.gain.setTargetAtTime(0, this.now(), 0.01);
+    if (old) setTimeout(() => { try { old.stop?.(); old.disconnect(); old.dropBuffers?.(); } catch {} }, 200);
+    this.engine.emit('load', this);
+    this.engine.onDeckLoaded(this);
+  }
+
+  // Build in silence. Late separation never touches the running node.
+  async prepareSource(track) {
+    const ctx = this.ctx;
     const mono = this.engine.small;
     const stems = track.stems.filter((s) => s.buffer);
     const chans = [];
@@ -245,13 +261,13 @@ export class Deck {
       laid.push(...a.slice(0, width));
     }
     const node = await SignalsmithStretch(ctx, { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [laid.length] });
-    if (this.track !== track) { node.disconnect(); return; }
+
     // One addBuffers call: the stretcher plays silence when the song arrives in several pieces.
     await node.addBuffers(laid);
-    if (this.track !== track) { node.disconnect(); return; }
+
     const split = ctx.createChannelSplitter(laid.length);
     node.connect(split);
-    this.stemGains = new Map();
+    const gains = new Map();
     stems.forEach((s, i) => {
       const g = ctx.createGain();
       g.gain.value = 0;
@@ -261,22 +277,51 @@ export class Deck {
         m.connect(g);
       } else split.connect(g, i, 0);
       g.connect(this.sum);
-      this.stemGains.set(s.role, g);
+      gains.set(s.role, g);
     });
-    this.node = node;
-    this.splitter = split;
     // Smaller blocks answer faster; phones keep the cheaper default for CPU.
     try { await node.configure(this.engine.small ? { blockMs: 0, preset: 'cheaper' } : { blockMs: 80 }); } catch {}
-    this.latency = (await node.latency().catch(() => 0.1)) || 0.1;
+    const latency = (await node.latency().catch(() => 0.1)) || 0.1;
     // "Now" actions are scheduled this far ahead so the stretcher lands them exactly (it covers its own latency).
-    this.engine.lead = Math.max(this.engine.lead, this.latency + 0.012);
-    this.sched(this.now(), { input: this.cue, playing: false });
-    this.applyStems();
-    // Old node: fade out, then free.
-    for (const g of oldGains) cancelHold(g.gain, this.now()), g.gain.setTargetAtTime(0, this.now(), 0.01);
-    if (old) setTimeout(() => { try { old.stop?.(); old.disconnect(); old.dropBuffers?.(); } catch {} }, 200);
-    this.engine.emit('load', this);
-    this.engine.onDeckLoaded(this);
+    this.engine.lead = Math.max(this.engine.lead, latency + 0.012);
+    return { node, split, gains, latency, track, dispose() {
+      node.disconnect();
+      node.dropBuffers();
+      for (const g of gains.values()) g.disconnect();
+    } };
+  }
+
+  installSource(source) {
+    this.source = source;
+    this.node = source.node;
+    this.splitter = source.split;
+    this.stemGains = source.gains;
+    this.latency = source.latency;
+    this.track = source.track;
+  }
+
+  // Commit a verified source only at a safe boundary, while preserving
+  // every transport setting and the current input position.
+  useStems(source) {
+    const old = this.source, gains = this.stemGains;
+    if (source.track.stemQuality) this.original = old;
+    else this.original = null;
+    const at = this.now() + this.engine.lead + 0.04;
+    const seg = this.segAt(at);
+    this.installSource(source);
+    this.sched(at, { ...seg, input: this.posAt(at) });
+    this.applyAutoGain();
+    for (const g of gains.values()) {
+      g.gain.setValueAtTime(1, at);
+      g.gain.linearRampToValueAtTime(0, at + 0.05);
+    }
+    for (const g of source.gains.values()) {
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(1, at + 0.05);
+    }
+    if (this.original === old) {
+      old.node.schedule({ outputTime: at + 0.06, active: false, input: 0 });
+    } else this.engine.at(at + 0.1, () => old.dispose());
   }
 
   stems() { return this.track ? this.track.stems.map((s) => s.role) : []; }
@@ -548,20 +593,21 @@ export class Deck {
       }
     }
     const end = pts[pts.length - 1];
-    clearTimeout(this['laneEnd_' + name]);
-    this['laneEnd_' + name] = setTimeout(() => {
+    this['laneEnd_' + name]?.();
+    this['laneEnd_' + name] = this.engine.at(end[0] + 0.03, () => {
       if (this.lanes[name] !== pts) return;
       delete this.lanes[name];
       if (name.startsWith('stem:')) this.stemState[name.slice(5)].vol = end[1];
       else if (name !== 'cut') this.ctl[name] = end[1];
       this.engine.emit('ctl', this);
-    }, Math.max(0, (end[0] - this.now()) * 1000 + 30));
+    });
   }
 
   stopAutomation() {
     const now = this.now();
     for (const name of Object.keys(this.lanes)) {
       const v = laneValue(this.lanes[name], now);
+      this['laneEnd_' + name]?.();
       delete this.lanes[name];
       if (name.startsWith('stem:')) { this.stemState[name.slice(5)].vol = v; this.applyStems(); }
       else if (name === 'cut') { cancelHold(this.sum.gain, now); this.sum.gain.setTargetAtTime(1, now, TC); }
@@ -652,10 +698,10 @@ export class DJEngine extends EventTarget {
     this.masterG = ctx.createGain();
     this.masterG.gain.value = 0.9;
     this.limiter = ctx.createDynamicsCompressor();
-    this.limiter.threshold.value = -2;
+    this.limiter.threshold.value = -5.5;
     this.limiter.knee.value = 2;
     this.limiter.ratio.value = 20;
-    this.limiter.attack.value = 0.002;
+    this.limiter.attack.value = 0.0005;
     this.limiter.release.value = 0.12;
     if (split) {
       this.merger = ctx.createChannelMerger(4);
@@ -684,14 +730,14 @@ export class DJEngine extends EventTarget {
     this.matchLoudness = !split;   // renders keep the levels the mix was made at
     this.applyXfade();
     // Songs with a live drummer drift: a synced deck follows the master's beats, not just its average tempo.
-    if (!split) this.phaseTimer = setInterval(() => this.followBeats(), 200);
+    if (!split && !ctx.startRendering) this.phaseTimer = setInterval(() => this.followBeats(), 200);
   }
 
   /* Keep synced decks on the master's beat when either song has a beat map (a fixed grid can't drift: its schedule
      is exact). A small speed nudge, never a jump: at most 2% for under a second. */
-  followBeats() {
+  followBeats(rendering = false) {
     const m = this.masterDeck();
-    if (!m || !m.playing() || this.ctx.state !== 'running') return;
+    if (!m || !m.playing() || (!rendering && this.ctx.state !== 'running')) return;
     const t = this.ctx.currentTime + this.lead + 0.03;
     for (const d of this.decks) {
       if (d === m || !d.sync || !d.playing() || d.bending || d.braking || !(d.beatMap() || m.beatMap())) continue;
@@ -701,12 +747,24 @@ export class DJEngine extends EventTarget {
       const diff = m.barBeat(mp) - d.barBeat(dp);
       const err = diff - Math.round(diff);                       // beats the synced deck is behind (+) or ahead (−)
       const mBps = (m.localBpm(mp) / 60) * m.rate();               // master beats per second now
-      const base = mBps / (d.localBpm(dp) / 60);                    // rate that matches the master's local tempo
+      const base = tempoRatio(d.localBpm(dp), mBps * 60);                    // rate that matches the master's local tempo
       // Make up the error over about a second.
-      const want = base * (1 + clamp(err / Math.max(0.5, mBps), -0.02, 0.02));
+      const want = clamp(base * (1 + clamp(err / Math.max(0.5, mBps), -0.02, 0.02)), d.targetRate() * 0.98, d.targetRate() * 1.02);
       if (Math.abs(want / d.rate() - 1) < 0.0004) continue;
       d.sched(t, { rate: want, semis: d.wantSemis(want) });
     }
+  }
+
+  // UI bookkeeping follows the rendering clock even across a suspended tab.
+  // AudioParam curves and worklet schedules already run on the audio thread.
+  at(time, fn) {
+    const tick = this.ctx.createConstantSource();
+    tick.offset.value = 0;
+    tick.connect(this.bus);
+    tick.onended = () => { tick.disconnect(); fn(); };
+    tick.start(time);
+    tick.stop(time + 0.001);
+    return () => { tick.onended = null; tick.disconnect(); };
   }
 
   deckOut(id) { return this.split ? this.outs[id === 'A' ? 0 : 1] : this.bus; }
@@ -718,8 +776,13 @@ export class DJEngine extends EventTarget {
   // The time the listener is hearing now (output latency taken off), for playheads and waveforms.
   audibleTime() {
     const ctx = this.ctx;
+    // A suspended or interrupted context can retain its last output timestamp
+    // while the wall clock continues. Never extrapolate beyond rendered audio.
     const ts = ctx.getOutputTimestamp?.();
-    if (ts && ts.contextTime > 0 && ts.performanceTime > 0) return ts.contextTime + (performance.now() - ts.performanceTime) / 1000;
+    if (ts?.contextTime > 0 && ts.performanceTime > 0) {
+      if (ctx.state !== 'running') return ts.contextTime;
+      return Math.min(ctx.currentTime, ts.contextTime + (performance.now() - ts.performanceTime) / 1000);
+    }
     return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
   }
 
@@ -882,8 +945,8 @@ export class DJEngine extends EventTarget {
       }
     });
     const end = pts[pts.length - 1];
-    clearTimeout(this.xEnd);
-    this.xEnd = setTimeout(() => { if (this.xLane === pts) { delete this.xLane; this.xfade = end[1]; this.emit('xfade', null); } }, Math.max(0, (end[0] - this.ctx.currentTime) * 1000 + 30));
+    this.xEnd?.();
+    this.xEnd = this.at(end[0] + 0.03, () => { if (this.xLane === pts) { delete this.xLane; this.xfade = end[1]; this.emit('xfade', null); } });
   }
 
   xfadeNow() { return this.xLane ? laneValue(this.xLane, this.ctx.currentTime) : this.xfade; }
