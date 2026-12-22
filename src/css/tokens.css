@@ -1,0 +1,60 @@
+/* Ludo's design tokens. Every size in the interface comes from here, set once per shell; components (base.css)
+   never know which shell they're in.
+
+   Ludo follows Apple's Human Interface Guidelines. Shape: one system radius, the same on every corner (--r), with a
+   smaller one (--r-s) only for small things and for anything nested inside a padded container, so corners stay
+   concentric. Circles are for people and dots; capsules only for badges, switches and thin bars. Type: the system
+   font (SF on Apple devices, Atkinson everywhere else) on each platform's text styles: iOS on Mobile, macOS on
+   Desktop, tvOS on Console. Colour belongs to the art: the interface is graphite, faintly tinted by it (--h, --c,
+   sampled in core/art.js). Ember is kept for three things: unread, progress, and what's new.
+   Motion: four times and four curves, used by every shell (core/motion.js moves things, CSS only does what answers a
+   hover or a state). --t1: an answer to the hand, and small things leaving. --t2: small things arriving. --t3: surfaces
+   and anything that crosses the screen. Leaving is quicker than arriving: --t-out for surfaces, --t-back for a phone's
+   page. --glide is for movement: off at once, a long soft stop. --spring is for what lands on top (a menu, a notice, a
+   switch): the same with a trace of give. --ease is for fades and state, --leave for going away. --shift is how far a
+   page or a tab travels as it fades. */
+@font-face { font-family: Atkinson; src: url(../fonts/atkinson-next.woff2) format('woff2'); font-weight: 200 800; font-display: swap; }
+@font-face { font-family: Atkinson; src: url(../fonts/atkinson-next-ext.woff2) format('woff2'); font-weight: 200 800; font-display: swap; unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+
+:root {
+  --h: 60; --c: .15;
+  --bg: #0b0b0d; --s1: #131316; --s2: #1b1b1f; --s3: #28282d; --s4: #36363c;
+  --bg: oklch(14.5% calc(.011 * var(--c)) var(--h));
+  --s1: oklch(18.5% calc(.013 * var(--c)) var(--h));
+  --s2: oklch(22.5% calc(.015 * var(--c)) var(--h));
+  --s3: oklch(28.5% calc(.017 * var(--c)) var(--h));
+  --s4: oklch(35% calc(.019 * var(--c)) var(--h));
+  --line: rgb(255 255 255 / .11);
+  --ink: #f5f5f7; --ink2: #c7c7cc; --ink3: #9e9ea4; --dark: #121214;
+  --ember: #ff5b2e; --good: #30d158; --bad: #ff6961;
+  --mat: color-mix(in oklab, var(--s2) 80%, transparent);   /* a material: what's behind shows through, blurred */
+
+  --display: -apple-system, BlinkMacSystemFont, 'SF Pro Display', Atkinson, 'Segoe UI', sans-serif;
+  --text: -apple-system, BlinkMacSystemFont, 'SF Pro Text', Atkinson, 'Segoe UI', sans-serif;
+  --ease: cubic-bezier(.2, .75, .15, 1); --t1: 110ms; --t2: 240ms; --t3: 420ms;
+  --glide: cubic-bezier(.22, 1, .36, 1);
+  --leave: cubic-bezier(.4, 0, 1, 1); --t-out: 180ms; --t-back: 320ms; --shift: 14px;
+  --spring: cubic-bezier(.22, 1.08, .36, 1);
+  --focus-travel: 160ms; --focus-release: 85ms; --focus-recover: 130ms;
+  --focus-slide: cubic-bezier(.32, .76, .55, 1);
+
+  /* Desktop */
+  /* macOS text styles: Body 13, Callout 12, Title 3 15, Title 1 22, Large Title 26 (Ludo's lists read a point up) */
+  --fs-b: 14px; --fs-s: 12px; --fs-l: 13.5px; --fs-h3: 15px; --fs-h2: 22px; --fs-h1: 28px; --fs-hero: 46px;
+  --ctl: 34px; --gap: 12px; --px: 28px; --r: 10px; --r-s: 6px; --ring: 2px; --ring-gap: 3px;
+}
+@supports (animation-timing-function: linear(0, 1)) {
+  :root { --spring: linear(0, .047 4%, .156 8%, .292 12%, .431 16%, .56 20%, .698 25%, .805 30%, .883 35%, .937 40%, .977 46%, .999 52%, 1.008 58%, 1.011 66%, 1.008 76%, 1.004 88%, 1); }
+}
+:root[data-shell=mobile] {
+  /* iOS text styles: Body 17, Subheadline 15, Headline 17, Title 2 22, Large Title 34 */
+  --fs-b: 17px; --fs-s: 15px; --fs-l: 17px; --fs-h3: 17px; --fs-h2: 22px; --fs-h1: 34px; --fs-hero: 38px;
+  --ctl: 48px; --gap: 14px; --px: 18px; --r: 12px; --r-s: 8px; --ring: 2px; --ring-gap: 3px; --shift: 22px;
+}
+:root[data-shell=console] {
+  --u: min(1vw, 1.7778vh); --shift: calc(2.3 * var(--u));
+  /* tvOS text styles at 1080p (1u = 19.2 px): Body 29, Footnote 23, Headline 38, Title 3 48, Title 1 76 (scaled to Ludo's grid) */
+  --fs-b: calc(1.45 * var(--u)); --fs-s: calc(1.2 * var(--u)); --fs-l: calc(1.5 * var(--u)); --fs-h3: calc(1.8 * var(--u)); --fs-h2: calc(2.4 * var(--u)); --fs-h1: calc(3.5 * var(--u)); --fs-hero: calc(5.4 * var(--u));
+  --ctl: calc(4.3 * var(--u)); --gap: calc(1.2 * var(--u)); --px: calc(4.6 * var(--u)); --r: calc(1 * var(--u)); --r-s: calc(.55 * var(--u)); --ring: max(2px, calc(.22 * var(--u))); --ring-gap: max(2px, calc(.34 * var(--u)));
+}
+:root[data-shell=console][data-compact] { --u: 10.6px; --px: max(18px, env(safe-area-inset-left), env(safe-area-inset-right)); }

@@ -1,0 +1,204 @@
+/* What every shell shares: the page, type, the atoms (parts.js) and what sits over the page (overlays.js). */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); overscroll-behavior: none; }
+body { font: 400 var(--fs-b)/1.45 var(--text); -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; position: fixed; inset: 0; transition: background-color var(--t3) var(--ease); }
+button, input, textarea, select { font: inherit; color: inherit; background: none; border: 0; }
+button { cursor: pointer; text-align: left; touch-action: manipulation; }
+button:disabled { cursor: default; opacity: .4; }
+:focus { outline: none; }
+input, textarea { user-select: text; -webkit-user-select: text; }
+ul { list-style: none; }
+img { display: block; }
+h1, h2, h3, h4, b { font-weight: 600; }
+h1, h2, h3, .btn, .pb, kbd, .tabs, .n, .tag, time, .av, dd { font-family: var(--display); }
+h1 { font-size: var(--fs-h1); font-weight: 750; line-height: 1.08; letter-spacing: -.01em; }
+h2 { font-size: var(--fs-h2); font-weight: 700; line-height: 1.15; }
+h3 { font-size: var(--fs-h3); font-weight: 650; }
+small { font-size: var(--fs-s); color: var(--ink2); }
+time, dd, .n, em { font-variant-numeric: tabular-nums; }
+em { font-style: normal; }
+.i { width: 1.35em; height: 1.35em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.i .f { fill: currentColor; stroke: none; }
+.mark { width: 1.3em; height: 1.3em; flex: none; }
+#app { position: absolute; inset: 0; }
+#defs { position: absolute; width: 0; height: 0; }
+.ghost-bar::-webkit-scrollbar { display: none; }
+[data-scroll] { scrollbar-width: none; overscroll-behavior: contain; }
+[data-scroll]::-webkit-scrollbar { display: none; }
+[data-scroll=y] { overflow: hidden auto; }
+[data-scroll=x] { overflow: auto hidden; }
+:where([data-scroll=y], [data-flow]) { position: relative; }   /* what's leaving a list or a page is placed inside it (core/motion.js) */
+.gone { pointer-events: none; }
+
+/* ---------- the art behind it all ---------- */
+#art { position: absolute; inset: 0; isolation: isolate; overflow: hidden; background: var(--bg); transition: opacity var(--t2) var(--ease); }
+#art[data-mode=off] { opacity: 0; }
+#art .pic { position: absolute; inset: 0; overflow: hidden; }
+#art img { width: 100%; height: 100%; object-fit: cover; }
+#art::before, #art::after, #art > i { content: ''; position: absolute; inset: 0; z-index: 1; transition: opacity var(--t2) var(--ease); }
+#art::after {
+  background: linear-gradient(90deg, var(--bg), color-mix(in oklab, var(--bg) 72%, transparent) 26%, color-mix(in oklab, var(--bg) 18%, transparent) 52%, transparent 70%),
+    linear-gradient(0deg, color-mix(in oklab, var(--bg) 92%, transparent), color-mix(in oklab, var(--bg) 40%, transparent) 20%, transparent 38%, transparent 80%, color-mix(in oklab, var(--bg) 60%, transparent)); }
+#art::before { background: color-mix(in oklab, var(--bg) 88%, transparent); }
+#art:not([data-mode=dim])::before, #art:not([data-mode=index]) > i, #art[data-mode=index]::after { opacity: 0; }
+@media (prefers-reduced-motion: no-preference) { html:not(.lite):not(.calm):not(.noart) #art img { animation: drift 46s ease-in-out infinite alternate; } #art:not([data-mode=full]) img { animation-play-state: paused !important; } }   /* a page over it holds it where it is */
+@keyframes drift { from { transform: scale(1.01); } to { transform: scale(1.07) translate(-1.1%, -.8%); } }
+
+/* ---------- buttons ---------- */
+.btn { --bh: var(--ctl); position: relative; display: inline-flex; align-items: center; justify-content: center; gap: .5em; height: var(--bh); padding: 0 1.25em 0 1em; white-space: nowrap; flex: none;
+  font-size: var(--fs-l); font-weight: 600; background: var(--s3); border-radius: var(--r); transition: background var(--t1), color var(--t1); }
+.btn.main { background: var(--ink); color: var(--dark); }
+.btn.quiet { background: none; color: var(--ink2); }
+.btn.danger { color: var(--bad); }
+.btn.main.danger { background: var(--bad); color: var(--dark); }
+.ib { position: relative; display: grid; place-items: center; width: var(--ctl); height: var(--ctl); border-radius: var(--r); color: var(--ink2); flex: none; font-size: var(--fs-b); transition: background var(--t1), color var(--t1); }
+.ib .n { position: absolute; top: 4%; right: 2%; }
+.n { display: inline-grid; place-items: center; min-width: 1.55em; height: 1.55em; padding: 0 .4em; border-radius: 1em; font-size: max(11px, .78em); font-weight: 700; line-height: 1; background: var(--ember); color: var(--dark); }
+.dot { width: .5em; height: .5em; border-radius: 50%; background: var(--ember); flex: none; }
+.tag { display: inline-block; padding: .22em .6em; border-radius: var(--r-s); font-size: var(--fs-s); font-weight: 600; background: color-mix(in oklab, var(--bg) 60%, transparent); color: var(--ink); }
+
+/* Play: one solid button. A download fills a bar along its foot. */
+.pb { --bh: calc(var(--ctl) * 1.16); display: inline-flex; height: var(--bh); font-size: calc(var(--fs-l) * 1.08); font-weight: 650; flex: none; color: var(--dark); }
+.pb-disc { position: relative; align-self: stretch; display: flex; align-items: center; gap: .45em; padding: 0 1.35em 0 1.05em; background: var(--ink); border-radius: var(--r); overflow: hidden; white-space: nowrap; transition: background var(--t1), color var(--t1); }
+.pb-bar { position: absolute; left: 0; bottom: 0; height: max(3px, calc(var(--bh) * .08)); width: 100%; transform-origin: 0 50%; background: var(--ember); transition: scale var(--t2) linear; }
+.pb.busy .pb-disc { font-variant-numeric: tabular-nums; }
+
+/* ---------- Home: the title to play now, and the rest as covers ---------- */
+.hero, .card { position: relative; overflow: hidden; border-radius: var(--r); background: var(--s2); cursor: pointer; }
+.hero { display: flex; align-items: flex-end; } .hx { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.hero > .gart { border-radius: var(--r); overflow: hidden; }
+.card { display: flex; align-items: center; text-align: left; width: 100%; background: var(--s1); }
+.card > .cv { flex: none; align-self: stretch; aspect-ratio: auto; border-radius: 0; } .card.shop > .cv { display: grid; place-items: center; color: var(--ink2); }
+.card .tx { flex: 1; min-width: 0; } .card .tx > * { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card .tx b { font-family: var(--display); font-weight: 700; } .card .tx small { color: var(--ink2); } .card .btn { background: var(--s3); font-variant-numeric: tabular-nums; }
+.hero .btn { background: color-mix(in oklab, var(--s4) 86%, transparent); color: var(--ink); }
+.card .fill { position: absolute; left: 0; bottom: 0; width: 100%; height: 4px; transform-origin: 0 50%; background: var(--ember); transition: scale var(--t2) linear; }
+.logo { display: block; }
+.logo i { display: block; font: 600 .3em/1 var(--display); font-style: normal; letter-spacing: .02em; margin-bottom: .35em; }
+.logo img { width: 100%; height: auto; }
+.logo[data-word] :is(img, i) { display: none; } .logo[data-word]::after { content: attr(data-word); font: 800 .9em/1 var(--display); } img[data-bad] { visibility: hidden; }   /* art that couldn't load (offline, not saved yet) */
+.logo.word { font-family: var(--display); font-weight: 800; line-height: .98; letter-spacing: -.02em; }
+.facts { display: flex; flex-wrap: wrap; column-gap: 1.1em; font-family: var(--text); font-weight: 400; color: var(--ink2); }
+.facts span + span::before { content: ''; display: inline-block; width: .26em; height: .26em; margin-right: 1.1em; border-radius: 50%; background: var(--ink3); vertical-align: .22em; }
+
+/* ---------- people ---------- */
+.av { --av: 2.5em; position: relative; display: inline-grid; place-items: center; width: var(--av); height: var(--av); flex: none; border-radius: 50%; background: oklch(42% .055 var(--a, 60)); color: #fff; }
+.av b { font: 700 1.05em/1 var(--display); }
+.av.guest { background: var(--s3); color: var(--ink2); }
+.av.on::after { content: ''; position: absolute; right: -.12em; bottom: -.04em; width: .72em; height: .72em; border-radius: 50%; background: var(--good); border: .16em solid var(--ring, var(--s1)); }
+
+/* ---------- tabs, fields, empty, waiting ---------- */
+.tabs { display: flex; gap: .3em; min-width: 0; }
+.tabs button { position: relative; display: inline-flex; align-items: center; gap: .5em; height: var(--ctl); padding: 0 .85em; font-size: var(--fs-l); font-weight: 550; color: var(--ink2); white-space: nowrap; flex: none; border-radius: var(--r); transition: background var(--t1), color var(--t1); }
+.tabs .on { color: var(--ink); font-weight: 700; }
+.empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .7em; text-align: center; padding: 3em 1.5em; margin: auto; max-width: 32em; }
+.empty > .i, .empty > .mark { width: 3.2em; height: 3.2em; color: var(--ink3); stroke-width: 1.4; margin-bottom: .4em; }
+.empty p { color: var(--ink2); }
+.btns { display: flex; flex-wrap: wrap; gap: .7em; }
+.empty .btns { margin-top: 1em; justify-content: center; }
+.offline { display: flex; align-items: center; gap: .6em; color: var(--ink2); font-size: var(--fs-s); }
+.wait, .bones { animation: show var(--t2) var(--ease) .14s backwards; }   /* what comes back quicker than this never flashes a placeholder */
+.wait { display: flex; gap: .4em; align-items: center; height: 3em; margin: auto; }
+.wait span { width: .8em; height: .8em; border-radius: 50%; background: var(--ink3); animation: beat 1.2s ease-in-out infinite; }
+.wait span + span { animation-delay: .14s; } .wait::after { content: ''; width: .8em; height: .8em; border-radius: 50%; background: var(--ink3); animation: beat 1.2s .28s ease-in-out infinite; }
+@keyframes beat { 0%, 60%, 100% { opacity: .35; } 25% { opacity: 1; } }
+.bones { display: flex; flex-direction: column; gap: var(--gap); }
+.bones i { display: grid; grid-template: auto auto / 2.7em 1fr; gap: .45em .9em; animation: bone 1.5s ease-in-out infinite alternate; }
+.bones s { grid-row: 1 / 3; width: 2.7em; height: 2.7em; border-radius: 50%; background: var(--s3); }
+.bones b { height: .9em; width: 44%; border-radius: var(--r-s); background: var(--s3); align-self: end; }
+.bones i::after { content: ''; height: .8em; width: 72%; border-radius: var(--r-s); background: var(--s2); }
+.bones i:nth-child(even) b { width: 31%; } .bones i:nth-child(3n) { animation-delay: .25s; }
+@keyframes bone { from { opacity: 1; } to { opacity: .45; } }
+
+/* ---------- keys and hints ---------- */
+kbd { display: inline-grid; place-items: center; min-width: 1.7em; height: 1.7em; padding: 0 .45em; font-size: max(11px, .86em); font-weight: 600; line-height: 1; border-radius: var(--r-s); background: var(--s3); color: var(--ink); }
+.btnk { width: 1.75em; height: 1.75em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
+.btnk > circle:first-child { fill: rgb(255 255 255 / .16); stroke: none; }
+.btnk text { font: 750 12px var(--display); fill: currentColor; stroke: none; text-anchor: middle; }
+.btnk .f { fill: currentColor; stroke: none; } .btnk .dim { opacity: .55; }
+.hint { display: inline-flex; align-items: center; gap: .55em; white-space: nowrap; }
+
+/* ---------- over the page ---------- */
+.layer { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; }
+.layer.gone { z-index: 39; }
+.scrim { position: absolute; inset: 0; background: rgb(6 5 8 / .62); }
+.scrim.deep { background: rgb(6 5 8 / .92); }
+@keyframes show { from { opacity: 0; } }
+.dialog { position: relative; width: min(92vw, 30em); max-height: min(86vh, 42em); display: flex; flex-direction: column; gap: 1em; padding: 1.8em; background: var(--s2); border-radius: var(--r); }
+.dialog p, .dialog li { color: var(--ink2); }
+.dialog .notes { flex: 1; min-height: 4em; display: flex; flex-direction: column; gap: .7em; margin: 0 -.4em; padding: 0 .4em; user-select: text; -webkit-user-select: text; }
+.notes li, .rel li { position: relative; padding-left: 1.1em; }
+.notes li::before, .rel li::before { content: ''; position: absolute; left: .1em; top: .6em; width: .3em; height: .3em; border-radius: 50%; background: var(--ink3); }
+.dialog .btns { margin-top: .4em; }
+.menu { background: var(--s2); }
+.menu header { display: flex; flex-direction: column; }
+.menu .items { display: flex; flex-direction: column; }
+.mi { position: relative; display: flex; align-items: center; gap: .75em; width: 100%; min-height: var(--ctl); }
+.mi span { flex: 1; } .mi em { color: var(--ink3); font-size: var(--fs-s); }
+.mi.danger { color: var(--bad); }
+.menu hr { border: 0; height: 1px; background: var(--line); margin: .3em 0; }
+.box { position: relative; display: flex; flex-direction: column; gap: .9em; width: min(88vw, 150vh); }
+.box img { width: 100%; aspect-ratio: auto 16 / 9; max-height: 80vh; object-fit: contain; border-radius: var(--r); }
+.box figcaption { display: flex; gap: 1em; align-items: baseline; } .box figcaption span { color: var(--ink2); flex: 1; } .box em { color: var(--ink2); }
+.boxn { position: absolute; top: 45%; background: var(--s2); } .boxn.pv { left: 1.2vw; } .boxn.nx { right: 1.2vw; }
+.boxx { position: absolute; top: max(1.2em, env(safe-area-inset-top)); right: max(1.2em, env(safe-area-inset-right)); background: var(--s2); }
+
+#alerts { position: fixed; inset: 0; z-index: 60; pointer-events: none; }
+.notice { position: absolute; top: max(1.2em, env(safe-area-inset-top)); right: max(1.2em, env(safe-area-inset-right)); display: flex; width: min(25em, calc(100vw - 2.4em)); background: var(--s3); border-radius: var(--r); overflow: hidden; pointer-events: auto; box-shadow: 0 1em 2.6em rgb(0 0 0 / .45); }
+.notice::before { content: ''; width: .55em; height: .55em; margin: 1.3em 0 0 1.05em; border-radius: 50%; background: var(--ink3); flex: none; }
+.notice.sev-critical::before { background: var(--ember); } .notice.sev-info::before { background: #f2c14e; } .notice.sev-status::before { background: #7fb8e6; } .notice.sev-general::before { background: var(--ink); }
+.nbody { flex: 1; display: flex; gap: .85em; padding: .95em .3em 1em .9em; min-width: 0; }
+.nbody > .i { margin-top: .1em; } .nbody > span { min-width: 0; display: flex; flex-direction: column; gap: .1em; }
+.nbody small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.nbody em { display: flex; align-items: center; gap: .5em; margin-top: .45em; font-size: var(--fs-s); font-weight: 600; }
+.notice .ib { align-self: center; margin-right: .5em; }
+.fuse { position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--ink3); transform-origin: left; animation: fuse linear forwards; }
+@keyframes fuse { to { transform: scaleX(0); } }
+:root:has(.layer:not(.gone) .box) .toast { left: 50% !important; right: auto; bottom: auto !important; top: 1.4em; transform: translateX(-50%); }
+.toast { position: absolute; left: 50%; width: max-content; bottom: calc(var(--toast, 2em) + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 92vw; padding: .75em 1.4em .75em 1.1em; font-weight: 500; background: var(--ink); color: var(--dark); border-radius: var(--r); }
+.ingame .notice:not(.sev-critical), .launching .notice { display: none; }
+
+/* ---------- running something ---------- */
+.gameframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; z-index: 50; visibility: hidden; background: #000; }
+.gameframe.on { visibility: visible; }
+.gameframe.inset { top: env(safe-area-inset-top); left: env(safe-area-inset-left); width: calc(100% - env(safe-area-inset-left) - env(safe-area-inset-right)); height: calc(100% - env(safe-area-inset-top) - env(safe-area-inset-bottom)); }
+#fade { position: fixed; inset: 0; z-index: 70; background: #000; opacity: 0; pointer-events: none; transition: opacity var(--t3) ease; }
+#fade.on { opacity: 1; } #fade.fast { transition-duration: var(--t2); }
+.launch { position: fixed; inset: 0; z-index: 45; display: grid; place-content: center; justify-items: center; gap: 1.6em; background: var(--bg); overflow: hidden; }
+.launch .bgart { position: absolute; inset: 0; } .launch .bgart img { width: 100%; height: 100%; object-fit: cover; }
+.launch .bgart::after { content: ''; position: absolute; inset: 0; background: rgb(8 7 10 / .55); }
+.launch > .logo { position: relative; width: min(56vw, 34em); font-size: var(--fs-hero); text-align: center; }
+.launch > .wait, .launch > p { position: relative; } .launch > p { color: var(--ink2); }
+
+@media (prefers-reduced-motion: reduce) { *:not(.fuse), *::before, *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; } }
+.calm *:not(.fuse), .calm *::before, .calm *::after { animation-duration: .001s !important; animation-iteration-count: 1 !important; transition-duration: .001s !important; }
+
+/* ---------- the selector (core/ring.js) ----------
+   One floating ring over everything, around whatever has focus, as Ludo had it before 0.5.0: a ring of slowly turning
+   light with a soft glow, in today's colours (white, tinted by the art). Width and gap come from the shell (padding and
+   column-gap here, so the script reads them in pixels). The ring is a mask (just the stroke); behind it a square of
+   conic gradient turns. Turning a layer is the compositor's job, so the spin costs no repaint (cheap on Chromebooks).
+   The square is sized in ring.js from the ring's longer side, in power-of-two steps, so its corners never show. */
+#ring { position: fixed; left: 0; top: 0; z-index: 65; pointer-events: none; padding: var(--ring); column-gap: var(--ring-gap); opacity: 0; transition: opacity .25s ease; will-change: transform, width, height; }
+:root:is([data-mod=pad], [data-mod=key]) #ring.on { opacity: 1; }
+:root:is([data-phase=game], [data-phase=boot], [data-phase=power]) #ring:not(.up), .launching #ring { opacity: 0 !important; }
+#ring i { position: absolute; inset: 0; border-radius: inherit; padding: var(--ring); overflow: hidden;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  filter: drop-shadow(0 0 6px oklch(88% .1 var(--h) / .44)); }
+.lite #ring i { filter: none; }
+#ring i::before { content: ''; position: absolute; left: 50%; top: 50%; width: var(--sq, 512px); aspect-ratio: 1; translate: -50% -50%;
+  background: conic-gradient(#fff 0deg, oklch(95% .04 var(--h)) 36deg, oklch(90% .08 var(--h)) 86deg, oklch(86% .12 var(--h)) 132deg, oklch(93% .05 var(--h)) 174deg, #fff 208deg,
+    oklch(95% .04 calc(var(--h) + 80)) 246deg, oklch(90% .08 calc(var(--h) + 80)) 298deg, oklch(86% .12 calc(var(--h) + 80)) 330deg, #fff 360deg);
+  animation: spin-ring 4s linear infinite; will-change: transform; }
+@keyframes spin-ring { to { rotate: 360deg; } }
+/* the light that sweeps through it toward the next item on a jump */
+#ring .glow { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
+#ring .glow b { position: absolute; left: -50%; top: -50%; width: 200%; height: 200%; opacity: 0; will-change: transform, opacity;
+  background: radial-gradient(closest-side, rgb(255 255 255 / .46), oklch(90% .08 var(--h) / .24) 38%, oklch(86% .12 calc(var(--h) + 80) / .1) 68%, transparent); }
+.lite #ring .glow { display: none; }
+/* a text field wears the ring, not an outline of its own as well */
+:root:is([data-mod=pad], [data-mod=key]) :is(.flt:has(input[data-on]), input[data-on], textarea[data-on]) { box-shadow: none !important; outline: none !important; }
+
+/* materials: what sits over the page lets it show through, blurred (solid in Lite, where blur costs too much) */
+:root:not(.lite) :is(.menu, .dialog, .notice, .palette, .qp, .dockp) { background: var(--mat); -webkit-backdrop-filter: blur(30px) saturate(1.6); backdrop-filter: blur(30px) saturate(1.6); }
+:root:not(.lite) .toast { box-shadow: 0 .6em 2em rgb(0 0 0 / .35); }

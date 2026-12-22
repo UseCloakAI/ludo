@@ -1,0 +1,113 @@
+/* Console. Sizes are in --u (1% of a 16:9 screen), so a 720p TV and a 4K one show the same thing.
+   Focus: whatever you're on fills in white, and one ring (core/ring.js) wraps it and glides to the next thing. */
+.con { position: absolute; inset: 0; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); }
+.ctop { display: flex; align-items: center; justify-content: space-between; gap: var(--gap); padding: calc(2.2 * var(--u)) var(--px) calc(.8 * var(--u)); padding-top: max(calc(2.2 * var(--u)), env(safe-area-inset-top)); }
+.cnav, .ctools { display: flex; align-items: center; gap: calc(.5 * var(--u)); }
+.cnav > .mark { width: calc(3 * var(--u)); height: calc(3 * var(--u)); margin-right: calc(1.4 * var(--u)); }
+.cnav button { position: relative; display: inline-flex; align-items: center; gap: .4em; height: calc(3.7 * var(--u)); padding: 0 calc(1.1 * var(--u)); font: 500 calc(1.85 * var(--u))/1 var(--display); color: var(--ink2); border-radius: var(--r); }
+.cnav .on { color: var(--ink); font-weight: 750; }
+.cnav kbd { opacity: .75; }
+.ctools .ib { font-size: calc(1.6 * var(--u)); color: var(--ink); width: calc(3.7 * var(--u)); height: calc(3.7 * var(--u)); }
+.ctools .me { position: relative; padding: calc(.35 * var(--u)); border-radius: var(--r); font-size: calc(1.2 * var(--u)); min-width: calc(3.7 * var(--u)); min-height: calc(3.7 * var(--u)); display: grid; place-items: center; }
+.ctools .me > .i { font-size: calc(1.6 * var(--u)); }
+.ctools time { font-size: calc(1.85 * var(--u)); font-weight: 600; margin-left: calc(1 * var(--u)); }
+.chints { display: flex; justify-content: flex-end; gap: calc(2 * var(--u)); padding: calc(.9 * var(--u)) var(--px) max(calc(1.7 * var(--u)), env(safe-area-inset-bottom)); font-size: var(--fs-s); color: var(--ink2); }
+.chints .btnk, .chints kbd { color: var(--ink); }
+.con .offline { padding: 0 var(--px); }
+
+/* what's focused */
+:is([data-mod=pad], [data-mod=key]) .con [data-lit]:not(.tile, .ix, .shot, .slab, input, textarea, .range),
+:is([data-mod=pad], [data-mod=key]) .layer [data-lit]:not(input, textarea, .k) { background: var(--ink); color: var(--dark); }
+:is([data-mod=pad], [data-mod=key]) .con [data-lit]:not(.tile) :is(small, em, .facts, .ink2) { color: #55504a; }
+:is([data-mod=pad], [data-mod=key]) .layer [data-lit] :is(small, em) { color: #55504a; }
+[data-mod=mouse] .con :is(.btn, .ib, .tabs button, .cnav button, .brief, .me):hover { background: var(--s3); }
+
+.con .logo { width: calc(37 * var(--u)); font-size: calc(5.6 * var(--u)); } .con .logo.word { width: calc(48 * var(--u)); }
+
+/* ---------- Home ----------
+   The cover you're on is the screen (core/art.js). Its play button is lit whenever A would press it. */
+.chome { display: grid; grid-template: auto minmax(min-content, 1fr) auto / minmax(0, 1fr); min-height: 0; } .chome > .ctitle { grid-row: 2; align-self: end; min-width: 0; display: flex; flex-direction: column-reverse; } .chome > .now { grid-row: 3; }
+.chero { position: relative; display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.1 * var(--u)); padding: calc(.8 * var(--u)) var(--px) calc(1.2 * var(--u)); }
+.chero .logo { width: calc(30 * var(--u)); font-size: calc(4.6 * var(--u)); } .chero .logo.word { width: calc(48 * var(--u)); }
+.chero .blurb { max-width: 36em; font-size: var(--fs-b); line-height: 1.35; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .chero .facts { font-size: var(--fs-b); color: var(--ink); }
+.chero .gacts { gap: calc(1.4 * var(--u)); } .con .chero .btn { --bh: calc(5.2 * var(--u)); }
+.chero .pb .btnk, .chero .pb kbd { display: none; } .chome:has(.tile[data-lit]) .chero .pb :is(.btnk, kbd) { display: inline-block; } .chome:has(.tile[data-lit]) .chero .pb .i { display: none; }
+.chome:has(.tile[data-lit]) .chero .pb { color: var(--dark); } .chome:has(.tile[data-lit]) .chero .pb .pb-disc { background: var(--ink); }
+.chero .pb kbd { background: rgb(0 0 0 / .12); color: inherit; } .chero .pb .btnk > circle:first-child { fill: rgb(0 0 0 / .14); }
+.tiles { display: flex; gap: calc(1.4 * var(--u)); overflow: auto hidden; scrollbar-width: none; padding: calc(.8 * var(--u)) var(--px); }
+.tile { flex: none; width: calc(14 * var(--u)); text-align: left; color: var(--ink2); }
+.tile .cv { aspect-ratio: 16 / 9; margin-bottom: calc(.9 * var(--u)); background: var(--s3); } .tile.shop .cv { display: grid; place-items: center; background: color-mix(in oklab, var(--s3) 88%, transparent); color: var(--ink); font-size: calc(2.6 * var(--u)); }
+.tile b, .tile small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .tile b { font: 600 var(--fs-b)/1.3 var(--display); color: var(--ink); } .tile small { font-size: var(--fs-s); color: color-mix(in oklab, var(--ink) 84%, var(--bg)); }
+.now { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(2 * var(--u)); padding: calc(.6 * var(--u)) var(--px); margin-left: calc(-1 * var(--u)); }
+.brief { position: relative; display: flex; align-items: center; gap: calc(1.1 * var(--u)); min-width: 0; padding: calc(.9 * var(--u)) calc(1.8 * var(--u)) calc(.9 * var(--u)) calc(1 * var(--u)); border-radius: var(--r); }
+.brief > span:nth-child(2) { min-width: 0; flex: 1; }
+.brief b, .brief small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief b { font: 650 var(--fs-l)/1.3 var(--display); }
+.brief > .i { font-size: calc(1.9 * var(--u)); margin: 0 calc(.35 * var(--u)); }
+.brief .av { font-size: calc(1.25 * var(--u)); }
+
+.con .tabs { margin-left: calc(-1.2 * var(--u)); padding: calc(.4 * var(--u)) calc(1.2 * var(--u)); } .con .n { font-size: calc(1.1 * var(--u)); }
+
+/* ---------- Library: the index ---------- */
+.clib { position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) calc(35 * var(--u)); column-gap: calc(4 * var(--u)); padding: 0 var(--px); min-height: 0; }
+.clib .cbar { grid-column: 1 / 3; } .cbar { display: flex; justify-content: space-between; align-items: center; padding: calc(.8 * var(--u)) 0; margin-left: calc(-1 * var(--u)); }
+.index { padding: calc(1.6 * var(--u)) 0 calc(6 * var(--u)) calc(2.2 * var(--u)); margin-left: calc(-2.2 * var(--u)); mask-image: linear-gradient(#0000, #000 calc(1.6 * var(--u)), #000 calc(100% - 5 * var(--u)), #0000); }
+.ix { position: relative; display: flex; align-items: center; gap: .3em; width: 100%; padding: .11em 0; font: 500 calc(4.7 * var(--u))/1.08 var(--display); color: var(--ink3); transition: font-weight var(--t2) var(--ease), color var(--t1), translate var(--t3) var(--spring); }
+.ix b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ix.open { font-weight: 800; color: var(--ink); }
+.ix em { font-size: .4em; color: var(--ember); } .ix .dot { width: .16em; height: .16em; }
+.ixinfo { display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; gap: calc(1.5 * var(--u)); padding-bottom: calc(1 * var(--u)); }
+.con .ixinfo .logo { width: 100%; font-size: calc(3.2 * var(--u)); } .ixinfo .logo img { width: 78%; }
+.still { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: var(--r); }
+.ixinfo p { color: var(--ink); max-width: 32em; }
+.con dl { display: flex; gap: calc(2.6 * var(--u)); } dt { font-size: var(--fs-s); color: var(--ink2); } dd { font-size: calc(1.6 * var(--u)); font-weight: 600; }
+#art > i { background: linear-gradient(90deg, var(--bg) 8%, color-mix(in oklab, var(--bg) 82%, transparent) 46%, color-mix(in oklab, var(--bg) 62%, transparent)), linear-gradient(0deg, var(--bg), transparent 60%); }
+
+/* ---------- a title ---------- */
+.cgame { padding: 0 var(--px) calc(4 * var(--u)); }
+.cgame .ghead { display: flex; align-items: flex-end; min-height: calc(100vh - 22 * var(--u)); padding-bottom: calc(2.6 * var(--u)); }
+.cgame .ghead > div { display: flex; flex-direction: column; align-items: flex-start; gap: calc(1.7 * var(--u)); max-width: calc(48 * var(--u)); }
+.cgame .blurb { font-size: calc(1.6 * var(--u)); max-width: 34em; }
+.gacts { display: flex; align-items: center; gap: calc(1.8 * var(--u)); }
+.con .gacts .pb { --bh: calc(5.2 * var(--u)); position: relative; background: none !important; }
+.con button.pb:not([data-lit]) { color: var(--ink); }
+.con button.pb:not([data-lit]) .pb-disc { background: var(--s4); }
+.con .gacts .ib { background: var(--s3); color: var(--ink); height: var(--ctl); width: var(--ctl); }
+.con .gacts .btn { background: var(--s3); }
+.con .shots { display: flex; gap: calc(1.6 * var(--u)); margin: 0 calc(-1 * var(--px)); padding: calc(.8 * var(--u)) var(--px) calc(1.4 * var(--u)); }
+.shot { position: relative; flex: none; }
+.shot img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+.con .shot { width: calc(23 * var(--u)); color: var(--ink2); font-size: var(--fs-b); }
+.con .shot img { border-radius: var(--r); margin-bottom: calc(.7 * var(--u)); }
+.con .shot[data-lit] { color: var(--ink); } .con .shot[data-lit] img { border-radius: var(--r); outline: calc(.36 * var(--u)) solid var(--ink); outline-offset: calc(.36 * var(--u)); }
+.con .gbody { display: grid; grid-template-columns: 1.1fr 1fr; gap: calc(6 * var(--u)); padding-top: calc(1.6 * var(--u)); }
+.con .gbody h2 { margin-bottom: calc(1.1 * var(--u)); } .con .gbody .about p { display: none; }
+.con .meta { display: grid; grid-template-columns: 1fr 1fr; gap: calc(1.4 * var(--u)) calc(2 * var(--u)); } .con .meta dd { font: 400 calc(1.5 * var(--u))/1.35 var(--text); }
+.rel { position: relative; display: block; width: 100%; }
+.rel b, .rel small { display: block; } .rel ul { display: flex; flex-direction: column; gap: .4em; margin-top: .7em; } .rel em { display: block; margin-top: .7em; font-weight: 600; }
+.rel b { font: 650 var(--fs-h3)/1.3 var(--display); }
+.con .rel { padding: calc(1.3 * var(--u)) calc(3 * var(--u)) calc(1.4 * var(--u)) calc(1.4 * var(--u)); margin: calc(-.4 * var(--u)) 0 0 calc(-1.4 * var(--u)); border-radius: var(--r); }
+.con .rel li { color: inherit; }
+.hist { margin-top: 1em; display: flex; flex-direction: column; gap: .5em; color: var(--ink2); }
+.hist li { display: flex; gap: .8em; align-items: baseline; } .hist b { font: 600 1em var(--display); color: var(--ink); white-space: nowrap; } .hist span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .hist small { white-space: nowrap; }
+
+/* ---------- compact: a phone with a controller ---------- */
+[data-compact] .chints { gap: 14px; padding-top: 4px; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+[data-compact] .ctop { padding-top: max(10px, env(safe-area-inset-top)); padding-bottom: 2px; }
+[data-compact] .cnav { min-width: 0; } [data-compact] .cnav > .mark { display: none; }
+@media (orientation: landscape) {
+  [data-compact] .con .logo { width: 300px; font-size: 44px; } [data-compact] .con .logo.word { width: 400px; }
+  [data-compact] .chero { gap: 8px; padding-bottom: 8px; } [data-compact] .chero .blurb { display: none; } [data-compact] .chero .logo { width: 230px; font-size: 34px; } [data-compact] .still { display: none; } [data-compact] .ix { font-size: 38px; } [data-compact] .clib { grid-template-columns: minmax(0, 1fr) 320px; }
+  [data-compact] .now { grid-auto-columns: minmax(200px, 1fr); overflow: hidden; }
+  [data-compact] .brief:nth-child(n + 4) { display: none; }
+  [data-compact] .cgame .ghead { min-height: calc(100vh - 120px); }
+}
+@media (orientation: portrait) {
+  [data-compact] .ctop { flex-direction: column-reverse; align-items: stretch; gap: 2px; } [data-compact] .cnav { justify-content: space-between; } [data-compact] .cnav button { padding: 0 6px; } [data-compact] .ctools { justify-content: flex-end; } [data-compact] .ctools time { order: -1; margin: 0 auto 0 0; } [data-compact] .chints .hint:nth-child(n + 4) { display: none; }
+  [data-compact] .con .logo, [data-compact] .con .logo.word { width: 280px; font-size: 40px; }
+  [data-compact] .now { grid-auto-flow: row; gap: 4px; } [data-compact] .brief:nth-child(n + 4) { display: none; }
+  [data-compact] .clib { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); } [data-compact] .cbar { grid-column: 1; }
+  [data-compact] .con .gbody { grid-template-columns: minmax(0, 1fr); } [data-compact] .ix { font-size: 40px; } [data-compact] .ghead > div { width: auto; }
+  [data-compact] #art > i { display: none; } [data-compact] #art::after { opacity: 1 !important; background: linear-gradient(0deg, var(--bg) 18%, color-mix(in oklab, var(--bg) 70%, transparent) 42%, transparent 70%, color-mix(in oklab, var(--bg) 60%, transparent)); }
+}
+.con .brief small { color: color-mix(in oklab, var(--ink) 84%, var(--bg)); }   /* over the art: a step brighter than on a page */

@@ -25,7 +25,6 @@
 .dj-spacer { flex: 1; }
 .dj-masterbox { display: flex; align-items: center; gap: var(--s-1); margin-left: var(--s-2); }
 .dj-masterlabel, .dk-label, .tx-unit { font-size: var(--t-micro); color: var(--ink-3); letter-spacing: var(--track-caps); text-transform: uppercase; }
-.dj-auto-now { font-size: var(--t-small); color: var(--accent-ink); margin-left: var(--s-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40ch; }
 .dj-tabs { display: none; }
 
 /* ---------- chips, small buttons ---------- */
@@ -226,15 +225,6 @@ select.dj-in { padding-right: var(--s-6); }
 .dj-slot-a { font-size: var(--t-caption); color: var(--ink-3); }
 .dj-set { display: grid; gap: 6px; }
 .dj-set > span { font-size: var(--t-small); color: var(--ink-2); }
-.dj-auto-list { display: grid; gap: 2px; max-height: 56vh; overflow: auto; }
-.dj-auto-row { display: flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-2); border-radius: var(--r-sm); }
-.dj-auto-row.is-now { background: var(--accent-soft); }
-.dj-auto-row.is-now .dj-song-t { color: var(--accent-ink); }
-.dj-auto-row.is-done { opacity: 0.5; }
-.dj-auto-n { width: 2ch; text-align: right; color: var(--ink-3); font-size: var(--t-caption); }
-.dj-gap { display: flex; align-items: center; gap: var(--s-2); padding: 0 var(--s-2) var(--s-2) calc(2ch + var(--s-5)); flex-wrap: wrap; }
-.dj-gap .dj-in { height: 28px; font-size: var(--t-small); }
-.dj-gap-out { font-size: var(--t-caption); color: var(--ink-3); }
 .dj-keys { width: 100%; border-collapse: collapse; font-size: var(--t-small); }
 .dj-keys th { text-align: left; color: var(--ink-3); font-weight: 500; font-size: var(--t-micro); letter-spacing: var(--track-caps); text-transform: uppercase; padding-bottom: 6px; }
 .dj-keys td { padding: 5px 0; border-top: 1px solid var(--line); color: var(--ink-2); }

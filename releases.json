@@ -5,6 +5,72 @@
   },
   "releases": [
     {
+      "version": "0.8.1-alpha",
+      "date": "2026-12-22",
+      "title": "The classic selector is back",
+      "notes": [
+        "The selector is back to how it looked and moved before the redesign: a ring of slowly turning light that jumps from one thing to the next, glides on small steps, and tightens when you press. It now takes its colour from the game art.",
+        "Search boxes, like Find in Social, show one outline around the whole box when they're selected, instead of two."
+      ]
+    },
+    {
+      "version": "0.8.0-alpha",
+      "date": "2026-12-22",
+      "title": "A new Home",
+      "notes": [
+        "Home starts with the game you were playing, big, with its Continue button. If you're new, it says what the game is and has Download right there.",
+        "Every other title is a cover with its name and its own button, so anything installed starts in one press.",
+        "Console: covers along the bottom. The one you're on fills the screen, and A starts it.",
+        "Desktop and Mobile: your library, then friends and updates, with nothing listed twice."
+      ]
+    },
+    {
+      "version": "0.7.0-alpha",
+      "date": "2026-12-22",
+      "title": "New motion in every layout",
+      "notes": [
+        "Motion is rebuilt across Console, Desktop and Mobile: only what changes moves, and the sidebar, tabs, headers and backgrounds stay still.",
+        "Covers, logos and buttons travel between pages, so a game opens out of its cover and goes back into it, including when you play and quit.",
+        "New messages, friends and downloads slide in on their own while the rest makes room.",
+        "On a phone, sheets, tabs, the shelf and screenshots follow your finger and carry on from where you let go.",
+        "Everything can be interrupted: turn back or press something else half-way and it follows. Reduce Motion now uses plain fades."
+      ]
+    },
+    {
+      "version": "0.6.0-alpha",
+      "date": "2026-12-22",
+      "title": "A cleaner look, a focus ring and new sounds",
+      "notes": [
+        "A cleaner look that follows Apple's design guidelines: one rounded-square corner everywhere, the system font, and frosted menus and dialogs.",
+        "Controller and keyboard focus is now a ring that glides from one thing to the next, with a light that sweeps around it.",
+        "Everything moves with a little spring: pages, rows, menus, dialogs, switches and button presses.",
+        "Menu sounds now play in every layout, with new sounds for switches, sending a message and menus opening. Turn them off in Settings > Sound."
+      ]
+    },
+    {
+      "version": "0.5.1-alpha",
+      "date": "2026-12-22",
+      "title": "Shared device fixes",
+      "notes": [
+        "Signing out now clears the last player's message pop-ups, unsent messages and open chat right away.",
+        "Signing in as a different player on a shared device loads your own conversations and play time, not the last player's."
+      ]
+    },
+    {
+      "version": "0.5.0-alpha",
+      "date": "2026-12-21",
+      "title": "A new look for every way you play",
+      "notes": [
+        "Ludo has a new look, with a layout for how you play: Console for a controller, Desktop for a mouse and keyboard, Mobile for touch. It switches when you do and keeps your place, or you can lock one in Settings > Interface.",
+        "Console: full-screen game art, a quick menu from anywhere, and button hints that match your controller.",
+        "Desktop: search or run anything with / or Ctrl+K, right-click menus, a sortable Library, and friends and chat beside any page.",
+        "Mobile: bottom navigation, sheets and swipes, upright or sideways. Pair a controller and your phone becomes a small console.",
+        "Home shows what you were playing first, then what’s new from friends, updates and Ludo.",
+        "Notifications you missed are kept in one place.",
+        "New menu sounds, with their own switch in Settings > Sound."
+      ]
+    },
+    {
       "version": "0.4.0-alpha",
       "date": "2026-12-12",
       "title": "Social, controller keyboards, phones and automatic updates",

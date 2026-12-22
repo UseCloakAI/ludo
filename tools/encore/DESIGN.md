@@ -93,3 +93,9 @@ warm neutral surfaces with hairlines, amber only for the playhead, the playing d
 dot. Knobs and faders are drawn by `dj/ui.js` (no browser range styling); dB-style meters stay neutral and turn
 `--danger-ink` only when clipping. Simple and Pro are one DOM: `[data-mode]` hides the `.pro` / `.simple-only`
 parts. Phones get one deck at a time (tabs or a swipe) and sheets from the bottom.
+
+## Covers (0.8.2-alpha)
+
+Every square that shows a song's cover is a `.cover` box filled by app.js `setCover`: a record icon with the status
+line's light passing over it while covers.js looks the cover up, then the art, or a still note when there is none.
+Lists that change while you look at them keep their elements and update them; they never rebuild with `innerHTML`.

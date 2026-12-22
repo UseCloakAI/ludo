@@ -1,5 +1,5 @@
 /* Encore main UI controller.
-   Orchestrates the Powered-by-Cloak intro + loader handoff, the blank-space Siri AI search pill
+   Orchestrates the Powered-by-Cloak intro + loader handoff, the blank-space search pill
    with glowing caret, smooth FLIP transition into the full sidebar + stem-viewer workspace,
    streaming right-pane pull status, library persistence with visual delete confirmation,
    and synchronized high-DPI audio scrubbing across master and per-stem lanes.
@@ -24,11 +24,13 @@ import {
 import { EncorePlayer } from './player.js';
 import { SiriCaret } from './caret.js';
 import { onLite, isLite, isAuto, reportSlow } from './quality.js';
+import { SETS, setItems } from './dj/sets.js';
 import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
+import { Covers, coverKey } from './covers.js';
 import { makeSortable } from './sortable.js';
 import { Spring } from './spring.js';
-import { flip, pressFeedback } from './motion.js';
+import { enter, flip, pressFeedback } from './motion.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -146,11 +148,12 @@ const el = {
   npBar: $('#npBar'),
   npBarOpen: $('#npBarOpen'),
   npBarArt: $('#npBarArt'),
+  npBarAdd: $('#npBarAdd'),
+  npBarSeek: $('#npBarSeek'),
   npBarTitle: $('#npBarTitle'),
   npBarArtist: $('#npBarArtist'),
   npBarPlay: $('#npBarPlay'),
   npBarNext: $('#npBarNext'),
-  npBarFill: $('#npBarFill'),
   trackArt: $('#trackArt'),
   trackTitle: $('#trackTitle'),
   trackMeta: $('#trackMeta'),
@@ -161,6 +164,7 @@ const el = {
   restartBtn: $('#restartBtn'),
   playBtn: $('#playBtn'),
   loopBtn: $('#loopBtn'),
+  addBtn: $('#addBtn'),
   timeCurrent: $('#timeCurrent'),
   timeTotal: $('#timeTotal'),
   masterScrubber: $('#masterScrubber'),
@@ -240,6 +244,9 @@ function escapeHtml(s) {
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
   }[c]));
 }
+
+// Set text only when it changed, so nothing on screen is redrawn for no reason.
+function put(node, text) { if (node.textContent !== text) node.textContent = text; }
 
 /* ---------- Right-Pane Status Line Queue (mirrors loader.js cadence) ---------- */
 
@@ -346,30 +353,36 @@ let stemRows = new Map(); // channel -> { row, dot, statusEl, muteBtn, soloBtn, 
 const caret = new SiriCaret(el.searchInput, el.siriCaret, el.searchMirror, el.searchPlaceholder);
 const pullStatus = new PullStatusDisplay(el.pullStatusText);
 
+/* What's audible: the player, or Smart Mix once it has taken over. The now playing page and bar show and move
+   whichever it is through this, so they work the same in both. */
+let playerBusy = false;
+const liveMix = () => (mix?.started ? mix : null);
+const tp = {
+  get ready() { return liveMix() ? true : player.ready; },
+  get playing() { const m = liveMix(); return m ? !m.paused : player.playing; },
+  time() { const m = liveMix(); return m ? m.time() : player.getCurrentTime(); },
+  duration() { return liveMix()?.duration() || player.getDuration(); },
+  seek(sec) {
+    const m = liveMix();
+    if (m) { m.seek(sec); updatePlayheadsAndCanvases(); if (lyricsOn) lyrics.update(tp.time(), { instant: true }); }
+    else player.seek(sec);
+  },
+  toggle() { const m = liveMix(); if (m) m.toggle(); else player.togglePlay(); },
+};
+
 const player = new EncorePlayer({
   onStateChange({ loading, splitting, playing, ended }) {
-    const busy = !!loading || !!splitting;
-    el.playBtn.classList.toggle('is-loading', busy);
-    el.playBtn.classList.toggle('is-playing', !!playing);
-    el.playBtn.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    el.npBarPlay.classList.toggle('is-loading', busy);
-    el.npBarPlay.classList.toggle('is-playing', !!playing);
-    el.npBar.classList.toggle('is-playing', !!playing);
-    el.npBarPlay.setAttribute('aria-label', playing ? 'Pause' : 'Play');
-    renderLibraryPlayingState();
-    syncPlaylistPlaying();
-    if (!el.upNextPanel.hidden) renderUpNext();
-    if (ended) setTimeout(playNextFromQueue, 0);   // Up next: the next song starts when this one ends
-    if (playing) startFrameLoop();
-    else {
+    playerBusy = !!loading || !!splitting;
+    syncTransport();
+    if (ended && !mix) setTimeout(playNextFromQueue, 0);   // Up next: the next song starts when this one ends
+    if (!tp.playing) {
       stopFrameLoop();
       updatePlayheadsAndCanvases();
-      if (lyricsOn) lyrics.update(player.getCurrentTime());
+      if (lyricsOn) lyrics.update(tp.time());
     }
   },
   onTrackLoaded({ duration }) {
     el.timeTotal.textContent = formatTime(duration);
-    el.timeCurrent.textContent = formatTime(0);
     resizeAndDrawAllCanvases();
   },
   onStemStatus(stemId, status) {
@@ -393,12 +406,12 @@ const player = new EncorePlayer({
   },
   onSeek() {
     updatePlayheadsAndCanvases();
-    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: !player.playing });
+    if (lyricsOn) lyrics.update(tp.time(), { instant: !tp.playing });
   },
 });
 
 const lyrics = new LyricsView(el.lyricsView, {
-  onSeek: (t) => { if (player.ready) player.seek(t); },
+  onSeek: (t) => { if (tp.ready) tp.seek(t); },
   onManualChange: (state) => { if (vizControls) vizControls.updateManualBar(state); },
 });
 const vizBg = new VisualizerBackground(el.vizBgCanvas);
@@ -427,7 +440,7 @@ function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
   lyrics.setConfig(cfg);
   vizBg.setConfig(cfg);
   syncBarPalette();
-  const entry = library.find((x) => x.id === activeEntryId);
+  const entry = entryById(activeEntryId);
   if (save && entry) saveSongVizConfig(entry, cfg);
   if (scope !== undefined) vizControls.setState({ config: cfg, albumInfo: activeArt, scope });
   vizControls.updateManualBar(lyrics.getManualState());
@@ -436,7 +449,7 @@ function applyVisualizerConfig(cfg, { save = false, scope } = {}) {
 const vizControls = new VisualizerControls(el.lyricsView, {
   onChange(nextCfg) {
     applyVisualizerConfig(nextCfg, { save: true });
-    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: true });
+    if (lyricsOn) lyrics.update(tp.time(), { instant: true });
   },
   onStep(delta) {
     lyrics.step(delta);
@@ -447,7 +460,7 @@ const vizControls = new VisualizerControls(el.lyricsView, {
     lyrics.relayout();
   },
   onApplyAlbum() {
-    const entry = library.find((x) => x.id === activeEntryId);
+    const entry = entryById(activeEntryId);
     if (!entry || !activeArt) return false;
     const ak = albumVizKey(activeArt, entry);
     if (!ak) return false;
@@ -460,11 +473,11 @@ const vizControls = new VisualizerControls(el.lyricsView, {
     return applyAlbumVizConfig(activeArt, entry, activeVizConfig, matchingKeys);
   },
   onReset() {
-    const entry = library.find((x) => x.id === activeEntryId);
+    const entry = entryById(activeEntryId);
     if (!entry) return;
     const { config, scope } = resetSongVizConfig(entry, activeArt);
     applyVisualizerConfig(config, { save: false, scope });
-    if (lyricsOn) lyrics.update(player.getCurrentTime(), { instant: true });
+    if (lyricsOn) lyrics.update(tp.time(), { instant: true });
   },
 });
 
@@ -484,14 +497,14 @@ function startVizLoop() {
     }
     const dt = vizPrevTs ? ts - vizPrevTs : 16;
     vizPrevTs = ts;
-    if (!isLite() && isAuto() && player.playing) {
+    if (!isLite() && isAuto() && tp.playing) {
       vizSlowFor = dt > 34 && dt < 250 ? vizSlowFor + dt : Math.max(0, vizSlowFor - dt * 2);
       if (vizSlowFor > 3000) reportSlow();
     }
     if (!isLite() || ts - vizLastPaint >= 31) {
       vizLastPaint = ts;
-      const audio = player.playing ? player.getVisualizerData() : null;
-      vizBg.render(ts, audio, player.playing);
+      const audio = tp.playing ? player.getVisualizerData({ live: !!liveMix() }) : null;
+      vizBg.render(ts, audio, tp.playing);
       lyrics.setAudioLevel(audio);
       vizControls.updateMeter(audio);
     }
@@ -514,6 +527,12 @@ function setStageView(view) {
   // What the now playing page goes back to when it closes.
   if (view === 'player' && prev !== 'player') npReturn = { view: prev, playlist: viewingPlaylist, pull: viewingPull, scroll: el.stagePlaylist.scrollTop };
   stageView = view;
+  el.upNextPanel.hidden = view !== 'queue';
+  el.upNextBtn.setAttribute('aria-pressed', String(view === 'queue'));
+  el.searchPlaceholder.textContent = view === 'queue' ? 'Search to queue' : 'Search a song';
+  el.searchInput.setAttribute('aria-label', el.searchPlaceholder.textContent);
+  if (view === 'queue') renderUpNext();
+  else if (prev === 'queue') stopSuggesting();
   if (view !== 'pull') viewingPull = null;
   const leftPlaylist = view !== 'playlist' && viewingPlaylist;
   if (view !== 'playlist') viewingPlaylist = null;
@@ -529,7 +548,7 @@ function setStageView(view) {
     vizControls.setFullscreen(false);
     stopVizLoop();
   } else {
-    const entry = library.find((x) => x.id === activeEntryId);
+    const entry = entryById(activeEntryId);
     el.versionWrap.hidden = !(entry && (entry.versions?.length || 0) > 1);
     startVizLoop();
   }
@@ -548,7 +567,7 @@ let stageView = 'empty';
 let npReturn = null;
 let npUnder = null;        // the view painted under the page while it moves
 let npDrag = null;
-const STAGE_VIEWS = () => ({ player: el.stagePlayer, playlist: el.stagePlaylist, pull: el.stagePull, empty: el.stageEmpty });
+const STAGE_VIEWS = () => ({ queue: el.upNextPanel, player: el.stagePlayer, playlist: el.stagePlaylist, pull: el.stagePull, empty: el.stageEmpty });
 const npSpring = new Spring({
   value: 0,
   response: 0.5,
@@ -569,12 +588,20 @@ const npSpring = new Spring({
 });
 
 function hasNowPlaying() {
-  return el.app.dataset.mode === 'workspace' && !!activeEntryId && library.some((x) => x.id === activeEntryId);
+  return el.app.dataset.mode === 'workspace' && !!activeEntryId && !!entryById(activeEntryId);
+}
+
+// The song the bar and the queue call "now": what's audible, or the first song of a mix that's still loading.
+function nowPlayingEntry() {
+  if (mix && !mix.started && !player.playing) return mix.current()?.entry || null;
+  return liveMix()?.current()?.entry || entryById(activeEntryId);
 }
 
 function syncNowBar() {
   const moving = el.stage.classList.contains('is-np-moving');
-  const show = hasNowPlaying() && (stageView !== 'player' || moving);
+  const entry = nowPlayingEntry();
+  const starting = !!mix && !mix.started && !player.playing;
+  const show = el.app.dataset.mode === 'workspace' && !!entry && (stageView !== 'player' || moving);
   // Appearing on its own (a song started from a playlist): it rises in. Out of the page, the spring moves it.
   if (show && el.npBar.hidden && !moving) {
     el.npBar.classList.add('is-entering');
@@ -582,23 +609,119 @@ function syncNowBar() {
   }
   el.npBar.hidden = !show;
   el.stage.classList.toggle('has-np-bar', show && stageView !== 'player');
+  syncAddButtons(entry);
   if (!show) return;
-  const entry = library.find((x) => x.id === activeEntryId);
-  const song = entry.active || {};
-  el.npBarTitle.textContent = song.title || entry.query || '';
-  el.npBarArtist.textContent = song.artist || '';
-  const art = !el.trackArt.hidden && el.trackArt.getAttribute('src');
-  if (art) {
-    if (el.npBarArt.getAttribute('src') !== art) el.npBarArt.src = art;
-    el.npBarArt.hidden = false;
-  } else {
-    el.npBarArt.hidden = true;
-    el.npBarArt.removeAttribute('src');
+  put(el.npBarTitle, entryTitle(entry));
+  if (!barDrag) put(el.npBarArtist, entryArtist(entry));
+  setCover(el.npBarArt, entry, { large: true, first: true });
+  const m = liveMix();
+  el.npBarOpen.disabled = starting;
+  el.npBarPlay.disabled = starting;
+  el.npBarNext.disabled = mix ? !m || !m.next?.ok || !!m.engine.transition || !!m.paused : !collections.queue.some((id) => entryById(id));
+  el.npBarSeek.setAttribute('aria-disabled', String(!tp.ready || starting));
+  setBarProgress();
+}
+
+/* Play / pause state everywhere it shows, from what's audible. */
+function syncTransport() {
+  const starting = !!mix && !mix.started && !player.playing;
+  const playing = tp.playing && !starting;
+  const busy = starting || (playerBusy && !liveMix());
+  for (const b of [el.playBtn, el.npBarPlay]) {
+    b.classList.toggle('is-loading', busy);
+    b.classList.toggle('is-playing', playing);
+    b.setAttribute('aria-label', playing ? 'Pause' : 'Play');
   }
-  el.npBarNext.disabled = !collections.queue.some((id) => entryById(id));
-  const dur = player.getDuration();
-  const frac = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
-  el.npBarFill.style.transform = `scaleX(${frac.toFixed(4)})`;
+  el.npBar.classList.toggle('is-playing', playing);
+  el.app.classList.toggle('is-mixing', !!liveMix());
+  renderLibraryPlayingState();
+  syncPlaylistPlaying();
+  renderUpNext();
+  if (playing) startFrameLoop();
+}
+
+/* ---------- The bar's slider ----------
+   Press anywhere on it or drag; the song moves when you let go, and the artist line shows the time meanwhile. */
+let barDrag = null;   // { id, rect, frac }
+let barSaid = '';
+
+function setBarProgress() {
+  const dur = tp.duration();
+  const starting = !!mix && !mix.started && !player.playing;
+  const frac = barDrag ? barDrag.frac : !starting && dur > 0 ? Math.max(0, Math.min(1, tp.time() / dur)) : 0;
+  el.npBarSeek.style.setProperty('--p', frac.toFixed(4));
+  const at = starting ? '' : `${formatTime(frac * dur)} of ${formatTime(dur)}`;
+  if (barDrag) put(el.npBarArtist, at.replace(' of ', ' / '));
+  if (at === barSaid) return;   // once a second is enough for screen readers
+  barSaid = at;
+  el.npBarSeek.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
+  el.npBarSeek.setAttribute('aria-valuetext', at);
+}
+
+function bindBarSlider() {
+  const bar = el.npBarSeek;
+  const at = (e) => Math.max(0, Math.min(1, (e.clientX - barDrag.rect.left) / Math.max(1, barDrag.rect.width)));
+  const off = () => bar.getAttribute('aria-disabled') === 'true';
+  bar.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0 || off() || barDrag) return;
+    e.preventDefault();
+    try { bar.setPointerCapture(e.pointerId); } catch {}
+    barDrag = { id: e.pointerId, rect: bar.querySelector('.np-bar-track').getBoundingClientRect() };
+    barDrag.frac = at(e);
+    bar.classList.add('is-held');
+    setBarProgress();
+  });
+  bar.addEventListener('pointermove', (e) => {
+    if (!barDrag || e.pointerId !== barDrag.id) return;
+    barDrag.frac = at(e);
+    setBarProgress();
+  });
+  const end = (e) => {
+    if (!barDrag || e.pointerId !== barDrag.id) return;
+    const { frac } = barDrag;
+    barDrag = null;
+    bar.classList.remove('is-held');
+    if (e.type === 'pointerup') tp.seek(frac * tp.duration());
+    syncNowBar();
+  };
+  bar.addEventListener('pointerup', end);
+  bar.addEventListener('pointercancel', end);
+  bar.addEventListener('keydown', (e) => {
+    const t = tp.time(), dur = tp.duration();
+    const to = { ArrowLeft: t - 5, ArrowDown: t - 5, ArrowRight: t + 5, ArrowUp: t + 5, PageDown: t - 15, PageUp: t + 15, Home: 0, End: dur - 1 }[e.key];
+    if (to === undefined && e.code !== 'Space') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (off()) return;
+    if (e.code === 'Space') { if (!e.repeat) tp.toggle(); return; }
+    tp.seek(Math.max(0, Math.min(dur, to)));
+    setBarProgress();
+  });
+}
+
+/* ---------- Add to library (+ on the bar and the player) ---------- */
+function syncAddButtons(entry) {
+  const have = inLibrary(entry);
+  for (const b of [el.npBarAdd, el.addBtn]) {
+    b.disabled = have || !entry?.id;
+    if (b.classList.contains('is-in') !== have || !b.firstChild) {
+      b.classList.toggle('is-in', have);
+      b.innerHTML = have ? ICON.check : ICON.plus;
+    }
+    b.title = have ? 'In your library' : 'Add to library';
+    b.setAttribute('aria-label', b.title);
+  }
+}
+
+function addNowToLibrary() {
+  const entry = nowPlayingEntry();
+  if (!entry?.id || inLibrary(entry)) return;
+  library = [Object.assign(entry, { addedAt: Date.now(), activeIndex: 0 }), ...library];
+  guests.delete(entry.id);
+  saveLibrary(library);
+  renderLibrary(entry.id);
+  renderUpNext();
+  showToast(`Added “${entryTitle(entry)}” to your library`);
 }
 
 // open: the page rises from the bar over `other` (the view it came from); else it tucks down to show `other`.
@@ -666,6 +789,7 @@ function openNowPlaying() {
 function closeNowPlaying() {
   if (stageView !== 'player') return;
   const back = npReturn || { view: 'empty' };
+  if (back.view === 'queue') return setStageView('queue');
   if (back.view === 'playlist' && back.playlist && collections.get(back.playlist)) return openPlaylist(back.playlist, { back });
   const pull = back.view === 'pull' && pulls.find((x) => x.id === back.pull);
   if (pull) return showPull(pull);
@@ -681,8 +805,11 @@ function bindVersions() {
 
 function bindNowPlaying() {
   el.npBarOpen.addEventListener('click', openNowPlaying);
-  el.npBarPlay.addEventListener('click', () => player.togglePlay());
-  el.npBarNext.addEventListener('click', () => playNextFromQueue());
+  el.npBarPlay.addEventListener('click', () => tp.toggle());
+  el.npBarNext.addEventListener('click', () => mix ? mix.advance() : playNextFromQueue());
+  el.npBarAdd.addEventListener('click', addNowToLibrary);
+  el.addBtn.addEventListener('click', addNowToLibrary);
+  bindBarSlider();
   el.npCollapse.addEventListener('click', closeNowPlaying);
   collections.onChange(() => syncNowBar());
 
@@ -820,7 +947,7 @@ function setPullErrorActions(showRetry, p = null) {
       el.pullActions.appendChild(againBtn);
     }
 
-    if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
+    if (activeEntryId && entryById(activeEntryId)) {
       const backBtn = document.createElement('button');
       backBtn.type = 'button';
       backBtn.className = 'ghost-btn';
@@ -906,7 +1033,7 @@ const loadingCount = () => pulls.filter((p) => p.state === 'queued' || p.state =
 const findPull = (id) => pulls.find((p) => p.id === id);
 
 // into: a playlist to add the song to once it's ready. quiet: leave the screen and the search box as they are.
-function requestSong(rawQuery, { skipStems = false, replace = null, into = null, quiet = false } = {}) {
+function requestSong(rawQuery, { skipStems = false, replace = null, into = null, quiet = false, toQueue = false, song = null } = {}) {
   const q = rawQuery.trim();
   if (q.length < 2) return null;
   const wasViewing = replace && viewingPull === replace;
@@ -919,10 +1046,14 @@ function requestSong(rawQuery, { skipStems = false, replace = null, into = null,
 
   const p = { id: `pull-${++pullSeq}`, query: q, skipStems, state: 'queued', text: '', problem: false, done: 0, total: 0, fresh: true };
   p.into = into || prev?.into || null;
+  p.toQueue = toQueue || prev?.toQueue;
+  p.song = song || prev?.song || null;   // { title, artist } when we know it, for its queue row
+  if (p.toQueue) { quiet = !wasViewing; p.skipStems = true; }
   if (prev?.similarKey) p.similarKey = prev.similarKey;
   const startsNow = !pulls.some((x) => x.state === 'pulling');
   pulls.push(p);
   p.text = startsNow ? `Looking up “${q.slice(0, 56)}”` : 'Waiting for the song ahead';
+  if (p.toQueue) renderUpNext();
   if (quiet && !wasViewing) {
     renderLibrary();
     pumpPulls();
@@ -942,7 +1073,7 @@ function requestSong(rawQuery, { skipStems = false, replace = null, into = null,
     showPull(p);
   } else if (startsNow || wasViewing || (!activeEntryId && !viewingPull)) {
     // Pause current playback while pulling a new track
-    if (player.playing) player.pause();
+    if (!p.toQueue && player.playing) player.pause();
     showPull(p);
   } else {
     renderLibrary();
@@ -993,7 +1124,8 @@ function renderPullActions(p) {
 // Back from the pull pane to the song that was open (or the next thing to show).
 function leavePullView() {
   viewingPull = null;
-  if (activeEntryId && library.some((x) => x.id === activeEntryId)) {
+  if (mix) return setUpNextOpen(true);
+  if (activeEntryId && entryById(activeEntryId)) {
     setStageView('player');
     resizeAndDrawAllCanvases();
   } else if (pulls.length) {
@@ -1014,6 +1146,7 @@ function dropPull(id) {
   if (p.abortCtl) { p.abortCtl.abort(); p.abortCtl = null; }
   pulls = pulls.filter((x) => x !== p);
   if (viewingPull === id) viewingPull = null;
+  if (p.toQueue) renderUpNext();
   if (p.similarKey && similarAdds.get(p.similarKey) === id) {
     similarAdds.delete(p.similarKey);
     const row = el.similarList.querySelector(`.sim-row[data-key="${CSS.escape(p.similarKey)}"]`);
@@ -1242,7 +1375,12 @@ async function finishPull(p, data) {
   library = [entry, ...library.filter((item) => item.id !== entry.id)];
   saveLibrary(library);
   landInPlaylist(p, entry);
-  const open = viewingPull === p.id || (!p.into && !viewingPull && !activeEntryId);
+  if (p.toQueue) {
+    collections.addToQueue(entry.id);
+    showToast('Added “' + entryTitle(entry) + '” to the queue');
+    if (viewingPull === p.id) setStageView('queue');
+  }
+  const open = !p.toQueue && !mix && (viewingPull === p.id || (!p.into && !viewingPull && !activeEntryId));
   if (viewingPull === p.id) viewingPull = null;
   renderLibrary(entry.id);
   pumpPulls();
@@ -1261,6 +1399,7 @@ function pullRowText(p) {
 }
 
 function updatePullRow(p) {
+  if (p.toQueue) renderUpNext();
   syncSimilarFor(p);
   const row = el.songList.querySelector(`.song-item[data-pull="${p.id}"]`);
   if (!row) return;
@@ -1288,7 +1427,7 @@ function renderPullRows() {
     row.innerHTML = `
       <div class="song-main">
         <button type="button" class="song-select">
-          <span class="song-art is-empty is-waiting" aria-hidden="true">${ICON.note}</span>
+          <span class="song-art is-empty is-loading" aria-hidden="true"><span class="cover-icon"></span></span>
           <span class="song-text">
             <span class="song-title-row">
               <span class="pull-dot" aria-hidden="true"></span>
@@ -1339,7 +1478,7 @@ function renderLibrary(newlyAddedId = null) {
     const active = item.active;
     const isCurrent = item.id === activeEntryId && !viewingPull;
     const isConfirming = item.id === confirmDeleteId;
-    const isPlayingThis = isCurrent && player.playing;
+    const isPlayingThis = isCurrent && tp.playing;
 
     const row = document.createElement('div');
     row.className = 'song-item';
@@ -1390,7 +1529,12 @@ function renderLibrary(newlyAddedId = null) {
       el.app.classList.remove('is-sidebar-open');
       playContext = null;
       // The song that's already loaded: just bring its player back (from a playlist page), don't start it over.
-      if (item.id === activeEntryId && stageView !== 'player' && player.ready) {
+      if (upNextOpen()) {
+        collections.addToQueue(item.id);
+        showToast('Added “' + entryTitle(item) + '” to the queue');
+        return;
+      }
+      if (item.id === activeEntryId && stageView !== 'player' && tp.ready) {
         setStageView('player');
         resizeAndDrawAllCanvases();
         renderLibrary();
@@ -1437,7 +1581,10 @@ function renderLibrary(newlyAddedId = null) {
 const seenArt = new Set(); // covers already shown once: drawn straight away on every later re-render, no fade
 function songArtHtml(entry) {
   const thumb = entryThumb(entry);
-  if (!thumb) return `<span class="song-art is-empty" aria-hidden="true">${ICON.note}</span>`;
+  if (!thumb) {
+    const none = covers.peek(songOf(entry)) === null;
+    return `<span class="song-art is-empty${none ? '' : ' is-loading'}" aria-hidden="true">${none ? ICON.note : '<span class="cover-icon"></span>'}</span>`;
+  }
   const seen = seenArt.has(thumb);
   return `<span class="song-art${seen ? ' is-loaded is-instant' : ''}" aria-hidden="true">${ICON.note}`
     + `<img alt="" ${seen ? '' : 'decoding="async" loading="lazy" '}src="${escapeHtml(thumb)}"></span>`;
@@ -1445,7 +1592,10 @@ function songArtHtml(entry) {
 function wireSongArt(row, entry) {
   const box = row.querySelector('.song-art');
   const img = box?.querySelector('img');
-  if (!img) { if (entry) wantArt(entry); return; }
+  if (!img) {
+    if (entry) wantArt(entry).then((art) => { if (!art && box) { box.classList.remove('is-loading'); box.innerHTML = ICON.note; } });
+    return;
+  }
   const done = () => { seenArt.add(img.getAttribute('src')); box.classList.add('is-loaded'); };
   if (box.classList.contains('is-instant')) return;
   if (img.complete && img.naturalWidth) { seenArt.add(img.getAttribute('src')); box.classList.add('is-loaded', 'is-instant'); }
@@ -1457,7 +1607,7 @@ function wireSongArt(row, entry) {
 function paintSongArt(id, url) {
   for (const box of document.querySelectorAll(`.song-item[data-id="${CSS.escape(id)}"] .song-art`)) {
     if (box.querySelector('img')) continue;
-    box.classList.remove('is-empty');
+    box.classList.remove('is-empty', 'is-loading');
     box.insertAdjacentHTML('beforeend', `<img alt="" decoding="async" src="${escapeHtml(url)}">`);
     wireSongArt(box.closest('.song-item'), null);
   }
@@ -1466,7 +1616,7 @@ function paintSongArt(id, url) {
 function renderLibraryPlayingState() {
   for (const row of el.songList.querySelectorAll('.song-item')) {
     const id = row.dataset.id;
-    const shouldPlay = id === activeEntryId && player.playing;
+    const shouldPlay = id === activeEntryId && tp.playing;
     const titleRow = row.querySelector('.song-title-row');
     if (!titleRow) continue;
     const existing = titleRow.querySelector('.eq-bars');
@@ -1498,21 +1648,23 @@ function deleteLibraryEntry(id, rowEl) {
   rowEl?.classList.add('is-removing');
 
   const wasActive = activeEntryId === id;
-  if (wasActive) player.stop();
+  const mixing = wasActive && !!liveMix();   // Smart Mix keeps playing it; it just leaves the library
+  if (wasActive && !mixing) player.stop();
 
   setTimeout(() => {
     const idx = library.findIndex((item) => item.id === id);
+    if (mixing && idx !== -1) guests.set(id, library[idx]);
     if (idx !== -1) library.splice(idx, 1);
     saveLibrary(library);
     collections.prune(new Set(library.map((x) => x.id)));
 
-    if (!library.length && !pulls.length) {
+    if (!library.length && !pulls.length && !mix) {
       renderLibrary();
       transitionToOnboarding();
       return;
     }
 
-    if (wasActive) {
+    if (wasActive && !mixing) {
       activeEntryId = null;
       if (library.length) {
         const next = library[Math.min(idx, library.length - 1)];
@@ -1533,16 +1685,18 @@ function deleteLibraryEntry(id, rowEl) {
 
 // stay: keep a playlist page on screen (songs started from a playlist or Up next). Resolves true once it can play.
 async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}) {
-  const entry = library.find((x) => x.id === entryId);
+  const entry = entryById(entryId);
   if (!entry) return false;
 
+  endMix();
   activeEntryId = entry.id;
   viewingPull = null;
   renderLibrary();
   closeVersionMenu();
 
   const song = entry.active;
-  stay = stay && !el.stagePlaylist.hidden;
+  stay = stay && (!el.stagePlaylist.hidden || upNextOpen());
+  if (stay) syncNowBar();
   if (!stay) setStageView('player');
 
   if (reveal) {
@@ -1551,6 +1705,35 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
     el.stagePlayer.classList.add('is-revealing');
   }
 
+  const separated = dressPlayer(entry);
+
+  try {
+    if (song.mashup) {
+      // Mashups are recipes: mix them on this device the first time they play this session.
+      if (!(await ensureMashupAudio(entry))) return false;
+      if (activeEntryId !== entry.id) return false;
+    }
+    await player.load(song, { separated });
+    return activeEntryId === entry.id;
+  } catch (err) {
+    if (activeEntryId !== entry.id) return false;
+    if (stay && (!el.stagePlaylist.hidden || upNextOpen())) {
+      showToast(`Couldn’t play “${entryTitle(entry)}”. Skipped it.`);
+      setTimeout(playNextFromQueue, 0);
+      return false;
+    }
+    setStageView('pull');
+    pullStatus.reset();
+    setPullProgress(0, 0);
+    pullStatus.push('Could not load audio for this song.', { problem: true, immediate: true });
+    setPullErrorActions(true);
+    return false;
+  }
+}
+
+// Put a song on the now playing page: header, art, lanes, lyrics. Returns whether it plays as separate stems.
+function dressPlayer(entry) {
+  const song = entry.active;
   const separated = isSeparated(song);
   if (song.mashup && !artCache.has(entry.id)) artCache.set(entry.id, entry.artwork || null);
   renderTrackHeader(entry, song);
@@ -1566,29 +1749,21 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
   el.viewSwitch.hidden = !canLyrics;
   if (!canLyrics && lyricsOn) setLyricsOn(false);
   else if (lyricsOn) showLyricsFor(entry);
+  return separated;
+}
 
-  try {
-    if (song.mashup) {
-      // Mashups are recipes: mix them on this device the first time they play this session.
-      if (!(await ensureMashupAudio(entry))) return false;
-      if (activeEntryId !== entry.id) return false;
-    }
-    await player.load(song, { separated });
-    return activeEntryId === entry.id;
-  } catch (err) {
-    if (activeEntryId !== entry.id) return false;
-    if (stay && !el.stagePlaylist.hidden) {
-      showToast(`Couldn’t play “${entryTitle(entry)}”. Skipped it.`);
-      setTimeout(playNextFromQueue, 0);
-      return false;
-    }
-    setStageView('pull');
-    pullStatus.reset();
-    setPullProgress(0, 0);
-    pullStatus.push('Could not load audio for this song.', { problem: true, immediate: true });
-    setPullErrorActions(true);
-    return false;
-  }
+/* Smart Mix moved on to another song: the now playing page follows it. The player loads the song too, silent, for
+   its waveform and lyrics, and so it can carry on from the same spot when the mix stops. */
+let mixLoad = null;   // that silent load, done or not
+async function showMixSong(entry) {
+  if (!entryById(entry.id)) guests.set(entry.id, entry);
+  activeEntryId = entry.id;
+  const loaded = mixLoad = player.load(entry.active, { separated: dressPlayer(entry) }).catch(() => null);
+  if (liveMix()) player._mediaKeepAlive(!mix.paused);   // loading let go of it (iPhone)
+  renderLibrary();
+  syncTransport();
+  await loaded;
+  return activeEntryId === entry.id && player.ready;
 }
 
 function showHeaderArtwork(artInfo, songTitle) {
@@ -1635,8 +1810,12 @@ async function syncArtworkAndVisualizer(entry, song) {
       title: song.title || entry.query,
       artist: song.artist || entry.target?.artist || '',
       durationSec: song.audio?.durationSec || 0,
-    }).catch(() => null);
-    artCache.set(entryId, art);
+    }).catch(() => undefined);
+    // Couldn't ask just now: covers.js keeps trying and brings it here when it has it.
+    if (art === undefined) {
+      art = null;
+      wantArt(entry).then((late) => { if (late && activeEntryId === entryId) syncArtworkAndVisualizer(entry, song); });
+    } else artCache.set(entryId, art);
     if (art) {
       entry.artwork = {
         url: art.url,
@@ -1851,7 +2030,7 @@ function renderSeparateCta(song) {
 }
 
 async function separateActive() {
-  const entry = library.find((x) => x.id === activeEntryId);
+  const entry = entryById(activeEntryId);
   if (!entry || separating || !player.ready) return;
   const song = entry.active;
   separating = entry.id;
@@ -1947,7 +2126,7 @@ function setLyricsOn(on) {
   el.lyricsView.hidden = !on;
   el.stemsSection.hidden = on;
   el.stagePlayer.classList.toggle('is-lyrics', on);
-  const entry = library.find((x) => x.id === activeEntryId);
+  const entry = entryById(activeEntryId);
   if (on) {
     if (entry) showLyricsFor(entry);
     requestAnimationFrame(() => {
@@ -2029,7 +2208,7 @@ async function showLyricsFor(entry) {
     const timed = lyricsCache.get(entry.id);
     if (timed?.untimed) lyrics.setUntimed(timed);
     else if (timed) lyrics.set(timed); else lyrics.message('No lyrics found for this song.');
-    lyrics.update(player.getCurrentTime(), { instant: true });
+    lyrics.update(tp.time(), { instant: true });
     return;
   }
   lyricsFor = entry.id;
@@ -2070,7 +2249,7 @@ async function showLyricsFor(entry) {
     if (!timed) { lyricsCache.set(entry.id, null); lyrics.message('No lyrics found for this song.'); return; }
     lyricsCache.set(entry.id, timed);
     lyrics.set(timed);
-    lyrics.update(player.getCurrentTime(), { instant: true });
+    lyrics.update(tp.time(), { instant: true });
     // Unsynced: pull the real vocals in the background and re-time on them (stems stay hidden).
     if (!syncedMatches(data, player.getDuration()) && !player.vocalsBuffer() && song.audio?.sha256) {
       const res = await splitSong(song.audio.sha256).catch(() => null);
@@ -2083,7 +2262,7 @@ async function showLyricsFor(entry) {
       if (!timed || !still()) return;
       lyricsCache.set(entry.id, timed);
       lyrics.set(timed);
-      lyrics.update(player.getCurrentTime(), { instant: true });
+      lyrics.update(tp.time(), { instant: true });
     }
   } catch (e) {
     if (still()) { lyricsFor = null; lyrics.message('Couldn’t load lyrics right now. Tap Lyrics to try again.', false, e?.detail || e?.message || ''); }
@@ -2259,8 +2438,7 @@ function drawMasterCanvas() {
   const { ctx, width, height } = info;
   ctx.clearRect(0, 0, width, height);
 
-  const dur = player.getDuration();
-  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+  const progress = playedPart();
 
   if (!player.ready) {
     ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
@@ -2320,8 +2498,7 @@ function drawStemCanvas(ui) {
   const { ctx, width, height } = info;
   ctx.clearRect(0, 0, width, height);
 
-  const dur = player.getDuration();
-  const progress = dur > 0 ? Math.max(0, Math.min(1, player.getCurrentTime() / dur)) : 0;
+  const progress = playedPart();
 
   // Subtle horizontal center guide
   ctx.fillStyle = 'rgba(255, 249, 238, 0.04)';
@@ -2369,6 +2546,7 @@ function drawStemCanvas(ui) {
   const chData = midi.byChannel.get(ui.channel);
   if (!chData || !chData.notes.length) return;
 
+  const dur = player.getDuration();
   const playX = progress * width;
   const padY = 9;
   const spanY = Math.max(12, height - padY * 2);
@@ -2397,14 +2575,20 @@ function resizeAndDrawAllCanvases() {
   updatePlayheadPositions();
 }
 
+// Where the playhead is, 0 to 1: under the finger while scrubbing a mix (it moves when you let go), else the song.
+let scrubTo = null;   // seconds
+function playedPart() {
+  const dur = tp.duration();
+  return dur > 0 ? Math.max(0, Math.min(1, (scrubTo ?? tp.time()) / dur)) : 0;
+}
+
 function updatePlayheadPositions() {
-  const dur = player.getDuration();
-  const cur = player.getCurrentTime();
-  const frac = dur > 0 ? Math.max(0, Math.min(1, cur / dur)) : 0;
+  const frac = playedPart();
+  const cur = frac * tp.duration();
 
   el.timeCurrent.textContent = formatTime(cur);
   el.masterScrubber.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
-  if (!el.npBar.hidden) el.npBarFill.style.transform = `scaleX(${frac.toFixed(4)})`;
+  if (!el.npBar.hidden) setBarProgress();
 
   const mW = el.masterScrubber.clientWidth;
   el.masterPlayhead.style.transform = `translate3d(${(frac * mW).toFixed(2)}px, 0, 0)`;
@@ -2439,14 +2623,14 @@ function updatePlayheadsAndCanvases(forceCanvases = true) {
 function startFrameLoop() {
   if (rafId !== null) return;
   const step = (ts) => {
-    if (!player.playing) {
+    if (!tp.playing) {
       rafId = null;
       return;
     }
     if (isLite() && ts - lastLitePaint < 31) { rafId = requestAnimationFrame(step); return; } // light mode: ~30 fps
     lastLitePaint = ts;
     updatePlayheadPositions();
-    if (lyricsOn) lyrics.update(player.getCurrentTime());
+    if (lyricsOn) lyrics.update(tp.time());
     // Repaint played/unplayed fill on canvases at ~18fps (super light on Chromebooks; playhead stays 60fps!)
     if (ts - lastCanvasPaint >= 55) {
       lastCanvasPaint = ts;
@@ -2471,20 +2655,20 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
   const timeFromEvent = (e) => {
     const rect = targetEl.getBoundingClientRect();
     const frac = rect.width > 0 ? Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width)) : 0;
-    return { frac, sec: frac * player.getDuration(), x: frac * rect.width };
+    return { frac, sec: frac * tp.duration(), x: frac * rect.width };
   };
 
   targetEl.addEventListener('pointerdown', (e) => {
-    if (e.button !== 0 || !player.ready) return;
+    if (e.button !== 0 || !tp.ready) return;
     isScrubbing = true;
     targetEl.setPointerCapture(e.pointerId);
     const { sec } = timeFromEvent(e);
-    player.seek(sec);
+    if (liveMix()) scrubTo = sec; else player.seek(sec);
     updatePlayheadsAndCanvases(true);
   });
 
   targetEl.addEventListener('pointermove', (e) => {
-    if (!player.ready) return;
+    if (!tp.ready) return;
     const { sec, x } = timeFromEvent(e);
     if (showHoverTooltip) {
       el.scrubberHover.classList.add('is-visible');
@@ -2492,7 +2676,7 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
       el.scrubberTip.textContent = formatTime(sec);
     }
     if (isScrubbing && targetEl.hasPointerCapture(e.pointerId)) {
-      player.seek(sec);
+      if (scrubTo !== null) scrubTo = sec; else player.seek(sec);
       updatePlayheadsAndCanvases(true);
     }
   });
@@ -2501,6 +2685,9 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
     if (isScrubbing && targetEl.hasPointerCapture(e.pointerId)) {
       targetEl.releasePointerCapture(e.pointerId);
       isScrubbing = false;
+      const to = scrubTo;
+      scrubTo = null;
+      if (to !== null && e.type === 'pointerup') tp.seek(to);
     }
   };
   targetEl.addEventListener('pointerup', endScrub);
@@ -2527,7 +2714,10 @@ let plDeleteArmed = 0;
 const enteringSongs = new Set();   // playlist song ids to animate in on the next render
 const similarStatus = new PullStatusDisplay(el.similarStatus);
 
-const entryById = (id) => library.find((x) => x.id === id) || null;
+// Songs Smart Mix found that aren't in the library (yet): playable and shown like any other until the page closes.
+const guests = new Map();
+const inLibrary = (e) => !!e && library.some((x) => x.id === e.id);
+const entryById = (id) => library.find((x) => x.id === id) || guests.get(id) || null;
 const entryTitle = (e) => e?.active?.title || e?.target?.title || e?.query || 'Song';
 const entryArtist = (e) => e?.active?.artist || e?.target?.artist || '';
 const entryDur = (e) => e?.active?.audio?.durationSec || e?.active?.midi?.durationSec || 0;
@@ -2582,46 +2772,90 @@ function renderCover(node, entries) {
   }
 }
 
-/* Covers for songs that were never opened (added from Similar, say): one quiet lookup at a time. */
-const artWant = [];
-const artTried = new Set();
-let artBusy = false;
-function wantArt(entry) {
-  if (!entry || entry.artwork || artTried.has(entry.id) || artWant.includes(entry.id)) return;
-  artWant.push(entry.id);
-  pumpArt();
-}
-async function pumpArt() {
-  if (artBusy || !artWant.length) return;
-  const id = artWant.shift();
-  artTried.add(id);
-  const e = entryById(id);
-  if (!e || e.artwork) { pumpArt(); return; }
-  artBusy = true;
-  try {
-    const art = await fetchSongArtwork({ title: entryTitle(e), artist: entryArtist(e), durationSec: entryDur(e) }).catch(() => null);
-    if (art && !e.artwork) {
-      e.artwork = { url: art.url, thumbUrl: art.thumbUrl, album: art.album, albumId: art.albumId, artist: art.artist, palette: art.palette };
-      saveLibrary(library);
-      if (art.thumbUrl) paintSongArt(id, art.thumbUrl);
-      for (const img of document.querySelectorAll(`.pl-song[data-id="${CSS.escape(id)}"] .pl-thumb`)) {
-        img.src = art.thumbUrl;
-        img.hidden = false;
-      }
-      renderPlaylistList();
-      const pl = collections.get(viewingPlaylist);
-      if (pl) renderCover(el.plCover, pl.songs.map(entryById).filter(Boolean));
+/* ---------- Covers ----------
+   Every square that shows a song's cover is a .cover box: a record icon with the status line's light sweeping across
+   it while the cover is looked up (covers.js), then the art, or a still note when the song has none. */
+const covers = new Covers();
+const songOf = (e) => ({ title: entryTitle(e), artist: entryArtist(e), durationSec: entryDur(e) });
+
+// A cover for a library song (or one Smart Mix found), kept on the entry. Resolves with it, or null.
+function wantArt(entry, opts) {
+  if (entry.artwork) return Promise.resolve(entry.artwork);
+  return covers.want(songOf(entry), opts).then((art) => {
+    if (art && !entry.artwork) {
+      entry.artwork = { url: art.url, thumbUrl: art.thumbUrl, album: art.album, albumId: art.albumId, artist: art.artist, palette: art.palette };
+      if (inLibrary(entry)) artArrived(entry);
     }
-  } finally {
-    artBusy = false;
-    pumpArt();
+    return entry.artwork || null;
+  });
+}
+
+function artArrived(entry) {
+  saveLibrary(library);
+  const url = entryThumb(entry);
+  if (!url) return;
+  paintSongArt(entry.id, url);
+  for (const img of document.querySelectorAll(`.pl-song[data-id="${CSS.escape(entry.id)}"] .pl-thumb`)) {
+    img.src = url;
+    img.hidden = false;
   }
+  renderPlaylistList();
+  const pl = collections.get(viewingPlaylist);
+  if (pl) renderCover(el.plCover, pl.songs.map(entryById).filter(Boolean));
+}
+
+/* source: an entry, a { title, artist }, or null for a song that isn't known yet (it stays loading). */
+function setCover(box, source, { large = false, first = false } = {}) {
+  const entry = source?.active ? source : null;
+  const song = entry ? songOf(entry) : source;
+  const key = song ? coverKey(song) : '?';
+  const art = entry?.artwork || (song ? covers.peek(song) : undefined);
+  if (!box.firstChild) box.innerHTML = '<span class="cover-icon"></span>';
+  if (box.dataset.cover !== key) {
+    box.dataset.cover = key;
+    box.classList.remove('is-none', 'is-loading');
+    if (!art) {
+      box.classList.remove('is-loaded');
+      for (const img of box.querySelectorAll('img')) img.remove();
+    }
+  }
+  const show = (a) => {
+    if (box.dataset.cover !== key) return;
+    if (a) paintCover(box, (large && a.url) || a.thumbUrl || a.url);
+    else noCover(box);
+  };
+  if (art !== undefined) return show(art);
+  if (box.classList.contains('is-loading')) return;
+  box.classList.add('is-loading');
+  if (song) (entry ? wantArt(entry, { first }) : covers.want(song, { first })).then(show);
+}
+
+function noCover(box) {
+  box.classList.remove('is-loading', 'is-loaded');
+  box.classList.add('is-none');
+}
+
+function paintCover(box, url) {
+  if (box.querySelector('img:last-of-type')?.getAttribute('src') === url) return;
+  const img = document.createElement('img');
+  img.alt = '';
+  if (seenArt.has(url)) img.className = 'is-instant';
+  img.addEventListener('load', () => {
+    seenArt.add(url);
+    img.classList.add('is-in');
+    box.classList.remove('is-loading', 'is-none');
+    box.classList.add('is-loaded');
+    setTimeout(() => { while (img.previousElementSibling?.tagName === 'IMG') img.previousElementSibling.remove(); }, 400);
+  }, { once: true });
+  img.addEventListener('error', () => { img.remove(); if (!box.querySelector('img')) noCover(box); }, { once: true });
+  img.src = url;
+  box.append(img);
 }
 
 /* ---------- Playing from the queue ---------- */
 
 async function playEntry(id, { context = null } = {}) {
-  const stay = !el.stagePlaylist.hidden;
+  const stay = !el.stagePlaylist.hidden || upNextOpen();
   playContext = context;
   const ok = await selectLibraryEntry(id, { reveal: !stay, stay });
   if (ok && activeEntryId === id && player.ready && !player.playing) await player.play();
@@ -2630,6 +2864,7 @@ async function playEntry(id, { context = null } = {}) {
 }
 
 async function playNextFromQueue() {
+  if (mix) return false;
   const id = collections.takeNext((x) => Boolean(entryById(x)));
   if (!id) { syncPlaylistPlaying(); return false; }
   await playEntry(id, { context: playContext });
@@ -2649,7 +2884,7 @@ function playFromPlaylist(pl, index) {
 let rowMenuFor = null;
 // Floating things leave with motion (system.css --dur-exit), then hide. `open` flags say what the user sees.
 const EXIT_MS = 170;
-let rowMenuOpen = false, rowMenuHideT = 0, upNextHideT = 0;
+let rowMenuOpen = false, rowMenuHideT = 0;
 
 function closeRowMenu(instant = false) {
   if (!rowMenuOpen) return false;
@@ -2739,73 +2974,380 @@ function removeFromPlaylist(plId, entryId) {
   if (row && viewingPlaylist === plId) { row.classList.add('is-removing'); setTimeout(go, 200); } else go();
 }
 
-/* ---------- Up Next panel ---------- */
+/* ---------- Queue page ---------- */
+let mix = null, mixRun = 0, mixLeaving = false, queueBack = null;
+const upNextOpen = () => stageView === 'queue';
+const recording = (e) => e && !e.active?.mashup && (e.active?.audio?.url || e.active?.stems?.some((s) => s.url));
+const queuedEntries = () => collections.queue.map(entryById).filter(recording);
 
 function setUpNextOpen(open) {
-  clearTimeout(upNextHideT);
-  el.upNextBtn.setAttribute('aria-expanded', String(open));
-  if (!open) {
-    if (el.upNextPanel.hidden) return;
-    el.upNextPanel.classList.remove('is-open');
-    upNextHideT = setTimeout(() => { el.upNextPanel.hidden = true; }, EXIT_MS);
+  if (open) {
+    if (upNextOpen()) return;
+    queueBack = { view: stageView, playlist: viewingPlaylist };
+    if (el.app.dataset.mode === 'onboarding') transitionToWorkspace();
+    setStageView('queue');
+    el.app.classList.remove('is-sidebar-open');
+  } else if (upNextOpen()) {
+    if (queueBack?.playlist && collections.get(queueBack.playlist)) return openPlaylist(queueBack.playlist);
+    if (queueBack?.view === 'player' && hasNowPlaying()) return openNowPlaying();
+    setStageView('empty');
+  }
+}
+
+// song: the suggestion it came from ({ title, artist }), if any.
+function queueSearch(query, song = null) {
+  const q = query.trim();
+  if (q.length < 2) return;
+  const saved = library.find((e) => [entryTitle(e), entryTitle(e) + ' ' + entryArtist(e)].some((v) => v.toLowerCase() === q.toLowerCase()));
+  if (saved) {
+    collections.addToQueue(saved.id);
+    showToast('Added “' + entryTitle(saved) + '” to the queue');
+  } else {
+    if (pulls.some((p) => p.toQueue && p.query === q && p.state !== 'error')) return;
+    if (!requestSong(q, { quiet: true, skipStems: true, toQueue: true, song })) return;
+    showToast('Finding “' + q + '” for the queue');
+  }
+  if (song) return;
+  el.searchInput.value = '';
+  syncSearchPillState();
+  caret.sync(true);
+}
+
+/* Suggested next: always four cards. A card that's been used gives its place to a spare; the rest stay put. New ones
+   are asked for when the song changes or on Refresh, and take their places only once they're here. */
+const SLOTS = 4;
+let picks = new Array(SLOTS).fill(null);   // { title, artist }, or null while one is being found
+let spares = [];
+let passed = [];                           // refreshed away: not offered again this session
+let picksFor = null;                       // the song the cards were picked for
+let picksAsk = null, picksTimer = 0;
+const keyOf = (s) => songKey(s.title, s.artist);
+const upcomingItems = () => (mix ? mix.order.slice(mix.pos + (nowPlayingEntry() === mix.current()?.entry ? 1 : 0)).map((i) => mix.items[i]) : []);
+
+function stopSuggesting() {
+  picksAsk?.abort();
+  picksAsk = null;
+  clearTimeout(picksTimer);
+}
+
+function queueSuggestions(refresh = false) {
+  const now = nowPlayingEntry();
+  const seeds = [now, ...collections.queue.map(entryById)].filter(Boolean).map((e) => ({ title: entryTitle(e), artist: entryArtist(e) }));
+  const taken = () => new Set([...seeds, ...upcomingItems().map((it) => songOf(it.entry)), ...pulls.map((p) => p.toQueue && p.song).filter(Boolean)].map(keyOf));
+  const fill = (pool, all) => {
+    const used = taken();
+    const next = () => {
+      while (pool.length) {
+        const s = pool.shift(), k = keyOf(s);
+        if (s.title && !used.has(k)) { used.add(k); return { title: s.title, artist: s.artist || '' }; }
+      }
+      return null;
+    };
+    const keep = picks.map((s) => (!all && s && !used.has(keyOf(s)) ? (used.add(keyOf(s)), s) : null));
+    picks = keep.map((s) => s || next());
+  };
+
+  if (refresh) {
+    passed.push(...picks.filter(Boolean));
+    picks = picks.map(() => null);
+    spares = [];
+  }
+  fill(spares, false);
+  picks.forEach((s, i) => drawPick(i, s));
+
+  const about = now ? keyOf(songOf(now)) : '';
+  if (!refresh && picksAsk) { if (picksAsk.about === about) return; }
+  else if (!refresh && picksFor === about && picks.every(Boolean)) return;
+  stopSuggesting();
+  const ask = picksAsk = new AbortController();
+  ask.about = about;
+  const { signal } = ask;
+  const swap = picksFor !== about;
+  const land = (found) => {
+    if (signal.aborted) return;
+    picksAsk = null;
+    picksFor = about;
+    spares = found.filter((s) => !passed.some((p) => keyOf(p) === keyOf(s)));
+    fill(spares, swap);
+    if (picks.some((s) => !s)) fill(localPicks(), false);
+    picks.forEach((s, i) => drawPick(i, s));
+  };
+  if (!seeds.length) return land([]);
+  picksTimer = setTimeout(async () => {
+    const exclude = [...seeds, ...picks.filter(Boolean), ...passed.slice(-20)];
+    land(await similarSongs(seeds.slice(-5), { exclude, signal, count: 10 }).catch(() => []));
+  }, 450);
+}
+
+// Songs to offer when none came back: the library's and the sets', closest in style and tempo first.
+function localPicks() {
+  const like = nowPlayingEntry()?.target || entryById(collections.queue.at(-1))?.target;
+  const genre = String(like?.genre || mix?.genre || '').toLowerCase();
+  const bpm = +like?.bpm;
+  const score = (s) => (genre && String(s.genre || '').toLowerCase().includes(genre) ? 20 : 0)
+    - (bpm ? Math.min(30, Math.abs(bpm - (s.bpm || bpm + 15))) : 0);
+  const all = [
+    ...library.filter(recording).map((e) => ({ ...e.target, title: entryTitle(e), artist: entryArtist(e) })),
+    ...SETS.flatMap((s) => s.tracks.map((t) => ({ ...t, genre: s.genre }))),
+  ].sort((a, b) => score(b) - score(a));
+  const fresh = all.filter((s) => !passed.some((p) => keyOf(p) === keyOf(s)));
+  if (fresh.length < SLOTS) passed = [];
+  return fresh.length < SLOTS ? all : fresh;
+}
+
+function drawPick(i, s) {
+  const list = $('#queueSuggestions');
+  while (list.childElementCount < SLOTS) {
+    const card = document.createElement('div');
+    card.className = 'sim-row';
+    card.setAttribute('role', 'listitem');
+    card.innerHTML = `<span class="sim-art cover" aria-hidden="true"></span>
+      <span class="sim-text"><span class="sim-title"></span><span class="sim-sub"></span></span>
+      <button type="button" class="sim-add">${ICON.plus}</button>`;
+    const slot = list.childElementCount;
+    card.querySelector('.sim-add').addEventListener('click', () => addPick(slot));
+    list.append(card);
+  }
+  const card = list.children[i], key = s ? keyOf(s) : '';
+  if (card.dataset.key === key) return;
+  card.dataset.key = key;
+  card.classList.toggle('is-finding', !s);
+  put(card.querySelector('.sim-title'), s?.title || '');
+  put(card.querySelector('.sim-sub'), s?.artist || '');
+  const add = card.querySelector('.sim-add');
+  add.disabled = !s;
+  add.setAttribute('aria-label', s ? `Add ${s.title} to queue` : 'Finding a song');
+  setCover(card.querySelector('.cover'), s);
+  card.querySelector('.sim-text').animate?.([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
+}
+
+function addPick(i) {
+  const s = picks[i];
+  if (!s) return;
+  const have = libraryMatch(s);
+  if (have) collections.addToQueue(have.id);
+  else queueSearch(`${s.title} ${s.artist}`.trim(), s);
+}
+
+/* ---------- Smart Mix ---------- */
+
+function endMix() {
+  mixRun++;
+  if (!mix) return;
+  const old = mix;
+  mix = null;
+  if (old.running) old.stop();
+  syncTransport();
+  syncNowBar();
+  updatePlayheadsAndCanvases();
+}
+
+/* Smart Mix off: the song that's playing stays, at the same spot. The player already has it loaded (showMixSong),
+   so it picks up where the deck is and the mix fades out under it. */
+async function leaveMix() {
+  const session = mix;
+  if (!session || mixLeaving) return;
+  if (!session.started) return endMix();   // it hasn't taken over yet: whatever was playing still is
+  const { item, deck } = session.landing();
+  mixLeaving = true;
+  renderUpNext();
+  try {
+    if (item.queued && !item.consumed) {
+      item.consumed = true;
+      collections.removeFromQueue(collections.queue.indexOf(item.entry.id));
+    }
+    const same = activeEntryId === item.entry.id && player.song === item.entry.active;
+    if (!same) await showMixSong(item.entry);
+    else if (!player.ready) await mixLoad;
+    if (session !== mix) return;
+    const playing = !session.paused;
+    if (player.ready) {
+      if (playing) await player._wake();
+      if (session !== mix) return;
+      player.seek(deck.posAt(session.engine.ctx.currentTime + 0.025));
+      if (playing) player.play();
+    }
+    endMix();
+  } finally {
+    mixLeaving = false;
+    renderUpNext();
+  }
+}
+
+async function startMix(set = null, playlist = null) {
+  player.unlock();
+  await leaveMix();   // a mix that's on hands its song to the player, which plays until the new one takes over
+  endMix();
+  setUpNextOpen(true);
+  const run = mixRun;
+  const queued = queuedEntries().map((entry) => ({ entry, queued: true }));
+  const current = entryById(activeEntryId);
+  let items;
+  if (set) items = setItems(set, library);
+  else if (playlist) items = playlist.songs.map(entryById).filter(recording).map((entry) => ({ entry }));
+  else {
+    items = queued;
+    // The song that's on, playing or paused part-way, stays on.
+    if (recording(current) && (player.playing || player.getCurrentTime() > 0 || !items.length)) {
+      items = [{ entry: current }, ...items.filter((it) => it.entry !== current)];
+    }
+  }
+  if (!items.length) return showToast('Search for a song or choose a mix below.');
+  try {
+    const { QueueMix } = await import('./queue-mix.js');
+    if (run !== mixRun) return;
+    playContext = null;
+    const session = mix = new QueueMix(player, items, set?.genre, (id) => {
+      const index = collections.queue.indexOf(id);
+      if (index >= 0) collections.removeFromQueue(index);
+    });
+    session.name = set?.name || playlist?.name || 'Smart Mix';
+    session.addEventListener('change', () => {
+      if (session !== mix) return;
+      if (!session.running) {
+        if (session.status) showToast(session.status);
+        endMix();
+        return;
+      }
+      const now = session.started && !session.engine.transition && !mixLeaving && session.current().entry;
+      if (now && (now.id !== activeEntryId || player.song !== now.active)) showMixSong(now);
+      syncTransport();
+      syncNowBar();
+    });
+    const started = session.start();
+    session.findAll();
+    await started;
+    if (session === mix && (set || playlist)) session.updateQueue(queuedEntries());
+  } catch (err) {
+    if (run === mixRun) { endMix(); showToast(err.message || 'Couldn’t start Smart Mix.'); }
+  }
+}
+
+/* ---------- The queue page's list ----------
+   One list: songs you queued, songs being searched for, then what Smart Mix has lined up. Rows are kept and updated
+   in place, never rebuilt, so covers don't reload and only what changed moves. */
+const MIX_TAG = { waiting: 'Waiting', finding: 'Finding', missing: 'Not found' };
+
+function queueRows() {
+  const rows = collections.queue.filter((id) => entryById(id)).map((id) => {
+    const e = entryById(id);
+    return { id: `q:${id}`, kind: 'queued', cover: e, title: entryTitle(e), sub: entryArtist(e), x: `Remove ${entryTitle(e)} from Up next`,
+      open: () => playQueued(id), drop: (row) => {
+        row.classList.add('is-removing');
+        setTimeout(() => collections.removeFromQueue(collections.queue.indexOf(id)), 180);
+      } };
+  });
+  for (const p of pulls) {
+    if (!p.toQueue) continue;
+    rows.push({ id: p.id, kind: p.state === 'error' ? 'problem' : 'search', cover: p.song, still: p.state === 'error', title: p.song?.title || p.query, sub: pullRowText(p),
+      x: 'Cancel search', open: () => showPull(p), drop: () => cancelPull(p.id) });
+  }
+  if (!mix || mixLeaving) return rows;
+  const lined = upcomingItems();
+  for (const it of lined) {
+    if (it.queued) continue;
+    rows.push({ id: `m:${it.i}`, kind: it.state === 'missing' ? 'mix is-missing' : 'mix', cover: it.entry, title: entryTitle(it.entry), sub: entryArtist(it.entry), tag: MIX_TAG[it.state] || 'Smart Mix' });
+  }
+  if (!lined.length && mix.started) {
+    const looking = !!mix.next || mix.retryAt != null || !!mix.engine.transition;
+    rows.push({ id: 'm:next', kind: 'mix', cover: null, still: !looking, title: looking ? 'Finding the next song' : 'Nothing lined up', sub: looking ? 'Something that mixes well with this one' : 'Search above to add a song', tag: 'Smart Mix' });
+  }
+  return rows;
+}
+
+function playQueued(id) {
+  if (mix) {
+    collections.playNext(id);
+    mix.playRequested(id);
     return;
   }
-  const wasShown = !el.upNextPanel.hidden;
-  el.upNextPanel.hidden = false;
-  renderUpNext();
-  if (!wasShown) el.upNextPanel.classList.remove('is-open');
-  requestAnimationFrame(() => el.upNextPanel.classList.add('is-open'));
+  const ids = collections.queue.filter((x) => entryById(x));
+  collections.setQueue(ids.slice(ids.indexOf(id) + 1));
+  playEntry(id, { context: playContext });
 }
-const upNextOpen = () => !el.upNextPanel.hidden && el.upNextPanel.classList.contains('is-open');
+
+function makeQueueRow() {
+  const row = document.createElement('div');
+  row.setAttribute('role', 'listitem');
+  row.innerHTML = `<span class="upnext-grip" data-grip title="Drag to reorder">${ICON.grip}</span>
+    <button type="button" class="upnext-main" data-focus><span class="cover" aria-hidden="true"></span>
+      <span class="upnext-text"><span class="upnext-song-title"></span><span class="upnext-song-sub"></span></span></button>
+    <span class="upnext-kicker"></span>
+    <button type="button" class="upnext-x">${ICON.x}</button>`;
+  row.querySelector('.upnext-main').addEventListener('click', () => row.item.open?.());
+  row.querySelector('.upnext-x').addEventListener('click', () => row.item.drop?.(row));
+  return row;
+}
+
+function drawQueueRow(row, item) {
+  row.item = item;
+  const cls = `upnext-row is-${item.kind}${row.classList.contains('is-removing') ? ' is-removing' : ''}`;
+  if (row.className !== cls) row.className = cls;
+  const main = row.querySelector('.upnext-main');
+  main.disabled = !item.open;
+  main.title = item.kind === 'queued' ? 'Play now' : '';
+  put(row.querySelector('.upnext-song-title'), item.title);
+  put(row.querySelector('.upnext-song-sub'), item.sub);
+  put(row.querySelector('.upnext-kicker'), item.tag || '');
+  if (item.x) row.querySelector('.upnext-x').setAttribute('aria-label', item.x);
+  const cover = row.querySelector('.cover');
+  if (item.still && !item.cover) { if (!cover.firstChild) setCover(cover, null); noCover(cover); }
+  else setCover(cover, item.cover);
+}
 
 function renderUpNext() {
   const ids = collections.queue.filter((id) => entryById(id));
+  if (el.upNextCount.textContent !== String(ids.length)) el.upNextCount.textContent = String(ids.length);
   el.upNextCount.hidden = !ids.length;
-  el.upNextCount.textContent = String(ids.length);
-  el.upNextClear.hidden = !ids.length;
   if (el.upNextPanel.hidden) return;
   const list = el.upNextList;
-  queueMicrotask(flip(list, '.upnext-row[data-id]'));
-  list.innerHTML = '';
-  const now = entryById(activeEntryId);
+  if (list.classList.contains('is-sorting')) return;
+  const on = !!mix && !mixLeaving;
+
+  // Where everything is now; what moved because of this update glides from there.
+  const page = list.closest('.pl-page');
+  const first = !list.childElementCount;
+  const settle = [flip(list, '.upnext-row'), flip(page, 'section[data-id]')];
+
+  el.upNextClear.hidden = !ids.length;
+  const toggle = $('#smartMix');
+  put(toggle, on ? 'Stop Smart Mix' : 'Smart Mix');
+  toggle.setAttribute('aria-pressed', String(on));
+  toggle.disabled = mixLeaving;
+  put($('#mixStatus'), !on ? 'Smart Mix blends your queue and keeps it going with similar songs.'
+    : mix.engine.transition ? `Mixing into ${entryTitle(mix.upcoming()?.entry)}`
+      : mix.status || (mix.started ? `${mix.name} · Songs you add play first` : `Starting ${mix.name}`));
+
+  const now = nowPlayingEntry(), card = $('#upNextNow');
+  card.hidden = !now;
   if (now) {
-    const row = document.createElement('div');
-    row.className = 'upnext-now';
-    row.innerHTML = `<span class="upnext-kicker">${player.playing ? 'Now playing' : 'Current song'}</span>`
-      + `<span class="upnext-song-title">${escapeHtml(entryTitle(now))}</span>`;
-    list.appendChild(row);
+    put(card.querySelector('.upnext-kicker'), mix && !mix.started && !player.playing ? 'Starting' : tp.playing ? 'Now playing' : 'Current song');
+    put(card.querySelector('.upnext-song-title'), entryTitle(now));
+    put(card.querySelector('.upnext-song-sub'), entryArtist(now));
+    setCover(card.querySelector('.cover'), now, { first: true });
   }
-  if (!ids.length) {
-    list.appendChild(Object.assign(document.createElement('p'), {
-      className: 'upnext-empty',
-      textContent: 'Nothing queued. Use ⋯ on any song to play it next or add it here.',
-    }));
-    return;
+
+  const rows = queueRows();
+  const have = new Map([...list.children].map((n) => [n.dataset.id, n]));
+  const want = new Set(rows.length ? rows.map((x) => x.id) : ['empty']);
+  for (const [id, n] of have) if (!want.has(id)) { n.remove(); have.delete(id); }
+  let at = list.firstElementChild;
+  const place = (n) => { if (n === at) at = at.nextElementSibling; else list.insertBefore(n, at); };
+  for (const item of rows) {
+    const row = have.get(item.id) || makeQueueRow();
+    row.dataset.id = item.id;
+    drawQueueRow(row, item);
+    place(row);
   }
-  ids.forEach((id, i) => {
-    const e = entryById(id);
-    const row = document.createElement('div');
-    row.className = 'upnext-row';
-    row.setAttribute('role', 'listitem');
-    row.dataset.id = id;
-    row.innerHTML = `
-      <span class="upnext-grip" data-grip title="Drag to reorder">${ICON.grip}</span>
-      <button type="button" class="upnext-main" data-focus title="Play now">
-        <span class="upnext-song-title">${escapeHtml(entryTitle(e))}</span>
-        <span class="upnext-song-sub">${escapeHtml(entryArtist(e))}</span>
-      </button>
-      <button type="button" class="upnext-x" aria-label="Remove ${escapeHtml(entryTitle(e))} from Up next">${ICON.x}</button>`;
-    row.querySelector('.upnext-main').addEventListener('click', () => {
-      collections.setQueue(collections.queue.filter((x) => entryById(x)).slice(i + 1));
-      playEntry(id, { context: playContext });
-    });
-    row.querySelector('.upnext-x').addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      row.classList.add('is-removing');
-      setTimeout(() => collections.removeFromQueue(collections.queue.indexOf(id)), 180);
-    });
-    list.appendChild(row);
+  if (!rows.length && !have.has('empty')) {
+    list.append(Object.assign(document.createElement('p'), { className: 'upnext-empty', textContent: 'Search above or tap a suggestion to add your next song.' }));
+    list.lastElementChild.dataset.id = 'empty';
+  }
+  queueMicrotask(() => {
+    for (const go of settle) go();
+    if (first) enter(list.querySelectorAll('.upnext-row'));
   });
+  queueSuggestions();
 }
 
 /* ---------- Playlists: sidebar ---------- */
@@ -2866,6 +3408,7 @@ function openPlaylist(id, { rename = false, back = null } = {}) {
 
 function closePlaylistPage() {
   if (el.stagePlaylist.hidden) return;
+  if (mix) return setUpNextOpen(true);
   if (activeEntryId && entryById(activeEntryId)) {
     setStageView('player');
     resizeAndDrawAllCanvases();
@@ -3173,7 +3716,10 @@ function bindCollections() {
         else renderPlaylistPage();
       }
     }
-    if (what !== 'playlists') renderUpNext();
+    if (what !== 'playlists') {
+      mix?.updateQueue(queuedEntries());
+      renderUpNext();
+    }
   });
 
   el.newPlaylistBtn.addEventListener('click', () => {
@@ -3212,7 +3758,7 @@ function bindCollections() {
     collections.setQueue([...collections.queue.filter((x) => !ids.includes(x)), ...ids]);
     showToast(`Added ${plural(ids.length, 'song')} to Up next`);
   });
-  el.plMixBtn.addEventListener('click', () => { if (viewingPlaylist) openDJ({ autoPlaylist: viewingPlaylist }); });
+  el.plMixBtn.addEventListener('click', () => { if (viewingPlaylist) startMix(null, collections.get(viewingPlaylist)); });
   el.djBtn.addEventListener('click', () => openDJ());
   el.plDeleteBtn.addEventListener('click', () => {
     const pl = collections.get(viewingPlaylist);
@@ -3245,11 +3791,32 @@ function bindCollections() {
     const ids = pl.songs.filter((s) => entryById(s));
     collections.moveSong(pl.id, pl.songs.indexOf(ids[from]), pl.songs.indexOf(ids[to]));
   } });
-  makeSortable(el.upNextList, { rowSelector: '.upnext-row', onMove: (from, to) => {
+  makeSortable(el.upNextList, { rowSelector: '.upnext-row.is-queued', onMove: (from, to) => {
     const ids = collections.queue.filter((x) => entryById(x));
     collections.moveInQueue(collections.queue.indexOf(ids[from]), collections.queue.indexOf(ids[to]));
   } });
 
+  // Updates that came in while a row was being dragged show once it's let go.
+  for (const t of ['pointerup', 'pointercancel']) el.upNextList.addEventListener(t, () => requestAnimationFrame(renderUpNext));
+
+  $('#queueStart').onclick = () => setUpNextOpen(true);
+  $('#smartMix').onclick = () => mix ? leaveMix() : startMix();
+  $('#queueRefresh').onclick = () => queueSuggestions(true);
+  $('#queueSets').innerHTML = SETS.map((set, i) => `
+    <div class="dj-set-row">
+      <details><summary>${escapeHtml(set.name)} <span>${set.tracks.length} songs</span></summary>
+        <ol>${set.tracks.map((t) => `<li><span class="cover"></span><span>${escapeHtml(t.title)} · ${escapeHtml(t.artist)}</span></li>`).join('')}</ol>
+      </details>
+      <button type="button" class="ghost-btn" data-set="${i}" aria-label="Play ${escapeHtml(set.name)}">${ICON.play} Play</button>
+    </div>`).join('');
+  // A set's covers are looked up the first time it's opened.
+  $('#queueSets').querySelectorAll('details').forEach((d, i) => d.addEventListener('toggle', () => {
+    if (d.open) d.querySelectorAll('.cover').forEach((box, k) => setCover(box, SETS[i].tracks[k]));
+  }));
+  $('#queueSets').onclick = (e) => {
+    const button = e.target.closest('[data-set]');
+    if (button) startMix(SETS[+button.dataset.set]);
+  };
   el.upNextBtn.addEventListener('click', (e) => {
     e.stopPropagation();
     closeRowMenu();
@@ -3262,7 +3829,7 @@ function bindCollections() {
 
   document.addEventListener('pointerdown', (e) => {
     if (rowMenuOpen && !e.target.closest('#rowMenu') && !e.target.closest('.song-more, .pl-song-more')) closeRowMenu();
-    if (upNextOpen() && !e.target.closest('.upnext-wrap') && !e.target.closest('#rowMenu')) setUpNextOpen(false);
+
   });
   el.rowMenu.addEventListener('keydown', (e) => {
     const items = [...el.rowMenu.querySelectorAll('button:not(:disabled)')];
@@ -3349,7 +3916,8 @@ function bindEvents() {
 
   el.searchForm.addEventListener('submit', (e) => {
     e.preventDefault();
-    runSongSearch(el.searchInput.value);
+    if (upNextOpen() || mix || player.playing) queueSearch(el.searchInput.value);
+    else runSongSearch(el.searchInput.value);
   });
 
   // In onboarding blank space, clicking anywhere focuses the Siri search pill
@@ -3402,12 +3970,12 @@ function bindEvents() {
   el.pullCancelBtn.addEventListener('click', cancelCurrentPull);
 
   // Transport controls
-  el.playBtn.addEventListener('click', () => player.togglePlay());
+  el.playBtn.addEventListener('click', () => tp.toggle());
 
   el.restartBtn.addEventListener('click', () => {
-    if (!player.ready) return;
-    const cur = player.getCurrentTime();
-    player.seek(cur > 3 ? Math.max(0, cur - 10) : 0);
+    if (!tp.ready) return;
+    const cur = tp.time();
+    tp.seek(cur > 3 ? Math.max(0, cur - 10) : 0);
   });
 
   el.loopBtn.addEventListener('click', () => {
@@ -3431,6 +3999,7 @@ function bindEvents() {
   el.masterVolSlider.addEventListener('input', () => {
     updateSliderFill(el.masterVolSlider);
     player.setMasterVolume(Number(el.masterVolSlider.value) / 100);
+    mix?.engine.setMasterVolume(player.masterVolume);
   });
 
   // Master scrubber
@@ -3474,11 +4043,11 @@ function bindEvents() {
     const onControl = a && a !== document.body && a.matches('button, input, [role="radio"], [role="button"], [tabindex]');
     if (onControl && !pointerFocus) return;   // reached by keyboard: Space presses it, as usual
     if (onControl && a.closest('[role="menu"], #rowMenu, .version-menu')) return; // an open menu's item: Space picks it
-    if (!player.ready) return;
+    if (!tp.ready) return;
     e.preventDefault();
     e.stopImmediatePropagation();
     if (onControl) a.blur();
-    if (!e.repeat) player.togglePlay();
+    if (!e.repeat) tp.toggle();
   }, { capture: true });
   addEventListener('keyup', (e) => {
     const a = document.activeElement;
@@ -3531,23 +4100,23 @@ function bindEvents() {
 
     const manualLyrics = lyricsOn && !el.stagePlayer.hidden && activeVizConfig?.advanceMode === 'manual';
 
-    if (e.code === 'Space' && !el.stagePlayer.hidden && player.ready) {
+    if (e.code === 'Space' && !el.stagePlayer.hidden && tp.ready) {
       // a control reached with Tab: Space presses it (the capture handler above took every other Space)
       if (active && active !== document.body && active.matches('button, [role="radio"], [role="button"]')) return;
       e.preventDefault();
-      player.togglePlay();
+      tp.toggle();
     } else if (manualLyrics && (e.key === 'ArrowRight' || e.key === 'ArrowDown')) {
       e.preventDefault();
       lyrics.step(1);
     } else if (manualLyrics && (e.key === 'ArrowLeft' || e.key === 'ArrowUp')) {
       e.preventDefault();
       lyrics.step(-1);
-    } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && player.ready) {
+    } else if (e.key === 'ArrowLeft' && !el.stagePlayer.hidden && tp.ready) {
       e.preventDefault();
-      player.seek(Math.max(0, player.getCurrentTime() - 5));
-    } else if (e.key === 'ArrowRight' && !el.stagePlayer.hidden && player.ready) {
+      tp.seek(Math.max(0, tp.time() - 5));
+    } else if (e.key === 'ArrowRight' && !el.stagePlayer.hidden && tp.ready) {
       e.preventDefault();
-      player.seek(Math.min(player.getDuration(), player.getCurrentTime() + 5));
+      tp.seek(Math.min(tp.duration(), tp.time() + 5));
     }
   });
 }
@@ -3593,6 +4162,32 @@ async function openDJ(opts = {}) {
   el.djBtn.disabled = true;
   try {
     const d = await getDJ();
+    // Prime the manual decks while Smart Mix is still audible. Hand off
+    // only the recordings, never the planner or its generated markers.
+    if (mix?.started && !opts.load && !opts.recipe) {
+      const source = mix;
+      const decks = [source.deck];
+      if (source.next?.ok) decks.push(source.next.deck);
+      const [a] = d.engine.decks;
+      await Promise.all(decks.map(async (from, i) => {
+        const deck = d.engine.decks[i];
+        deck.resetControls();
+        deck.tempo = 1;
+        deck.sync = false;
+        await deck.load({ ...from.track, planIn: null, planOut: null });
+      }));
+      if (source === mix && source.deck === decks[0]) {
+        d.engine.setXfade(0);
+        d.engine.setMaster(a.id);
+        if (source.paused) a.seek(source.deck.pos());
+        else {
+          const at = d.engine.ctx.currentTime + d.engine.lead;
+          a.play({ at, input: source.deck.posAt(at) });
+          await new Promise((resolve) => setTimeout(resolve, d.engine.lead * 1000));
+        }
+      }
+    }
+    endMix();
     if (player.playing) player.pause();
     await d.open(opts);
   } catch (err) {
@@ -3796,6 +4391,7 @@ async function boot() {
   let pausedByLudo = false;
   window.addEventListener('ludo-pause', () => {
     if (dj?.isOpen) for (const d of dj.engine.decks) d.pause();
+    if (mix?.started && !mix.paused) { pausedByLudo = mix; mix.toggle(); return; }
     if (player.playing) {
       pausedByLudo = true;
       player.pause();
@@ -3803,8 +4399,9 @@ async function boot() {
   });
   window.addEventListener('ludo-resume', () => {
     if (pausedByLudo) {
+      if (mix && pausedByLudo === mix && mix.paused) mix.toggle();
+      else if (pausedByLudo === true && !mix) player.play();
       pausedByLudo = false;
-      player.play();
     }
   });
 

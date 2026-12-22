@@ -1,6 +1,6 @@
 /* Transitions. A transition is a plan: who comes in when, and a list of moves (a stem, EQ band, filter or channel
    fader of either deck heading to a value over a few beats), plus a few actions (echo out, spinback, brake). Plans
-   come from the presets, the rule-based planner here, or the AI planner (brain.js), and all of them are checked
+   come from the presets, the rule-based planner here, or the smart planner (brain.js), and all of them are checked
    and compiled the same way, so a bad plan can't leave a deck silent, stuck, or clashing.
    Beats are the outgoing song's beats from the start of the transition. */
 
@@ -19,22 +19,31 @@ export const PRESETS = {
   blend: {
     label: 'Blend', hint: 'Both songs play together; the bass swaps halfway.',
     plan: (L) => ({
-      inStart: { fader: 0, low: -1 },
+      inStart: { fader: 0, low: -1, mid: -0.35 },
       moves: [
-        ['in', 'fader', 0, 1, L / 2],
-        ['out', 'low', L / 2, -1, 0.5], ['in', 'low', L / 2, 0, 0.5],
-        ['out', 'fader', L / 2, 0, L / 2],
+        // Faders are squared and the isolator uses a 1.7 power curve. Ease the
+        // midrange overlap and cross the lows at -3 dB instead of -10.
+        ['in', 'fader', 0, 0.96, L / 2], ['in', 'fader', L / 2, 1, L / 2],
+        // Trade the leads over two beats, letting the percussion ride out longer.
+        ['in', 'mid', L / 2 - 1, 0, 2], ['out', 'mid', L / 2 - 1, -0.35, 2],
+        ['out', 'fader', 0, 0.96, L / 2], ['out', 'fader', L / 2, 0.72, L / 4],
+        ['out', 'fader', 3 * L / 4, 0, L / 4],
+        ['in', 'low', L / 2 - 0.5, -0.18, 0.5], ['out', 'low', L / 2 - 0.5, -0.18, 0.5],
+        ['in', 'low', L / 2, 0, 0.5], ['out', 'low', L / 2, -1, 0.5],
       ],
     }),
   },
   bass: {
     label: 'Bass swap', hint: 'The new song comes in without its bass, then the basslines swap on the one.',
     plan: (L) => ({
-      inStart: { fader: 0, low: -1 },
+      inStart: { fader: 0, low: -1, mid: -0.5 },
       moves: [
-        ['in', 'fader', 0, 1, Math.min(8, L / 2)],
-        ['out', 'low', L / 2, -1, 0.25], ['in', 'low', L / 2, 0, 0.25],
-        ['out', 'mid', (3 * L) / 4, -0.5, L / 4], ['out', 'fader', L - Math.min(8, L / 4), 0, Math.min(8, L / 4)],
+        // Let the top rhythm through first. Exchange the lead parts around
+        // the downbeat instead of stacking two full synth lines for bars.
+        ['in', 'fader', 0, 1, L / 2],
+        ['in', 'mid', L / 2 - 2, 0, 3], ['out', 'mid', L / 2 - 1, -0.65, 3],
+        ['out', 'low', L / 2 - 0.25, -1, 0.5], ['in', 'low', L / 2 - 0.25, 0, 0.5],
+        ['out', 'fader', L / 2, 0, L / 2],
       ],
     }),
   },
@@ -129,7 +138,7 @@ export function planTransition(engine, out, inn, { outPos = out.mixOutPos(), inP
   const raw = ka && kb ? fit(ka, kb) : 1;
   let key = 'leave', f = raw;
   // Already compatible (or not sure of a key): leave it alone. Otherwise move the new song if that fits within the cap.
-  if (engine.autoKey && raw < 2 && sure(ka) && sure(kb)) {
+  if (engine.autoKey && raw < 2 && sure(out.track?.key || a?.key) && sure(kb)) {
     const m = bestShift(kb, ka, engine.keyCap);
     if (!m.over && m.fit > raw) { key = 'match'; f = m.fit; }
   }

@@ -947,13 +947,14 @@ export class Vehicles {
     let want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0);
     if (pad && Math.abs(pad.lx) > 0.01) want = -Math.sign(pad.lx) * Math.pow(Math.abs(pad.lx), 1.35);   // a little finer round the centre
     ctl.want = want;
-    const v = Math.abs(u), maxLock = 0.82;
-    const lock = maxLock / (1 + v * 0.05 + v * v * 0.0022);
+    const v = Math.abs(u), maxLock = 0.78;
+    const lock = maxLock / (1 + v * 0.062 + v * v * 0.0030);
     const beta = Math.abs(u) > 4 ? Math.atan2(c.vx * Math.cos(c.a) - c.vz * Math.sin(c.a), Math.abs(u)) : 0;
     // sideways in a drift the hands catch it: more opposite lock the further the tail is out
     const dr = c.drift || 0, cs = want === 0 ? 0.55 + 0.25 * dr : 0.25 + 0.45 * dr;
     const csTerm = beta * cs * Math.sign(u || 1);
-    const target = Math.max(-maxLock, Math.min(maxLock, want * lock * (1 - 0.35 * dr) + (want === 0 || want * csTerm < 0 ? csTerm : 0)));
+    const aligned = want * csTerm > 0 ? Math.max(0.15, 1 - Math.abs(want) * 0.85) : 1;
+    const target = Math.max(-maxLock, Math.min(maxLock, want * lock * (1 - 0.35 * dr) + csTerm * aligned));
     ctl.steer=steerToward(ctl.steer,target,v,dt);
     if (c.flats) ctl.steer += Math.sin(performance.now() / 160) * 0.04 * Math.min(1, Math.abs(u) / 8);
     if (c.camber) ctl.steer += (c.bent ? c.bent.reduce((x, y) => x + y, 0) : 0) * 0.15 * Math.min(1, Math.abs(u) / 6);
