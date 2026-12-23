@@ -40,6 +40,18 @@ cine <scene> <out> --view 0 --size 1920x810 --spp 4 --frames 40-80,95 --over wid
 
 A 1920x810 or 1080x1920 frame at 4 rays per pixel takes 7 to 10 seconds on four cores. Render with nothing else running.
 
+## A film cut from several scenes
+
+A longer film is easier to direct as a few projects, each exported on its own (`--export`), then cut together by `edit.mjs`. The edit is a small JSON file kept outside the repository (its shape is at the top of the script).
+
+```sh
+node titles/vela-keys/tools/cine/edit.mjs trace film.json   # only the frames the film uses; every 8th first; run again to carry on
+node titles/vela-keys/tools/cine/edit.mjs cut film.json     # a master and a copy small enough to send, per shape
+node titles/vela-keys/tools/cine/edit.mjs check film.json   # missing frames, flicker, pace next to the intro, loudness, a sheet of every cut
+```
+
+Look at the first pass before letting it finish: it shows every shot for an eighth of the time. 2 rays per pixel is enough for a moving film.
+
 ## What it changes, and what it doesn't
 
 Shapes, map, cars, people, physics and damage are the game's, exactly. The renderer decides how light meets them: roughness, reflection, bounce, blur, grade. One liberty with geometry: the game lays its road 4 cm below the tyres, which a real reflection gives away, so the film export lifts the road layers to meet them. Tyre marks are written to the scene but not drawn yet.

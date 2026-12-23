@@ -143,3 +143,11 @@ test("the same seed writes down the same film, and filming it does not change th
     assert.ok(readdirSync(join(dirs[0], "scene", "geo")).length > 100);
   } finally { for (const d of dirs) rmSync(d, { recursive: true, force: true }); }
 });
+test("an edit plays its clips in order, traces coarse frames first and spots a stray frame", async () => {
+  const { plan, coarse, starts, flicker } = await import("./cine/edit.mjs"), clips = [{ scene: "a/scene", from: 90, to: 99 }, { scene: "b/scene", from: 5, to: 24 }], list = plan(clips);
+  assert.equal(list.length, 30); assert.deepEqual(list[10], { film: 10, clip: 1, frame: 5 });
+  const passes = coarse(list); assert.deepEqual(passes[0].map((f) => f.film), [0, 8, 16, 24]); assert.equal(passes.flat().length, 30);
+  assert.deepEqual(starts(clips, [20, 400]), [0, 10, 20]);
+  const grey = Array.from({ length: 9 }, (_, i) => new Uint8Array(16).fill(i === 4 ? 200 : 40 + i)); assert.deepEqual(flicker(grey), [4]);
+  assert.deepEqual(flicker(Array.from({ length: 9 }, (_, i) => new Uint8Array(16).fill(i < 4 ? 40 : 200))), [], "a cut is not a flicker");
+});

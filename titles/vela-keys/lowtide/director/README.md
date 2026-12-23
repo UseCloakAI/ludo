@@ -152,5 +152,5 @@ Films render on the game's Ultra settings with a cinematic config (more traffic,
 | `json.js` | JSON projects |
 | `projects/` | Chromebook Trailer and examples |
 | `../../tools/director-render.mjs` | The render CLI |
-| `../../tools/cine/` | The film renderer |
+| `../../tools/cine/` | The film renderer, and `edit.mjs`, which cuts one film out of several scenes |
 | `../../tools/director.test.mjs` | Tests: determinism, camera math, shot checks, gameplay isolation, packaging (`DIRECTOR_FILM=1` adds the scene export, about a minute) |
