@@ -141,13 +141,14 @@ function beardGeometry(b, head, length) {
   const g = new THREE.BufferGeometry(), set = (m, a, s, u) => g.setAttribute(m, new THREE.BufferAttribute(a, s, u)); set("position", pos, 3); set("normal", nor, 3); set("uv", uv, 2); set("hair", hair, 2); set("skinIndex", si, 4); set("skinWeight", sw, 4, true); g.setIndex(new THREE.BufferAttribute(index, 1)); return g;
 }
 function beardMaterial(p) {
-  const c = hairTone(p.browColor || p.hairColor || "#2a1d14"), m = new THREE.MeshLambertMaterial({ color: new THREE.Color(...c.map((v, i) => v * 1.5 + [0.012, 0.008, 0.005][i])) }), full = { value: { stubble_light: 0.34, stubble: 0.6 }[p.facialHair] || 1 };
+  const c = hairTone(p.browColor || p.hairColor || "#2a1d14"), m = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.01, color: new THREE.Color(...c.map((v, i) => v * 1.5 + [0.012, 0.008, 0.005][i])) })   // drawn solid all the same (below): Director's film renderer leaves out what's this faint, and can't tell hair from the gaps
+   , full = { value: { stubble_light: 0.34, stubble: 0.6 }[p.facialHair] || 1 };
   m.onBeforeCompile = (s) => {
     s.uniforms.full = full; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 hair; varying vec2 vHair; varying vec2 vAt;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHair = hair; vAt = uv;");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHair; varying vec2 vAt; uniform float full; float dot2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }")
       .replace("#include <map_fragment>", `vec2 q = vAt * vec2( 900.0, 620.0 ), c = floor( q ), f = fract( q ) - 0.5; float r = dot2( c ), r2 = dot2( c + 17.0 ); f += ( vec2( r, r2 ) - 0.5 ) * 0.5;
   if ( r2 > smoothstep( 0.04, 0.55, vHair.y ) * full || vHair.x > 0.45 + 0.55 * r || length( f ) > 0.46 * ( 1.05 - vHair.x * 0.75 ) ) discard;
-  diffuseColor.rgb *= ( 0.55 + 0.75 * vHair.x ) * ( 0.6 + 0.8 * r );`);
+  diffuseColor.a = 1.0; diffuseColor.rgb *= ( 0.55 + 0.75 * vHair.x ) * ( 0.6 + 0.8 * r );`);
   }; m.customProgramCacheKey = () => "beard"; return m;
 }
 function cutAbove(pack, d, P, index, y, whole) { const rv = pack.get(d.rv), o = []; for (let i = 0; i < index.length; i += 3) if ([0, 1, 2][whole ? "every" : "some"]((k) => P[rv[index[i + k]] * 3 + 1] < y)) o.push(index[i], index[i + 1], index[i + 2]); return new Uint16Array(o); }
