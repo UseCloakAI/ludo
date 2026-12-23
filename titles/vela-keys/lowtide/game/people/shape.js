@@ -48,10 +48,29 @@ function addSparse(V, pack, end, w) {
 }
 
 // the face someone wears when nothing is happening. Lids always rest a little low: wide open reads as a stare
-const MOODS = { neutral: {}, slight_smile: { smile: 0.5, squint: 0.25 }, smirk: { smile: 0.28, squint: 0.3, press: 0.2, browDown: 0.12 }, serious: { browDown: 0.45, press: 0.25, squint: 0.2 } };
-const LIDS = { sharp: 0.17, almond: 0.12, wide: 0.0, hooded: 0.24, narrow: 0.3 };
-export function restFace(p) { const lid = LIDS[p.eyeShape] ?? 0.13; return { blinkL: lid, blinkR: lid, ...MOODS[p.expression], ...p.face }; }
+const MOODS = { neutral: { smile: 0.1, press: 0.12 }, slight_smile: { smile: 0.5, squint: 0.25 }, smirk: { smile: 0.28, squint: 0.3, press: 0.2, browDown: 0.12 }, serious: { browDown: 0.45, press: 0.25, squint: 0.2 } };
+const LIDS = { sharp: 0.12, almond: 0.07, wide: 0.0, hooded: 0.2, narrow: 0.24 };
+export function restFace(p) { const lid = LIDS[p.eyeShape] ?? 0.08; return { blinkL: lid, blinkR: lid, ...MOODS[p.expression], ...p.face }; }
 export function addExpression(V, pack, name, w) { const e = (pack.exprs ||= Object.fromEntries(pack.meta.expr.map((x) => [x.name, x])))[name]; if (e && w) addSparse(V, pack, e, w); }
+
+/* The sculpt this starts from scowls, has a tall forehead and sleepy eyes, and hardly tells men from women. This is our own
+   base face, laid over it before anyone's sliders: [everyone, added for women, added for men]. */
+const FACE_BASE = {
+  brow_angle: [0.36, 0.08, 0], brow_height: [0, 0.16, -0.14], forehead: [-0.30, -0.06, 0], eye_opening: [0.14, 0.12, 0], eye_size: [0, 0.18, -0.04], eye_depth: [0, 0, 0.12], upper_lid: [0.1, 0.15, 0], brow_ridge: [0, -0.3, 0.42],
+  face_width: [-0.06, -0.24, 0], face_length: [0, 0, 0.12], jaw: [0, -0.42, 0.34], chin_width: [0, -0.32, 0.22], chin: [0, -0.1, 0.12], cheekbones: [0.12, 0.16, 0.05], cheeks: [0, 0.05, -0.18], temples: [0, 0, 0.1],
+  nose_width: [0, -0.22, 0.12], nose_length: [0, -0.12, 0.1], nose_bridge: [0, 0, 0.22], mouth_width: [0, -0.06, 0.1], upper_lip: [0, 0.18, -0.1], lower_lip: [0, 0.16, 0], mouth_corners: [0.08, 0.04, 0], neck: [0, -0.25, 0.15]
+};
+// how far each part of a face strays from that, from person to person. The rest of the list strays 0.42
+const STRAY = { brow_angle: 0.2, forehead: 0.1, mouth_height: 0.18, double_chin: 0.12, jaw_drop: 0.1, underbite: 0.12, head_shape: 0.1, head_depth: 0.12, brow_height: 0.28, eye_opening: 0.22, eyelid_fold: 0.5, eye_bags: 0.3, mouth_corners: 0.2, cheeks: 0.3, chin_cleft: 0.5, smile_lines: 0.3, nose_width: 0.5, nose_profile: 0.55, nose_length: 0.45, jaw: 0.38, face_length: 0.16, ear_angle: 0.35 };
+/* A whole face for a passer-by, whose own numbers only hint at one. The same person always gets the same face, on every
+   computer, so it is worked out from what they already are. */
+export function strangerFace(pack, p) {
+  let h = 2166136261; for (const c of JSON.stringify([p.detail, p.skinColor, p.age, p.height])) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const R = () => { h = Math.imul(h ^ (h >>> 15), 2246822519); h = Math.imul(h ^ (h >>> 13), 3266489917); h ^= h >>> 16; return (h >>> 0) / 4294967296; }, d = { ...p.detail };
+  for (const l of pack.meta.local) if (l.group === "face") d[l.key] = clamp((+d[l.key] || 0) * 0.6 + (R() + R() + R() - 1.5) * 1.35 * (STRAY[l.key] ?? 0.42), -0.9, 0.9);
+  const tall = Math.max(0, d.forehead || 0) + Math.max(0, d.face_length || 0); if (tall > 0.16) { if (d.forehead > 0) d.forehead *= 0.16 / tall; if (d.face_length > 0) d.face_length *= 0.16 / tall; }   // both raise the crown
+  return d;
+}
 
 // the base mesh for these sliders, in metres, soles at y = 0, exactly as tall as they should be
 export function shapeBody(pack, p) {
@@ -61,8 +80,9 @@ export function shapeBody(pack, p) {
     const k = w * pack.meta.macro.scale[t], o = t * n * 3;
     for (let i = 0, v = 0; i < n; i++, v += 3) { V[v] += D[o + i] * k; V[v + 1] += D[o + n + i] * k; V[v + 2] += D[o + 2 * n + i] * k; }
   }
-  for (const [key, v] of Object.entries(p.detail || {})) {
-    const s = pack.sliders[key], x = clamp(+v || 0, -1, 1); if (s && x) addSparse(V, pack, x < 0 ? s.lo : s.hi, Math.abs(x));
+  const male = clamp(p.sex ?? 0.5, 0, 1), mine = p.detail || {};
+  for (const key of new Set([...Object.keys(FACE_BASE), ...Object.keys(mine)])) {
+    const f = FACE_BASE[key], s = pack.sliders[key], x = clamp((+mine[key] || 0) + (f ? f[0] + f[1] * (1 - male) + f[2] * male : 0), -1, 1); if (s && x) addSparse(V, pack, x < 0 ? s.lo : s.hi, Math.abs(x));
   }
   for (const [k, w] of Object.entries(restFace(p))) addExpression(V, pack, k, w);
   const rv = pack.get(pack.meta.body.rv); let lo = Infinity, hi = -Infinity;
@@ -83,6 +103,35 @@ export function wear(pack, item, V) {
   return P;
 }
 
+// where a joint of the sculpt is
+const jointAt = (pack, V, name) => { const S = pack.meta.skeleton, j = S.bones.find((b) => b.name === name).head, jv = pack.get(S.jointVerts), jo = pack.get(S.jointOffsets), o = [0, 0, 0]; for (let k = jo[j]; k < jo[j + 1]; k++) for (let a = 0; a < 3; a++) o[a] += V[jv[k] * 3 + a]; return o.map((x) => x / (jo[j + 1] - jo[j])); };
+// how much of a beard this style grows at a point of the face: all of it, round the mouth, or above the lip
+export function beardShape(pack, V, style) {
+  const B = pack.meta.body, paint = pack.get(B.paint), rv = pack.get(B.rv), eye = jointAt(pack, V, "eye.L"); let lip = 0, n = 0; for (let i = 0; i < rv.length; i++) if (paint[i * 4 + 2] > 128) { lip += V[rv[i] * 3 + 1]; n++; }
+  lip /= n || 1; const s = (p, q, x) => { x = clamp((x - p) / (q - p), 0, 1); return x * x * (3 - 2 * x); };
+  // never on an earlobe, and it stops under the jaw
+  const all = (x, y, z) => (1 - s(lip - 0.018, lip - 0.002, y) * (1 - s(eye[2] - 0.076, eye[2] - 0.067, z))) * s(lip - 0.098, lip - 0.066, y);
+  if (style === "goatee") return (x, y, z) => (1 - s(0.026, 0.037, Math.abs(x))) * all(x, y, z);
+  if (style === "mustache") return (x, y) => (1 - s(0.030, 0.038, Math.abs(x))) * s(lip - 0.004, lip + 0.003, y);
+  return all;
+}
+// the sock end of a shoe goes up inside a trouser leg: drawn in towards the ankle, or it shows through a tight one
+export function tuck(pack, P, V, hem) {
+  if (hem > 0.3) return P; const j = [jointAt(pack, V, "foot.L"), jointAt(pack, V, "foot.R")];
+  for (let i = 0; i < P.length; i += 3) { const k = clamp((P[i + 1] - hem + 0.012) / 0.02, 0, 1) * 0.3; if (!k) continue; const a = j[P[i] > 0 ? 0 : 1]; P[i] += (a[0] - P[i]) * k; P[i + 2] += (a[2] - P[i + 2]) * k; }
+  return P;
+}
+// three of the hairstyles hang over an eye. Combed clear: it stops just above the brow. On a bob only the middle does, and the sides stay long
+export function fringe(pack, item, P, V) {
+  if (!/^(short03|bob01|bob02)$/.test(item.id)) return P;
+  const e = jointAt(pack, V, "eye.L"), brow = e[1] + 0.034, front = e[2] - 0.035, s = (a, b, x) => { x = clamp((x - a) / (b - a), 0, 1); return x * x * (3 - 2 * x); };
+  for (let i = 0; i < P.length; i += 3) {
+    const f = s(front, front + 0.03, P[i + 2]); if (!f || Math.abs(P[i]) > 0.085) continue;
+    const k = item.id === "short03" ? 0.86 : 0.93 * (1 - s(0.052, 0.068, Math.abs(P[i]))), line = brow + (item.id === "short03" ? 0 : Math.abs(P[i]) * -0.12); if (P[i + 1] < line) P[i + 1] += (line - P[i + 1]) * k * f;
+  }
+  return P;
+}
+
 // smooth normals over welded vertices, so a texture seam never shows as a crease
 export function normals(P, rv, index) {
   const N = new Float32Array(P.length);
@@ -97,7 +146,7 @@ export function normals(P, rv, index) {
 }
 
 /* ---- the rig ---- */
-const SIDES = ["L", "R"];
+const SIDES = ["L", "R"], SHOULDER = 0.88;
 // game bone: [parent, joint it starts at (source bone), source bones whose skin it carries]. Order is parents first, and
 // the first 26 are the skeleton every system in the game is written against.
 const CORE = [
@@ -163,6 +212,8 @@ export function buildRig(pack, V, kind = "full") {
     const p = b.parent < 0 ? null : bones[b.parent];
     if (!p) { b.at = [...b.bindAt]; b.offset = b.at; return; }
     b.offset = app(T3(p.bind), sub(b.bindAt, p.bindAt));
+    // the sculpt holds its shoulders up and out, ready for a T-pose. Someone standing around lets them hang
+    if (/^upperarm01/.test(b.name)) b.offset = [b.offset[0] * SHOULDER, b.offset[1] - 0.012, b.offset[2]];
     b.world = straight(b) || mul(p.world, mul(T3(p.bind), b.bind));
     const f = /^finger([245])-1_(.)/.exec(b.name);   // the hands were sculpted with the fingers spread: at rest they sit closer to the middle one
     if (f && index["finger3-1_" + f[2]] !== undefined) { const m = B("finger3-1_" + f[2]), dir = (q) => [q[1], q[4], q[7]], mine = dir(b.world), mid = dir(mul(p.world, mul(T3(p.bind), m.bind))); b.world = mul(between(mine, unit(mine.map((q, a) => q * 0.45 + mid[a] * 0.55))), b.world); }

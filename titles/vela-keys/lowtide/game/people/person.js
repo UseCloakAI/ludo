@@ -5,19 +5,29 @@
    eyes and jaw on bones. "crowd" (opts.lod): one mesh, one shared material, 26 bones, three levels of detail that swap as
    they come and go. */
 import * as THREE from "three";
-import { shapeBody, buildRig, wear, normals, boneMap, addExpression, heightMeters } from "./shape.js?v=dev";
-import { loadPack, buildPerson, pictures, PICTURES, skinId, BEARDS, lin, ratio } from "./look.js?v=dev";
+import { shapeBody, buildRig, wear, fringe, tuck, beardShape, normals, boneMap, addExpression, heightMeters, strangerFace } from "./shape.js?v=dev";
+import { loadPack, buildPerson, pictures, PICTURES, skinId, BEARDS, lin, ratio, skinTone, hairTone } from "./look.js?v=dev";
 import { crowdMaterial, loadStack, tile, dye } from "./crowd.js?v=dev";
 import { Clips } from "../../lge/pulse/graph.js?v=dev";
 import { Moves, stubs } from "./moves.js?v=dev";
 import { headgear, under } from "./hats.js?v=dev";
 
 /* ---- what people saved before is called something else now ---- */
-const HAIR = { bald: null, buzz01: null, short05: "short01", medium01: "bob01", long02: "long01" }, BROWS = { natural: "eyebrow001", straight: "eyebrow004", arched: "eyebrow002", angled: "eyebrow003", thick: "eyebrow012", thin: "eyebrow007" };
+const HAIR = { bald: null, buzz01: null, short05: "short01", medium01: "bob02", long02: "long01" }, BROWS = { natural: "eyebrow001", straight: "eyebrow005", arched: "eyebrow002", angled: "eyebrow010", thick: "eyebrow008", thin: "eyebrow004" };
 const EYES = { hazel: "brownlight", amber: "brownlight" }, OUTFITS = { female_dress01: "female_elegantsuit01" };
+const TEES = ["#d9d6cf", "#23262b", "#6f7378", "#59603f", "#5a2b2e", "#26344d", "#a08d6c", "#7d94a6", "#8d4f3a", "#3f5a55", "#c9b27c", "#47414f"], DARK_HAIR = ["#14110f", "#1c1512", "#251a14", "#2f2119"];
+/* Passers-by are drawn from separate hats: a skin, some hair, some eyes, a shirt. Put them together the way people come:
+   dark skin mostly with dark hair and brown eyes (some do dye it), brows a shade under the hair, and shirts in shirt colours. */
+function together(p, q) {
+  let h = 5381; for (const c of JSON.stringify([p.detail, p.age, p.skinColor])) h = (h * 33 ^ c.charCodeAt(0)) >>> 0; const R = (n) => ((h = Math.imul(h ^ (h >>> 15), 2654435761) >>> 0) >>> 8) % n, c = p.skinColor ? lin(p.skinColor) : [0.6, 0.4, 0.3], l = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1;
+  const grey = p.age > 58 && lin(p.hairColor || "#000000")[1] > 0.2; if (l < 0.24 && !grey && R(100) < 90) q.hairColor = DARK_HAIR[R(4)]; if (l < 0.24 && R(100) < 94) q.eyes = R(5) ? "brown" : "brownlight";
+  const hair = lin(q.hairColor || "#2a1d14"), k = grey ? 0.55 : 0.5; q.browColor = "#" + new THREE.Color(Math.max(0.008, hair[0] * k), Math.max(0.006, hair[1] * k), Math.max(0.005, hair[2] * k)).getHexString();
+  if (!p.uniform && !p.topColor && /casualsuit0[1246]|sportsuit/.test(q.outfit)) q.topColor = TEES[R(TEES.length)];
+}
 export function translate(p, street = false) {
   const q = { ...p, hair: p.hair in HAIR ? HAIR[p.hair] : p.hair, brows: BROWS[p.brows] || p.brows, eyes: EYES[p.eyes] || p.eyes, outfit: OUTFITS[p.outfit] || p.outfit };
   if (street && !p.african && !p.asian && p.skinColor) { const c = lin(p.skinColor), l = (c[0] + c[1] + c[2]) / 3, u = parseInt(p.skinColor.slice(3), 16) % 7 / 7; q.african = Math.max(0, Math.min(0.9, (0.3 - l) * 4)); q.asian = l > 0.3 ? u * 0.5 : 0; q.caucasian = Math.max(0.1, 1 - q.african - q.asian); }   // passers-by: a face that goes with the skin
+  if (street) { together(p, q); if (p.sex > 0.5 && q.hair === "bob02") q.hair = "short03"; if (q.hair === "bob01" && (p.age | 0) % 3) q.hair = "bob02"; }   // a fringe over one eye is a look, not the fashion
   q.shaved = p.hair === "bald" ? 0 : p.hair === "buzz01" ? 0.8 : null; return q;
 }
 
@@ -37,28 +47,29 @@ function pieces(pack, p, V) {
   const M = pack.meta, item = (kind, id) => pack.items[kind]?.[id] || M.proxies.find((q) => q.kind === kind), outfit = item("outfit", p.outfit), out = [];
   const put = (name, d, P, lod, url, dyes, mean) => out.push({ name, d, P, rv: pack.get(d.rv), N: normals(P, pack.get(d.rv), pack.get(d.index)), lod, tile: tile(url), dyes, mean });
   // skin: its shade, the shaved head or the shadow under the hair, beard, lips, and where light doesn't reach
-  const id = skinId(p, M.tone), tone = M.tone[id], skin = p.skinColor ? ratio(lin(p.skinColor), tone, 4) : WHITE, b = M.body, paint = pack.get(b.paint), k = 2 ** ((p.tone || 0) * 0.7), beard = BEARDS[p.facialHair] || 0, scalp = p.shaved ?? (p.hair ? 0.86 : 0.25);
+  const id = skinId(p, M.tone), tone = M.tone[id], skin = p.skinColor ? ratio(skinTone(p.skinColor), tone, 4) : WHITE, b = M.body, paint = pack.get(b.paint), k = 2 ** ((p.tone || 0) * 0.7), beard = BEARDS[p.facialHair] || 0, scalp = p.shaved ?? (p.hair ? 0.86 : 0.25);
   const hair = ratio(lin(p.hairColor || "#2a1d14"), tone, 4), stubble = ratio(lin(p.browColor || p.hairColor || "#2a1d14"), tone, 4), n = pack.get(b.rv).length, c = new Float32Array(n * 3);
+  const grow = beardShape(pack, V, p.facialHair), brv = pack.get(b.rv);
   for (let i = 0; i < n; i++) {
-    const cave = paint[i * 4] / 255, g = paint[i * 4 + 1] / 255 * beard, s = paint[i * 4 + 3] / 255 * scalp; let q = mixc(skin, hair, s * 0.8); q = mixc(q, stubble, Math.min(0.9, g * 0.8));
+    const cave = paint[i * 4] / 255, g = paint[i * 4 + 1] ? paint[i * 4 + 1] / 255 * beard * grow(V[brv[i] * 3], V[brv[i] * 3 + 1], V[brv[i] * 3 + 2]) : 0, s = paint[i * 4 + 3] / 255 * scalp; let q = mixc(skin, hair, s * 0.8); q = mixc(q, stubble, Math.min(0.92, g * 1.25));
     c[i * 3] = q[0] * k * cave ** 0.8; c[i * 3 + 1] = q[1] * k * cave ** 0.95; c[i * 3 + 2] = q[2] * k * cave;
   }
   const skinOf = b.skin[outfit.id]; put("skin", b, V, [1, 2, 3].map((l) => [pack.get(b.head[l]), pack.get(skinOf[l])]), M.skins[id], c, tone);
   const lods = (it) => [1, 2, 3].map((l) => (it.lod[l] ? [pack.get(it.lod[l])] : []));
   const worn = (name, it, hexes) => {
-    const P = wear(pack, it, V), part = it.part && pack.get(it.part), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), dyes = [0, 1].map((j) => (hexes[j] ? ratio(lin(hexes[j]), it.mean[j]) : WHITE)); for (let i = 0; i < m; i++) cl.set(dyes[part ? part[i] : 0], i * 3);
+    const P = name === "shoes" ? tuck(pack, wear(pack, it, V), V, outfit.hem) : wear(pack, it, V), part = it.part && pack.get(it.part), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), dyes = [0, 1].map((j) => (hexes[j] ? ratio(lin(hexes[j]), it.mean[j]) : WHITE)); for (let i = 0; i < m; i++) cl.set(dyes[part ? part[i] : 0], i * 3);
     put(name, it, P, lods(it), it.tex.map, cl, one(it.mean)); return out[out.length - 1];
   };
   worn("outfit", outfit, [p.topColor, p.pantsColor]); const shoes = worn("shoes", item("shoes", p.shoes), []);
   if (outfit.hem < 0.3) { const y = Math.max(0.085, outfit.hem + 0.03); shoes.lod = shoes.lod.map(([ix], l) => [cut(ix, shoes, y, l > 0)]); }
   const hat = headgear(pack, V, p.hat);
   if (p.hair) {
-    const it = item("hair", p.hair), P = wear(pack, it, V), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), h = p.hairColor ? ratio(lin(p.hairColor), it.mean, 8) : WHITE; for (let i = 0; i < m; i++) cl.set(h, i * 3);
+    const it = item("hair", p.hair), P = fringe(pack, it, wear(pack, it, V), V), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), h = p.hairColor ? ratio(hairTone(p.hairColor), it.mean, 8) : WHITE; for (let i = 0; i < m; i++) cl.set(h, i * 3);
     put("hair", it, P, lods(it), it.tex.map, cl, it.mean); const o = out[out.length - 1]; o.up = [0.001, 0.006, 0.012]; if (hat) o.lod = o.lod.map(([ix]) => [under(ix, o.rv, P, hat)]);
   }
   if (hat) out.push({ name: "hat", ...hat, lod: [[hat.index], [hat.index], [hat.index]] }); else if (p.hat) worn("hat", item("hat", p.hat), []);
-  const eyes = item("eyes"); put("eyes", eyes, wear(pack, eyes, V), lods(eyes), M.eyeColors[p.eyes] || M.eyeColors.brown, null, [0.5, 0.45, 0.42]);
-  const br = item("brows", p.brows), bd = p.browColor ? ratio(lin(p.browColor), br.mean, 8) : WHITE, bn = pack.get(br.rv).length, bc = new Float32Array(bn * 3); for (let i = 0; i < bn; i++) bc.set(bd, i * 3);
+  const eyes = item("eyes"); put("eyes", eyes, wear(pack, eyes, V), lods(eyes), M.eyeColors[p.eyes] || M.eyeColors.brown, new Float32Array(pack.get(eyes.rv).length * 3).fill(0.55), [0.5, 0.45, 0.42]);
+  const br = item("brows", p.brows), bd = p.browColor ? ratio(mixc(lin(p.browColor), p.skinColor ? skinTone(p.skinColor) : [0.4, 0.25, 0.18], 0.3), br.mean, 8) : WHITE, bn = pack.get(br.rv).length, bc = new Float32Array(bn * 3); for (let i = 0; i < bn; i++) bc.set(bd, i * 3);
   put("brows", br, wear(pack, br, V), [lods(br)[0], [], []], br.tex.map, bc, br.mean); out[out.length - 1].up = [0.0016, 0, 0]; return out;
 }
 function cut(ix, o, y, whole) { const r = []; for (let i = 0; i < ix.length; i += 3) { const a = o.P[o.rv[ix[i]] * 3 + 1] < y, b = o.P[o.rv[ix[i + 1]] * 3 + 1] < y, c = o.P[o.rv[ix[i + 2]] * 3 + 1] < y; if (whole ? a && b && c : a || b || c) r.push(ix[i], ix[i + 1], ix[i + 2]); } return Uint16Array.from(r); }
@@ -89,9 +100,13 @@ export class Person {
     if (!opts.later) this.update(this.p);
   }
   update(params) { for (const _ of this.build(params)); return this; }
+  // other clothes on the same person, keeping whatever colour theirs had been dyed
+  dress(change) {
+    const was = Object.entries(this.parts).map(([n, s]) => [n, s.mesh.material.color.clone()]); this.update({ ...this.p, ...change }); if (this.crowd) for (const [n, c] of was) this.parts[n]?.mesh.material.color.copy(c); return this;
+  }
   // a step at a time, for somebody turning up while the game runs
   *build(params) {
-    const { pack } = this.people, p = this.p = structuredClone(params || this.p), q = translate(p, this.crowd), old = this.bones; this._clear();
+    const { pack } = this.people, p = this.p = structuredClone(params || this.p), q = translate(p, this.crowd), old = this.bones; this._clear(); if (this.crowd) q.detail = strangerFace(pack, p);
     let R, V;
     if (this.crowd) { V = shapeBody(pack, q); yield; R = buildRig(pack, V, "core"); }
     else { const b = buildPerson(pack, { ...q, hair: q.hair || "none" }); R = b.rig; V = b.V; this.built = b; yield; }

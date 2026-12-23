@@ -481,6 +481,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const mixer = new THREE.AnimationMixer(h.group), act = {};
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     act.idle.setEffectiveWeight(1);
+    h.dress?.({ outfit: "male_casualsuit01", topColor: "#b4b4b4", pantsColor: "#8c8c8c", uniform: true });   // shirt, belt and trousers, dyed navy with the rest
     const head = h.bones.find((b) => b.name === "head");
     const helmet = new THREE.Group();
     const hMat = new THREE.MeshLambertMaterial({ color: 0x181b20, flatShading: true });
