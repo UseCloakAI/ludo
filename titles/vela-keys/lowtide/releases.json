@@ -2,6 +2,11 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
+      "The police work from what people saw. Hollow stars mean a crime was reported but nobody can describe you. Red means they're looking for someone who fits your description.",
+      "Symbols under the stars show what ties you to the crime: your face, clothes, car, weapon or camera footage. Lose the car or change clothes and that symbol is crossed out.",
+      "Officers go to the scene, ask people what they saw and stop anyone who looks out of place. Stand still and they'll let you go. Run and they'll call it in.",
+      "Change clothes from the trunk of a car you've driven. Open it, then press V, or left on the D-pad.",
+      "When the police give up, the area stays hot for a while. Go back looking the same and they may recognize you.",
       "People on the street feel more alive. They breathe harder after running or when scared or hurt, shift their weight, glance around and fidget while they wait.",
       "Hits that don't knock someone down still land. The body twists and rocks the way the hit came from, a shot leg buckles and a bump makes them sway.",
       "Everyone in Vela Keys has a new body, face and clothes, and a new way of walking, running and standing. This is a first version, with more work on faces and movement to come.",

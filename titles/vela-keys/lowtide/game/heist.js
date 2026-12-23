@@ -22,8 +22,8 @@
    - Loot: teller drawers, and the vault carts behind the vault door: the manager's keycard (lift it, take it at
      gunpoint, or off him; 20 s time lock) or the drill (a mini-game, loud). The cash goes in a bag on your
      back (no sprinting) and only pays out when you get it home. Busted or dead with it, it's gone.
-   - Under the stars: a person icon while the police have your description, a camera icon while the bank has
-     you on tape.
+   - Under the stars (wantedhud.js): your face once a teller who saw it gets through, the camera once the bank's
+     tape is on file. The tape only fits while you look the way you did on it.
    - After a job the bank stays shut for a day (shutters; the staff door still works). */
 import * as THREE from "three";
 import { findBones, wpos } from "./rig.js?v=dev";
@@ -303,7 +303,7 @@ export class Heist {
     if (J.loud && this.sfx.bankAlarm) { const e = this.bankDoor(); this.outAlarm = { s: this.sfx.bankAlarm(), t: 120, x: e ? e.x : at.x, z: e ? e.z : at.z }; }
     // on tape and the tape's still there: the alarm company calls it in with the recorded description
     if (J.onCam && !J.wiped && (J.loot > 0 || J.seen || J.loud || J.called || J.killed)) {
-      this.call = { t: rnd(4, 6.5), at, camDesc: J.camDesc || this.describe(), faceSeen: !!J.faceSeen };
+      this.call = { t: rnd(4, 6.5), at, camDesc: J.camDesc || this.describe(), faceSeen: !!J.faceSeen, tape: P && { outfit: P.outfit?.(), face: J.faceSeen ? P.face?.() : "" } };
     }
     if (!P) return;
     if (P.level > 0 || J.loud) { if (J.killed && P.level < 4) P.setLevel(4); return; }   // already coming
@@ -331,7 +331,7 @@ export class Heist {
     if (this.voice && this.voice.speakRobot) this.voice.speakRobot(text, { onPlay: show }); else show();
     if (!P) return;
     if (faceSeen) P.knowFace(RECORD_MS);
-    P.footageUntil = performance.now() + RECORD_MS;
+    P.onTape(RECORD_MS, c && c.tape);
     if (P.level === 0) P.silentAlarm(c.at, () => P.faceKnown || !!(this.mask && this.mask.on) || this.bag > 0);
     this.cold = null;
   }
@@ -1057,7 +1057,6 @@ export class Heist {
       else m.visible = false;
     }
     this.poseBag();
-    if (this.hud.wantedFlags) this.hud.wantedFlags(!!(P && P.faceKnown), !!(P && performance.now() < (P.footageUntil || 0)));
     if (!this.room) {
       const home=this.interiors.home, p=this.player.pos;
       const distance=home && !this.interiors.inside ? Math.round(Math.hypot(home.x-p.x,home.z-p.z)) : null;

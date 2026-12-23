@@ -1004,7 +1004,7 @@ export class Traffic {
   }
   /* ---- police cars ---- */
   get sirens() { return this._sir || (this._sir = []); }
-  uncop(c) { c.crew = 0; c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.chaseTarget = null; c.yieldT = 0; c.croute = null; c.roadCap = 0; c.investigateSpot = null; c.lastSight = null; c.maneuver = null; c.stopT = 0; }
+  uncop(c) { c.crew = 0; c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.chaseTarget = null; c.yieldT = 0; c.croute = null; c.roadCap = 0; c.investigateSpot = null; c.pullUp = c.urgent = false; c.lastSight = null; c.maneuver = null; c.stopT = 0; }
   // a patrol car (or SWAT van) out of sight around `near`, sent after `target` ({x, z}); returns the car or null
   spawnCop(near, target, opt = {}) {
     const lo = opt.min ?? 70, hi = opt.max ?? 140;
@@ -1054,8 +1054,8 @@ export class Traffic {
         s=this.R()*l.L; p=pointOn(l,s);
         const d=Math.hypot(p.x-near.x,p.z-near.z);
         if (d<lo || d>hi || (opt.ok && tries<42 && !opt.ok(p)) || !clear(p)) continue;
-        if (trail && (Math.hypot(p.x-trail.x,p.z-trail.z)<30 ||
-            (tries<35 && (near.x-p.x)*p.dx+(near.z-p.z)*p.dz<.35*d))) continue;
+        if (trail && Math.hypot(p.x-trail.x,p.z-trail.z)<30) continue;
+        if ((trail || opt.toward) && tries<35 && (near.x-p.x)*p.dx+(near.z-p.z)*p.dz<.35*d) continue;   // already driving this way
       }
       const model = opt.swat && MODEL.swat ? MODEL.swat : MODEL.cruiser;
       this.fresh(c, model);
@@ -1183,7 +1183,7 @@ export class Traffic {
 
     // while searching (player unseen), stay strictly on the road network sweeping LKP search cells at alert patrol speed
     if (searching) {
-      c.roadCap = c.patrol ? 13 : 15;
+      c.roadCap = c.pullUp ? 0.6 : c.patrol ? 13 : c.urgent && d > 42 ? 24 : 15;   // pullUp: stopping here to go round on foot. urgent: first to the scene
       if (c.mode !== "road") { c.mode = "road"; this.snapCop(c); }
       if ((c.planT = (c.planT || 0) - dt) <= 0) this.planCop(c, tx0, tz0, null);
       if (!c.w.turn && !c.next) c.next = this.chooseNext(c, this.nextLane(c) || this.towards(c, tx0, tz0));

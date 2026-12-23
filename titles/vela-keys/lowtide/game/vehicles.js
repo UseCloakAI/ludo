@@ -693,9 +693,12 @@ export class Vehicles {
     const {c,key,label} = target, driver = key==="door", open = !!c.panels?.[key]?.open;
     const parked = !c.occ && !c.ai && Math.hypot(c.vx||0,c.vz||0)<.6;
     if (driver && input.hit("KeyE")) { this.enter(c); return true; }
+    // the trunk of a car you've driven, open: there's a change of clothes in it
+    const spare = key==="trunk" && open && parked && c.driven===c.i && !!this.onChange;
     const action = (open?"Close ":"Open ")+label;
     const toggle = this.prompt?.ownerDocument?.documentElement.classList.contains("lt-pad") ? "D-pad left" : "V";
-    this.showPrompt(target,driver ? "Enter"+(parked?"   ·   "+toggle+"  "+action:"") : action);
+    this.showPrompt(target,driver ? "Enter"+(parked?"   ·   "+toggle+"  "+action:"") : action+(spare?"   ·   "+toggle+"  Change clothes":""));
+    if (spare && input.hit("KeyV")) { this.showPrompt(null); this.onChange(c); return true; }
     if (!parked || !input.hit(driver?"KeyV":"KeyE")) return false;
     this.showPrompt(null);
     this.reach = {target,open:!open,t:0};
@@ -803,7 +806,7 @@ export class Vehicles {
   }
   seated(c) {
     this.driverEnv=new DriverSurface();
-    this.act = null; this.leaving = false; this.car = c; c.held = false; c.door = 0; c.occ = { player: true };
+    this.act = null; this.leaving = false; this.car = c; c.held = false; c.door = 0; c.occ = { player: true }; c.driven = c.i;
     if (this.hud && this.hud.tip && !c.m.livery) this.hud.tip(carName(c.m), 1600);   // the badge on the wheel
     c.coast = false; c.ctl = null; this.dyn.delete(c);
     if (this.player.model) this.player.model.visible = true;
