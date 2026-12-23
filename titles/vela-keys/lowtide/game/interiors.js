@@ -307,12 +307,24 @@ function tex(name) {
   return (TEX[name] = t);
 }
 
+// A sign's text. o.h sets the type scale (big / small are pixels of it); the width is picked when the sign's shape
+// is known (plaque() and the loose quads below call userData.fit), so letters are never stretched.
 function board(lines, o = {}) {
-  const w = o.w || 64, h = o.h || 32, c = document.createElement("canvas"); c.width = w; c.height = h; const g = c.getContext("2d");
-  g.fillStyle = o.bg || "#1a1a1e"; g.fillRect(0, 0, w, h); if (o.border) { g.strokeStyle = o.border; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }
-  g.fillStyle = o.fg || "#f4e9d2"; g.textAlign = "center"; g.textBaseline = "middle";
-  lines.forEach((l, i) => { g.font = `bold ${i === 0 ? o.big || 11 : o.small || 7}px Arial Narrow, Arial, sans-serif`; g.fillText(l, w / 2, (i + 0.5) * h / lines.length + (i === 0 ? 0 : 1), w - 6); });
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; return t;
+  const c = document.createElement("canvas"), g = c.getContext("2d"), h = o.h || 32;
+  const draw = (w, k) => {
+    c.width = Math.round(w * k); c.height = Math.round(h * k); g.setTransform(k, 0, 0, k, 0, 0);
+    g.fillStyle = o.bg || "#1a1a1e"; g.fillRect(0, 0, w, h); if (o.border) { g.strokeStyle = o.border; g.lineWidth = 2; g.strokeRect(1, 1, w - 2, h - 2); }
+    g.fillStyle = o.fg || "#f4e9d2"; g.textAlign = "center"; g.textBaseline = "middle";
+    lines.forEach((l, i) => {
+      let px = i === 0 ? o.big || 11 : o.small || 7; const font = () => { g.font = `bold ${px}px Arial Narrow, Arial, sans-serif`; };
+      font(); const over = g.measureText(l).width / ((w - 6) * 1.15); if (over > 1) { px /= over; font(); }   // a long line gets smaller, not squashed flat
+      g.fillText(l, w / 2, (i + 0.5) * h / lines.length + (i === 0 ? 0 : 1), w - 6);
+    });
+  };
+  draw(o.w || 64, 2);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
+  t.userData.fit = (aspect) => { delete t.userData.fit; const w = h * Math.max(0.125, Math.min(10, aspect)); draw(w, Math.min(2, 384 / w)); };   // at most 384 px wide
+  return t;
 }
 
 export class Interiors {
@@ -2158,6 +2170,7 @@ export class Interiors {
       if (o.solid !== false && y0 < 1.6) solid(x0, x1, z0, z1, y1);
     };
     const plaque = (wall, at, bw, bh, y, map, glow = false) => {
+      map.userData.fit?.(bw / bh);
       const e = 0.03, o = { tex: "board" + Math.random(), map, glow, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] }, y0 = y, y1 = y + bh, a0 = at - bw / 2, a1 = at + bw / 2;
       if (wall === "b") quad([a1, y0, d - e], [a0, y0, d - e], [a0, y1, d - e], [a1, y1, d - e], C("#fff"), o);
       else if (wall === "f") quad([a0, y0, e], [a1, y0, e], [a1, y1, e], [a0, y1, e], C("#fff"), o);
@@ -2298,7 +2311,7 @@ export class Interiors {
         const leaf = C(["#3c7849","#5a9156","#29604e"][j%3]);
         for (const side of [-1,1]) {
           const edge = point(.68*r,.58*h,side*.067);
-          quad(root,edge,tip,fold,leaf,{zf:false,shade:side < 0 ? .76 : 1.1});
+          quad(edge,tip,fold,root,leaf,{zf:false,shade:side < 0 ? .76 : 1.1});   // diagonal edge-fold: root-tip would be drawn by both halves
         }
       }
     }
@@ -2327,7 +2340,10 @@ export class Interiors {
       if (t === "b") { box(...a); if ((!a[7] || a[7].solid !== false) && a[2] < 1.6 && !(a[7] && a[7].skip && a[7].solid === false)) walls.push([Math.min(a[0], a[1]), Math.max(a[0], a[1]), Math.min(a[4], a[5]), Math.max(a[4], a[5])]); }
       else if (t === "t") screens.push(a);
       else if (t === "s") acts.push({ x: (a[0] + a[1]) / 2, z: (a[4] + a[5]) / 2, ...a[6] });
-      else quad(...a);
+      else {
+        const fit = a[5]?.map?.userData.fit; if (fit) fit(Math.hypot(a[1][0] - a[0][0], a[1][1] - a[0][1], a[1][2] - a[0][2]) / Math.hypot(a[3][0] - a[0][0], a[3][1] - a[0][1], a[3][2] - a[0][2]));
+        quad(...a);
+      }
     }
     I.acts = acts; I.nav = new Nav(w, d, walls);
     for (const a of screens) this.addTV(a, ox, oz, g, R);
