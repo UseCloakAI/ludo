@@ -9,6 +9,7 @@ import { BRANDS } from "./city/brands.js?v=dev";
    and 2-officer MKPD breach squads). */
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { points, faces } from "./city/tea.js?v=dev";
 import { startle } from "./reactions.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
@@ -313,6 +314,52 @@ function board(lines, o = {}) {
   g.fillStyle = o.fg || "#f4e9d2"; g.textAlign = "center"; g.textBaseline = "middle";
   lines.forEach((l, i) => { g.font = `bold ${i === 0 ? o.big || 11 : o.small || 7}px Arial Narrow, Arial, sans-serif`; g.fillText(l, w / 2, (i + 0.5) * h / lines.length + (i === 0 ? 0 : 1), w - 6); });
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.LinearFilter; return t;
+}
+
+/* A room's small printed textures go on shared sheets, so its signs take two draws (lit and glowing) instead of one each,
+   and its stock two instead of one per kind of packet. A layer whose UVs tile past 0..1 keeps its own texture. */
+const PRINTED = ["pack", "chips", "cereal", "can", "jug", "candy", "bottle", "case", "lotto", "troffer"];
+let PRODUCTS = null;
+// canvases in rows on one, each with a gutter of its own edge pixels so filtering never pulls in a neighbour
+function sheet(images, W, g) {
+  const at = []; let x = 0, y = 0, row = 0;
+  for (const k of [...images.keys()].sort((a, b) => images[b].height - images[a].height)) {
+    const { width: w, height: h } = images[k];
+    if (x + w + g * 2 > W) { x = 0; y += row; row = 0; }
+    at[k] = [x + g, y + g]; x += w + g * 2; row = Math.max(row, h + g * 2);
+  }
+  const c = document.createElement("canvas"); c.width = W; c.height = THREE.MathUtils.ceilPowerOfTwo(y + row); const q = c.getContext("2d");
+  images.forEach((im, k) => {
+    const [px, py] = at[k], w = im.width, h = im.height;
+    for (const [sx, sw, dx, dw] of [[0, 1, px - g, g], [0, w, px, w], [w - 1, 1, px + w, g]])
+      for (const [sy, sh, dy, dh] of [[0, 1, py - g, g], [0, h, py, h], [h - 1, 1, py + h, g]]) q.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh);
+  });
+  return { c, at };
+}
+// move one layer's triangles into a sheet's layer, its UVs squeezed into its own patch
+function patch(into, L2, im, [px, py], S) {
+  for (let k = 0; k < L2.p.length; k++) { into.p.push(L2.p[k]); into.c.push(L2.c[k]); }
+  for (let k = 0; k < L2.u.length; k += 2) into.u.push((px + L2.u[k] * im.width) / S.width, (S.height - py - im.height + L2.u[k + 1] * im.height) / S.height);
+}
+function toSheets(layers) {
+  const fits = (L2) => L2.u.every((t) => t > -0.001 && t < 1.001);
+  const onto = (key, map, glow) => { const k = key + (glow ? "g" : ""); if (!layers.has(k)) layers.set(k, { p: [], c: [], u: [], map, glow, key }); return layers.get(k); };
+  if (!PRODUCTS) {   // drawn once, shared by every room
+    const S = sheet(PRINTED.map((n) => tex(n).image), 256, 16), t = new THREE.CanvasTexture(S.c);
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; PRODUCTS = { t, at: S.at };
+  }
+  for (const [k, L2] of [...layers]) {
+    const i = PRINTED.indexOf(L2.key); if (i < 0 || L2.map !== TEX[L2.key] || !fits(L2)) continue;
+    layers.delete(k); patch(onto("products", PRODUCTS.t, L2.glow), L2, L2.map.image, PRODUCTS.at[i], PRODUCTS.t.image);
+  }
+  const signs = [...layers].filter(([, L2]) => L2.key.startsWith("board") && L2.map?.image?.getContext && fits(L2));
+  if (signs.length < 2) return;
+  const imgs = signs.map(([, L2]) => L2.map.image);
+  let W = THREE.MathUtils.ceilPowerOfTwo(Math.max(256, ...imgs.map((i) => i.width + 8)));
+  if (imgs.reduce((a, i) => a + (i.width + 8) * (i.height + 8), 0) > W * W) W *= 2;
+  const S = sheet(imgs, W, 4), t = new THREE.CanvasTexture(S.c), like = signs[0][1].map;
+  t.colorSpace = like.colorSpace; t.magFilter = like.magFilter; t.minFilter = like.minFilter;
+  signs.forEach(([k, L2], i) => { layers.delete(k); patch(onto("boardSheet", t, L2.glow), L2, imgs[i], S.at[i], S.c); });
 }
 
 export class Interiors {
@@ -631,24 +678,27 @@ export class Interiors {
           [doorX, H - 0.14, 0.85],
           ...(d > 7 ? [[w * 0.5, H - 0.14, d * 0.62]] : [])
         ];
+    // every base and dome in one mesh and every halo in another: each beacon strobes by its own run of vertex colours
+    const shells = [], glows = [];
+    const paint = (geo, hex) => { const n = geo.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(hex); for (let k = 0; k < n; k++) c.toArray(a, k * 3); geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); return geo; };
+    let at = 0, ht = 0;
     for (let i = 0; i < positions.length; i++) {
-      const [bx, by, bz] = positions[i];
-      const bg = new THREE.Group();
-      bg.position.set(ox + bx, by, oz + bz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8), new THREE.MeshBasicMaterial({ color: 0x222428, ...flat() }));
-      const domeMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0x440808 : 0x441808, toneMapped: false });
-      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8), domeMat);
-      dome.position.y = -0.1;
-      const haloMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0xff1a12 : 0xff5a18, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(isHosp ? 0.72 : 0.42, 8, 6), haloMat);
-      halo.position.y = -0.12;
-      bg.add(base, dome, halo);
-      g.add(bg);
-      beacons.push({ domeMat, haloMat, phase: i * 1.1 });
+      const [bx, by, bz] = positions[i], x = ox + bx, z = oz + bz;
+      const base = paint(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8).translate(x, by, z), 0x222428);
+      const dome = paint(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8).translate(x, by - 0.1, z), isHosp ? 0x440808 : 0x441808);
+      const halo = paint(new THREE.SphereGeometry(isHosp ? 0.72 : 0.42, 8, 6).translate(x, by - 0.12, z), 0x000000);
+      at += base.attributes.position.count;
+      beacons.push({ at, n: dome.attributes.position.count, ht, hn: halo.attributes.position.count, phase: i * 1.1 });
+      at += dome.attributes.position.count; ht += halo.attributes.position.count;
+      shells.push(base, dome); glows.push(halo);
     }
+    const merged = (list, mat) => { const geo = mergeGeometries(list); for (const q of list) q.dispose(); const m = new THREE.Mesh(geo, mat); g.add(m); return m; };
+    const shell = merged(shells, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, ...flat() }));
+    const halos = merged(glows, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    halos.visible = false;   // dark until the alarm goes
     // Note: no dynamic THREE.PointLights here — adding/removing PointLights forces a full WebGL shader recompile on exit!
     // Visual emergency strobe is driven by beacon domes/halos + I.light.col + blit uMoodTint with zero recompile cost.
-    I.beacons = beacons;
+    I.beacons = { list: beacons, shell: shell.geometry.attributes.color, halos, halo: new THREE.Color(isHosp ? 0xff1a12 : 0xff5a18) };
   }
 
   tickAlarmVisualsAndPa(dt) {
@@ -663,13 +713,15 @@ export class Interiors {
     const wave = 0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2));
     const pulse = Math.pow(wave, isHosp ? 2.1 : 3.0);
     I.alarmFlash = isHosp ? (0.24 + pulse * 0.76) : (pulse * 0.48);
-    if (I.beacons) {
-      for (const b of I.beacons) {
-        const bp = Math.pow(0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2) + (isHosp ? 0 : b.phase)), 2.0);
-        if (isHosp) b.domeMat.color.setRGB(0.26 + bp * 0.74, 0.03 + bp * 0.06, 0.02 + bp * 0.04);
-        else b.domeMat.color.setRGB(0.28 + bp * 0.72, 0.08 + bp * 0.26, 0.02);
-        b.haloMat.opacity = bp * (isHosp ? 0.68 : 0.42);
+    const B = I.beacons;
+    if (B) {
+      const lamp = B.shell, glow = B.halos.geometry.attributes.color, h = B.halo;
+      for (const b of B.list) {
+        const bp = Math.pow(0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2) + (isHosp ? 0 : b.phase)), 2.0), o = bp * (isHosp ? 0.68 : 0.42);
+        for (let k = b.at; k < b.at + b.n; k++) isHosp ? lamp.setXYZ(k, 0.26 + bp * 0.74, 0.03 + bp * 0.06, 0.02 + bp * 0.04) : lamp.setXYZ(k, 0.28 + bp * 0.72, 0.08 + bp * 0.26, 0.02);
+        for (let k = b.ht; k < b.ht + b.hn; k++) glow.setXYZ(k, h.r * o, h.g * o, h.b * o);
       }
+      lamp.needsUpdate = glow.needsUpdate = true; B.halos.visible = true;
     }
     if (I.light && I.baseLightCol) {
       I.light.col.copy(I.baseLightCol).lerp(isHosp ? _RED_LIGHT : _AMBER_LIGHT, isHosp ? (0.32 + pulse * 0.56) : (pulse * 0.28));
@@ -2343,6 +2395,7 @@ export class Interiors {
     for (const a of screens) this.addTV(a, ox, oz, g, R);
     if (this.life && I.kind === "home" && I.w >= 11 && I.d >= 9) this.life.dress(I, g);
 
+    toSheets(layers);
     for (const L2 of layers.values()) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(L2.p, 3));
@@ -2387,13 +2440,15 @@ export class Interiors {
       const part = (sx, sy, sz, px, py, pz, hex) => {
         const geo = new THREE.BoxGeometry(sx, sy, sz).translate(px, py, pz), c = C(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) { const k = 0.8 + 0.2 * (geo.attributes.normal.getY(i) > 0.5 ? 1 : 0); a[i * 3] = c.r * _lc.r * k; a[i * 3 + 1] = c.g * _lc.g * k; a[i * 3 + 2] = c.b * _lc.b * k; }
-        geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); dg.add(new THREE.Mesh(geo, m));
+        geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); parts.push(geo);
       };
+      const parts = [];
       part(0.38, 0.07, 0.38, 0, 0.042, -0.01, "#2a2a2e");                 // tray
       part(0.42, 0.09, 0.02, 0, 0.046, 0.2, "#3a3a42");                   // front plate
       part(0.08, 0.012, 0.03, 0, 0.06, 0.212, "#9a9aa0");                // pull
       for (let k = 0; k < 5; k++) part(0.062, 0.014, 0.15, -0.14 + k * 0.07, 0.083, -0.07, ["#7aa86a", "#6a9a5a", "#86b476", "#6a9a5a", "#5a8a4a"][k]);   // bill stacks
       for (let k = 0; k < 4; k++) part(0.07, 0.01, 0.07, -0.12 + k * 0.08, 0.08, 0.1, "#b8b4a0");   // coin cups
+      dg.add(new THREE.Mesh(mergeGeometries(parts), m)); for (const q of parts) q.dispose();   // the drawer slides as one piece
       dg.position.set(ox + tx, ty, oz + tz); g.add(dg);
       I.till = { g: dg, x: ox + tx, y: ty, z: oz + tz, open: 0, target: 0, empty: false };
     }
