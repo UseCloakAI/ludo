@@ -9,7 +9,7 @@
    - Mirroring:    any clip can be played left for right.
 
    LGE: Pulse's Animator (pulse/animate.js) goes on top for breath, looks, leans and flinches. Nothing here needs three.js:
-   a pose is a Float32Array, and write() hands it to any bones with .quaternion and .position. Nothing allocates per tick.
+   a pose is a Float32Array, and write() hands it to any bones with .quaternion and .position. No objects are made per tick.
 
    Bones are parent first: root, three of spine, neck, head, then for each side clavicle, upper arm, forearm, wrist, then
    for each side thigh, shin, foot, toes. x is left, y up, z forward. */

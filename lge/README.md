@@ -141,7 +141,7 @@ Plays authored clips from one small binary file and mixes them. It has no depend
 - **Changing:** switches are inertialized: only the new clip is read, and what is left of the old motion dies away on top.
 - **Layers:** a clip on part of the body (`layer("talk", { mask: "arms" })`), two at a time.
 - **Carriage:** `carry({ old: 0.8 }, 0.6)` sets posture and how loosely the arms swing, once per person.
-- Nothing allocates per tick. `tools/motion-bench.mjs` in Vela Keys measures it.
+- No objects are made per tick, only a few temporary numbers. `tools/motion-bench.mjs` in Vela Keys measures the time.
 
 ### Animation (`pulse/animate.js`)
 An `Animator` per person adds to the pose the mixer just wrote:

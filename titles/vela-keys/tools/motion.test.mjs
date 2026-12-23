@@ -28,4 +28,7 @@ test("no switch pops", () => {
   assert.ok(worst < 32, `${worst.toFixed(0)} deg in one frame: ${who}`);   // a sprint or a punch peaks around 27
 });
 test("a layer moves only what it covers", () => { const g = new Graph(clips), h = new Graph(clips); h.layer("talk", { mask: "arms" }); for (let i = 0; i < 90; i++) { g.update(1 / 60, 1.35); h.update(1 / 60, 1.35); } for (let b = 0; b < NB; b++) if (!MASKS.arms[b]) assert.ok(turn(g.out.q, h.out.q, b) < 0.1, clips.bones[b] + turn(g.out.q, h.out.q, b)); assert.ok(turn(g.out.q, h.out.q, 12) > 10); });
-test("ticks don't allocate", () => { const g = new Graph(clips); g.carry({ old: 0.7 }, 0.6); g.layer("talk"); for (let i = 0; i < 3e4; i++) g.update(1 / 60, 3); const a = process.memoryUsage().heapUsed; for (let i = 0; i < 5e4; i++) g.update(1 / 60, 3 + (i % 100) / 50); assert.ok(process.memoryUsage().heapUsed - a < 6e6); });
+test("ticks make little garbage", () => {   // the middle of many short readings: a single long one also counts whatever Node is doing. Temporary numbers read about 840 bytes here; an object per bone would double it
+  const g = new Graph(clips); g.carry({ old: 0.7 }, 0.6); g.layer("talk"); for (let i = 0; i < 3e4; i++) g.update(1 / 60, 3 + (i % 100) / 50); const grew = []; for (let r = 0; r < 41; r++) { const a = process.memoryUsage().heapUsed; for (let i = 0; i < 2000; i++) g.update(1 / 60, 3 + (i % 100) / 50); grew.push((process.memoryUsage().heapUsed - a) / 2000); }
+  const bytes = grew.sort((a, b) => a - b)[20]; assert.ok(bytes < 1500, `${bytes.toFixed(0)} bytes a tick`);
+});
