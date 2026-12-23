@@ -1,6 +1,6 @@
 /* What people are made of, for the renderer: geometry from shape.js, and the materials. */
 import * as THREE from "three";
-import { Pack, shapeBody, buildRig, wear, normals, boneMap } from "./shape.js?v=dev";
+import { Pack, shapeBody, buildRig, wear, fringe, tuck, beardShape, normals, boneMap } from "./shape.js?v=dev";
 
 /* Pictures. Until one has arrived its texture is a single dot of `dot`, the colour it averages to, so nobody is ever seen
    black. size: the widest a picture may be; small computers get small ones. */
@@ -31,6 +31,12 @@ export async function loadPack(base) {
 export const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
 export const ratio = (want, mean, top = 6) => want.map((x, i) => Math.min(top, x / Math.max(0.004, mean[i])));
 
+// skin colours are picked on a flat swatch; under a sun the palest of them blow out to chalk, so they come down and keep their blood
+export const skinTone = (hex) => { const c = lin(hex), l = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1, k = l > 0.32 ? (0.32 + (l - 0.32) * 0.42) / l : 1; const r = c[0] * k; return [r, Math.min(c[1] * k, r * 0.65), Math.min(c[2] * k, r * 0.49)]; };
+
+// hair is never as colourful as its swatch
+export const hairTone = (hex) => { const c = lin(hex), l = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1; return c.map((v, i) => Math.min(0.62, v + (l * [1.35, 0.95, 0.55][i] - v) * 0.22)); };
+
 // light goes a little way into skin: it reaches past the shadow line, and red goes furthest
 const SKIN_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace("reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );", `
   vec3 soft = vec3( 0.34, 0.13, 0.08 ); vec3 wrapped = clamp( ( vec3( dot( geometryNormal, directLight.direction ) ) + soft ) / ( 1.0 + soft ), 0.0, 1.0 );
@@ -39,7 +45,7 @@ const SKIN_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace("refl
 const HAIR_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace("reflectedLight.directSpecular += irradiance * BRDF_GGX( directLight.direction, geometryViewDir, geometryNormal, material );", `
   vec3 strand = normalize( vStrand - geometryNormal * dot( vStrand, geometryNormal ) ), hv = normalize( directLight.direction + geometryViewDir );
   float a1 = dot( normalize( strand + geometryNormal * 0.12 ), hv ), a2 = dot( normalize( strand - geometryNormal * 0.16 ), hv ), lit = smoothstep( -0.2, 0.6, dot( geometryNormal, directLight.direction ) );
-  reflectedLight.directSpecular += directLight.color * lit * ( pow( max( 0.0, 1.0 - a1 * a1 ), 70.0 ) * 0.022 + material.diffuseColor * pow( max( 0.0, 1.0 - a2 * a2 ), 16.0 ) * 0.16 );`);
+  reflectedLight.directSpecular += directLight.color * gloss * lit * ( pow( max( 0.0, 1.0 - a1 * a1 ), 70.0 ) * 0.022 + material.diffuseColor * pow( max( 0.0, 1.0 - a2 * a2 ), 16.0 ) * 0.16 );`);
 
 /* Low quality swaps every shiny material for a plain one (main.js liteMat), and takes ours if there is one already waiting.
    Kept off the list of things that get copied, or a copy of the material would try to write it out as text. */
@@ -55,14 +61,14 @@ function plain(m) {
 export const AGES = [["young", 42], ["middleage", 62], ["old", 999]];
 // which photograph of skin: the one that's nearest their shade already, so it's never dyed far
 export const skinId = (p, tone) => {
-  const tail = p.sex > 0.5 ? "male" : "female", age = AGES.find((a) => (p.age ?? 30) < a[1])[0], id = (r) => `${age}_${r}_${tail}`, want = p.skinColor && lin(p.skinColor), races = ["caucasian", "asian", "african"];
+  const tail = p.sex > 0.5 ? "male" : "female", age = AGES.find((a) => (p.age ?? 30) < a[1])[0], id = (r) => `${age}_${r}_${tail}`, want = p.skinColor && skinTone(p.skinColor), races = ["caucasian", "asian", "african"];
   const far = (r) => { let d = 0; for (let i = 0; i < 3; i++) d += Math.log(want[i] / Math.max(0.004, tone[id(r)][i])) ** 2; return d - 0.12 * (p[r] || 0); };
   return id(races.reduce((a, r) => (want ? far(r) < far(a) : (p[r] || 0) > (p[a] || 0)) ? r : a));
 };
 export const BEARDS = { none: 0, stubble_light: 0.22, stubble: 0.42, goatee: 0.6, mustache: 0.6, beard: 0.8 };
 export function skinMaterial(pack, p) {
   const id = skinId(p, pack.meta.tone), m = new THREE.MeshStandardMaterial({ map: texture(pack, pack.meta.skins[id], true, pack.meta.tone[id]), roughness: 0.5, metalness: 0 });
-  if (p.skinColor) m.color.setRGB(...ratio(lin(p.skinColor), pack.meta.tone[id], 4));
+  if (p.skinColor) m.color.setRGB(...ratio(skinTone(p.skinColor), pack.meta.tone[id], 4));
   const beard = BEARDS[p.facialHair] || 0, hairless = !p.hair || p.hair === "none";
   const U = m.userData.u = { pores: { value: texture(pack, pack.meta.fabrics.pores, false, [0.5, 0.5, 1]) }, hairTint: { value: new THREE.Color(p.hairColor || "#2a1d14") }, beardTint: { value: new THREE.Color(p.browColor || p.hairColor || "#2a1d14") }, beard: { value: beard }, scalp: { value: hairless ? 0.25 : 0.86 },
     lipTint: { value: new THREE.Color(p.lipColor || "#ffffff") }, blush: { value: p.blush || 0 }, tone: { value: p.tone || 0 } };
@@ -97,25 +103,53 @@ export function clothMaterial(pack, item, fabric) {
   }
   return plain(m);
 }
-export function hairMaterial(pack, item, hex) {
-  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map, true, item.mean), roughness: 0.82, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true });
-  if (hex) m.color.setRGB(...ratio(lin(hex), item.mean, 9));
+// soft: only the wisps at the edges, drawn over what's behind them. The solid part is drawn first, cut out hard
+export function hairMaterial(pack, item, hex, soft = false) {
+  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map, true, item.mean), roughness: 0.82, side: THREE.DoubleSide, ...(soft ? { transparent: true, depthWrite: false, alphaTest: 0.02 } : { alphaTest: 0.6 }) });
+  if (hex) m.color.setRGB(...ratio(hairTone(hex), item.mean, 9));
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vStrand;").replace("#include <project_vertex>", "#include <project_vertex>\nvStrand = normalize( ( modelViewMatrix * vec4( 0.0, 1.0, -0.25, 0.0 ) ).xyz );");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vStrand;").replace("#include <lights_physical_pars_fragment>", HAIR_LIGHT);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vStrand; uniform float gloss;").replace("#include <lights_physical_pars_fragment>", HAIR_LIGHT); s.uniforms.gloss = { value: item.id === "afro01" ? 0.08 : 0.8 };
   };
   m.customProgramCacheKey = () => "hair"; return plain(m);
 }
 
 /* ---- geometry ---- */
-function geometry(pack, d, P, map, index) {
+function geometry(pack, d, P, map, index, grow) {
   const g = new THREE.BufferGeometry(), rv = pack.get(d.rv), n = rv.length, pos = new Float32Array(n * 3), nor = new Int8Array(n * 4), N = normals(P, rv, pack.get(d.index));
   for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { pos[i * 3 + a] = P[rv[i] * 3 + a]; nor[i * 4 + a] = Math.round(N[rv[i] * 3 + a] * 127); }
   g.setAttribute("position", new THREE.BufferAttribute(pos, 3)); g.setAttribute("normal", new THREE.BufferAttribute(nor, 4, true)); g.setAttribute("uv", new THREE.BufferAttribute(pack.get(d.uv), 2));
   const si = pack.get(d.skinIndex), out = new Uint8Array(si.length); for (let i = 0; i < si.length; i++) out[i] = map[si[i]];
   g.setAttribute("skinIndex", new THREE.BufferAttribute(out, 4)); g.setAttribute("skinWeight", new THREE.BufferAttribute(pack.get(d.skinWeight), 4, true));
-  if (d.paint) g.setAttribute("paint", new THREE.BufferAttribute(pack.get(d.paint), 4, true));
+  if (d.paint) { let q = pack.get(d.paint); if (grow) { q = q.slice(); for (let i = 0; i < n; i++) q[i * 4 + 1] *= grow(pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]); } g.setAttribute("paint", new THREE.BufferAttribute(q, 4, true)); }
   g.setIndex(new THREE.BufferAttribute(index, 1)); return g;
+}
+/* A beard is hair, not paint: the skin it grows on, drawn again in thin layers going outwards, each keeping only the dots
+   where a hair passes through it. One draw. The paint underneath stays, as the shadow at the roots. */
+const LENGTH = { stubble_light: 0.0009, stubble: 0.0018, goatee: 0.0062, mustache: 0.0058, beard: 0.0078 }, LAYERS = 8;
+function beardGeometry(b, head, length) {
+  const A = b.attributes, on = [], at = new Map(), tri = []; for (let i = 0; i < head.length; i += 3) if (Math.max(A.paint.getY(head[i]), A.paint.getY(head[i + 1]), A.paint.getY(head[i + 2])) > 0.06) for (let k = 0; k < 3; k++) { const v = head[i + k]; if (!at.has(v)) { at.set(v, on.length); on.push(v); } tri.push(at.get(v)); }
+  const n = on.length, N = n * LAYERS, pos = new Float32Array(N * 3), nor = new Float32Array(N * 3), uv = new Float32Array(N * 2), hair = new Float32Array(N * 2), si = new Uint8Array(N * 4), sw = new Uint8Array(N * 4), index = new Uint32Array(tri.length * LAYERS);
+  for (let l = 0, o = 0; l < LAYERS; l++) {
+    const k = (l + 1) / LAYERS; for (let i = 0; i < n; i++, o++) {
+      const v = on[i], g = A.paint.getY(v), h = length * k * Math.min(1, g * 1.4), q = [A.normal.getX(v), A.normal.getY(v), A.normal.getZ(v)];
+      pos[o * 3] = A.position.getX(v) + q[0] * h; pos[o * 3 + 1] = A.position.getY(v) + q[1] * h - h * k * 0.75; pos[o * 3 + 2] = A.position.getZ(v) + q[2] * h; nor.set(q, o * 3); uv[o * 2] = A.uv.getX(v); uv[o * 2 + 1] = A.uv.getY(v); hair[o * 2] = k; hair[o * 2 + 1] = g;
+      for (let a = 0; a < 4; a++) { si[o * 4 + a] = A.skinIndex.array[v * 4 + a]; sw[o * 4 + a] = A.skinWeight.array[v * 4 + a]; }
+    }
+    for (let i = 0; i < tri.length; i++) index[l * tri.length + i] = tri[i] + l * n;
+  }
+  const g = new THREE.BufferGeometry(), set = (m, a, s, u) => g.setAttribute(m, new THREE.BufferAttribute(a, s, u)); set("position", pos, 3); set("normal", nor, 3); set("uv", uv, 2); set("hair", hair, 2); set("skinIndex", si, 4); set("skinWeight", sw, 4, true); g.setIndex(new THREE.BufferAttribute(index, 1)); return g;
+}
+function beardMaterial(p) {
+  const c = hairTone(p.browColor || p.hairColor || "#2a1d14"), m = new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.01, color: new THREE.Color(...c.map((v, i) => v * 1.5 + [0.012, 0.008, 0.005][i])) })   // drawn solid all the same (below): Director's film renderer leaves out what's this faint, and can't tell hair from the gaps
+   , full = { value: { stubble_light: 0.34, stubble: 0.6 }[p.facialHair] || 1 };
+  m.onBeforeCompile = (s) => {
+    s.uniforms.full = full; s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec2 hair; varying vec2 vHair; varying vec2 vAt;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvHair = hair; vAt = uv;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHair; varying vec2 vAt; uniform float full; float dot2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }")
+      .replace("#include <map_fragment>", `vec2 q = vAt * vec2( 900.0, 620.0 ), c = floor( q ), f = fract( q ) - 0.5; float r = dot2( c ), r2 = dot2( c + 17.0 ); f += ( vec2( r, r2 ) - 0.5 ) * 0.5;
+  if ( r2 > smoothstep( 0.04, 0.55, vHair.y ) * full || vHair.x > 0.45 + 0.55 * r || length( f ) > 0.46 * ( 1.05 - vHair.x * 0.75 ) ) discard;
+  diffuseColor.a = 1.0; diffuseColor.rgb *= ( 0.55 + 0.75 * vHair.x ) * ( 0.6 + 0.8 * r );`);
+  }; m.customProgramCacheKey = () => "beard"; return m;
 }
 function cutAbove(pack, d, P, index, y, whole) { const rv = pack.get(d.rv), o = []; for (let i = 0; i < index.length; i += 3) if ([0, 1, 2][whole ? "every" : "some"]((k) => P[rv[index[i + k]] * 3 + 1] < y)) o.push(index[i], index[i + 1], index[i + 2]); return new Uint16Array(o); }
 const join = (a, b) => { const o = new (a.constructor)(a.length + b.length); o.set(a); o.set(b, a.length); return o; };
@@ -129,8 +163,9 @@ export function buildPerson(pack, p, { level = 0, rig = level === 0 ? "full" : l
   const add = (name, g, mat) => { const o = new THREE.SkinnedMesh(g, mat); o.name = name; o.bindMode = "attached"; o.skeleton = skeleton; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; group.add(o); meshes[name] = o; return o; };
   const item = (kind, id) => M.proxies.find((q) => q.kind === kind && q.id === id) || M.proxies.find((q) => q.kind === kind), lod = (it) => it.lod[level] && pack.get(it.lod[level]);
   const outfit = item("outfit", p.outfit), skin = skinMaterial(pack, p);
-  add("body", geometry(pack, M.body, V, map, join(pack.get(M.body.head[level]), pack.get(M.body.skin[outfit.id][level]))), skin);
-  const worn = (kind, it, mat) => { let idx = lod(it); if (kind === "shoes" && outfit.hem < 0.3) idx = cutAbove(pack, it, wear(pack, it, V), idx, Math.max(0.085, outfit.hem + 0.03), level > 1); if (idx) return add(kind, geometry(pack, it, wear(pack, it, V), map, idx), mat); };
+  add("body", geometry(pack, M.body, V, map, join(pack.get(M.body.head[level]), pack.get(M.body.skin[outfit.id][level])), beardShape(pack, V, p.facialHair)), skin);
+  if (level === 0 && BEARDS[p.facialHair]) { const o = add("beard", beardGeometry(meshes.body.geometry, pack.get(M.body.head[0]), LENGTH[p.facialHair]), beardMaterial(p)); o.castShadow = false; }
+  const worn = (kind, it, mat) => { let idx = lod(it); if (kind === "shoes" && outfit.hem < 0.3) idx = cutAbove(pack, it, wear(pack, it, V), idx, Math.max(0.085, outfit.hem + 0.03), level > 1); if (idx) return add(kind, geometry(pack, it, kind === "hair" ? fringe(pack, it, wear(pack, it, V), V) : kind === "shoes" ? tuck(pack, wear(pack, it, V), V, outfit.hem) : wear(pack, it, V), map, idx), mat); };
   const cloth = (kind, it, colors, fabric) => {
     const o = worn(kind, it, clothMaterial(pack, it, fabric)), part = it.part && pack.get(it.part), n = o.geometry.attributes.position.count, c = new Float32Array(n * 3).fill(1);
     const mul = colors.map((hex, k) => (hex ? ratio(lin(hex), it.mean[k]) : [1, 1, 1])); if (part) for (let i = 0; i < n; i++) c.set(mul[part[i]], i * 3);
@@ -140,10 +175,15 @@ export function buildPerson(pack, p, { level = 0, rig = level === 0 ? "full" : l
   if (p.hair && p.hair !== "none") {
     const it = item("hair", p.hair), o = worn("hair", it, hairMaterial(pack, it, p.hairColor)), a = o.geometry.attributes, up = [0, 0.001, 0.006, 0.012][level];
     for (let i = 0; i < a.position.count; i++) a.position.setXYZ(i, a.position.getX(i) + a.normal.getX(i) * up, a.position.getY(i) + a.normal.getY(i) * up, a.position.getZ(i) + a.normal.getZ(i) * up);   // fewer triangles cut corners: keep the scalp under them
+    const w = new THREE.SkinnedMesh(o.geometry, hairMaterial(pack, it, p.hairColor, true)); w.name = "wisps"; w.bindMode = "attached"; w.skeleton = skeleton; w.frustumCulled = false; w.renderOrder = 2; o.add(w);
   }
   if (p.hat) cloth("hat", item("hat", p.hat), [], null);
   // eyes are wet balls: smooth round normals whatever the triangles do, and a sharp shine. Teeth share the picture
   const wet = new THREE.MeshStandardMaterial({ map: texture(pack, M.eyeColors[p.eyes] || M.eyeColors.brown), roughness: 0.07, envMapIntensity: 0.8 }), eyes = worn("eyes", item("eyes"), wet);
+  // eyes sit in the shade of the lids, and irises are never as bright as a picture of one
+  wet.onBeforeCompile = (s) => { s.fragmentShader = s.fragmentShader.replace("#include <map_fragment>", `#include <map_fragment>
+  if ( vMapUv.x < 0.5 ) { vec2 e = vec2( vMapUv.x * 4.0 - 1.0, vMapUv.y * 2.0 - 1.0 ); diffuseColor.rgb *= mix( 0.42, 0.86, smoothstep( 0.42, -0.12, e.y ) ) * mix( 1.0, 0.62, smoothstep( 0.42, 0.85, abs( e.x ) ) );
+    if ( length( e ) < 0.42 ) diffuseColor.rgb = mix( vec3( dot( diffuseColor.rgb, vec3( 0.3, 0.6, 0.1 ) ) ), diffuseColor.rgb, 0.72 ) * 0.8; }`); }; wet.customProgramCacheKey = () => "eye";
   if (eyes) { const g = eyes.geometry, q = g.attributes.position, nn = g.attributes.normal, c = ["eye_L", "eye_R"].map((n) => (n in R.index ? R.bones[R.index[n]].bindAt : null)); if (c[0]) for (let i = 0; i < q.count; i++) { const e = q.getX(i) > 0 ? c[0] : c[1], v = new THREE.Vector3(q.getX(i) - e[0], q.getY(i) - e[1], q.getZ(i) - e[2]).normalize(); nn.setXYZ(i, v.x, v.y, v.z); } }
   const bw = item("brows", p.brows), brow = new THREE.MeshStandardMaterial({ map: texture(pack, bw.tex.map), roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 });
   if (p.browColor) brow.color.setRGB(...ratio(lin(p.browColor), bw.mean, 9)); worn("brows", bw, brow);

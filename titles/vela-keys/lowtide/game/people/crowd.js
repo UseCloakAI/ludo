@@ -21,7 +21,7 @@ function lay(meta) {   // skins and clothes get a layer each, the rest share
 export function tile(url) { const s = slots.get(url); if (!s) return [0, 0, 0, 0]; const e = s.w < 1 ? s.w * 0.012 : 0.002; return [s.layer, s.x + e, s.y + e, s.w - 2 * e]; }
 
 export async function loadStack(pack, size) {
-  lay(pack.meta); const data = new Uint8Array(size * size * 4 * layers), mean = new Map(); for (const p of pack.meta.proxies) if (p.kind === "hair") mean.set(p.tex.map, p.mean);
+  lay(pack.meta); const data = new Uint8Array(size * size * 4 * layers), mean = new Map(), solid = new Set(); for (const p of pack.meta.proxies) if (p.kind === "hair" || p.kind === "brows") { mean.set(p.tex.map, p.mean); if (p.kind === "brows") solid.add(p.tex.map); }
   const work = [...slots], c = document.createElement("canvas"); c.width = c.height = size; const x = c.getContext("2d", { willReadFrequently: true });
   const lane = async () => { for (let job; (job = work.pop());) {
     const [url, s] = job; if (url === "white") { const w = Math.round(s.w * size); for (let r = 0; r < w; r++) data.fill(255, (s.layer * size * size + (Math.round(s.y * size) + r) * size + Math.round(s.x * size)) * 4, (s.layer * size * size + (Math.round(s.y * size) + r) * size + Math.round(s.x * size) + w) * 4); continue; }
@@ -29,6 +29,10 @@ export async function loadStack(pack, size) {
     x.clearRect(0, 0, w, w); x.imageSmoothingQuality = "high"; x.drawImage(im, 0, 0, w, w); im.close(); const d = x.getImageData(0, 0, w, w).data;
     const m = mean.get(url), bg = m ? new THREE.Color(...m).convertLinearToSRGB().toArray().map((v) => v * 255) : [70, 60, 50];   // clear pixels take the strands' colour, or edges go dark further off
     for (let i = 0; i < d.length; i += 4) if (d[i + 3] < 24) { d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; }
+    if (solid.has(url)) {   // brows: single hairs are too fine to show at this size and break into dots, so one soft shape
+      const a = new Uint8Array(w * w), R = Math.max(1, Math.round(w / 100)), n = (2 * R + 1) ** 2; for (let i = 0; i < a.length; i++) a[i] = d[i * 4 + 3];
+      for (let r = 0; r < w; r++) for (let q = 0; q < w; q++) { let t = 0; for (let v = -R; v <= R; v++) for (let u = -R; u <= R; u++) t += a[Math.min(w - 1, Math.max(0, r + v)) * w + Math.min(w - 1, Math.max(0, q + u))]; const i = (r * w + q) * 4; d[i] = bg[0]; d[i + 1] = bg[1]; d[i + 2] = bg[2]; d[i + 3] = t / n; }
+    }
     for (let r = 0; r < w; r++) data.set(d.subarray(r * w * 4, (r + 1) * w * 4), (s.layer * size * size + (Y + r) * size + X) * 4);
   } };
   await Promise.all([lane(), lane(), lane(), lane()]);

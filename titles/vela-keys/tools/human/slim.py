@@ -7,6 +7,7 @@ import gzip, json, os, shutil, sys
 import numpy as np
 from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw
+from scipy.ndimage import gaussian_filter
 
 src, out = sys.argv[1], sys.argv[2]
 meta = json.load(open(f"{src}/people.json")); raw = open(f"{src}/people.bin", "rb").read()
@@ -71,17 +72,47 @@ def spread(im, d):   # the gaps between islands take the colour next to them, so
     up = levels[-1][0] / np.maximum(levels[-1][1], 1e-6)
     for c, k2 in levels[-2::-1]: up = np.where(k2 > 0, c / np.maximum(k2, 1e-6), up.repeat(2, 0).repeat(2, 1))
     return Image.fromarray(np.uint8(np.clip(up + 0.5, 0, 255)))
+def hair(im):
+    """Hair comes with light and shadow painted in, and white under its see-through edges. The game lights it, so take the big
+       patches out and keep the strands; then run each strand's colour out past its edge."""
+    a = np.asarray(im.convert("RGBA"), np.float32); k = a[..., 3:] / 255; c = a[..., :3].mean(2, keepdims=True); solid = np.where(k > 0.5, k, 0)
+    def blur(x, r): return gaussian_filter(x, (r, r, 0), truncate=2.5)
+    big = blur(c * solid, 34) / np.maximum(blur(solid, 34), 1e-4); mean = float((c * solid).sum() / solid.sum()); flat = c / np.maximum(big, 14) * mean; flat = mean + (flat - mean) * 0.8
+    root = np.clip((big / mean - 1) * 0.12, -0.12, 0.12); flat = np.clip(flat * (1 + root), 6, 250); out = np.where(k > 0.5, flat, 0); seen = (k > 0.5).astype(np.float32)
+    for r in (2, 6, 20, 80): fill = blur(out * seen, r) / np.maximum(blur(seen, r), 1e-5); new = (seen == 0) & (blur(seen, r) > 0.004); out = np.where(new, fill, out); seen = np.maximum(seen, new)
+    out = np.where(seen > 0, out, mean); return Image.fromarray(np.dstack([out, out, out, a[..., 3:]]).clip(0, 255).astype(np.uint8), "RGBA")
+def plain(im, d):
+    """The tees come as a team strip, with orange piping (and a pink button). Piping turns into a darker shade of the shirt,
+       so they read as ordinary clothes and take any dye."""
+    a = np.asarray(im.convert("RGB"), np.float32); r, g, b = a[..., 0], a[..., 1], a[..., 2]; blue = (b > r * 1.7) & (b > 90) & (r < 90)
+    s = im.width; uv = get(d["uv"]).reshape(-1, 2) * s; uv[:, 1] = s - uv[:, 1]; part = get(d["part"]); m = Image.new("L", im.size); dr = ImageDraw.Draw(m)
+    for t in get(d["index"]).reshape(-1, 3):
+        if part[t[0]] == 0: dr.polygon([tuple(q) for q in uv[t]], fill=255, outline=255)
+    top = np.asarray(m) > 0
+    if blue[top].mean() > 0.5:   # only the sheets whose shirt is that blue
+        main = np.median(a[blue], 0); w = np.clip((r - b - 70) / 60, 0, 1) * (r > 150) * (g > r * 0.42); w = np.minimum(1, gaussian_filter(w, 1.6) * 2.2)[..., None]; a = a * (1 - w) + main * 0.78 * w
+        pink = np.clip((r - g - 14) / 30, 0, 1) * (np.abs(g - b) < 26) * (r > 70); pink = np.minimum(1, gaussian_filter(pink, 1.2) * 2)[..., None]; a = a * (1 - pink) + a.mean(2, keepdims=True) * np.array([0.62, 0.6, 0.55]) * pink
+        # then grey: cloth that starts blue can only be dyed other blues. Only the shirt, not the jeans on the same sheet
+        shirt = top & (gaussian_filter(blue.astype(np.float32), 5) > 0.05); l = a.mean(2, keepdims=True); a = np.where(shirt[..., None], 150 * (l / main.mean()) ** 0.8, a)
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
 FULL = json.load(open(f"{src}/people.json")); WORN = {p["tex"]["map"]: p for p in FULL["proxies"] if p["kind"] in ("outfit", "shoes", "hat") and "map" in p["tex"]}
 def picture(r):
     im = Image.open(f"{src}/{r}"); kind, was = os.path.basename(r).split("_")[0], im.size
-    if r in WORN: im = spread(im, WORN[r]); was = None
+    if r in WORN: im = spread(plain(im, WORN[r]) if kind == "outfit" else im, WORN[r]); was = None
+    if kind == "hair": im = hair(im); was = None
     if "aoMap" in r and im.width > 512: im = im.resize((512, 512), Image.LANCZOS)
-    im.save(f"{out}/{r}", "WEBP", quality=dict(skin=68, hair=60, outfit=74, shoes=68, hat=68).get(kind, 78), alpha_quality=75, method=5)
+    im.save(f"{out}/{r}", "WEBP", quality=dict(skin=68, hair=60, outfit=74, shoes=68, hat=68).get(kind, 78), alpha_quality=75, method=5, exact=kind == "hair")
     if im.size == was and os.path.getsize(f"{out}/{r}") > os.path.getsize(f"{src}/{r}"): shutil.copy(f"{src}/{r}", f"{out}/{r}")
     return os.path.getsize(f"{out}/{r}")
 with ThreadPoolExecutor() as pool: total = sum(pool.map(picture, sorted(set(refs(meta)))))
 # what a picture averages to (linear), for whatever the earlier steps didn't measure
 for p in meta["proxies"]:
+    if p["kind"] == "outfit":   # what each half of it averages to, as it is now
+        im = Image.open(f"{out}/{p['tex']['map']}").convert("RGB"); a = np.asarray(im, float) / 255; a = np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4); f = next(q for q in FULL["proxies"] if q["kind"] == "outfit" and q["id"] == p["id"])
+        t = get(f["index"]).reshape(-1, 3); uv = get(f["uv"]).reshape(-1, 2)[t].mean(1); x = np.clip((uv[:, 0] * im.width).astype(int), 0, im.width - 1); y = np.clip(((1 - uv[:, 1]) * im.height).astype(int), 0, im.height - 1); half = get(f["part"])[t[:, 0]]
+        p["mean"] = [[round(float(v), 4) for v in np.median(a[y, x][half == h], 0)] if (half == h).any() else p["mean"][h] for h in (0, 1)]
+    if p["kind"] == "hair":
+        a = np.asarray(Image.open(f"{out}/{p['tex']['map']}").convert("RGBA"), float) / 255; k = a[..., 3] > 0.5; p["mean"] = [round(float((np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4)[..., 0])[k].mean()), 4)] * 3
     if "mean" not in p and "map" in p["tex"]:
         a = np.asarray(Image.open(f"{out}/{p['tex']['map']}").convert("RGB"), float) / 255; m = [round(float(v), 4) for v in np.where(a <= 0.04045, a / 12.92, ((a + 0.055) / 1.055) ** 2.4).mean((0, 1))]
         p["mean"] = [m, m] if p["kind"] in ("shoes", "outfit", "hat") else m
