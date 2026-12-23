@@ -61,7 +61,7 @@ export class HomeLife {
     const keys = new THREE.Group(); const k1 = new THREE.Mesh(new THREE.TorusGeometry(0.018, 0.004, 4, 10), L("#c9a14a")); keys.add(k1);
     const k2 = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.004, 0.055), L("#c8c8cc")); k2.position.set(0.02, 0, 0.03); keys.add(k2);
     const k3 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.01, 0.02), L("#2a2a2e")); k3.position.set(-0.025, 0, -0.02); keys.add(k3);
-    g.add(keys); P.keys = keys; P.keysHome = () => { keys.position.copy(this.W(7.55, 0.93, 0.25)); keys.rotation.set(Math.PI / 2, 0, 0.4); keys.visible = true; };
+    g.add(keys); P.keys = keys; P.keysHome = () => { keys.position.copy(this.W(7.55, 0.93, 0.39)); keys.rotation.set(Math.PI / 2, 0, 0.4); keys.visible = true; };
     P.keysHome();
     // the jacket on the coat stand
     const jk = new THREE.Group(), jm = L("#3f4a36");   // her field jacket, olive
@@ -335,9 +335,9 @@ export class HomeLife {
     const I = this.I(), d = I.d, P = this.props, cup = this.W(10.29, 1.0, d - 0.24), basin = this.W(10.65, 0.95, d - 0.3);
     const S = { at: [10.65, d - 1.05, 0], dur: 10.4 };
     S.shots = [
-      { d: 3.4, p: this.W(9.85, 1.8, 7.9), at: this.W(10.65, 1.3, d - 0.6), pan: 0.08, tilt: 0.02, fov: 42 },
-      { d: 3.4, p: this.W(9.7, 1.57, d - 0.95), at: this.W(10.65, 1.5, d - 0.92), pan: 0.05, tilt: -0.015, fov: 34 },
-      { d: 3.6, p: this.W(11.25, 1.8, d - 1.42), at: this.W(10.6, 1.42, d - 0.3), pan: -0.06, tilt: 0.03, fov: 44 }
+      { d: 3.4, p: this.W(10.35, 1.8, 7.75), at: this.W(10.65, 1.3, d - 0.6), pan: 0.08, tilt: 0.02, fov: 42 },
+      { d: 3.4, p: this.W(9.6, 1.57, d - 0.7), at: this.W(10.65, 1.5, d - 0.92), pan: 0.05, tilt: -0.015, fov: 34 },
+      { d: 3.6, p: this.W(10.95, 1.8, d - 1.5), at: this.W(10.6, 1.42, d - 0.3), pan: -0.06, tilt: 0.03, fov: 44 }
     ];
     let tap = null, br = null;
     const eerie = !!(this.mental && this.mental.score <= -50);
@@ -379,8 +379,8 @@ export class HomeLife {
 
   /* getting ready to go out: the jacket, the hair, the keys */
   sReady() {
-    const P = this.props, hook = this.W(8.9, 1.55, 0.48), bowl = this.W(7.55, 0.95, 0.25);
-    const S = { at: [8.15, 0.95, Math.PI], dur: 9.2 };
+    const P = this.props, hook = this.W(8.9, 1.55, 0.48), bowl = this.W(7.55, 0.95, 0.39);
+    const S = { at: [8.15, 1.0, Math.PI], dur: 9.2 };
     S.shots = [
       { d: 3.0, p: this.W(5.6, 1.62, 2.9), at: this.W(8.3, 1.25, 0.45), pan: -0.08, tilt: 0.02, fov: 40 },
       { d: 3.2, p: this.W(6.85, 1.55, 1.95), at: this.W(8.15, 1.45, 0.75), pan: 0.06, tilt: -0.02, fov: 36 },
@@ -535,7 +535,7 @@ export class HomeLife {
       { d: 3.6, p: ext(e.door - 3.4, -6.5, 1.35), at: ext(e.door, 0, 1.7), pan: 0.1, tilt: 0.04, fov: 38 },
       { d: 4.4, p: this.W(4.7, 1.75, 0.55), at: this.W(1.4, 0.95, 3.6), pan: 0.14, tilt: -0.03, fov: 50, note: "Sit on the sofa to watch TV. {A} {D} changes the channel." },
       { d: 4.0, p: this.W(6.9, 1.7, 4.4), at: this.W(2.4, 1.05, 8.8), pan: -0.12, tilt: 0.02, fov: 48, note: "The kitchen. Mostly Tide Cola, some of it food." },
-      { d: 4.2, p: this.W(9.85, 1.8, 7.75), at: this.W(10.7, 1.2, d - 0.4), pan: 0.08, tilt: -0.04, fov: 44, note: "Brush your teeth at the bathroom sink." },
+      { d: 4.2, p: this.W(10.45, 1.8, 7.6), at: this.W(10.7, 1.2, d - 0.4), pan: 0.08, tilt: -0.04, fov: 44, note: "Brush your teeth at the bathroom sink." },
       { d: 4.2, p: this.W(11.55, 1.65, 4.75), at: this.W(8.5, 1.15, 7.4), pan: -0.1, tilt: 0.02, fov: 46, note: "Change clothes at the wardrobe." },
       { d: 4.0, p: this.W(5.3, 1.62, 2.9), at: this.W(8.5, 1.25, 0.4), pan: 0.09, tilt: -0.02, fov: 44, note: "Get ready by the door: jacket on, keys." },
       { d: 4.4, p: this.W(9.0, 1.72, 3.7), at: this.W(11.8, 1.45, 1.9), pan: -0.08, tilt: 0.05, fov: 44, note: "The Ottoline case, pinned up. Everything she's got on it." }
