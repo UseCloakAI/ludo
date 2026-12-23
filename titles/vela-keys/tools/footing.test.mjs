@@ -455,3 +455,31 @@ test("walking into a right angle keeps the hips over the step",()=>{
     close(p.yaw,Math.PI/2,.01);
   }
 });
+
+test("new rigs choose a push foot, blend by speed and return to stride",()=>{
+  const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin",import.meta.url));
+  const pack = new Clips(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  for (const params of [HOLLIS,EXAMPLE_BLONDE_MALE]) for (const fps of [30,60,120]) {
+    for (const mode of ["stand","left","right"]) {
+      const p=scene(false,params,pack).player;
+      const keys=mode==="stand"?[]:["KeyS","ShiftLeft"];
+      moveFor(p,fps,2,...keys);
+      p.footing.left.planted=mode==="left";
+      p.footing.right.planted=mode==="right";
+      moveFor(p,fps,.1,...keys,"Space");
+      assert.ok(p.jumpPose.flying);
+      if (keys.length) assert.equal(p.jumpPose.mirror,mode==="left");
+      moveFor(p,fps,.2,...keys);
+      close(p.jumpPose.stride,keys.length?1:0);
+      close(p.jumpPose.weight,1);
+      assert.ok(p.jumpPose.phase>.49 && p.jumpPose.phase<.6);
+      assert.ok(p.jumpPose.out.q.every(Number.isFinite));
+      moveFor(p,fps,.2,...keys);
+      assert.ok(p.jumpPose.phase>.84);
+      moveFor(p,fps,.3,...keys);
+      assert.ok(p.ground && !p.jumpPose.flying);
+      close(p.jumpPose.weight,0);
+      close(p.speed,keys.length?7.4:0,.01);
+    }
+  }
+});

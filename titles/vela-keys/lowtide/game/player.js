@@ -2,6 +2,7 @@
    that keeps out of walls, and the character: a rigged model (Michelle, from
    Mixamo) blending idle, walk and run by speed. If the model can't load, a
    stand-in figure with a procedural walk cycle takes her place. */
+import { JumpPose } from "./people/jump.js?v=dev";
 import { PlayerIdle } from "./people/idle.js?v=dev";
 import { Footing } from "./footing.js?v=dev";
 import { Motion, syncStride } from "./motion.js?v=dev";
@@ -276,6 +277,7 @@ export class Player {
     if(this.swim || this.burden || this.wade>=.6)this._queuedJump=0;
     if(this._grace && this._queuedJump) {
       this._grace=this._queuedJump=0;
+      this.jumpPose?.launch(this,JUMP);
       this.vel.y=JUMP; this.ground=false;
     }
     this._jumpHeld = input.down("Space");
@@ -382,6 +384,7 @@ export class Player {
   }
   rig(scene, { scene: obj, clips, human }) {
     this.graph = human?.moves?.graph;
+    if (this.graph?.clips.has("leap")) this.jumpPose = human.moves.jumpPose = new JumpPose(this.graph);
     if (this.graph?.clips.has("phone_draw")) {
       this.idles = human.moves.idles = new PlayerIdle(human.moves);
     }
@@ -407,7 +410,8 @@ export class Player {
     const air = this.ground ? 1 : 0.18;
     if (this.graph) {
       // The new pack has measured stride lengths for each of its six gaits.
-      A.walk.going = v*air/(1-.15*this.climb);
+      this.jumpPose?.update(this,dt);
+      A.walk.going = v*(this.jumpPose?.flying ? 1 : air)/(1-.15*this.climb);
     } else if (this.motion) {
       // Match the blended stride length in metres. Hold phase at rest.
       const stride = (1.5 + 1.24*this.wt[2] + .48*THREE.MathUtils.smoothstep(v,RUN,SPRINT))

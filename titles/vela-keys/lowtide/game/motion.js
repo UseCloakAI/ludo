@@ -148,7 +148,16 @@ export class Motion {
       b.upperarm01_R.rotateX(-.93*p.reachDoor);
       b.lowerarm01_R.rotateX(-.36*p.reachDoor);
     }
-    if (this.air + impact > .001) {
+    if (p.jumpPose?.weight || p.jumpPose?.flying) {
+      // The baked jump already drives the knees and shoulders. Keep only the
+      // response to impact and counterbalance a change of heading in flight.
+      const side = (p.vel.x*Math.cos(p.yaw)-p.vel.z*Math.sin(p.yaw))/Math.max(1,p.speed);
+      b.spine03.rotateZ(-.16*side*this.air);
+      b.spine03.rotateX(.34*impact);
+      b.neck01.rotateX(-.18*impact);
+      b.upperarm01_L.rotateZ(.32*Math.max(0,-side)*this.air + .18*impact);
+      b.upperarm01_R.rotateZ(-.32*Math.max(0,side)*this.air - .18*impact);
+    } else if (this.air + impact > .001) {
       // Extend the legs before contact, open the arms, then absorb the
       // impact at the hips while Footing keeps the soles on the ground.
       const tuck = this.air * clamp(.74 + vy*.085, .14, 1) * (1 - approach);

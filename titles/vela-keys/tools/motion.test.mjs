@@ -32,3 +32,20 @@ test("ticks make little garbage", () => {   // the middle of many short readings
   const g = new Graph(clips); g.carry({ old: 0.7 }, 0.6); g.layer("talk"); for (let i = 0; i < 3e4; i++) g.update(1 / 60, 3 + (i % 100) / 50); const grew = []; for (let r = 0; r < 41; r++) { const a = process.memoryUsage().heapUsed; for (let i = 0; i < 2000; i++) g.update(1 / 60, 3 + (i % 100) / 50); grew.push((process.memoryUsage().heapUsed - a) / 2000); }
   const bytes = grew.sort((a, b) => a - b)[20]; assert.ok(bytes < 1500, `${bytes.toFixed(0)} bytes a tick`);
 });
+
+test("rest shifts the pelvis over both legs without dragging either shoe",()=>{
+  const clip = clips.list.idle, pose = new Pose();
+  const feet = [null,null];
+  let min=0,max=0;
+  for(let i=0;i<300;i++) {
+    clips.sample(clip,i/300,pose);
+    min=Math.min(min,pose.p[0]);
+    max=Math.max(max,pose.p[0]);
+    for(let side=0;side<2;side++) {
+      const heel=sole(pose,side)[0];
+      feet[side] ||= heel;
+      assert.ok(V.len(V.sub(heel,feet[side]))<.005);
+    }
+  }
+  assert.ok(min<-.04 && max>.04);
+});
