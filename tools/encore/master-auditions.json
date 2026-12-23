@@ -1,0 +1,3343 @@
+{
+  "base": "c1010f9",
+  "master": "be46811",
+  "revision": "0.9.1-alpha",
+  "reviewer": "Codex via 24 kHz mono audio input",
+  "units": "Times in seconds. Peak and RMS from the stereo floating-point master. decodedPeak from FFmpeg MP3 decode.",
+  "rows": [
+    {
+      "pair": "1.1",
+      "mode": "dj",
+      "file": "1.1-dj.mp3",
+      "sha256": "034569ea3b0f0b6023f7456a8ea2a2835c194b77bf9edd1163381da660bfce3d",
+      "capturedUtc": "2026-12-22T22:51:04+00:00",
+      "recordings": [
+        "fd7d8a61f615cde1fe259445b63dd65e7a81f33fd2f3d0be358d2fd92fd35e81",
+        "17b7d0cdc9fc3bf4e8163b0ea087fd0b1c9fda907aea3fe1fff6d5969c147c5b"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": {
+        "start": 31.034390272234855,
+        "end": 38.76323658090563,
+        "beats": 16
+      },
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.18370426773074663
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.19095467345318487
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        126.018,
+        124.21
+      ],
+      "key": [
+        "E♭ minor",
+        "F major"
+      ],
+      "exitSeconds": 266.53,
+      "entrySeconds": 31.03439,
+      "start": 16.188164,
+      "entry": 16.188164,
+      "end": 31.424082,
+      "duration": 48.813991,
+      "peak": 0.7742,
+      "rms": 0.231161,
+      "decodedPeak": 0.759711,
+      "observation": "0:23 The delay on the last sung word narrows under a bright guitar chop. No obvious break when the percussion repeats.",
+      "stemHashes": [
+        {
+          "vocals": "295e4c1beb353dae5f6ffecf6493dddf093a169e4d142d9a56109dd651987698",
+          "drums": "2b03a167b523779994a03ec162e8eae691ef7f8131c1d75ed3d74f86dc94494b",
+          "bass": "c0943af5c80f0b7b4bb8d6791d5173980424e6f6a8e1947e9417d6eaa86e9e59",
+          "other": "878ca6cf1cd6f525fcb39d6cff317c82b19e78d50571443d012e1b024189951b"
+        },
+        {
+          "vocals": "c3ac870f8ed6e5811af807e339978024c23fc2f2d4220f72fd60ead6564f7925",
+          "drums": "1bd442cd1f4e2311f25f01130f981b222e61dadd473deca4edaa377cfab22af8",
+          "bass": "d1b2eb44fd63d95ca3db18a15c3bde238231125df6198756987393c6799740cd",
+          "other": "3221ffb49eb37f51afd5010bce47e30c6d4cdbe266a58a1b2c9052c64440e519"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.1",
+      "mode": "mix",
+      "file": "1.1-mix.mp3",
+      "sha256": "fd44600154034f18bb2c7646278dca869616e3d564f31e56a30d510a877dea92",
+      "capturedUtc": "2026-12-22T22:17:48+00:00",
+      "recordings": [
+        "fd7d8a61f615cde1fe259445b63dd65e7a81f33fd2f3d0be358d2fd92fd35e81",
+        "17b7d0cdc9fc3bf4e8163b0ea087fd0b1c9fda907aea3fe1fff6d5969c147c5b"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        126.016,
+        124.206
+      ],
+      "key": [
+        "C♯ major",
+        "F major"
+      ],
+      "exitSeconds": 270.34,
+      "entrySeconds": 31.041138,
+      "start": 16.188421,
+      "entry": 16.188421,
+      "end": 23.806501,
+      "duration": 41.196984,
+      "peak": 0.774663,
+      "rms": 0.227833,
+      "decodedPeak": 0.769543,
+      "observation": "0:20 Two bright guitar chops emerge over the fading male hook. The kick stays even.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.2",
+      "mode": "dj",
+      "file": "1.2-dj.mp3",
+      "sha256": "2c07e5dffdd3bcca3cd55db5a217a5a34c31b89670c09b28299c95cbe80ec54a",
+      "capturedUtc": "2026-12-22T22:52:09+00:00",
+      "recordings": [
+        "17b7d0cdc9fc3bf4e8163b0ea087fd0b1c9fda907aea3fe1fff6d5969c147c5b",
+        "0729f12b5fd0ba03727d71e6ba0c4c9cf4327724a6dfb0f7342f6e6d725adec9"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.19095467345318487
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1620261847633412
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        124.21,
+        122.88
+      ],
+      "key": [
+        "F major",
+        "G major"
+      ],
+      "exitSeconds": 371.104,
+      "entrySeconds": 0.130445,
+      "start": 16.423798,
+      "entry": 16.423798,
+      "end": 31.881491,
+      "duration": 49.459637,
+      "peak": 0.752659,
+      "rms": 0.18728,
+      "decodedPeak": 0.743665,
+      "observation": "0:24 Brass rises over the last word, then the guitar disappears. The sustained build leaves the next shout exposed.",
+      "stemHashes": [
+        {
+          "vocals": "c3ac870f8ed6e5811af807e339978024c23fc2f2d4220f72fd60ead6564f7925",
+          "drums": "1bd442cd1f4e2311f25f01130f981b222e61dadd473deca4edaa377cfab22af8",
+          "bass": "d1b2eb44fd63d95ca3db18a15c3bde238231125df6198756987393c6799740cd",
+          "other": "3221ffb49eb37f51afd5010bce47e30c6d4cdbe266a58a1b2c9052c64440e519"
+        },
+        {
+          "vocals": "bdab1fc5961efb0c0790b82bf19bffa64a8fbdb182994e05892a9128d9b521a9",
+          "drums": "d1703800ce815fc814e4c0e49ebbb63568d6b8e1f14100a467c38fb2c79f4490",
+          "bass": "34c16df37cda90d9ddbfc906fe027d40f29c218b0bc263884bbd528c8700340e",
+          "other": "5a3ef4beca11430edacdefdba09df3a1272ed6213289efc72c4d91654c26896e"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.2",
+      "mode": "mix",
+      "file": "1.2-mix.mp3",
+      "sha256": "bdf38dc5343c043ea69a16468380229167f2b9594ec155087bfa9adbef5ddd11",
+      "capturedUtc": "2026-12-22T22:18:12+00:00",
+      "recordings": [
+        "17b7d0cdc9fc3bf4e8163b0ea087fd0b1c9fda907aea3fe1fff6d5969c147c5b",
+        "0729f12b5fd0ba03727d71e6ba0c4c9cf4327724a6dfb0f7342f6e6d725adec9"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        124.206,
+        122.88
+      ],
+      "key": [
+        "F major",
+        "G major"
+      ],
+      "exitSeconds": 371.121,
+      "entrySeconds": 33.339314,
+      "start": 16.424327,
+      "entry": 16.424327,
+      "end": 24.153423,
+      "duration": 41.731565,
+      "peak": 0.794374,
+      "rms": 0.225329,
+      "decodedPeak": 0.772725,
+      "observation": "0:19 A swelling brass figure takes over after the last sung line. Kick under the new shout by 0:30.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.3",
+      "mode": "dj",
+      "file": "1.3-dj.mp3",
+      "sha256": "1198b2eba2e4c0b5bff5866333153198e408c02707fc219eda0f9b4afa3c52da",
+      "capturedUtc": "2026-12-22T22:53:00+00:00",
+      "recordings": [
+        "0729f12b5fd0ba03727d71e6ba0c4c9cf4327724a6dfb0f7342f6e6d725adec9",
+        "42f016067e8f03ee4a10c6f6ede82a493e26eb444f694f687604fd8e6ae03b66"
+      ],
+      "technique": "drums",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1620261847633412
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.09271512843175166
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        122.88,
+        128
+      ],
+      "key": [
+        "G major",
+        "E♭ major"
+      ],
+      "exitSeconds": 298.16,
+      "entrySeconds": 8.977853,
+      "start": 16.601563,
+      "entry": 16.601563,
+      "end": 20.507813,
+      "duration": 37.382834,
+      "peak": 0.809219,
+      "rms": 0.209258,
+      "decodedPeak": 0.777149,
+      "observation": "0:20 The processed closing note sits over lighter claps. Strings and a single low voice follow with no chant underneath.",
+      "stemHashes": [
+        {
+          "vocals": "bdab1fc5961efb0c0790b82bf19bffa64a8fbdb182994e05892a9128d9b521a9",
+          "drums": "d1703800ce815fc814e4c0e49ebbb63568d6b8e1f14100a467c38fb2c79f4490",
+          "bass": "34c16df37cda90d9ddbfc906fe027d40f29c218b0bc263884bbd528c8700340e",
+          "other": "5a3ef4beca11430edacdefdba09df3a1272ed6213289efc72c4d91654c26896e"
+        },
+        {
+          "vocals": "d12151c33d502ce79b2dd4eaa43b0acaf08a497d54a624440cafea5367f469e6",
+          "drums": "315c1aefa917d8d49a5bcd9e664d6b5c1f7c771cfc2355aebe1430e496847878",
+          "bass": "8fe2a26a6a2d4cf7c481a29449e2e4086c8a687e742e0d3e081755c2e00094a0",
+          "other": "87cc1a62db6a7e5657a3fb3f4acab67312288293cf7c2741bc4da6b678c69391"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.3",
+      "mode": "mix",
+      "file": "1.3-mix.mp3",
+      "sha256": "e364d3b8df02aa369963acec83c275490e1ef3d9c85e7bbf9de7e0914fdb2e2d",
+      "capturedUtc": "2026-12-22T22:18:32+00:00",
+      "recordings": [
+        "0729f12b5fd0ba03727d71e6ba0c4c9cf4327724a6dfb0f7342f6e6d725adec9",
+        "42f016067e8f03ee4a10c6f6ede82a493e26eb444f694f687604fd8e6ae03b66"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        122.88,
+        128
+      ],
+      "key": [
+        "G major",
+        "E♭ major"
+      ],
+      "exitSeconds": 302.871,
+      "entrySeconds": 0.084574,
+      "start": 16.601563,
+      "entry": 16.601563,
+      "end": 24.414063,
+      "duration": 41.28907,
+      "peak": 0.802691,
+      "rms": 0.207526,
+      "decodedPeak": 0.79886,
+      "observation": "0:21 The filtered chant recedes into a string swell. The next singer enters clearly at 0:25.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.4",
+      "mode": "dj",
+      "file": "1.4-dj.mp3",
+      "sha256": "194a85932eeda88c51ae5ffb4b903f8ec562d9a3feae4d909d75a049b319967c",
+      "capturedUtc": "2026-12-22T22:53:47+00:00",
+      "recordings": [
+        "42f016067e8f03ee4a10c6f6ede82a493e26eb444f694f687604fd8e6ae03b66",
+        "7ce507864452d065d0ba7dc900f110796a76a7494b3df5ad36fc4a102c071795"
+      ],
+      "technique": "drums",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.09271512843175166
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.14199836548647657
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        128,
+        122.988
+      ],
+      "key": [
+        "E♭ major",
+        "A minor"
+      ],
+      "exitSeconds": 220.848,
+      "entrySeconds": 0.337014,
+      "start": 15.9375,
+      "entry": 15.9375,
+      "end": 19.652695,
+      "duration": 37.215397,
+      "peak": 0.785597,
+      "rms": 0.211147,
+      "decodedPeak": 0.758784,
+      "observation": "0:18 Congas emerge through the last sustained string. A short staccato break precedes the guitar and the pulse returns on time.",
+      "stemHashes": [
+        {
+          "vocals": "d12151c33d502ce79b2dd4eaa43b0acaf08a497d54a624440cafea5367f469e6",
+          "drums": "315c1aefa917d8d49a5bcd9e664d6b5c1f7c771cfc2355aebe1430e496847878",
+          "bass": "8fe2a26a6a2d4cf7c481a29449e2e4086c8a687e742e0d3e081755c2e00094a0",
+          "other": "87cc1a62db6a7e5657a3fb3f4acab67312288293cf7c2741bc4da6b678c69391"
+        },
+        {
+          "vocals": "35719fd9cf99a17b3c3cee0b47444c6bd29df5c32396608db63a632bd9af8fd6",
+          "drums": "cf359872f3eea049b372bd3c54830d9e73903dee12882ed509a07064e1c33099",
+          "bass": "19e0e8d2c5826769e4adb9c60ab560a02412645487833ee5dbe1ca6808a69aa7",
+          "other": "96d7f58dff78a0e797168a4f3cadcf6a4e04cbb6742569e052d1b63f64853af4"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.4",
+      "mode": "mix",
+      "file": "1.4-mix.mp3",
+      "sha256": "488dcc18d86677fd38739a343dac192f55f85f06abf0951190dcfe027df93b3b",
+      "capturedUtc": "2026-12-22T22:19:01+00:00",
+      "recordings": [
+        "42f016067e8f03ee4a10c6f6ede82a493e26eb444f694f687604fd8e6ae03b66",
+        "7ce507864452d065d0ba7dc900f110796a76a7494b3df5ad36fc4a102c071795"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        128,
+        122.99
+      ],
+      "key": [
+        "E♭ major",
+        "A minor"
+      ],
+      "exitSeconds": 221.335,
+      "entrySeconds": 0.342749,
+      "start": 15.9375,
+      "entry": 15.9375,
+      "end": 23.4375,
+      "duration": 40.999909,
+      "peak": 0.791382,
+      "rms": 0.211154,
+      "decodedPeak": 0.763464,
+      "observation": "0:17 Strings hang over a brief percussion break. Congas, then the guitar figure after the breathy accent.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.5",
+      "mode": "dj",
+      "file": "1.5-dj.mp3",
+      "sha256": "e8ca432005e1af2e0791fa907ebe8abbd002319a06e68817e1ff7426be612723",
+      "capturedUtc": "2026-12-22T22:54:53+00:00",
+      "recordings": [
+        "7ce507864452d065d0ba7dc900f110796a76a7494b3df5ad36fc4a102c071795",
+        "aa6c24e9969b78b4ed3c8ebac5684f79492565f046b516081a206be431068bfb"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.14199836548647657
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.20201659491418308
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        122.988,
+        123.99
+      ],
+      "key": [
+        "A minor",
+        "G minor"
+      ],
+      "exitSeconds": 207.186,
+      "entrySeconds": 1.023537,
+      "start": 16.586984,
+      "entry": 16.586984,
+      "end": 32.198263,
+      "duration": 49.619025,
+      "peak": 0.78958,
+      "rms": 0.177905,
+      "decodedPeak": 0.766835,
+      "observation": "0:25 The guitar chops fall away into a sparse clap pattern. Hats fill it out around 0:32 and the bass returns near 0:47.",
+      "stemHashes": [
+        {
+          "vocals": "35719fd9cf99a17b3c3cee0b47444c6bd29df5c32396608db63a632bd9af8fd6",
+          "drums": "cf359872f3eea049b372bd3c54830d9e73903dee12882ed509a07064e1c33099",
+          "bass": "19e0e8d2c5826769e4adb9c60ab560a02412645487833ee5dbe1ca6808a69aa7",
+          "other": "96d7f58dff78a0e797168a4f3cadcf6a4e04cbb6742569e052d1b63f64853af4"
+        },
+        {
+          "vocals": "fb1e6c6f6e46325b6b788d29bf4fe498e818113ad7b98d441e4cc5f44f4bcd3f",
+          "drums": "d7ab206986653f516a9728d75d235ae338853371a9445030e8ce6634c30405ef",
+          "bass": "29de228770655cb70e2994b353e656b60c4dc4dbf7efb81ab7347bb97fc308c2",
+          "other": "c590eafab94aacc032e962e51bd3338a15a8e5a5798a3584a7dec675d63e7719"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "1.5",
+      "mode": "mix",
+      "file": "1.5-mix.mp3",
+      "sha256": "c67241306601a1116303e0daddac43572c447b823b9cd1e25463d1bc1b5fc5f8",
+      "capturedUtc": "2026-12-22T22:19:58+00:00",
+      "recordings": [
+        "7ce507864452d065d0ba7dc900f110796a76a7494b3df5ad36fc4a102c071795",
+        "aa6c24e9969b78b4ed3c8ebac5684f79492565f046b516081a206be431068bfb"
+      ],
+      "technique": "blend",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        122.99,
+        123.988
+      ],
+      "key": [
+        "A minor",
+        "G minor"
+      ],
+      "exitSeconds": 207.189,
+      "entrySeconds": 38.769141,
+      "start": 16.586714,
+      "entry": 16.586714,
+      "end": 24.392227,
+      "duration": 41.813288,
+      "peak": 0.791374,
+      "rms": 0.206549,
+      "decodedPeak": 0.762666,
+      "observation": "0:21 The guitar stutters out against a dry kick. A hiss opens into a sparse bass pattern.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.1",
+      "mode": "dj",
+      "file": "2.1-dj.mp3",
+      "sha256": "c03a68c958d62ab6a1c3185becca6b33643e72d64d18537b2a06caf8ae526096",
+      "capturedUtc": "2026-12-22T22:46:16+00:00",
+      "recordings": [
+        "e435414eb7af5a15c392bf4e9f953d82a70e92bc001b77ce4a178b40d7954bfd",
+        "574422687d702c8122d61e5a4c3d1d8fbbb4dc8d88b03b94926cabf4b1b7c3b0"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1613381676643159
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.17643304516171673
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        115,
+        120
+      ],
+      "key": [
+        "A♭ minor",
+        "C minor"
+      ],
+      "exitSeconds": 183.969,
+      "entrySeconds": 0.147713,
+      "start": 17.73913,
+      "entry": 17.73913,
+      "end": 34.434783,
+      "duration": 52.434785,
+      "peak": 0.791306,
+      "rms": 0.1919,
+      "decodedPeak": 0.771909,
+      "observation": "0:26 The bar ends on a short grunt. The filtered lead and hats sound much lighter, growing brighter each pass.",
+      "stemHashes": [
+        {
+          "vocals": "06e8b212a732a6d236f061de893ac9092f05c2962a44e32b262b03fe66a5ebce",
+          "drums": "f240a9755a830d87bee9c1a6d3c628c981db0e21bc3937388ed754c94317e731",
+          "bass": "24c10cdd032ea005a9e32f264d691f5dddc224aa498da16384a94a1064fb81d3",
+          "other": "6eeca75120d22a74db0f34092ed7f26fae492acbfc90b0c17e008420a9b7f59c"
+        },
+        {
+          "vocals": "a7a430c8e17af3e58d72ae46915a256b0c97d9804186e50fc44e6d586db781c3",
+          "drums": "ce5a00620b67da2db3aaf9d5b5c0e29a8349238ed1cc244223b1b34d3c0e3bfd",
+          "bass": "d9664c3b1626b194d7929acdfe7089fd86bf4669fa19d68cefcde156fef369cb",
+          "other": "11b9d6116cf00271f99bdff54945bf4b485a0e343da4867acc3ff3bbb5a11e9d"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.1",
+      "mode": "mix",
+      "file": "2.1-mix.mp3",
+      "sha256": "8c3ab40a2097bf0b3def6c190df449ec06fcf946552d01b9558419652de5ec2a",
+      "capturedUtc": "2026-12-22T22:20:25+00:00",
+      "recordings": [
+        "e435414eb7af5a15c392bf4e9f953d82a70e92bc001b77ce4a178b40d7954bfd",
+        "574422687d702c8122d61e5a4c3d1d8fbbb4dc8d88b03b94926cabf4b1b7c3b0"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        115,
+        120
+      ],
+      "key": [
+        "C♯ minor",
+        "F minor"
+      ],
+      "exitSeconds": 188.154,
+      "entrySeconds": 1.15346,
+      "start": 17.73913,
+      "entry": 17.73913,
+      "end": 26.086957,
+      "duration": 44.086961,
+      "peak": 0.799768,
+      "rms": 0.187585,
+      "decodedPeak": 0.816516,
+      "observation": "0:22 The high chorus narrows quickly into a softer filtered voice. Distinct level change but a steady beat.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.2",
+      "mode": "dj",
+      "file": "2.2-dj.mp3",
+      "sha256": "f723a984155806a72dec75adc550719e95ceb2878ae5b6eb57bb67347a06895f",
+      "capturedUtc": "2026-12-22T22:47:23+00:00",
+      "recordings": [
+        "574422687d702c8122d61e5a4c3d1d8fbbb4dc8d88b03b94926cabf4b1b7c3b0",
+        "ea6d30efa824663e2267b61b4d0eb711cd2e43d0b90117fdc2ac8db5da79e029"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.17643304516171673
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1866780498239094
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        120,
+        122
+      ],
+      "key": [
+        "C minor",
+        "F minor"
+      ],
+      "exitSeconds": 242.148,
+      "entrySeconds": 0.096144,
+      "start": 17.0,
+      "entry": 17.0,
+      "end": 33.0,
+      "duration": 50.704921,
+      "peak": 0.769512,
+      "rms": 0.181191,
+      "decodedPeak": 0.743954,
+      "observation": "0:23 A harder clap and metallic hats replace the kick pattern. A rising cry leads naturally to the voice at 0:30.",
+      "stemHashes": [
+        {
+          "vocals": "a7a430c8e17af3e58d72ae46915a256b0c97d9804186e50fc44e6d586db781c3",
+          "drums": "ce5a00620b67da2db3aaf9d5b5c0e29a8349238ed1cc244223b1b34d3c0e3bfd",
+          "bass": "d9664c3b1626b194d7929acdfe7089fd86bf4669fa19d68cefcde156fef369cb",
+          "other": "11b9d6116cf00271f99bdff54945bf4b485a0e343da4867acc3ff3bbb5a11e9d"
+        },
+        {
+          "vocals": "b7b311a8498f74387e861ae73f660617c6161ec39b05bc10dee611757a584b95",
+          "drums": "18451bf730aa89a156e02c066fcf6301d52007bdbf67a2741f8d3ab6d58a4d04",
+          "bass": "5634107cd10b1bd15604e52ceeb0ad01edf8197093f9daa70a362d00633ab6d9",
+          "other": "415b36aa575c7b5058ada9ecdcf36fc001c7011eacdc5180ee504887e6b797ab"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.2",
+      "mode": "mix",
+      "file": "2.2-mix.mp3",
+      "sha256": "b580da60cf275b2d367469ccbce073f6271c8e9f180313fa65f1e48ffa099a0c",
+      "capturedUtc": "2026-12-22T22:46:36+00:00",
+      "recordings": [
+        "574422687d702c8122d61e5a4c3d1d8fbbb4dc8d88b03b94926cabf4b1b7c3b0",
+        "ea6d30efa824663e2267b61b4d0eb711cd2e43d0b90117fdc2ac8db5da79e029"
+      ],
+      "technique": "blend",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        120,
+        122
+      ],
+      "key": [
+        "F minor",
+        "F minor"
+      ],
+      "exitSeconds": 241.153,
+      "entrySeconds": 39.451978,
+      "start": 17.0,
+      "entry": 17.0,
+      "end": 25.0,
+      "duration": 42.704921,
+      "peak": 0.78219,
+      "rms": 0.223606,
+      "decodedPeak": 0.759407,
+      "observation": "0:19 A high filtered title phrase comes in under the last piano chords and opens into a loud lead.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.3",
+      "mode": "dj",
+      "file": "2.3-dj.mp3",
+      "sha256": "49560cd9266c18dbeeb78391ff037e8e57c78045859bf1318c4be5958c644dad",
+      "capturedUtc": "2026-12-22T23:00:07+00:00",
+      "recordings": [
+        "ea6d30efa824663e2267b61b4d0eb711cd2e43d0b90117fdc2ac8db5da79e029",
+        "1a1c80ae3f1be9ddcfd59bd552c42df2c5fcd756bed811aaa6e9748a0115f034"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1866780498239094
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.20582772317301176
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        122,
+        122
+      ],
+      "key": [
+        "F minor",
+        "G minor"
+      ],
+      "exitSeconds": 169.276,
+      "entrySeconds": 0.20029,
+      "start": 16.721311,
+      "entry": 16.721311,
+      "end": 32.459016,
+      "duration": 50.163946,
+      "peak": 0.787123,
+      "rms": 0.229812,
+      "decodedPeak": 0.75168,
+      "observation": "0:24 The next line starts just before the vocal cuts off. Needs a shorter exit.",
+      "stemHashes": [
+        {
+          "vocals": "b7b311a8498f74387e861ae73f660617c6161ec39b05bc10dee611757a584b95",
+          "drums": "18451bf730aa89a156e02c066fcf6301d52007bdbf67a2741f8d3ab6d58a4d04",
+          "bass": "5634107cd10b1bd15604e52ceeb0ad01edf8197093f9daa70a362d00633ab6d9",
+          "other": "415b36aa575c7b5058ada9ecdcf36fc001c7011eacdc5180ee504887e6b797ab"
+        },
+        {
+          "vocals": "2e5a671237d6c4c99b09f3edfda09cf378ac288299bde7023596270b3fa92a67",
+          "drums": "96fa3b1846592525681758a36d9e8009c19f96a2493d278ca5c4ea66e96bc831",
+          "bass": "f9cab2f8547036d3b287855c653c0d5b4629fbe343be890f87288c5b9635f3cc",
+          "other": "383f4bf1f83b92bf44821226110d84a89bf4cc8dd0fd2e42583426b71f4575a8"
+        }
+      ],
+      "verdict": "revise"
+    },
+    {
+      "pair": "2.3",
+      "mode": "mix",
+      "file": "2.3-mix.mp3",
+      "sha256": "9979ffc30f35c19957057c1d4678c01f4ea933baa34b369556a8b0e60d724af9",
+      "capturedUtc": "2026-12-22T22:47:48+00:00",
+      "recordings": [
+        "ea6d30efa824663e2267b61b4d0eb711cd2e43d0b90117fdc2ac8db5da79e029",
+        "1a1c80ae3f1be9ddcfd59bd552c42df2c5fcd756bed811aaa6e9748a0115f034"
+      ],
+      "technique": "blend",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        122,
+        122
+      ],
+      "key": [
+        "F minor",
+        "G minor"
+      ],
+      "exitSeconds": 169.288,
+      "entrySeconds": 6.113501,
+      "start": 16.721311,
+      "entry": 16.721311,
+      "end": 24.590164,
+      "duration": 42.295102,
+      "peak": 0.805393,
+      "rms": 0.231583,
+      "decodedPeak": 0.784936,
+      "observation": "0:23 The last high title note fades into a soft, low response and sustained keys.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.4",
+      "mode": "dj",
+      "file": "2.4-dj.mp3",
+      "sha256": "8f8bebbf1e2dba1155790ddd04096e55f8f545404ba8fc27617bd67280227f2e",
+      "capturedUtc": "2026-12-22T22:49:18+00:00",
+      "recordings": [
+        "1a1c80ae3f1be9ddcfd59bd552c42df2c5fcd756bed811aaa6e9748a0115f034",
+        "bd34cb0c40c82edbd201b6deafc158c6cbbcaa14b9c00746064febb5da45fe0a"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        122,
+        123
+      ],
+      "key": [
+        "G minor",
+        "A♭ major"
+      ],
+      "exitSeconds": 175.294,
+      "entrySeconds": 1.679887,
+      "start": 16.721311,
+      "entry": 16.721311,
+      "end": 24.590164,
+      "duration": 42.151156,
+      "peak": 0.790888,
+      "rms": 0.225777,
+      "decodedPeak": 0.77111,
+      "observation": "0:20 Hummed pickup takes over from the last repeated hook. A clap and high ping separate it from the verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.4",
+      "mode": "mix",
+      "file": "2.4-mix.mp3",
+      "sha256": "78a498c0afc6cf500426ee3910f1bd786955fd1e779ad70340307d9f23d3034b",
+      "capturedUtc": "2026-12-22T22:48:59+00:00",
+      "recordings": [
+        "1a1c80ae3f1be9ddcfd59bd552c42df2c5fcd756bed811aaa6e9748a0115f034",
+        "bd34cb0c40c82edbd201b6deafc158c6cbbcaa14b9c00746064febb5da45fe0a"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        122,
+        123
+      ],
+      "key": [
+        "G minor",
+        "A♭ major"
+      ],
+      "exitSeconds": 175.294,
+      "entrySeconds": 1.679887,
+      "start": 16.721311,
+      "entry": 16.721311,
+      "end": 24.590164,
+      "duration": 42.151156,
+      "peak": 0.790892,
+      "rms": 0.225721,
+      "decodedPeak": 0.762498,
+      "observation": "0:20 Hummed pickup takes over from the last repeated hook. A clap and high ping separate it from the verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.5",
+      "mode": "dj",
+      "file": "2.5-dj.mp3",
+      "sha256": "a77fbc392276d59d1e37fadca84f444a15a02fe3c5bf84bda940b06a9b601a30",
+      "capturedUtc": "2026-12-22T22:49:57+00:00",
+      "recordings": [
+        "bd34cb0c40c82edbd201b6deafc158c6cbbcaa14b9c00746064febb5da45fe0a",
+        "152b81ab115c2c29021c83e3856ce7a657837389a02fed3d3dfc3a634b348165"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        123,
+        124
+      ],
+      "key": [
+        "A♭ major",
+        "D minor"
+      ],
+      "exitSeconds": 149.973,
+      "entrySeconds": 7.814935,
+      "start": 16.585366,
+      "entry": 16.585366,
+      "end": 24.390244,
+      "duration": 41.809615,
+      "peak": 0.78437,
+      "rms": 0.232788,
+      "decodedPeak": 0.777166,
+      "observation": "0:20 The repeated vocal trails off under the hats. Rounded keys take the lead until the next voice at 0:32.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "2.5",
+      "mode": "mix",
+      "file": "2.5-mix.mp3",
+      "sha256": "190c9c5369cbe1309ad4adda104e4b39335a7ddd6435feb2e6f04bcc668cdea6",
+      "capturedUtc": "2026-12-22T22:49:41+00:00",
+      "recordings": [
+        "bd34cb0c40c82edbd201b6deafc158c6cbbcaa14b9c00746064febb5da45fe0a",
+        "152b81ab115c2c29021c83e3856ce7a657837389a02fed3d3dfc3a634b348165"
+      ],
+      "technique": "bass",
+      "beats": 16,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        123,
+        124
+      ],
+      "key": [
+        "A♭ major",
+        "D minor"
+      ],
+      "exitSeconds": 149.973,
+      "entrySeconds": 7.814935,
+      "start": 16.585366,
+      "entry": 16.585366,
+      "end": 24.390244,
+      "duration": 41.809615,
+      "peak": 0.781663,
+      "rms": 0.232798,
+      "decodedPeak": 0.777166,
+      "observation": "0:20 The repeated vocal trails off under the hats. Rounded keys take the lead until the next voice at 0:32.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.1",
+      "mode": "dj",
+      "file": "3.1-dj.mp3",
+      "sha256": "58392249a9f6c4765f845b49f66223b39fea6351d8701d1a98a5a3520768f6a3",
+      "capturedUtc": "2026-12-22T22:41:09+00:00",
+      "recordings": [
+        "1386b92d7f3dd63c8c719e5de3030c40d1eb840f5d166e5f70bbb3cb664fcff7",
+        "e618d1df403065eb6da098c1ac2f8aeccb64ad8588f58ad5b7bd8f195a9ddf3d"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": {
+        "start": 22.760228915662665,
+        "end": 30.440228915662672,
+        "beats": 16
+      },
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.1635707386139144
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.2540151049556081
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        123,
+        125
+      ],
+      "key": [
+        "C major",
+        "G major"
+      ],
+      "exitSeconds": 218.638,
+      "entrySeconds": 22.760229,
+      "start": 16.585366,
+      "entry": 16.585366,
+      "end": 32.195122,
+      "duration": 49.475125,
+      "peak": 0.818726,
+      "rms": 0.234201,
+      "decodedPeak": 0.802049,
+      "observation": "0:24 The fill lands back on a firm kick. The repeated percussion stays on time and the vocal is exposed at 0:46.",
+      "stemHashes": [
+        {
+          "vocals": "dfcb678d1d5cf53640ea7ba9aaf7d560cc7f972eb008732ecfc7917d77d404e1",
+          "drums": "7d96f3de930e1e240fcbfbb8337880905cad4eb4371756649ff67d33a77ac365",
+          "bass": "3e6099f2b60123a232fd592bb0ce8c3eb0c81858e8d85cd6204fc89d78ca9a81",
+          "other": "730ce2ed1f04abc7bbf304c64d258d8b1f699013dbfb98aaf56d08847fea963d"
+        },
+        {
+          "vocals": "22bdd37f3741f0bfa01ee3cc8a6a56ada8d0c84149afda7ffcb3b5d3ed33b5a9",
+          "drums": "c7ccafa42505ad757ed93129b415bf474db6882a31482ec77ef4b18b11cb6a8c",
+          "bass": "466826ebfd944c8ad730c9f8ebd2cf007ba72681bf687d570aed597ee4fe1769",
+          "other": "a96ceb3b289ca5f67ccfbd188d6e8e2e2c21fd9572ce7e1e77c01ad2f85d60a7"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.1",
+      "mode": "mix",
+      "file": "3.1-mix.mp3",
+      "sha256": "d64b20122dbb30268b37232abfffec0d2afbef5895585d6645111d8dac192468",
+      "capturedUtc": "2026-12-22T22:40:13+00:00",
+      "recordings": [
+        "1386b92d7f3dd63c8c719e5de3030c40d1eb840f5d166e5f70bbb3cb664fcff7",
+        "e618d1df403065eb6da098c1ac2f8aeccb64ad8588f58ad5b7bd8f195a9ddf3d"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        123,
+        125
+      ],
+      "key": [
+        "G minor",
+        "G major"
+      ],
+      "exitSeconds": 218.644,
+      "entrySeconds": 0.676719,
+      "start": 16.585366,
+      "entry": 16.585366,
+      "end": 20.487805,
+      "duration": 37.767823,
+      "peak": 0.793206,
+      "rms": 0.219097,
+      "decodedPeak": 0.760888,
+      "observation": "0:19 Bending synth gives way to hollow bass hits and a ticking high note. Voice enters after the drum roll.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.2",
+      "mode": "dj",
+      "file": "3.2-dj.mp3",
+      "sha256": "339771666f849486bcdbc29e164e63bb105dfbfdbe3b267a32b473f1a5ecf47e",
+      "capturedUtc": "2026-12-22T22:42:19+00:00",
+      "recordings": [
+        "e618d1df403065eb6da098c1ac2f8aeccb64ad8588f58ad5b7bd8f195a9ddf3d",
+        "c5ef6a24ddace4db22989d54511aa49cd1fe2d0b0fe9e4e88146c584e1c8ad82"
+      ],
+      "technique": "vocals",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.2540151049556081
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.23872446478947254
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        125,
+        125
+      ],
+      "key": [
+        "G major",
+        "E minor"
+      ],
+      "exitSeconds": 230.12,
+      "entrySeconds": 0.096133,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 20.16,
+      "duration": 37.44,
+      "peak": 0.779707,
+      "rms": 0.199718,
+      "decodedPeak": 0.743833,
+      "observation": "0:19 The clap stays briefly under a fading pitched hit. Clean space for the soft vocal pickup.",
+      "stemHashes": [
+        {
+          "vocals": "22bdd37f3741f0bfa01ee3cc8a6a56ada8d0c84149afda7ffcb3b5d3ed33b5a9",
+          "drums": "c7ccafa42505ad757ed93129b415bf474db6882a31482ec77ef4b18b11cb6a8c",
+          "bass": "466826ebfd944c8ad730c9f8ebd2cf007ba72681bf687d570aed597ee4fe1769",
+          "other": "a96ceb3b289ca5f67ccfbd188d6e8e2e2c21fd9572ce7e1e77c01ad2f85d60a7"
+        },
+        {
+          "vocals": "e6e0cd23d02464e6942e62145695303e64aeee0d5ff903ec433f0bbdf58b4c66",
+          "drums": "723d93f04f704e9356a5f30a2a475e1208ec7cb0b34c8a748dc7fe751cc975cc",
+          "bass": "407f18f0d5d12870b6f198e448520f0cb9456f71e2f9ae6a024ebf80e857ad27",
+          "other": "61e469f311eaf9a12ae88ec6446542aa504b6f73c129835dff0d7370e7e580d2"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.2",
+      "mode": "mix",
+      "file": "3.2-mix.mp3",
+      "sha256": "ac393534f4c65cd33f7a60ea591ced831cf9290910c7c7d6de09fc5f64c803a2",
+      "capturedUtc": "2026-12-22T22:41:29+00:00",
+      "recordings": [
+        "e618d1df403065eb6da098c1ac2f8aeccb64ad8588f58ad5b7bd8f195a9ddf3d",
+        "c5ef6a24ddace4db22989d54511aa49cd1fe2d0b0fe9e4e88146c584e1c8ad82"
+      ],
+      "technique": "blend",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        125,
+        125
+      ],
+      "key": [
+        "G major",
+        "E minor"
+      ],
+      "exitSeconds": 230.845,
+      "entrySeconds": 1.061916,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 20.162911,
+      "duration": 37.442925,
+      "peak": 0.792974,
+      "rms": 0.194632,
+      "decodedPeak": 0.78734,
+      "observation": "0:18 Kick drops to the clipped, light percussion of the intro. The first word at 0:20 is distinct.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.3",
+      "mode": "dj",
+      "file": "3.3-dj.mp3",
+      "sha256": "82af806a3c372829782be5143dbccb1ab2bcf816338b127a40279bcf7b6bfd82",
+      "capturedUtc": "2026-12-22T22:43:21+00:00",
+      "recordings": [
+        "c5ef6a24ddace4db22989d54511aa49cd1fe2d0b0fe9e4e88146c584e1c8ad82",
+        "4a6bde04a3070850ae6458b3323303092aaa472db0ac22c154b34af0f0ee576b"
+      ],
+      "technique": "exchange",
+      "beats": 32,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.23872446478947254
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.23133530921102263
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        125,
+        126
+      ],
+      "key": [
+        "E minor",
+        "F♯ major"
+      ],
+      "exitSeconds": 188.256,
+      "entrySeconds": 0.032839,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 31.68,
+      "duration": 48.822857,
+      "peak": 0.833832,
+      "rms": 0.24758,
+      "decodedPeak": 0.811402,
+      "observation": "0:24 The last chopped syllable gives way to the second half of the repeated phrase. No competing lead over the bass change.",
+      "stemHashes": [
+        {
+          "vocals": "e6e0cd23d02464e6942e62145695303e64aeee0d5ff903ec433f0bbdf58b4c66",
+          "drums": "723d93f04f704e9356a5f30a2a475e1208ec7cb0b34c8a748dc7fe751cc975cc",
+          "bass": "407f18f0d5d12870b6f198e448520f0cb9456f71e2f9ae6a024ebf80e857ad27",
+          "other": "61e469f311eaf9a12ae88ec6446542aa504b6f73c129835dff0d7370e7e580d2"
+        },
+        {
+          "vocals": "494962200d31955b5446bc2471a3e1a27af07ea0ba8df69d00f98a7eb278528b",
+          "drums": "c1bda7e6ba988f52f205ffb7b4fa6d82e4175895da1dfafae0ef594b40691cfb",
+          "bass": "f654404fc09b58094fc0a81b60e4864fc6942bca82c4267dd370bc1cd6a61f3e",
+          "other": "050f0e027afed53174ed91f04f0bcbc77aff869fd737d6c32c324921094a0969"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.3",
+      "mode": "mix",
+      "file": "3.3-mix.mp3",
+      "sha256": "b7344a394a1050ab2d5c40ff4b90a11f7f84b37e7159e2b9fca782bdde77990a",
+      "capturedUtc": "2026-12-22T22:42:40+00:00",
+      "recordings": [
+        "c5ef6a24ddace4db22989d54511aa49cd1fe2d0b0fe9e4e88146c584e1c8ad82",
+        "4a6bde04a3070850ae6458b3323303092aaa472db0ac22c154b34af0f0ee576b"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        125,
+        126
+      ],
+      "key": [
+        "E minor",
+        "F♯ major"
+      ],
+      "exitSeconds": 179.622,
+      "entrySeconds": 1.466197,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 20.16,
+      "duration": 37.302857,
+      "peak": 0.82121,
+      "rms": 0.239395,
+      "decodedPeak": 0.820462,
+      "observation": "0:18 The chopped vocal drops away for the first line over ticking percussion. Bass stays present.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.4",
+      "mode": "dj",
+      "file": "3.4-dj.mp3",
+      "sha256": "f981d2b141c45f40ef36adc48d67194620ccab120faab8f09d23cb5a55d79023",
+      "capturedUtc": "2026-12-22T22:44:22+00:00",
+      "recordings": [
+        "4a6bde04a3070850ae6458b3323303092aaa472db0ac22c154b34af0f0ee576b",
+        "0c1e1b5c075fee193825d7c16c5eb932b906dd46a91a20167c1efe5cb77eecc3"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        126,
+        125
+      ],
+      "key": [
+        "F♯ major",
+        "C♯ minor"
+      ],
+      "exitSeconds": 138.127,
+      "entrySeconds": 0.171313,
+      "start": 16.190476,
+      "entry": 16.190476,
+      "end": 19.998551,
+      "duration": 37.278571,
+      "peak": 0.75884,
+      "rms": 0.197222,
+      "decodedPeak": 0.757893,
+      "observation": "0:19 The low pulse recedes under hats and a bright chiming sample before the isolated male verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.4",
+      "mode": "mix",
+      "file": "3.4-mix.mp3",
+      "sha256": "955ed2775f695c229b751200d19bcea7b90896df707af25e872ce581fc0b744a",
+      "capturedUtc": "2026-12-22T22:43:51+00:00",
+      "recordings": [
+        "4a6bde04a3070850ae6458b3323303092aaa472db0ac22c154b34af0f0ee576b",
+        "0c1e1b5c075fee193825d7c16c5eb932b906dd46a91a20167c1efe5cb77eecc3"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        126,
+        125
+      ],
+      "key": [
+        "F♯ major",
+        "C♯ minor"
+      ],
+      "exitSeconds": 138.127,
+      "entrySeconds": 0.171313,
+      "start": 16.190476,
+      "entry": 16.190476,
+      "end": 19.998551,
+      "duration": 37.278571,
+      "peak": 0.75885,
+      "rms": 0.197334,
+      "decodedPeak": 0.782362,
+      "observation": "0:19 The low pulse recedes under hats and a bright chiming sample before the isolated male verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.5",
+      "mode": "dj",
+      "file": "3.5-dj.mp3",
+      "sha256": "7efac775445b7c78e3cab1947df5941be2b71316b512e42298deae7e3fb349b8",
+      "capturedUtc": "2026-12-22T22:45:08+00:00",
+      "recordings": [
+        "0c1e1b5c075fee193825d7c16c5eb932b906dd46a91a20167c1efe5cb77eecc3",
+        "db952df823d774ea877dcef220788975f1be668cbc178cdc83951046687eb44f"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        125,
+        125
+      ],
+      "key": [
+        "C♯ minor",
+        "E♭ major"
+      ],
+      "exitSeconds": 161.451,
+      "entrySeconds": 0.885698,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 20.16,
+      "duration": 37.44,
+      "peak": 0.754283,
+      "rms": 0.220744,
+      "decodedPeak": 0.733861,
+      "observation": "0:20 The little pitched loop drops out on a clap. A short spoken accent and the new kick land together.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "3.5",
+      "mode": "mix",
+      "file": "3.5-mix.mp3",
+      "sha256": "a2d4c7cd63a291faf65bc8a61f1402e16c57a1e96fd737e645bbb6d41582741e",
+      "capturedUtc": "2026-12-22T22:44:52+00:00",
+      "recordings": [
+        "0c1e1b5c075fee193825d7c16c5eb932b906dd46a91a20167c1efe5cb77eecc3",
+        "db952df823d774ea877dcef220788975f1be668cbc178cdc83951046687eb44f"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        125,
+        125
+      ],
+      "key": [
+        "C♯ minor",
+        "E♭ major"
+      ],
+      "exitSeconds": 161.451,
+      "entrySeconds": 0.885698,
+      "start": 16.32,
+      "entry": 16.32,
+      "end": 20.16,
+      "duration": 37.44,
+      "peak": 0.754256,
+      "rms": 0.220744,
+      "decodedPeak": 0.740174,
+      "observation": "0:20 The little pitched loop drops out on a clap. A short spoken accent and the new kick land together.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.1",
+      "mode": "dj",
+      "file": "4.1-dj.mp3",
+      "sha256": "83c77299447686257ce7d728ce85287c4ac975107d12a887430ec35a8628018a",
+      "capturedUtc": "2026-12-22T22:35:53+00:00",
+      "recordings": [
+        "f7a5cfb378233be62c1f6770ffed8a616a7dec73612aef2e6253d64cac627bcf",
+        "b7ea8c366edecb5042468500375fbd3f485ff5592bcdfc4838967a90ac36d6e7"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        119,
+        124
+      ],
+      "key": [
+        "E major",
+        "B minor"
+      ],
+      "exitSeconds": 225.52,
+      "entrySeconds": 0.631756,
+      "start": 17.142857,
+      "entry": 18.655462,
+      "end": 19.159664,
+      "duration": 36.579025,
+      "peak": 0.797728,
+      "rms": 0.203408,
+      "decodedPeak": 0.768857,
+      "observation": "0:18 New voice comes through clearly over the swelling keys. Short stop in the recording before the exposed verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.1",
+      "mode": "mix",
+      "file": "4.1-mix.mp3",
+      "sha256": "1537349df8b986e02546fd0aff91cd3a8d60ed5f0484dacdefec8da2733e5b51",
+      "capturedUtc": "2026-12-22T22:35:37+00:00",
+      "recordings": [
+        "f7a5cfb378233be62c1f6770ffed8a616a7dec73612aef2e6253d64cac627bcf",
+        "b7ea8c366edecb5042468500375fbd3f485ff5592bcdfc4838967a90ac36d6e7"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        119,
+        124
+      ],
+      "key": [
+        "E major",
+        "B minor"
+      ],
+      "exitSeconds": 225.52,
+      "entrySeconds": 0.631756,
+      "start": 17.142857,
+      "entry": 18.655462,
+      "end": 19.159664,
+      "duration": 36.579025,
+      "peak": 0.807424,
+      "rms": 0.203107,
+      "decodedPeak": 0.791572,
+      "observation": "0:18 New voice comes through clearly over the swelling keys. Short stop in the recording before the exposed verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.2",
+      "mode": "dj",
+      "file": "4.2-dj.mp3",
+      "sha256": "d5b490e9030f8a508cfebf8ade943a545ef457124392a1428183002d058f9c2c",
+      "capturedUtc": "2026-12-22T22:36:46+00:00",
+      "recordings": [
+        "b7ea8c366edecb5042468500375fbd3f485ff5592bcdfc4838967a90ac36d6e7",
+        "1bdcea8c32995ed897cfb540a166273e8f553eb352df0e04d6604b6951f4fbf5"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        124,
+        125.984
+      ],
+      "key": [
+        "B minor",
+        "A minor"
+      ],
+      "exitSeconds": 161.276516,
+      "entrySeconds": 1.094357,
+      "start": 16.451613,
+      "entry": 18.387097,
+      "end": 22.258065,
+      "duration": 39.403107,
+      "peak": 0.838447,
+      "rms": 0.235573,
+      "decodedPeak": 0.833298,
+      "observation": "0:18 A tail on the laugh smears briefly across the first bass notes. The next singer has plenty of space.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.2",
+      "mode": "mix",
+      "file": "4.2-mix.mp3",
+      "sha256": "40e8b65b1ed40b44080594fa116d086b95595b40c361805b9d17c6e6bf7993ec",
+      "capturedUtc": "2026-12-22T22:36:10+00:00",
+      "recordings": [
+        "b7ea8c366edecb5042468500375fbd3f485ff5592bcdfc4838967a90ac36d6e7",
+        "1bdcea8c32995ed897cfb540a166273e8f553eb352df0e04d6604b6951f4fbf5"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        124,
+        125.984
+      ],
+      "key": [
+        "B minor",
+        "A minor"
+      ],
+      "exitSeconds": 161.276516,
+      "entrySeconds": 1.094357,
+      "start": 16.451613,
+      "entry": 17.903226,
+      "end": 18.387097,
+      "duration": 35.532132,
+      "peak": 0.838447,
+      "rms": 0.23615,
+      "decodedPeak": 0.833284,
+      "observation": "0:17 A laugh ends on the switch to a dry, bouncing keyboard and kick.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.3",
+      "mode": "dj",
+      "file": "4.3-dj.mp3",
+      "sha256": "5892a42f870de28bc6f2b55ff3f77081f185374686ed35f7b7ea23655e2bac19",
+      "capturedUtc": "2026-12-22T22:37:40+00:00",
+      "recordings": [
+        "1bdcea8c32995ed897cfb540a166273e8f553eb352df0e04d6604b6951f4fbf5",
+        "a0bafc2ab023e8d8105661ccd930ec78a7e91ca32b887d8ffc6a361c74173740"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        125.984,
+        128
+      ],
+      "key": [
+        "A minor",
+        "E♭ minor"
+      ],
+      "exitSeconds": 210.644996,
+      "entrySeconds": 0.246611,
+      "start": 16.192532,
+      "entry": 17.621285,
+      "end": 18.097536,
+      "duration": 34.97254,
+      "peak": 0.792314,
+      "rms": 0.204741,
+      "decodedPeak": 0.749124,
+      "observation": "0:16 The layered refrain stops for bright, repeated synth chords. The new singer enters alone around 0:26.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.3",
+      "mode": "mix",
+      "file": "4.3-mix.mp3",
+      "sha256": "b32f7502c19e64d16f5012594ad918ddf46388665dcfbd54ccf129a0099468ce",
+      "capturedUtc": "2026-12-22T22:37:23+00:00",
+      "recordings": [
+        "1bdcea8c32995ed897cfb540a166273e8f553eb352df0e04d6604b6951f4fbf5",
+        "a0bafc2ab023e8d8105661ccd930ec78a7e91ca32b887d8ffc6a361c74173740"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        125.984,
+        128
+      ],
+      "key": [
+        "A minor",
+        "E♭ minor"
+      ],
+      "exitSeconds": 210.644996,
+      "entrySeconds": 0.246611,
+      "start": 16.192532,
+      "entry": 17.621285,
+      "end": 18.097536,
+      "duration": 34.97254,
+      "peak": 0.792314,
+      "rms": 0.204447,
+      "decodedPeak": 0.757797,
+      "observation": "0:16 The layered refrain stops for bright, repeated synth chords. The new singer enters alone around 0:26.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.4",
+      "mode": "dj",
+      "file": "4.4-dj.mp3",
+      "sha256": "9d2bd257fdff1bb81ae9622aebe8ecdfa74bafa659c9af386b9d5f72997588bc",
+      "capturedUtc": "2026-12-22T22:55:56+00:00",
+      "recordings": [
+        "a0bafc2ab023e8d8105661ccd930ec78a7e91ca32b887d8ffc6a361c74173740",
+        "b1b359780b4a42d1f4150c2552db2cdba660c7f70dd34f966323760ea26b1bd6"
+      ],
+      "technique": "vocals",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.09332192476784532
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.10096075619284414
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        128,
+        124
+      ],
+      "key": [
+        "E♭ minor",
+        "A♭ major"
+      ],
+      "exitSeconds": 192.428,
+      "entrySeconds": 2.545925,
+      "start": 15.9375,
+      "entry": 15.9375,
+      "end": 19.6875,
+      "duration": 37.106871,
+      "peak": 0.768563,
+      "rms": 0.210562,
+      "decodedPeak": 0.75613,
+      "observation": "0:17 The synth and snare recede before Rihanna can restart the hook. Perry enters alone at 0:22.",
+      "stemHashes": [
+        {
+          "vocals": "f80382f6df095864f47a3478e124436201d137d7c5f0e4d2633b944fb0f99269",
+          "drums": "b2582ed7274dac5a4b37bf8beec13f8c3a1aa2417f59d3e7c25b8d29cc62afbd",
+          "bass": "c2d41606be14d3b60ad1eb9cfdb79f05a396b93ad77ef07c6245b381abb74a77",
+          "other": "45ef99cd72eb0bbc316facb7c345ed6bb1ffeabfa909953b0d38aaf55b649939"
+        },
+        {
+          "vocals": "e202617baf27913cca4e97ce70ffa8b2dea6f71403352c9e0f4bf86f158dbead",
+          "drums": "7a21f3f7dcbe24fcf0c98c4a4eec5a724e550327f70f1956e8262c8f27f5d8f1",
+          "bass": "501fb572e2975d7b148bbeed006e88f4df01dc4f7be00809012d39350e1020cc",
+          "other": "4778d49f81af2d9879947e2211922bcc0929fffe73b227ff58f3bef6bb8919e3"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.4",
+      "mode": "mix",
+      "file": "4.4-mix.mp3",
+      "sha256": "c4e6d462249dfb186182b748e2da636697543d6cdeafc52d4d33cc0a7ecae4ea",
+      "capturedUtc": "2026-12-22T22:38:00+00:00",
+      "recordings": [
+        "a0bafc2ab023e8d8105661ccd930ec78a7e91ca32b887d8ffc6a361c74173740",
+        "b1b359780b4a42d1f4150c2552db2cdba660c7f70dd34f966323760ea26b1bd6"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        128,
+        124
+      ],
+      "key": [
+        "E♭ minor",
+        "A♭ major"
+      ],
+      "exitSeconds": 193.372,
+      "entrySeconds": 0.660558,
+      "start": 15.9375,
+      "entry": 17.34375,
+      "end": 17.8125,
+      "duration": 35.231859,
+      "peak": 0.765704,
+      "rms": 0.20112,
+      "decodedPeak": 0.753944,
+      "observation": "0:17 The beat drops into a thin, filtering synth riff. The new verse at 0:26 is clear.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.5",
+      "mode": "dj",
+      "file": "4.5-dj.mp3",
+      "sha256": "647ed820ad67f3d796b16e2e5c403343447b2a3f90d6dbc31f0c3ad626d5c7e0",
+      "capturedUtc": "2026-12-22T22:39:48+00:00",
+      "recordings": [
+        "b1b359780b4a42d1f4150c2552db2cdba660c7f70dd34f966323760ea26b1bd6",
+        "974613a55516e2caf5028f5a706a8e6d121ac82ed8fac73606dcbfe4708cb562"
+      ],
+      "technique": "vocals",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.10096075619284414
+        },
+        {
+          "ok": true,
+          "offset": 1105,
+          "residual": 0.2018011545972319
+        }
+      ],
+      "fallback": null,
+      "bpm": [
+        124,
+        122.878
+      ],
+      "key": [
+        "A♭ major",
+        "C♯ minor"
+      ],
+      "exitSeconds": 223.24,
+      "entrySeconds": 0.113212,
+      "start": 16.451613,
+      "entry": 16.451613,
+      "end": 20.352568,
+      "duration": 37.930998,
+      "peak": 0.805201,
+      "rms": 0.221792,
+      "decodedPeak": 0.801783,
+      "observation": "0:17 Brass comes up underneath the ending, closing the gap while leaving the first line clear.",
+      "stemHashes": [
+        {
+          "vocals": "e202617baf27913cca4e97ce70ffa8b2dea6f71403352c9e0f4bf86f158dbead",
+          "drums": "7a21f3f7dcbe24fcf0c98c4a4eec5a724e550327f70f1956e8262c8f27f5d8f1",
+          "bass": "501fb572e2975d7b148bbeed006e88f4df01dc4f7be00809012d39350e1020cc",
+          "other": "4778d49f81af2d9879947e2211922bcc0929fffe73b227ff58f3bef6bb8919e3"
+        },
+        {
+          "vocals": "1b2c571f50b3b25039dc6d4f5b586de3ba53211dffc60a8e29709a39b8a106aa",
+          "drums": "4a73fb52a3f93b460d5dad5d6192c550fadd1d9f4c5aecc8f817bb9dd60f68b2",
+          "bass": "bf0a888e0caaa0b4a433cb11bf83de987f07fe971ac2c20baa3d20acbaa26006",
+          "other": "07b1553f672279993741cadd961a958891e66e837bc3a9fba6ef2b421e5a3529"
+        }
+      ],
+      "verdict": "accepted"
+    },
+    {
+      "pair": "4.5",
+      "mode": "mix",
+      "file": "4.5-mix.mp3",
+      "sha256": "07179da6278d899808ef8e300b32cb9ccf7e83867cb3e8513ef6a319f1d2fcbb",
+      "capturedUtc": "2026-12-22T22:39:09+00:00",
+      "recordings": [
+        "b1b359780b4a42d1f4150c2552db2cdba660c7f70dd34f966323760ea26b1bd6",
+        "974613a55516e2caf5028f5a706a8e6d121ac82ed8fac73606dcbfe4708cb562"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        124,
+        122.876
+      ],
+      "key": [
+        "A♭ major",
+        "C♯ minor"
+      ],
+      "exitSeconds": 223.24,
+      "entrySeconds": 0.118957,
+      "start": 16.451613,
+      "entry": 17.903226,
+      "end": 18.387097,
+      "duration": 35.965805,
+      "peak": 0.827252,
+      "rms": 0.216769,
+      "decodedPeak": 0.815501,
+      "observation": "0:18 The last chord stops before the little brass pickup. Brief hush ahead of Gaga.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.1",
+      "mode": "dj",
+      "file": "5.1-dj.mp3",
+      "sha256": "b19f9d5f74fdd602828dea22493da62e424946ba37b1bb5bbb5386c1582020ef",
+      "capturedUtc": "2026-12-22T22:21:18+00:00",
+      "recordings": [
+        "b18a3c884bd9e283819f2361f3e65da28b04b06590a703fd5acea5b41ba0f5a8",
+        "d065b3cb98012d11015cc75b7a52cf5486460e129d342b8bca17077685577d58"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        111.464,
+        113.33
+      ],
+      "key": [
+        "E minor",
+        "G minor"
+      ],
+      "exitSeconds": 205.291,
+      "entrySeconds": 2.290506,
+      "start": 18.301873,
+      "entry": 18.301873,
+      "end": 22.597574,
+      "duration": 41.656961,
+      "peak": 0.799122,
+      "rms": 0.156762,
+      "decodedPeak": 0.77732,
+      "observation": "0:21 The guitar becomes much more pronounced as the bass changes. No break in the hi-hats.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.1",
+      "mode": "mix",
+      "file": "5.1-mix.mp3",
+      "sha256": "0c8e599831b5c076a59310ce12c1c425a950d1f940408abacf93f010e90fdb25",
+      "capturedUtc": "2026-12-22T22:21:02+00:00",
+      "recordings": [
+        "b18a3c884bd9e283819f2361f3e65da28b04b06590a703fd5acea5b41ba0f5a8",
+        "d065b3cb98012d11015cc75b7a52cf5486460e129d342b8bca17077685577d58"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        111.464,
+        113.33
+      ],
+      "key": [
+        "E minor",
+        "G minor"
+      ],
+      "exitSeconds": 205.291,
+      "entrySeconds": 2.290506,
+      "start": 18.301873,
+      "entry": 18.301873,
+      "end": 22.597574,
+      "duration": 41.656961,
+      "peak": 0.807966,
+      "rms": 0.1567,
+      "decodedPeak": 0.78273,
+      "observation": "0:21 The guitar becomes much more pronounced as the bass changes. No break in the hi-hats.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.2",
+      "mode": "dj",
+      "file": "5.2-dj.mp3",
+      "sha256": "0c63a9fd1ca9ed3a28ddb2b575c533f7e4c04660e5a3059bd7b706559443840b",
+      "capturedUtc": "2026-12-22T22:21:49+00:00",
+      "recordings": [
+        "d065b3cb98012d11015cc75b7a52cf5486460e129d342b8bca17077685577d58",
+        "e214c00685a1a0744a51fc3ddef2eced3878fb80da2d92edd1823b39356647eb"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        113.33,
+        114.412
+      ],
+      "key": [
+        "G minor",
+        "B♭ minor"
+      ],
+      "exitSeconds": 339.491,
+      "entrySeconds": 0.165206,
+      "start": 18.000529,
+      "entry": 18.000529,
+      "end": 22.203349,
+      "duration": 41.082494,
+      "peak": 0.848681,
+      "rms": 0.196306,
+      "decodedPeak": 0.811771,
+      "observation": "0:21 A high sliding whistle and keyboard replace the guitar. The drum fill leads cleanly into the strings.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.2",
+      "mode": "mix",
+      "file": "5.2-mix.mp3",
+      "sha256": "71567009a5e1427c5d84fef24f3f086aef6009856b9ab4e3c5fe72bff211e237",
+      "capturedUtc": "2026-12-22T22:21:34+00:00",
+      "recordings": [
+        "d065b3cb98012d11015cc75b7a52cf5486460e129d342b8bca17077685577d58",
+        "e214c00685a1a0744a51fc3ddef2eced3878fb80da2d92edd1823b39356647eb"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        113.33,
+        114.412
+      ],
+      "key": [
+        "G minor",
+        "B♭ minor"
+      ],
+      "exitSeconds": 339.491,
+      "entrySeconds": 0.165206,
+      "start": 18.000529,
+      "entry": 18.000529,
+      "end": 22.203349,
+      "duration": 41.082494,
+      "peak": 0.848681,
+      "rms": 0.196351,
+      "decodedPeak": 0.811771,
+      "observation": "0:21 A high sliding whistle and keyboard replace the guitar. The drum fill leads cleanly into the strings.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.3",
+      "mode": "dj",
+      "file": "5.3-dj.mp3",
+      "sha256": "4846fb39b269998a7212aeccd849f9de8d1a27ad0e41f73a9568b6b441a1b928",
+      "capturedUtc": "2026-12-22T22:22:31+00:00",
+      "recordings": [
+        "e214c00685a1a0744a51fc3ddef2eced3878fb80da2d92edd1823b39356647eb",
+        "eec4f8b14dd4dc9a1704ba144febb6c426d627c6d2208176679201d196095ee1"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        114.412,
+        119.688
+      ],
+      "key": [
+        "B♭ minor",
+        "A minor"
+      ],
+      "exitSeconds": 199.445,
+      "entrySeconds": 1.640347,
+      "start": 17.830298,
+      "entry": 17.830298,
+      "end": 22.025662,
+      "duration": 40.072585,
+      "peak": 0.876613,
+      "rms": 0.184376,
+      "decodedPeak": 0.854626,
+      "observation": "0:20 The long harmony resolves into a short group shout against a much drier guitar.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.3",
+      "mode": "mix",
+      "file": "5.3-mix.mp3",
+      "sha256": "148781281f6a3c819e417db92eb6316cca708253246796051b835260408e5504",
+      "capturedUtc": "2026-12-22T22:22:17+00:00",
+      "recordings": [
+        "e214c00685a1a0744a51fc3ddef2eced3878fb80da2d92edd1823b39356647eb",
+        "eec4f8b14dd4dc9a1704ba144febb6c426d627c6d2208176679201d196095ee1"
+      ],
+      "technique": "bass",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        114.412,
+        119.688
+      ],
+      "key": [
+        "B♭ minor",
+        "A minor"
+      ],
+      "exitSeconds": 199.445,
+      "entrySeconds": 1.640347,
+      "start": 17.830298,
+      "entry": 17.830298,
+      "end": 22.025662,
+      "duration": 40.072585,
+      "peak": 0.876627,
+      "rms": 0.184558,
+      "decodedPeak": 0.854626,
+      "observation": "0:20 The long harmony resolves into a short group shout against a much drier guitar.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.4",
+      "mode": "dj",
+      "file": "5.4-dj.mp3",
+      "sha256": "e5e37e82382d2ae02e61118867cf82383340c8e5aa45d7b16fca82240a3d071e",
+      "capturedUtc": "2026-12-22T22:23:14+00:00",
+      "recordings": [
+        "eec4f8b14dd4dc9a1704ba144febb6c426d627c6d2208176679201d196095ee1",
+        "a7d60089458c1bc185d8beae99c0dfbfc2f48135a2164284335993801b7fabf2"
+      ],
+      "technique": "blend",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        119.688,
+        120.48
+      ],
+      "key": [
+        "A minor",
+        "G major"
+      ],
+      "exitSeconds": 195.62,
+      "entrySeconds": 1.526488,
+      "start": 17.044315,
+      "entry": 17.044315,
+      "end": 21.038154,
+      "duration": 38.966463,
+      "peak": 0.785722,
+      "rms": 0.157734,
+      "decodedPeak": 0.759729,
+      "observation": "0:20 A strong low guitar chord answers the last shout. The heavy snare stays distinct.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.4",
+      "mode": "mix",
+      "file": "5.4-mix.mp3",
+      "sha256": "2b2ed39c80d005b269761d8d5336cd5e3174bd6f160258c23e90a4dd291e1fe8",
+      "capturedUtc": "2026-12-22T22:22:59+00:00",
+      "recordings": [
+        "eec4f8b14dd4dc9a1704ba144febb6c426d627c6d2208176679201d196095ee1",
+        "a7d60089458c1bc185d8beae99c0dfbfc2f48135a2164284335993801b7fabf2"
+      ],
+      "technique": "blend",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        119.688,
+        120.48
+      ],
+      "key": [
+        "A minor",
+        "G major"
+      ],
+      "exitSeconds": 195.62,
+      "entrySeconds": 1.526488,
+      "start": 17.044315,
+      "entry": 17.044315,
+      "end": 21.038154,
+      "duration": 38.966463,
+      "peak": 0.785726,
+      "rms": 0.157734,
+      "decodedPeak": 0.760161,
+      "observation": "0:20 A strong low guitar chord answers the last shout. The heavy snare stays distinct.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.5",
+      "mode": "dj",
+      "file": "5.5-dj.mp3",
+      "sha256": "9ce5606cfc1bbf5babb12887287481ceb2da4d516a4d01786bbacdb3a94df09d",
+      "capturedUtc": "2026-12-22T22:23:47+00:00",
+      "recordings": [
+        "a7d60089458c1bc185d8beae99c0dfbfc2f48135a2164284335993801b7fabf2",
+        "dc415725d77c68ecd06f7183ff80a40b41613ad7a2979e8ef951ef9e207ee5fd"
+      ],
+      "technique": "blend",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        120.48,
+        126.068
+      ],
+      "key": [
+        "G major",
+        "A major"
+      ],
+      "exitSeconds": 288.379,
+      "entrySeconds": 0.862478,
+      "start": 16.932271,
+      "entry": 16.932271,
+      "end": 20.916335,
+      "duration": 38.049955,
+      "peak": 0.778572,
+      "rms": 0.157151,
+      "decodedPeak": 0.775491,
+      "observation": "0:20 The last ad-lib lands just before the plucked pickup. A noticeable dip in density until the horns return.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "5.5",
+      "mode": "mix",
+      "file": "5.5-mix.mp3",
+      "sha256": "e3370165a21005d47535a146ecdd389920577349e9a66967e73ee583f0826e97",
+      "capturedUtc": "2026-12-22T22:23:31+00:00",
+      "recordings": [
+        "a7d60089458c1bc185d8beae99c0dfbfc2f48135a2164284335993801b7fabf2",
+        "dc415725d77c68ecd06f7183ff80a40b41613ad7a2979e8ef951ef9e207ee5fd"
+      ],
+      "technique": "blend",
+      "beats": 8,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        120.48,
+        126.068
+      ],
+      "key": [
+        "G major",
+        "A major"
+      ],
+      "exitSeconds": 288.379,
+      "entrySeconds": 0.862478,
+      "start": 16.932271,
+      "entry": 16.932271,
+      "end": 20.916335,
+      "duration": 38.049955,
+      "peak": 0.778575,
+      "rms": 0.157433,
+      "decodedPeak": 0.775491,
+      "observation": "0:20 The last ad-lib lands just before the plucked pickup. A noticeable dip in density until the horns return.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.1",
+      "mode": "dj",
+      "file": "6.1-dj.mp3",
+      "sha256": "73d89addcf7d57a42523ee734ad45883eabcde2819140529a28c18275b32fb57",
+      "capturedUtc": "2026-12-22T22:24:30+00:00",
+      "recordings": [
+        "31b95cc155c55b6a2cce84adf19c033cf382c85745ee064f81fe2b68e3cbb6b4",
+        "6006976cb4ae37ef6f64064ade16027edf72f9a8c9f6219500a257021f1a7621"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        81.758,
+        90.01
+      ],
+      "key": [
+        "B♭ minor",
+        "C♯ minor"
+      ],
+      "exitSeconds": 241.991507,
+      "entrySeconds": 0.90769,
+      "start": 24.951687,
+      "entry": 24.951687,
+      "end": 24.951687,
+      "duration": 48.949025,
+      "peak": 0.829021,
+      "rms": 0.197236,
+      "decodedPeak": 0.79722,
+      "observation": "0:24 The piano stops at the first clap. The repeated calls are dry and easy to hear.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.1",
+      "mode": "mix",
+      "file": "6.1-mix.mp3",
+      "sha256": "2e71985babf0a56ce3843b63899167d87ee619c9cef3cd5ca62502d3e0412eeb",
+      "capturedUtc": "2026-12-22T22:24:10+00:00",
+      "recordings": [
+        "31b95cc155c55b6a2cce84adf19c033cf382c85745ee064f81fe2b68e3cbb6b4",
+        "6006976cb4ae37ef6f64064ade16027edf72f9a8c9f6219500a257021f1a7621"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        81.758,
+        90.01
+      ],
+      "key": [
+        "B♭ minor",
+        "C♯ minor"
+      ],
+      "exitSeconds": 241.991507,
+      "entrySeconds": 0.90769,
+      "start": 24.951687,
+      "entry": 24.951687,
+      "end": 24.951687,
+      "duration": 48.949025,
+      "peak": 0.829021,
+      "rms": 0.197236,
+      "decodedPeak": 0.794696,
+      "observation": "0:24 The piano stops at the first clap. The repeated calls are dry and easy to hear.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.2",
+      "mode": "dj",
+      "file": "6.2-dj.mp3",
+      "sha256": "c2f6f5e074e5131ded679af3b9a2b8fca94022defb84e62760fe0a19bdeca9fe",
+      "capturedUtc": "2026-12-22T22:25:26+00:00",
+      "recordings": [
+        "6006976cb4ae37ef6f64064ade16027edf72f9a8c9f6219500a257021f1a7621",
+        "304bd77610de85a1d7471a0698154df16eef9638aa6f3630ab487843041dad71"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        90.01,
+        93.906
+      ],
+      "key": [
+        "C♯ minor",
+        "E major"
+      ],
+      "exitSeconds": 190.21963,
+      "entrySeconds": 2.047383,
+      "start": 22.664148,
+      "entry": 25.330519,
+      "end": 30.66326,
+      "duration": 53.664989,
+      "peak": 0.806456,
+      "rms": 0.203193,
+      "decodedPeak": 0.792433,
+      "observation": "0:25 The clap rattles across the slide, then clears before the low verse starts.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.2",
+      "mode": "mix",
+      "file": "6.2-mix.mp3",
+      "sha256": "84bbb0ce1975447f20dd302be82dc9cdde536728f1c944be9c2470e890bba448",
+      "capturedUtc": "2026-12-22T22:25:00+00:00",
+      "recordings": [
+        "6006976cb4ae37ef6f64064ade16027edf72f9a8c9f6219500a257021f1a7621",
+        "304bd77610de85a1d7471a0698154df16eef9638aa6f3630ab487843041dad71"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        90.01,
+        93.906
+      ],
+      "key": [
+        "C♯ minor",
+        "E major"
+      ],
+      "exitSeconds": 190.21963,
+      "entrySeconds": 2.047383,
+      "start": 22.664148,
+      "entry": 24.663926,
+      "end": 25.330519,
+      "duration": 48.332245,
+      "peak": 0.832685,
+      "rms": 0.201462,
+      "decodedPeak": 0.82846,
+      "observation": "0:24 The string stabs give way to a high sliding sound, with the voice up front on the next beat.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.3",
+      "mode": "dj",
+      "file": "6.3-dj.mp3",
+      "sha256": "cdad50976e57807b7c869f952841e79b3464ec2e3543941dc5b0af1e1db09470",
+      "capturedUtc": "2026-12-22T22:27:26+00:00",
+      "recordings": [
+        "304bd77610de85a1d7471a0698154df16eef9638aa6f3630ab487843041dad71",
+        "a6aea75e485e343adff1f81c23dca47ea0779bf9ac30524739eca7b10e928074"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        93.906,
+        91.524
+      ],
+      "key": [
+        "E major",
+        "C minor"
+      ],
+      "exitSeconds": 197.22,
+      "entrySeconds": 2.503815,
+      "start": 21.723852,
+      "entry": 23.640662,
+      "end": 24.279599,
+      "duration": 47.879977,
+      "peak": 0.867277,
+      "rms": 0.205469,
+      "decodedPeak": 0.849935,
+      "observation": "0:24 The ad-lib partly masks the end of the second hook. Horns start cleanly before the talk box.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.3",
+      "mode": "mix",
+      "file": "6.3-mix.mp3",
+      "sha256": "118c901ebe8462c1c07d4230fd0d7164d1e9e3656d4f332ecbadce5724470892",
+      "capturedUtc": "2026-12-22T22:27:05+00:00",
+      "recordings": [
+        "304bd77610de85a1d7471a0698154df16eef9638aa6f3630ab487843041dad71",
+        "a6aea75e485e343adff1f81c23dca47ea0779bf9ac30524739eca7b10e928074"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        93.906,
+        91.524
+      ],
+      "key": [
+        "E major",
+        "C minor"
+      ],
+      "exitSeconds": 197.22,
+      "entrySeconds": 2.503815,
+      "start": 21.723852,
+      "entry": 23.640662,
+      "end": 24.279599,
+      "duration": 47.879977,
+      "peak": 0.867277,
+      "rms": 0.205925,
+      "decodedPeak": 0.849935,
+      "observation": "0:24 The ad-lib partly masks the end of the second hook. Horns start cleanly before the talk box.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.4",
+      "mode": "dj",
+      "file": "6.4-dj.mp3",
+      "sha256": "4b011b551276f7ce384fc4977b39f795298425e21a709b8715b7f444fd333562",
+      "capturedUtc": "2026-12-22T22:28:12+00:00",
+      "recordings": [
+        "a6aea75e485e343adff1f81c23dca47ea0779bf9ac30524739eca7b10e928074",
+        "4d1baa73507dfd7443e29e17fcef74266e46f3f2443352556ee2a40f99eff69a"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        91.524,
+        118.272
+      ],
+      "key": [
+        "C minor",
+        "B major"
+      ],
+      "exitSeconds": 259.485737,
+      "entrySeconds": 0.695602,
+      "start": 22.289236,
+      "entry": 24.911499,
+      "end": 30.156025,
+      "duration": 48.419025,
+      "peak": 0.821407,
+      "rms": 0.213635,
+      "decodedPeak": 0.802944,
+      "observation": "0:25 The last spoken phrase repeats and dissolves into the liquid sound. A distinct whistle before the verse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.4",
+      "mode": "mix",
+      "file": "6.4-mix.mp3",
+      "sha256": "452cc65061ef9c6631b6cc9d80d027223baffb4842a1467aa98685b2b59267c6",
+      "capturedUtc": "2026-12-22T22:27:47+00:00",
+      "recordings": [
+        "a6aea75e485e343adff1f81c23dca47ea0779bf9ac30524739eca7b10e928074",
+        "4d1baa73507dfd7443e29e17fcef74266e46f3f2443352556ee2a40f99eff69a"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        91.524,
+        118.272
+      ],
+      "key": [
+        "C minor",
+        "B major"
+      ],
+      "exitSeconds": 259.485737,
+      "entrySeconds": 0.695602,
+      "start": 22.289236,
+      "entry": 22.289236,
+      "end": 22.289236,
+      "duration": 40.552245,
+      "peak": 0.800182,
+      "rms": 0.212524,
+      "decodedPeak": 0.78812,
+      "observation": "0:21 Abrupt switch from the roll call to bubbling and chatter. Snare comes back under the speech.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.5",
+      "mode": "dj",
+      "file": "6.5-dj.mp3",
+      "sha256": "607175fddf4cbfb94f8756b374031cf59d5155a37c64458c6c65c3835cfe8893",
+      "capturedUtc": "2026-12-22T22:28:51+00:00",
+      "recordings": [
+        "4d1baa73507dfd7443e29e17fcef74266e46f3f2443352556ee2a40f99eff69a",
+        "926fbe734b74e772627f9ad4771e65d209c1e2993774bf91a0019f8f7e6d820c"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        118.272,
+        95.414
+      ],
+      "key": [
+        "B major",
+        "E minor"
+      ],
+      "exitSeconds": 208.55,
+      "entrySeconds": 0.367229,
+      "start": 17.248377,
+      "entry": 17.248377,
+      "end": 17.248377,
+      "duration": 39.886576,
+      "peak": 0.813428,
+      "rms": 0.178151,
+      "decodedPeak": 0.815769,
+      "observation": "0:17 The final word lands before a much quieter synth sweep. No extra buzzer or repeated syllable.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "6.5",
+      "mode": "mix",
+      "file": "6.5-mix.mp3",
+      "sha256": "b57260b758908a0837ad86a736a9963fc51d104871c927fc509e42fa3510d3c2",
+      "capturedUtc": "2026-12-22T22:28:32+00:00",
+      "recordings": [
+        "4d1baa73507dfd7443e29e17fcef74266e46f3f2443352556ee2a40f99eff69a",
+        "926fbe734b74e772627f9ad4771e65d209c1e2993774bf91a0019f8f7e6d820c"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        118.272,
+        95.414
+      ],
+      "key": [
+        "B major",
+        "E minor"
+      ],
+      "exitSeconds": 208.55,
+      "entrySeconds": 0.367229,
+      "start": 17.248377,
+      "entry": 17.248377,
+      "end": 17.248377,
+      "duration": 39.886576,
+      "peak": 0.813449,
+      "rms": 0.178152,
+      "decodedPeak": 0.815769,
+      "observation": "0:17 The final word lands before a much quieter synth sweep. No extra buzzer or repeated syllable.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.1",
+      "mode": "dj",
+      "file": "7.1-dj.mp3",
+      "sha256": "48185fcb9a7ba35fa3a23df43ae530642c14e83987d4ede0072b455f3d0620d5",
+      "capturedUtc": "2026-12-22T22:29:52+00:00",
+      "recordings": [
+        "202c9cb1d944676a77d6a25c1dad4f2bb88fba27c2dfdf9a03012a9c0ebd22e6",
+        "df5ececd225cbc84a770438db216f27c0a00b3214bea5355d89fefbf5c207ce9"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        89,
+        88
+      ],
+      "key": [
+        "B minor",
+        "D major"
+      ],
+      "exitSeconds": 222.7,
+      "entrySeconds": 0.078778,
+      "start": 22.921348,
+      "entry": 24.956603,
+      "end": 25.618377,
+      "duration": 50.163832,
+      "peak": 0.781501,
+      "rms": 0.200952,
+      "decodedPeak": 0.779677,
+      "observation": "0:25 Last sung line resolves into gull calls and surf. Long quiet synth pickup before the new voice.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.1",
+      "mode": "mix",
+      "file": "7.1-mix.mp3",
+      "sha256": "fe4d8120effa320a8d75725e1c4cde05ad382f9b35c9d26b293db00b74987a76",
+      "capturedUtc": "2026-12-22T22:29:33+00:00",
+      "recordings": [
+        "202c9cb1d944676a77d6a25c1dad4f2bb88fba27c2dfdf9a03012a9c0ebd22e6",
+        "df5ececd225cbc84a770438db216f27c0a00b3214bea5355d89fefbf5c207ce9"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        89,
+        88
+      ],
+      "key": [
+        "B minor",
+        "D major"
+      ],
+      "exitSeconds": 222.7,
+      "entrySeconds": 0.078778,
+      "start": 22.921348,
+      "entry": 24.956603,
+      "end": 25.618377,
+      "duration": 50.163832,
+      "peak": 0.781516,
+      "rms": 0.201026,
+      "decodedPeak": 0.779439,
+      "observation": "0:25 Last sung line resolves into gull calls and surf. Long quiet synth pickup before the new voice.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.2",
+      "mode": "dj",
+      "file": "7.2-dj.mp3",
+      "sha256": "133600d5c22f4a98bfaf5498b92ca0e9fc2fad8bb22cb9bb1fd6037c4a533ce4",
+      "capturedUtc": "2026-12-22T22:30:33+00:00",
+      "recordings": [
+        "df5ececd225cbc84a770438db216f27c0a00b3214bea5355d89fefbf5c207ce9",
+        "233f9006e7171e19f1d651df375a49aea5ebd72e2a51eec303632f63671c2a01"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        88,
+        94
+      ],
+      "key": [
+        "D major",
+        "A♭ minor"
+      ],
+      "exitSeconds": 220.987727,
+      "entrySeconds": 5.68,
+      "start": 23.181818,
+      "entry": 25.227273,
+      "end": 25.909091,
+      "duration": 48.887823,
+      "peak": 0.813727,
+      "rms": 0.212006,
+      "decodedPeak": 0.791412,
+      "observation": "0:25 A sharp return to drums and high accents after the soft last word. No dead air before the beat.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.2",
+      "mode": "mix",
+      "file": "7.2-mix.mp3",
+      "sha256": "81bac02f2ad6e3aeb7b529a167988cacc374acf1feeb4398f37a7b9c55937490",
+      "capturedUtc": "2026-12-22T22:30:13+00:00",
+      "recordings": [
+        "df5ececd225cbc84a770438db216f27c0a00b3214bea5355d89fefbf5c207ce9",
+        "233f9006e7171e19f1d651df375a49aea5ebd72e2a51eec303632f63671c2a01"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        88,
+        94
+      ],
+      "key": [
+        "D major",
+        "A♭ minor"
+      ],
+      "exitSeconds": 220.987727,
+      "entrySeconds": 5.68,
+      "start": 23.181818,
+      "entry": 25.227273,
+      "end": 25.909091,
+      "duration": 48.887823,
+      "peak": 0.813726,
+      "rms": 0.212158,
+      "decodedPeak": 0.7874,
+      "observation": "0:25 A sharp return to drums and high accents after the soft last word. No dead air before the beat.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.3",
+      "mode": "dj",
+      "file": "7.3-dj.mp3",
+      "sha256": "5cb6edfc8ed935e2ddc7c9cf7c5b34148b85cd1c9c5760c228730fb45924e48f",
+      "capturedUtc": "2026-12-22T22:31:19+00:00",
+      "recordings": [
+        "233f9006e7171e19f1d651df375a49aea5ebd72e2a51eec303632f63671c2a01",
+        "a1dc1b42649071febd36ab7c7c92baf8a11a1697d6defb4e0449e399b3032cdb"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        94,
+        94
+      ],
+      "key": [
+        "A♭ minor",
+        "A minor"
+      ],
+      "exitSeconds": 151.1,
+      "entrySeconds": 1.378609,
+      "start": 21.702128,
+      "entry": 23.617021,
+      "end": 24.255319,
+      "duration": 47.234059,
+      "peak": 0.826092,
+      "rms": 0.204312,
+      "decodedPeak": 0.813654,
+      "observation": "0:24 Last hook clears the plucked guitar. Short exposed rhythm before the new vocal.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.3",
+      "mode": "mix",
+      "file": "7.3-mix.mp3",
+      "sha256": "974fbd475b727fab825450ff53fa584be5fb7eca931c09a938b74ec460cae0cf",
+      "capturedUtc": "2026-12-22T22:30:57+00:00",
+      "recordings": [
+        "233f9006e7171e19f1d651df375a49aea5ebd72e2a51eec303632f63671c2a01",
+        "a1dc1b42649071febd36ab7c7c92baf8a11a1697d6defb4e0449e399b3032cdb"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        94,
+        94
+      ],
+      "key": [
+        "A♭ minor",
+        "A minor"
+      ],
+      "exitSeconds": 151.1,
+      "entrySeconds": 1.378609,
+      "start": 21.702128,
+      "entry": 23.617021,
+      "end": 24.255319,
+      "duration": 47.234059,
+      "peak": 0.826086,
+      "rms": 0.204312,
+      "decodedPeak": 0.813653,
+      "observation": "0:24 Last hook clears the plucked guitar. Short exposed rhythm before the new vocal.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.4",
+      "mode": "dj",
+      "file": "7.4-dj.mp3",
+      "sha256": "0439ad14061976d588c5e2523670ebd6815be2fb1cb7c9c5161a15d7d4477038",
+      "capturedUtc": "2026-12-22T22:32:01+00:00",
+      "recordings": [
+        "a1dc1b42649071febd36ab7c7c92baf8a11a1697d6defb4e0449e399b3032cdb",
+        "f4286b170872ff7a8e89251c78b8601dbabb5746f60b3df12dc7137f693c4e4f"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        94,
+        96
+      ],
+      "key": [
+        "A minor",
+        "F major"
+      ],
+      "exitSeconds": 190.314809,
+      "entrySeconds": 0.177167,
+      "start": 21.702128,
+      "entry": 24.255319,
+      "end": 29.361702,
+      "duration": 51.861723,
+      "peak": 0.845954,
+      "rms": 0.201333,
+      "decodedPeak": 0.82906,
+      "observation": "0:25 Echo repeats the last vowel under the first synth figure and fades before the chant builds.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.4",
+      "mode": "mix",
+      "file": "7.4-mix.mp3",
+      "sha256": "8f9b3800248dde8b6f94708c8661bf28963bb244fc8446c7f72da0491ae273e1",
+      "capturedUtc": "2026-12-22T22:31:40+00:00",
+      "recordings": [
+        "a1dc1b42649071febd36ab7c7c92baf8a11a1697d6defb4e0449e399b3032cdb",
+        "f4286b170872ff7a8e89251c78b8601dbabb5746f60b3df12dc7137f693c4e4f"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        94,
+        96
+      ],
+      "key": [
+        "A minor",
+        "F major"
+      ],
+      "exitSeconds": 190.314809,
+      "entrySeconds": 0.177167,
+      "start": 21.702128,
+      "entry": 23.617021,
+      "end": 24.255319,
+      "duration": 46.755329,
+      "peak": 0.850411,
+      "rms": 0.199551,
+      "decodedPeak": 0.82906,
+      "observation": "0:23 The last response stops cleanly for the staccato synth and shouts.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.5",
+      "mode": "dj",
+      "file": "7.5-dj.mp3",
+      "sha256": "19077fcfddf6d165dcfb9074492103c9152e8059ecd1b956792f782e8f0eec79",
+      "capturedUtc": "2026-12-22T22:32:40+00:00",
+      "recordings": [
+        "f4286b170872ff7a8e89251c78b8601dbabb5746f60b3df12dc7137f693c4e4f",
+        "3156e1778131f191812d5e364310e14b6df08242959511017ace4d447782d6bd"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        96,
+        102
+      ],
+      "key": [
+        "F major",
+        "B♭ minor"
+      ],
+      "exitSeconds": 187.677,
+      "entrySeconds": 0.257544,
+      "start": 21.25,
+      "entry": 23.125,
+      "end": 23.75,
+      "duration": 44.926485,
+      "peak": 0.847084,
+      "rms": 0.194003,
+      "decodedPeak": 0.829442,
+      "observation": "0:23 The rolling drums sink into a low sweep and bouncing notes. The tag stands clear.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "7.5",
+      "mode": "mix",
+      "file": "7.5-mix.mp3",
+      "sha256": "53690b8242ffa51668f9d2c88d69cf3deadff8c2b0c281db5b150bd1da645fe5",
+      "capturedUtc": "2026-12-22T22:32:21+00:00",
+      "recordings": [
+        "f4286b170872ff7a8e89251c78b8601dbabb5746f60b3df12dc7137f693c4e4f",
+        "3156e1778131f191812d5e364310e14b6df08242959511017ace4d447782d6bd"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        96,
+        102
+      ],
+      "key": [
+        "F major",
+        "B♭ minor"
+      ],
+      "exitSeconds": 187.677,
+      "entrySeconds": 0.257544,
+      "start": 21.25,
+      "entry": 23.125,
+      "end": 23.75,
+      "duration": 44.926485,
+      "peak": 0.847095,
+      "rms": 0.194339,
+      "decodedPeak": 0.830127,
+      "observation": "0:23 The rolling drums sink into a low sweep and bouncing notes. The tag stands clear.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.1",
+      "mode": "dj",
+      "file": "8.1-dj.mp3",
+      "sha256": "7c91899076827b2261b49dab703636fe2950bff5c6b9cea7f1ea4e0d3685a581",
+      "capturedUtc": "2026-12-22T22:33:14+00:00",
+      "recordings": [
+        "8270499b36563e6fa4690fcb39c4db488e8c21bebc67a5e0bac4a2fc402565ee",
+        "9e0a17239ea418833ab16bfd9fc424a02cb60b250d802a8e2413f45ef90286f6"
+      ],
+      "technique": "cut",
+      "beats": 0,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        175,
+        173.99
+      ],
+      "key": [
+        "F major",
+        "F minor"
+      ],
+      "exitSeconds": 200.387,
+      "entrySeconds": 41.58,
+      "start": 11.657143,
+      "entry": 11.657143,
+      "end": 11.657143,
+      "duration": 24.071655,
+      "peak": 0.820718,
+      "rms": 0.230229,
+      "decodedPeak": 0.821647,
+      "observation": "0:12 The rhythm drives through the distorted riff, then a short voice cue and the buzzing drop.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.1",
+      "mode": "mix",
+      "file": "8.1-mix.mp3",
+      "sha256": "76c3a60282134b9e6d93a7af18b242be7340089eed68e5e040cf9f22e31b61e7",
+      "capturedUtc": "2026-12-22T22:33:02+00:00",
+      "recordings": [
+        "8270499b36563e6fa4690fcb39c4db488e8c21bebc67a5e0bac4a2fc402565ee",
+        "9e0a17239ea418833ab16bfd9fc424a02cb60b250d802a8e2413f45ef90286f6"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        175,
+        173.99
+      ],
+      "key": [
+        "F major",
+        "F minor"
+      ],
+      "exitSeconds": 200.387,
+      "entrySeconds": 0.210939,
+      "start": 11.657143,
+      "entry": 12.685714,
+      "end": 13.028571,
+      "duration": 25.443084,
+      "peak": 0.82075,
+      "rms": 0.203168,
+      "decodedPeak": 0.821647,
+      "observation": "0:12 Rolling beat drops away to separated guitar attacks. A pronounced breather between hits.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.2",
+      "mode": "dj",
+      "file": "8.2-dj.mp3",
+      "sha256": "02fcbd65faa87f2f13c9e00c64b1f46bb2d51ef97837459093595951ceb60fd5",
+      "capturedUtc": "2026-12-22T22:33:48+00:00",
+      "recordings": [
+        "9e0a17239ea418833ab16bfd9fc424a02cb60b250d802a8e2413f45ef90286f6",
+        "681ea216b9417afb6711492086e060e206eb91eee6ae0b159442894d2a30468b"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        173.99,
+        174
+      ],
+      "key": [
+        "F minor",
+        "E minor"
+      ],
+      "exitSeconds": 254.019,
+      "entrySeconds": 0.107483,
+      "start": 11.724812,
+      "entry": 13.104201,
+      "end": 15.862981,
+      "duration": 28.27678,
+      "peak": 0.764412,
+      "rms": 0.188975,
+      "decodedPeak": 0.743856,
+      "observation": "0:13 A filtered drum roll briefly overlaps the piano then leaves it exposed.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.2",
+      "mode": "mix",
+      "file": "8.2-mix.mp3",
+      "sha256": "ff5842b0a38cd43857310d6805dd7ea6425358c7747c0ffae0f4076e66347fa9",
+      "capturedUtc": "2026-12-22T22:33:33+00:00",
+      "recordings": [
+        "9e0a17239ea418833ab16bfd9fc424a02cb60b250d802a8e2413f45ef90286f6",
+        "681ea216b9417afb6711492086e060e206eb91eee6ae0b159442894d2a30468b"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        173.99,
+        174
+      ],
+      "key": [
+        "F minor",
+        "E minor"
+      ],
+      "exitSeconds": 254.019,
+      "entrySeconds": 0.107483,
+      "start": 11.724812,
+      "entry": 12.759354,
+      "end": 13.104201,
+      "duration": 25.518005,
+      "peak": 0.764412,
+      "rms": 0.191454,
+      "decodedPeak": 0.743856,
+      "observation": "0:12 Bright break stops for a very soft piano. Strong drop in energy but the first chord is intact.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.3",
+      "mode": "dj",
+      "file": "8.3-dj.mp3",
+      "sha256": "64beeeaf739a6b2328dde9382ca37ae07699729118bbb01600beeb8ddc530e7d",
+      "capturedUtc": "2026-12-22T22:34:20+00:00",
+      "recordings": [
+        "681ea216b9417afb6711492086e060e206eb91eee6ae0b159442894d2a30468b",
+        "7ba8ff3ec0e13762ec9d49d386bded70ba3d4dd73c3a522e5c11d62ae826b728"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        174,
+        173
+      ],
+      "key": [
+        "E minor",
+        "A minor"
+      ],
+      "exitSeconds": 202.866,
+      "entrySeconds": 19.263751,
+      "start": 11.724138,
+      "entry": 12.758621,
+      "end": 13.103448,
+      "duration": 25.589002,
+      "peak": 0.792291,
+      "rms": 0.201895,
+      "decodedPeak": 0.787294,
+      "observation": "0:12 The sustained high voice gives way to a single pluck and a rising snare roll. No doubled kick.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.3",
+      "mode": "mix",
+      "file": "8.3-mix.mp3",
+      "sha256": "875714ad224dc01eea667d3d2d42c340beed6fbf4cfad9b9bb6ae3e047bc7b0d",
+      "capturedUtc": "2026-12-22T22:34:03+00:00",
+      "recordings": [
+        "681ea216b9417afb6711492086e060e206eb91eee6ae0b159442894d2a30468b",
+        "7ba8ff3ec0e13762ec9d49d386bded70ba3d4dd73c3a522e5c11d62ae826b728"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        174,
+        173
+      ],
+      "key": [
+        "E minor",
+        "A minor"
+      ],
+      "exitSeconds": 202.866,
+      "entrySeconds": 19.263751,
+      "start": 11.724138,
+      "entry": 12.758621,
+      "end": 13.103448,
+      "duration": 25.589002,
+      "peak": 0.792291,
+      "rms": 0.20192,
+      "decodedPeak": 0.789157,
+      "observation": "0:12 The sustained high voice gives way to a single pluck and a rising snare roll. No doubled kick.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.4",
+      "mode": "dj",
+      "file": "8.4-dj.mp3",
+      "sha256": "19588645828a106dd21903a8d56dd88fda8af1af2dc3a7827cb2a644c36fc3f4",
+      "capturedUtc": "2026-12-22T22:34:48+00:00",
+      "recordings": [
+        "7ba8ff3ec0e13762ec9d49d386bded70ba3d4dd73c3a522e5c11d62ae826b728",
+        "0f5bed3d4b84f58315056e5c59d69dd0083e6aa8a920c0753f223c1206c6ad32"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        173,
+        174
+      ],
+      "key": [
+        "A minor",
+        "F minor"
+      ],
+      "exitSeconds": 230.131,
+      "entrySeconds": 11.084494,
+      "start": 11.791908,
+      "entry": 12.83237,
+      "end": 13.179191,
+      "duration": 25.592993,
+      "peak": 0.818557,
+      "rms": 0.184257,
+      "decodedPeak": 0.824404,
+      "observation": "0:12 Wide synth chord gives way to a quieter string pattern. A ticking sound carries the pulse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.4",
+      "mode": "mix",
+      "file": "8.4-mix.mp3",
+      "sha256": "cfca2cb932693072dc3c5f826c9b78fe96eb5c0f1d70da90d18d229946980ea9",
+      "capturedUtc": "2026-12-22T22:34:36+00:00",
+      "recordings": [
+        "7ba8ff3ec0e13762ec9d49d386bded70ba3d4dd73c3a522e5c11d62ae826b728",
+        "0f5bed3d4b84f58315056e5c59d69dd0083e6aa8a920c0753f223c1206c6ad32"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        173,
+        174
+      ],
+      "key": [
+        "A minor",
+        "F minor"
+      ],
+      "exitSeconds": 230.131,
+      "entrySeconds": 11.084494,
+      "start": 11.791908,
+      "entry": 12.83237,
+      "end": 13.179191,
+      "duration": 25.592993,
+      "peak": 0.818556,
+      "rms": 0.184257,
+      "decodedPeak": 0.826194,
+      "observation": "0:12 Wide synth chord gives way to a quieter string pattern. A ticking sound carries the pulse.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.5",
+      "mode": "dj",
+      "file": "8.5-dj.mp3",
+      "sha256": "748a846e76dc1c5edaf5ea43c0c8bd48691e79ac217afb169ffec0b565f42681",
+      "capturedUtc": "2026-12-22T22:35:16+00:00",
+      "recordings": [
+        "0f5bed3d4b84f58315056e5c59d69dd0083e6aa8a920c0753f223c1206c6ad32",
+        "201ba4ff86d7e597ed28db42821ec08d3bef2efb9ebdc2cfa542be37c8bc024d"
+      ],
+      "technique": "echo",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": "No aligned stem pair",
+      "bpm": [
+        174,
+        175
+      ],
+      "key": [
+        "F minor",
+        "E♭ major"
+      ],
+      "exitSeconds": 286.947,
+      "entrySeconds": 1.227286,
+      "start": 11.724138,
+      "entry": 13.103448,
+      "end": 15.862069,
+      "duration": 28.204943,
+      "peak": 0.780134,
+      "rms": 0.21149,
+      "decodedPeak": 0.765766,
+      "observation": "0:13 A stuttering tail lands on the piano and decays well ahead of the vocal.",
+      "verdict": "accepted"
+    },
+    {
+      "pair": "8.5",
+      "mode": "mix",
+      "file": "8.5-mix.mp3",
+      "sha256": "70303a6cbe7bf04446b7899122f23304d1b6aab1c8a07b6a8d828e6c49f9070f",
+      "capturedUtc": "2026-12-22T22:35:04+00:00",
+      "recordings": [
+        "0f5bed3d4b84f58315056e5c59d69dd0083e6aa8a920c0753f223c1206c6ad32",
+        "201ba4ff86d7e597ed28db42821ec08d3bef2efb9ebdc2cfa542be37c8bc024d"
+      ],
+      "technique": "handoff",
+      "beats": 4,
+      "loop": null,
+      "quality": [
+        null,
+        null
+      ],
+      "fallback": null,
+      "bpm": [
+        174,
+        175
+      ],
+      "key": [
+        "F minor",
+        "E♭ major"
+      ],
+      "exitSeconds": 286.947,
+      "entrySeconds": 1.227286,
+      "start": 11.724138,
+      "entry": 12.758621,
+      "end": 13.103448,
+      "duration": 25.446327,
+      "peak": 0.780134,
+      "rms": 0.212131,
+      "decodedPeak": 0.765766,
+      "observation": "0:12 The rapid lead clears the low piano chord with a trace of cymbal.",
+      "verdict": "accepted"
+    }
+  ]
+}

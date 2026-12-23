@@ -1,6 +1,8 @@
 // Reference tempos describe the intended flow. The recording on the deck
 // determines the actual tempo, key, cue points and transition.
-import { searchSongs } from '../api.js';
+import { acoustic, firework, studioMatch } from './catalog.js';
+import { recordingFor } from './recordings.js';
+import { retryDelay, searchSongs } from '../api.js';
 
 function set(name, genre, tracks) {
   return { name, genre, tracks: tracks.map(([artist, title, bpm]) => ({ artist, title, bpm })) };
@@ -85,7 +87,7 @@ const titleOf = (s) => {
 };
 const artistOf = (s) => words(s).replace(/^the /, '');
 // Words that mark another recording of the song, unless the pick itself asks for one.
-const OTHER_CUT = /\b(?:live|unplugged|acoustic|remix|rmx|bootleg|mash ?up|cover(?! art)|karaoke|tribute|instrumental|a ?cappella|demo|rehearsal|sped up|slowed|reverb|nightcore|8d|lofi)\b/i;
+const OTHER_CUT = /\b(?:made famous by|in the style of|live|unplugged|acoustic|remix|rmx|bootleg|mash ?up|cover(?! art)|karaoke|tribute|instrumental|a ?cappella|demo|rehearsal|sped up|slowed|reverb|nightcore|8d|lofi)\b/i;
 
 // When no catalogue knows the song, it keeps its upload's name: "Donna Summer -- Hot Stuff Video HQ".
 const UPLOAD_WORDS = /\b(?:official|music|lyrics?|audio|video|visuali[sz]er|hq|hd|4k)\b/g;
@@ -95,9 +97,10 @@ const isUploadOf = (song, pick) => {
   return name === `${artist} ${title}` || name === `${title} ${artist}`;
 };
 
-function matches(song, pick) {
+export function matches(song, pick) {
   if (!song || song.mashup || !(song.audio?.url || song.stems?.some((s) => s.url))) return false;
   if (song.audio?.durationSec && song.audio.durationSec < 60) return false;
+  if (firework(pick.artist + ' ' + pick.title)) return studioMatch(song);
   if (!isUploadOf(song, pick)) {
     if (titleOf(song.title) !== titleOf(pick.title)) return false;
     if (!` ${words(song.artist)} `.includes(` ${artistOf(pick.artist)} `)) return false;
@@ -113,24 +116,51 @@ const RETRIES = 2;   // looks again without the wrong versions this many times
 // entries separate from the user's saved library and playlists.
 export function setItems(setlist, library) {
   return setlist.tracks.map((pick) => {
-    const saved = library.find((e) => matches(e.active, pick));
-    if (saved) return { entry: saved };
+    const hint = pick.bpm && recordingFor(pick);
     const query = pick.artist + ' - ' + pick.title;
-    const wrong = [];
+    // An exact audition wins even when an uploader was credited instead of
+    // the artist. A different hashed recording cannot inherit that verdict.
+    const suitable = song => hint && song?.audio?.sha256
+      ? song.audio.sha256 === hint.hash && song.audio.url
+      : matches(song, pick);
+    const saved = library.find(e => suitable(e.active));
+    if (saved) return { entry: saved, curated: true };
+    const makeEntry = (song, target) => {
+      const active = hint || isUploadOf(song, pick)
+        ? { ...song, title: pick.title, artist: pick.artist } : song;
+      return { id: active.id, query, active, versions: [active],
+        target: { ...target, bpm: pick.bpm || target?.bpm, genre: setlist.genre || target?.genre } };
+    };
     return {
+      curated: true,
       entry: { query, active: { title: pick.title, artist: pick.artist } },
       async resolve(signal) {
-        for (;;) {
-          const data = await searchSongs(query, { skipStems: true, limit: 5, signal, ...(wrong.length ? { exclude: wrong } : {}) });
+        if (hint) {
+          try {
+            const response = await fetch('/api/encore/song/' + hint.hash.slice(0, 16), {
+              signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+            });
+            if (response.status === 429) throw Object.assign(Error('Search is busy.'), { status: 429, retryMs: retryDelay(response) });
+            const song = response.ok && await response.json();
+            if (song?.audio?.sha256 === hint.hash && song.audio.url) return makeEntry(song, song.target);
+          } catch (e) {
+            signal.throwIfAborted();
+            if (e.status === 429) throw e;
+          }
+        }
+        const wrong = firework(query) ? [acoustic.slice(0, 16), acoustic] : [];
+        for (let attempt = 0; attempt <= RETRIES; attempt++) {
+          const data = await searchSongs(attempt ? query : hint?.query || query, {
+            skipStems: true, limit: 5, signal, exclude: attempt ? wrong : null,
+          });
           const found = data.results || [];
-          const hit = found.find((s) => matches(s, pick));
-          const active = hit && isUploadOf(hit, pick) ? { ...hit, title: pick.title, artist: pick.artist } : hit;
-          if (active) return { id: active.id, query, active, versions: [active], target: data.target };
-          const more = found.filter((s) => !wrong.includes(s.id));
-          if (!more.length || wrong.rounds >= RETRIES) throw new Error('No matching recording found.');
-          wrong.rounds = (wrong.rounds || 0) + 1;
+          const hit = found.find(suitable);
+          if (hit) return makeEntry(hit, data.target);
+          const more = found.filter(s => !wrong.includes(s.id));
+          if (!more.length && attempt) break;
           for (const s of more) wrong.push(...[s.id, s.audio?.sha256].filter(Boolean));
         }
+        throw new Error('No matching recording found.');
       },
     };
   });

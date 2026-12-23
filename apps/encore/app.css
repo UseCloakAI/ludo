@@ -4298,7 +4298,7 @@ html:not(.kbd-nav) :focus-visible { outline: none; }
 
 .np-bar {
   --npb-r: 18px;
-  --npb-inset: 8px;   /* the same space above, below and left of the cover */
+  --npb-inset: 0px;
   height: 72px;
   padding: 0 8px 0 0;
   gap: 0;
@@ -4351,7 +4351,7 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-open { gap: 14px; padding-left: var(--npb-inset); scale: 1 !important; }   /* the cover stays put on a press */
 .np-bar-open:active .np-bar-text { opacity: 0.7; }
 .np-bar-open:disabled { cursor: default; }
-.np-bar .np-bar-art { width: calc(72px - 2 * var(--npb-inset)); height: calc(72px - 2 * var(--npb-inset)); border-radius: calc(var(--npb-r) - var(--npb-inset)); background: rgba(255, 250, 242, 0.08); }
+.np-bar .np-bar-art { width: calc(72px - 2 * var(--npb-inset)); height: calc(72px - 2 * var(--npb-inset)); border-radius: var(--npb-r) 0 0 var(--npb-r); background: rgba(255, 250, 242, 0.08); }
 .np-bar-text { padding-bottom: 22px; }
 .np-bar-text { gap: 1px; }
 .np-bar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.012em; color: #FFFFFF; }
@@ -4364,9 +4364,9 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .encore:has(.stage.has-np-bar) .queue-toast { bottom: calc(100px + var(--sb, 0px)); }   /* above the bar, not over its title */
 .np-bar-seek {
   position: absolute;
-  left: 68px;
+  left: 76px;
   right: 8px;
-  bottom: 3px;
+  bottom: 5px;
   height: 24px;
   display: flex;
   align-items: center;
@@ -4382,7 +4382,7 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-knob b { position: absolute; left: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); transform: scale(0); transition: transform var(--spring-snappy-dur) var(--spring-snappy); }
 .np-bar-seek:not([aria-disabled="true"]):is(:hover, .is-held, :focus-visible) .np-bar-knob b { transform: none; }
 .np-bar-seek.is-held .np-bar-knob b { transform: scale(1.2); }
-@media (pointer: coarse) { .np-bar-knob b { transform: none; } .np-bar-seek { bottom: 0; height: 30px; } }
+@media (pointer: coarse) { .np-bar-knob b { transform: none; } .np-bar-seek { bottom: 2px; height: 30px; } }
 
 /* + becomes a tick once the song is in the library (bar and player) */
 .add-btn svg { width: 19px; height: 19px; }
@@ -4444,7 +4444,14 @@ html.lite .is-loading > .cover-icon, html.lite .is-loading::before { animation: 
 .queue-page .similar-head { margin-bottom: 10px; }
 .queue-caption { margin: -6px 0 0; min-height: 1.5em; color: var(--ink-3); font-size: var(--t-small); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 860px) { .queue-caption { min-height: 3em; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } }
-#smartMix { min-width: 132px; justify-content: center; }
+.queue-head { flex-wrap: wrap; }
+.queue-modes { display: flex; padding: 3px; border-radius: var(--r-pill); background: rgba(255,250,242,.07); }
+.queue-modes label { position: relative; flex: auto; }
+.queue-modes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.queue-modes span { display: grid; place-items: center; border-radius: var(--r-pill); min-height: 36px; padding: 0 var(--s-3); font-weight: 600; font-size: var(--t-small); color: var(--ink-2); }
+.queue-modes input:checked + span { color: #181510; background: var(--ink); }
+.queue-modes input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
+@media (max-width: 560px) { .queue-modes { width: 100%; } }
 .queue-page .upnext-row, .queue-page .upnext-empty { min-height: 56px; }
 .queue-page .upnext-empty { display: flex; align-items: center; }
 .queue-page .upnext-row { background: transparent; gap: 4px; animation: none; }
@@ -4459,7 +4466,7 @@ html.lite .is-loading > .cover-icon, html.lite .is-loading::before { animation: 
 .upnext-row > .upnext-kicker { flex: 0 0 auto; min-width: 72px; padding-right: 10px; text-align: right; }
 .upnext-row > .upnext-kicker:empty { display: none; }
 .upnext-row:not(.is-queued) > .upnext-grip { visibility: hidden; }
-.upnext-row:is(.is-mix) > .upnext-x { display: none; }
+.upnext-row > .upnext-x[hidden] { display: none; }
 .upnext-row.is-problem .upnext-song-sub { color: var(--amber-problem); }
 .upnext-row.is-missing :is(.upnext-main, .upnext-kicker) { opacity: 0.5; }
 .queue-page .upnext-kicker, .upnext-btn[aria-pressed=true] { color: var(--accent-ink); }

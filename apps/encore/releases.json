@@ -5,6 +5,26 @@
   },
   "releases": [
     {
+      "version": "0.9.1-alpha",
+      "date": "2026-12-22",
+      "title": "Cleaner transitions",
+      "notes": [
+        "Smart Mix, Smart DJ and the manual decks leave a little more room for loud drum hits to prevent clipping.",
+        "Smart DJ adjusts the vocal handoff from We Found Love into Firework when both songs have matching stems."
+      ]
+    },
+    {
+      "version": "0.9.0-alpha",
+      "date": "2026-12-22",
+      "title": "Smart DJ in Queue",
+      "notes": [
+        "Switch between Off, Smart Mix and Smart DJ while your song keeps playing. Your requests play first.",
+        "Smart DJ can bring in drums, loop a phrase and trade basslines when both songs have clean stems. If stems are late, Encore mixes the full songs.",
+        "The eight sets have updated recordings, artwork and transitions, including Katy Perry’s studio recording of Firework.",
+        "Save the song you hear from either player or take over on the manual decks."
+      ]
+    },
+    {
       "version": "0.8.2-alpha",
       "date": "2026-12-22",
       "title": "A steadier queue",

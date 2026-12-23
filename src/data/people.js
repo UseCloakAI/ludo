@@ -69,6 +69,7 @@ export async function loadThread(u, quiet) {
     outbox.filter((o) => o.to === u).forEach((o) => { if (o.id && ids.has(o.id)) outbox.splice(outbox.indexOf(o), 1); else t.messages.push(o); });
     if (old && old.paged) { t.messages = [...old.messages.filter((m) => m.id && m.id < oldest), ...t.messages]; t.paged = true; t.start = old.start; }
     else t.start = t.messages.length < 50;
+    const last = t.messages.at(-1); if (old && quiet && last?.id && !last.mine && !old.messages.some((m) => m.id === last.id)) sfx.receive();   // they answered while it's open
     P.threads[u] = t; delete P.terr[u];
     const c = convos().find((x) => x.user.username === u); if (c) c.unread = 0;
   } catch (e) { if (me() !== id) return; if (!P.threads[u]) P.terr[u] = e.message; else if (!quiet) toast(e.message); }
@@ -178,8 +179,9 @@ on({
 /* ---------- friends ---------- */
 export const stateOf = (u) => friends().some((f) => f.username === u) ? 'friends' : P.fr?.incoming.some((f) => f.username === u) ? 'incoming' : P.fr?.outgoing.some((f) => f.username === u) ? 'requested' : P.results.find((r) => r.username === u)?.friend || P.threads[u]?.friend || null;
 async function act(action, u, extra, done) {
-  let r; try { r = await call(action, { user: u.username, ...extra }, true); } catch (e) { return toast(e.message); }
+  let r; try { r = await call(action, { user: u.username, ...extra }, true); } catch (e) { sfx.error(); return toast(e.message); }
   const st = r.state || null;
+  if (st === 'friends') sfx.ready(.8); else if (action === 'friend-remove') sfx.remove();
   toast(done || (st === 'friends' ? `You and ${u.display_name} are friends` : `Friend request sent to ${u.display_name}`));
   P.results.forEach((x) => { if (x.username === u.username) x.friend = st; });
   if (P.threads[u.username]) P.threads[u.username].friend = st;
@@ -219,7 +221,8 @@ function block(u, yes) {
     buttons: [{ label: 'Block', danger: true, run: () => doBlock(u, true) }, { label: 'Cancel' }] });
 }
 async function doBlock(u, yes) {
-  try { await call('social-block', { user: u.username, on: yes }, true); } catch (e) { return toast(e.message); }
+  try { await call('social-block', { user: u.username, on: yes }, true); } catch (e) { sfx.error(); return toast(e.message); }
+  if (yes) sfx.remove();
   toast(yes ? `Blocked ${u.display_name}` : `Unblocked ${u.display_name}`);
   P.results.forEach((r) => { if (r.username === u.username) { r.blocked = yes; if (yes) r.friend = null; } });     // blocking ends a friendship
   if (yes) { delete P.threads[u.username]; if (S.chat === u.username) { S.chat = null; if (S.dock === 'chat') S.dock = 'people'; } if (S.route.name === 'messages' && S.route.arg === u.username) go('messages', '', { replace: true }); }
@@ -231,7 +234,8 @@ export function report(u, m) {
     buttons: [{ label: 'Report and Block', run: () => sendReport(u, m, id, true) }, { label: 'Report Only', run: () => sendReport(u, m, id, false) }, { label: 'Cancel' }] }) })) });
 }
 async function sendReport(u, m, reason, andBlock) {
-  try { await call('social-report', { user: u.username, message: m ? m.id : null, reason }, true); } catch (e) { return toast(e.message); }
+  try { await call('social-report', { user: u.username, message: m ? m.id : null, reason }, true); } catch (e) { sfx.error(); return toast(e.message); }
+  sfx.send();
   toast('Thanks. Your report was sent.');
   if (andBlock) { const v = layer('snap'); if (v) closeLayer(v); doBlock(u, true); }
 }
@@ -251,7 +255,7 @@ export function search(v) {
 /* ---------- privacy ---------- */
 export async function setPriv(p) {
   const was = P.ov.prefs; P.ov.prefs = { ...was, ...p }; redraw();
-  try { P.ov.prefs = (await call('social-prefs', p, true)).prefs; } catch (e) { P.ov.prefs = was; toast(e.message); }
+  try { P.ov.prefs = (await call('social-prefs', p, true)).prefs; } catch (e) { P.ov.prefs = was; sfx.error(); toast(e.message); }
   redraw();
 }
 onMenu({ dm: () => ({ title: 'Who can message you', items: DM.map(([id, label]) => ({ label, on: P.ov?.prefs.dm === id, run: () => setPriv({ dm: id }) })) }) });
@@ -299,8 +303,8 @@ async function compress(cv) {                                // steps quality, t
 on({
   cam: (u) => {
     const t = P.threads[u]; if (!t) return;
-    if (!t.can_send || P.ov?.muted) return toast(P.ov?.muted || t.why || 'You can’t send a snap here');
-    if (P.ov && P.ov.snaps.active >= P.ov.snaps.max) return toast(`You have ${P.ov.snaps.max} snaps nobody has opened yet. Wait until one is opened or expires.`);
+    if (!t.can_send || P.ov?.muted) return sfx.error(), toast(P.ov?.muted || t.why || 'You can’t send a snap here');
+    if (P.ov && P.ov.snaps.active >= P.ov.snaps.max) return sfx.error(), toast(`You have ${P.ov.snaps.max} snaps nobody has opened yet. Wait until one is opened or expires.`);
     sfx.open(); const l = openLayer({ kind: 'cam', user: t.user, facing: 'user', closed: () => { stopCam(l); if (l.url) URL.revokeObjectURL(l.url); } });
     startCam(l);
   },
@@ -308,7 +312,7 @@ on({
   camagain: () => { const l = layer('cam'); sfx.select(); URL.revokeObjectURL(l.url); l.url = l.shot = null; startCam(l); },
   camshoot: async () => {
     const l = layer('cam'), v = document.querySelector('.cam video'); if (!v || !v.videoWidth) return;
-    sfx.select();
+    sfx.shutter();
     const k = Math.min(1, SNAP_SIDE / Math.max(v.videoWidth, v.videoHeight)), cv = document.createElement('canvas');
     cv.width = Math.round(v.videoWidth * k); cv.height = Math.round(v.videoHeight * k);
     const g = cv.getContext('2d'); if (l.facing === 'user') { g.translate(cv.width, 0); g.scale(-1, 1); }        // what you saw is what they get
@@ -316,7 +320,7 @@ on({
     try { l.shot = await compress(cv); } catch (e) { return toast('Couldn’t take the snap'); }
     l.url = URL.createObjectURL(l.shot); stopCam(l); redraw();
   },
-  camsend: () => { const l = layer('cam'); if (!l.shot || l.sent) return; l.sent = true; sfx.select(); post(l.user.username, { body: null, snap: { state: 'pending' }, blob: l.shot }); closeLayer(l); },
+  camsend: () => { const l = layer('cam'); if (!l.shot || l.sent) return; l.sent = true; sfx.send(); post(l.user.username, { body: null, snap: { state: 'pending' }, blob: l.shot }); closeLayer(l); },
   snapreport: () => { const l = layer('snap'); sfx.select(); report(l.user, l.m); },
 });
 async function upload(m) {

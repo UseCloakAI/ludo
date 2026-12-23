@@ -1,6 +1,7 @@
 /* Encore API client, streaming SSE search reader, and local library persistence. */
 
 import { isBeta, BETA_HOST } from '../../src/channel.js';
+import { firework, studioMatch } from './dj/catalog.js';
 import { MATCH_SEC } from './lyrics.js';
 
 const STORAGE_KEY = 'encore_library_v1';
@@ -19,7 +20,10 @@ const CACHE_NAME = 'encore-media-v1';
 // exclude: result ids and audio hashes marked "Not correct version"; the search looks again without them.
 export function searchSongs(query, { limit = 5, signal, onStatus, skipStems = false, exclude = null } = {}) {
   return postStream('/api/encore/search', { q: query, limit, stream: true, ...(skipStems ? { skipStems: true } : {}),
-    ...(exclude?.length ? { exclude } : {}) }, { signal, onStatus });
+    ...(exclude?.length ? { exclude } : {}) }, { signal, onStatus }).then(data => {
+    if (!firework(query) || !data.results) return data;
+    return { ...data, results: data.results.filter(studioMatch) };
+  });
 }
 
 /**
@@ -216,6 +220,13 @@ export async function fetchLyrics({ title, artist, durationSec }, { signal } = {
   throw err;
 }
 
+export function retryDelay(response) {
+  const value = response.headers.get('Retry-After');
+  if (!value) return 0;
+  const delay = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return Number.isFinite(delay) ? Math.max(0, delay) : 0;
+}
+
 async function postStream(url, body, { signal, onStatus } = {}) {
   const res = await fetch(url, {
     method: 'POST',
@@ -237,6 +248,7 @@ async function postStream(url, body, { signal, onStatus } = {}) {
       : 'Could not reach Encore search.'));
     err.code = payload?.error || `http_${res.status}`;
     err.status = res.status;
+    if (res.status === 429) err.retryMs = retryDelay(res);
     throw err;
   }
 

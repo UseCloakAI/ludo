@@ -57,7 +57,7 @@ on({
       // Tab and controller navigation can put focus on a result or Clear.
       if (focus.current()?.dataset.field !== 'search') return false;
       const L = results().flatMap((g) => g[1]);
-      if (name === 'up' || name === 'down') { const j = l.i + (name === 'down' ? 1 : -1); if (!L[j]) return true; l.i = j; sfx.move(1); redrawNow(); document.querySelector('.res.on')?.scrollIntoView({ block: 'nearest' }); return true; }
+      if (name === 'up' || name === 'down') { const j = l.i + (name === 'down' ? 1 : -1); if (!L[j]) return true; l.i = j; sfx.move(name); redrawNow(); document.querySelector('.res.on')?.scrollIntoView({ block: 'nearest' }); return true; }
       if (name === 'enter') { if (L[l.i]) run('found:' + L[l.i].act); return true; }
       return false;
     } });

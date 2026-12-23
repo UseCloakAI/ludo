@@ -2,6 +2,7 @@
    deck's saved edits (grid nudges, BPM override, hot cues). Decoding reuses the Encore player's cache; analysis runs
    in a worker and is kept in IndexedDB per recording, so a song is only analysed once per device. */
 
+import { inspectStems, aligned } from './separation.js';
 import { splitSong } from '../api.js';
 import { splitAudioBuffer } from '../splitter.js';
 import { ANALYSIS_VERSION } from './analyze.js';
@@ -36,19 +37,24 @@ async function idbPut(key, val) {
 
 /* ---------- analysis worker ---------- */
 
-let worker = null, wid = 0;
-const waiting = new Map();
-function analyzeInWorker(channels, rate, hint) {
-  worker ||= (() => {
-    const w = new Worker(new URL('./analyze-worker.js', import.meta.url), { type: 'module' });
-    w.onmessage = (e) => { const p = waiting.get(e.data.id); if (!p) return; waiting.delete(e.data.id); e.data.error ? p.reject(new Error(e.data.error)) : p.resolve(e.data.result); };
-    return w;
-  })();
-  const id = ++wid;
+let wid = 0;
+function analyzeInWorker(channels, rate, hint, signal) {
+  signal?.throwIfAborted();
+  const worker = new Worker(new URL('./analyze-worker.js', import.meta.url), { type: 'module' });
   return new Promise((resolve, reject) => {
-    waiting.set(id, { resolve, reject });
-    worker.postMessage({ id, channels, rate, hint });
-  });
+    const abort = () => reject(signal.reason);
+    signal?.addEventListener('abort', abort, { once: true });
+    worker.onerror = e => {
+      signal?.removeEventListener('abort', abort);
+      reject(new Error(e.message));
+    };
+    worker.onmessage = ({ data }) => {
+      signal?.removeEventListener('abort', abort);
+      if (data.error) reject(new Error(data.error));
+      else resolve(data.result);
+    };
+    worker.postMessage({ id: ++wid, channels, rate, hint });
+  }).finally(() => worker.terminate());
 }
 
 /* ---------- helpers ---------- */
@@ -133,12 +139,12 @@ function vocalStart(buf, a) {
 /* ---------- load ---------- */
 
 /* entry: an Encore library entry. needStems: build stems if the song has none yet. onStatus(text) for the UI. */
-export async function loadTrack(player, entry, { needStems = false, onStatus = () => {}, signal } = {}) {
+export async function loadTrack(player, entry, { needStems = false, fullOnly = false, verify = null, onStatus = () => {}, signal } = {}) {
   const song = entry.active;
   if (!song.audio && !(song.stems || []).some((s) => s.url)) throw new Error('This song is a MIDI arrangement. DJ mode needs a recording.');
   const ctx = player._ensureDecodeContext();
   const key = songKey(song);
-  let stemList = (song.stems || []).filter((s) => s.url && s.role !== 'mix');
+  let stemList = fullOnly && song.audio?.url ? [] : (song.stems || []).filter((s) => s.url && s.role !== 'mix');
   let stems = [];
   let mix = null;
   let split = null;
@@ -156,6 +162,7 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     let i = 0;
     const work = async () => {
       while (i < stemList.length) {
+        signal?.throwIfAborted();
         const s = stemList[i++];
         const b = await player._decodeAudioUrl(s.url);
         const r = roleOf(s);
@@ -166,6 +173,7 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     await Promise.all([work(), work(), work()]);
     stems = STEM_ROLES.filter((r) => groups.has(r)).map((r) => ({ role: r, buffer: sumBuffers(ctx, groups.get(r)) }));
   } else if (song.audio?.url) {
+    if (verify) return null;
     onStatus('Loading');
     mix = await player._decodeAudioUrl(song.audio.url);
     if (needStems) {
@@ -179,9 +187,19 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
   if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
   if (!stems.length) throw new Error('Couldn’t load this song’s audio.');
 
+  let stemQuality;
+  if (verify) {
+    if (key !== verify.songKey || !song.audio?.url) return null;
+    const reference = verify.stems.find(s => s.role === 'mix')?.buffer;
+    if (!reference) return null;
+    stemQuality = inspectStems(reference, stems.map(s => s.buffer));
+    if (!stemQuality.ok) return null;
+    stems = stems.map(s => ({ role: s.role, buffer: aligned(ctx, s.buffer, stemQuality.offset, reference.length) }));
+  }
   const duration = Math.max(...stems.map((s) => s.buffer.duration));
   const rate = stems[0].buffer.sampleRate;
-  const cacheKey = `${ANALYSIS_VERSION}:${key}`;
+  const source = stemList.map(s => s.sha256 || s.url).join('|') || stems.map(s => s.role).join();
+  const cacheKey = `${ANALYSIS_VERSION}:${key}:${entry.target?.bpm || 0}:${source}:${verify ? 'aligned' : 'raw'}`;
   let analysis = await idbGet(cacheKey);
   if (!analysis) {
     onStatus('Finding the beat and key');
@@ -190,7 +208,7 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     const rhythm = by('drums') ? [by('drums')] : null;
     const tonal = [by('bass'), by('other')].filter(Boolean);
     const vocal = by('vocals') ? [by('vocals')] : null;
-    analysis = await analyzeInWorker({ full, rhythm, tonal: tonal.length ? tonal : null, vocal }, rate, { bpm: entry.target?.bpm || null });
+    analysis = await analyzeInWorker({ full, rhythm, tonal: tonal.length ? tonal : null, vocal }, rate, { bpm: entry.target?.bpm || null }, signal);
     idbPut(cacheKey, analysis);
   }
   /* The measured key. When the song's listed key is a close neighbour of it (relative, or a fifth either way),
@@ -209,6 +227,7 @@ export async function loadTrack(player, entry, { needStems = false, onStatus = (
     art: entry.artwork?.thumbUrl || entry.artwork?.url || null,
     duration,
     stems,
+    stemQuality,
     split,
     analysis,
     key: keyUse,

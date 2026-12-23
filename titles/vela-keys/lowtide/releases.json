@@ -10,6 +10,17 @@
   },
   "releases": [
     {
+      "version": "0.18.0",
+      "date": "2026-12-22",
+      "title": "On the Line",
+      "notes": [
+        "You have a phone. Press up on the D-pad, the up arrow or the middle mouse button to take it out, without stopping what you're doing.",
+        "Move with the D-pad, arrows or scroll wheel. A, Enter or left click picks. B, Backspace or right click goes back, then puts it away.",
+        "Set a destination on the map, read and answer messages, make and take calls, check your bank and choose from three ringtones.",
+        "Controls have changed. The arrow keys no longer walk or drive, so use WASD. On a controller, hold up on the D-pad for the flashlight."
+      ]
+    },
+    {
       "version": "0.17.2",
       "date": "2026-12-22",
       "title": "Real Faces",

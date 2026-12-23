@@ -9,10 +9,11 @@ import { Fountain } from "./fountain.js?v=dev";
 import { FramePacer } from "./framepacer.js?v=dev";
 import { DrawTimer, FrameBudget, PropView, renderSize } from "./graphics.js?v=dev";
 import * as THREE from "three";
-import { buildWorld, DISTRICT_NAMES, promenade, MARINA } from "./world.js?v=dev";
+import { buildWorld, DISTRICT_NAMES, promenade, waterline, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
 import { Player, CamRig, Input } from "./player.js?v=dev";
 import { Hud } from "./hud.js?v=dev";
+import { Phone } from "./phone.js?v=dev";
 import { spawnPeds } from "./peds.js?v=dev";
 import { Arsenal } from "./weapons.js?v=dev";
 import { Holdup } from "./gunpoint.js?v=dev";
@@ -383,6 +384,7 @@ export async function start(o) {
   const TIPS = {
     move: "{W} {A} {S} {D} to move. Hold {Shift} to sprint, {Space} to jump, {L} for flashlight.",
     weapons: "Hold {Tab} for the weapon wheel. {1} {2} {3} pick a weapon too.",
+    phone: "{\u2191} or middle click takes out your phone. Arrows or the wheel move, {Enter} picks, {Backspace} goes back.",
     pause: "{Esc} pauses. {M} opens the map: pick a street there to fast travel.",
     wheel: "Point at a weapon, then let go of {Tab}. Time slows while you choose.",
     "equip:pistol": "Right click or {Q} to aim. Tap to lock the aim on, tap again to lower it. Click or {E} fires.",
@@ -454,12 +456,26 @@ export async function start(o) {
     if (TIPS[e]) hud.tipOnce(e, TIPS[e]);
   };
   arsenal.on = (e) => { if (TIPS[e]) hud.tipOnce(e, TIPS[e]); if (e === "equip:shotgun") hud.tipOnce("equip:pistol", TIPS["equip:pistol"]); };
+  // the phone: how much of its body, glare and prints is worked out live follows Graphics quality (0 Very Low .. 3 Ultra)
+  const _phoneSun = new THREE.Vector3(), rgb = (c, k) => [c.r * k, c.g * k, c.b * k];
+  const phone = new Phone({ root: o.hud, input, hud, world, player, sfx: o.sfx || {}, life, shore: { promenade, waterline }, clock: () => clockStr().slice(0, -3),
+    level: () => (tier ? 2 - tier : software ? 1 : SET.get("quality") === "ultra" ? 3 : 2),
+    blocked: () => life.down || life.dead || life.busted || travel.active || bulletcam.active || !!interiors.shopMenu || !!customs.open || customs.inBay || homeLife.active || interiors.watching || interiors.grabbing || arsenal.wheelOpen || !!heist.mini || debug.open,
+    calm: () => input.locked && !interiors.inside && !police.wanted && !arsenal.weapon && !vehicles.driving,
+    look: () => {
+      const u = sky.sky.material.uniforms, night = sky.nightFactor || 0, room = !!interiors.inside && !homeLife.outsideShot, sun = u.uSun.value, k = room ? 0.5 : 1;
+      _phoneSun.copy(u.uSunDir.value);
+      return { yaw: rig.yaw, pitch: rig.pitch, top: room ? [0.3, 0.28, 0.25] : rgb(u.uTop.value, 1), hor: room ? [0.5, 0.44, 0.36] : rgb(u.uHor.value, 1), ground: room ? [0.1, 0.08, 0.07] : rgb(u.uHor.value, 0.16),
+        sun: rgb(sun, k * (1 - 0.8 * night) * (1 - 0.8 * sky.rainLevel)), sunDir: [_phoneSun.x, _phoneSun.y, _phoneSun.z], glare: 0.34 - 0.16 * night, lit: 1 };
+    } });
+  if (D) phone.nextCall = 0;   // nobody rings in the middle of a shot
   let tipClock = 0;
   let tipFlip = false;
   const startTips = (dt) => {
     const was = tipClock; tipClock += dt;
     if (was < 1.5 && tipClock >= 1.5) hud.tipOnce("move", TIPS.move);
     if (was < 14 && tipClock >= 14) hud.tipOnce("weapons", TIPS.weapons);
+    if (was < 26 && tipClock >= 26) hud.tipOnce("phone", TIPS.phone);
     if (was < 40 && tipClock >= 40) hud.tipOnce("pause", TIPS.pause);
     if (was < 70 && tipClock >= 70) hud.tipOnce("melee", TIPS.melee);
     const c = vehicles.car; if (c && !tipFlip && Math.abs(c.flip || 0) > 1.1 && !(c.airT > 0) && (tipFlip = true)) hud.tipOnce("rightCar", "Upside down? Hold {W} or steer to rock the car back onto its wheels, or {E} to climb out.");
@@ -788,6 +804,7 @@ export async function start(o) {
   function tick(now, dt, elapsed, manual) {
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     fpsTick(now); const w0 = performance.now();
+    phone.update(dt);
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
     if (bulletcam.active) {
       if (life.dead || life.busted) { bulletcam.cancel(); input.take(); }
@@ -895,7 +912,7 @@ export async function start(o) {
   });
 
   const api = { interiors, sky,
-    input, hud, player,
+    input, hud, player, phone,
     setWeather(w, inst = true) { sky.setWeather(w, inst); if(inst){ boulevard.wet=null; boulevard.next=0; syncAtmosphere(0, !!interiors.inside); } },
     setTime(m) { clockMin = ((m % 1440) + 1440) % 1440; syncAtmosphere(0, !!interiors.inside); },
     advanceTime,
