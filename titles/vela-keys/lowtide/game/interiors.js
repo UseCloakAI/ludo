@@ -2644,6 +2644,8 @@ function sign(o, lines, opt, aspect) {
   let map = signs.get(key); if (!map) signs.set(key, map = o.board(lines, { ...opt, w, h, aspect }));
   return { tex: key, map, glow: true, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] };
 }
+// the pendants hang in rows 4.2 m apart from z = 2: a ceiling fan goes midway between two, or its blades cut a lamp
+const betweenLamps = (z) => 4.1 + 4.2 * Math.max(0, Math.round((z - 4.1) / 4.2));
 // shallow open shelving against a side wall (left: side -1, right: 1); hardware stocks lumber, paint and tools
 function wallRack(o, side, z0, z1, pal, kind) {
   const { R, w } = o, X = (a, b) => (side < 0 ? [a, b] : [w - b, w - a]), goods = { solid: false, zf: false };
@@ -3164,7 +3166,7 @@ const FURNISH = {
     if (o.name) signQuad(o, w / 2 - hw, w / 2 + hw, 2.68, 3.08, d - 0.035, [o.name.toUpperCase()], { bg: "#f2d68a", fg: "#3a1c10", big: 18 });
     signQuad(o, w / 2 - hw, w / 2 + hw, 1.95, 2.6, d - 0.035, ["ESPRESSO $2 · CORTADITO $2.50", "PASTELITO $3 · CUBAN SUB $6"], { bg: "#1a2420", fg: "#f2d68a", big: 9, small: 9, h: 28 });
     plant(o, 0.55, 1.1); if (w > 5) plant(o, w - 0.55, 1.1);
-    o.fan(w / 2, Math.max(2.5, d * 0.45));
+    o.fan(w / 2, betweenLamps(Math.max(2.5, d * 0.45)));
     o.spots.worker = [mid, zc1 + 0.62, Math.PI];
   },
 
@@ -3276,7 +3278,7 @@ const FURNISH = {
       disc(o, off(4), y, z, 0.036, "#2f7a44", dir, 10); disc(o, off(5), y, z, 0.016, "#c23b2a", dir, 8);
     }
     if (d > 8 && dx > 1.5) tvSet(o, 0.02, 0.14, 2.0, 2.65, Math.min(d - 4.2, 5.2), Math.min(d - 3.1, 6.3), "+x", true);
-    o.fan(w / 2, Math.max(2.5, d / 2 - 1));
+    o.fan(w / 2, betweenLamps(Math.max(2.5, d / 2 - 1)));
     o.spots.worker = [Math.min(cx1 - 0.3, Math.max(1.0, w / 2)), zc1 + 0.62, Math.PI];
   },
 
@@ -3665,7 +3667,7 @@ const FURNISH = {
     }
     const sw = Math.min(1.4, w / 2 - 0.5);
     signQuad(o, w / 2 - sw, w / 2 + sw, 2.3, 2.86, d - 0.035, ["RUELAS BAIT & ICE", "LIVE SHRIMP · ICE $3 · TACKLE"], { bg: "#1c3644", fg: "#7ee8d8", big: 13, small: 8 });
-    o.fan(w / 2, Math.max(2.2, d * 0.45));
+    o.fan(w / 2, betweenLamps(Math.max(2.2, d * 0.45)));
     o.spots.worker = [Math.min(dx, cx1 - 0.3), zc1 + 0.6, Math.PI];
   },
 
