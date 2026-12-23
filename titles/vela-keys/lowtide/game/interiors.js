@@ -14,7 +14,7 @@ import { points, faces } from "./city/tea.js?v=dev";
 import { startle } from "./reactions.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
-import { shotgunModel, pistolModel } from "./weapons.js?v=dev";
+import { shotgunModel, carriedPistol } from "./weapons.js?v=dev";
 import { difficulty } from "./dispatch.js?v=dev";
 import { AttackTokens } from "../lge/ai.js?v=dev";
 
@@ -963,7 +963,7 @@ export class Interiors {
     if (pd.copGun || !this.group) return pd.copGun;
     let gun = this._copGuns.find((g) => !g.visible);
     if (!gun) {
-      gun = pistolModel();
+      gun = carriedPistol();
       gun.scale.setScalar(1.05);
       gun.traverse((m) => { m.userData.shared = true; });
       this._copGuns.push(gun);
