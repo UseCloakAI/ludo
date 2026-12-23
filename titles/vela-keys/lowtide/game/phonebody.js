@@ -2,11 +2,11 @@
    How much of that is worked out live follows Graphics quality:
 
      0 Very Low   the body is painted once: edge, keys, one soft glare. A frame copies two pictures.
-     1 Low        the same, plus fingerprints and a brighter lip on the glass. Also what a Chromebook gets.
+     1 Low        the same, plus fingerprints that never move and a brighter lip on the glass. Also what a Chromebook gets.
      2 High       a small shaded slab: it turns a little as you look around, the glare slides over the glass and
-                  the prints show where the light catches them.
-     3 Ultra      twice the pixels, ridges you can see in the prints, smears that soften the picture under them,
-                  a skyline in the reflection, the screen's light in the curved edge.
+                  the prints, next to nothing straight on, come up where the light catches them.
+     3 Ultra      twice the pixels, ridges that glint one after another as the angle changes,
+                  a skyline in the reflection.
 
    Sizes are in the screen's units (phoneui.js): the body is 135 x 284 x 15. */
 import { W, H, R } from "./phoneui.js?v=dev";
@@ -14,44 +14,21 @@ export const BW = 135, BH = 284, PAD = 24, CW = BW + PAD * 2, CH = BH + PAD * 2;
 const make = (w, h) => { const c = document.createElement("canvas"); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
 
 /* ---------- fingerprints ----------
-   red: grease. green: the ridges in it. blue: dust. Same hand every time. */
-const hash = (x, y) => { let n = Math.imul(x | 0, 374761393) + Math.imul(y | 0, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
-const noise = (x, y) => { const a = Math.floor(x), b = Math.floor(y), u = x - a, v = y - b, s = u * u * (3 - 2 * u), t = v * v * (3 - 2 * v); return (hash(a, b) * (1 - s) + hash(a + 1, b) * s) * (1 - t) + (hash(a, b + 1) * (1 - s) + hash(a + 1, b + 1) * s) * t; };
-// x, y from the middle of the glass, turn, half width, strength, how far the loop leans
-const PRINTS = [[31, 63, -0.42, 15, 1, 0.5], [18, 96, -0.3, 14, 0.62, 0.2], [39, 18, -0.55, 14, 0.7, 0.7], [-35, -66, 0.35, 12.5, 0.5, -0.4], [30, -104, -0.2, 12, 0.42, 0.3], [-44, 70, 0.7, 12, 0.34, -0.6]];
-export function marks(k, fine) {
-  const w = Math.round(BW * k), h = Math.round(BH * k), d = new Uint8ClampedArray(w * h * 4), pitch = 2.15;
-  for (let i = 3; i < d.length; i += 4) d[i] = 255;
-  PRINTS.forEach(([cx, cy, a, rx, s, lean], n) => {
-    const ry = rx * 1.34, c = Math.cos(a), sn = Math.sin(a), X = (cx + BW / 2) * k, Y = (cy + BH / 2) * k, m = ry * 1.15 * k;
-    for (let y = Math.max(0, Y - m | 0); y < Math.min(h, Y + m); y++) for (let x = Math.max(0, X - m | 0); x < Math.min(w, X + m); x++) {
-      const px = (x - X) / k, py = (y - Y) / k, u = px * c + py * sn, v = -px * sn + py * c, q = (u / rx) ** 2 + (v / ry) ** 2; if (q >= 1.15) continue;
-      const body = Math.max(0, Math.min(1, (1.15 - q) * 2.4)), patch = 0.45 + 0.75 * noise(u * 0.16 + n * 9, v * 0.16), i = (y * w + x) * 4;
-      // a loop: arches over a core that sits a little low, bent by the lean
-      const f = Math.hypot(u * 1.12 + lean * v * 0.35, (v - 3) * 0.86 + u * u * 0.018) / pitch + noise(u * 0.22 + n * 5, v * 0.22) * 0.9;
-      const ridge = 0.5 + 0.5 * Math.sin(f * Math.PI * 2), pores = fine ? 0.7 + 0.5 * noise(u * 1.9, v * 1.9 + n) : 1;
-      d[i] = Math.max(d[i], 255 * s * body * patch * 0.62); d[i + 1] = Math.max(d[i + 1], 255 * s * body * Math.min(1, patch * pores) * ridge);
-    }
-  });
-  // a thumb dragged up the middle, and across: long streaks that thin out
-  for (const [x0, y0, x1, y1, wd, s] of [[20, 88, 6, -52, 11, 0.5], [-40, 22, 34, 8, 8, 0.32]]) {
-    const L = Math.hypot(x1 - x0, y1 - y0), ux = (x1 - x0) / L, uy = (y1 - y0) / L, m = wd + 12;
-    const xa = (Math.min(x0, x1) - m + BW / 2) * k, xb = (Math.max(x0, x1) + m + BW / 2) * k, ya = (Math.min(y0, y1) - m + BH / 2) * k, yb = (Math.max(y0, y1) + m + BH / 2) * k;
-    for (let y = Math.max(0, ya | 0); y < Math.min(h, yb); y++) for (let x = Math.max(0, xa | 0); x < Math.min(w, xb); x++) {
-      const px = x / k - BW / 2 - x0, py = y / k - BH / 2 - y0, t = (px * ux + py * uy) / L; if (t < 0 || t > 1) continue;
-      const o = px * uy - py * ux + Math.sin(t * 2.6) * 6, e = Math.max(0, 1 - (o / wd) ** 2); if (!e) continue;
-      const v = 255 * s * e * Math.min(1, t * 6) * (1 - t) * (0.25 + 0.95 * noise(o * 1.1 + 40, t * 5)), i = (y * w + x) * 4;
-      d[i] = Math.max(d[i], v);
-    }
-  }
-  if (fine) for (let n = 0; n < 90; n++) { const x = hash(n, 3) * w | 0, y = hash(n, 7) * h | 0, v = 90 + 150 * hash(n, 11); for (const o of hash(n, 5) > 0.7 ? [0, 4] : [0]) d[(y * w + x) * 4 + 2 + o] = v; }
-  return { w, h, data: d };
+   A real texture (media/phone/CREDITS.md), white on black, the shape of the glass. Fetched the first time a body
+   that shows prints is made; until it lands, or if it never does, the glass is clean. */
+let prints = null;
+function withPrints(f) {
+  if (!prints) { prints = new Image(); prints.addEventListener("load", () => { prints.ok = true; }); prints.src = new URL("../media/phone/prints.jpg?v=dev", import.meta.url).href; }
+  if (prints.ok) f(prints); else prints.addEventListener("load", () => f(prints), { once: true });
 }
 
 /* ---------- Very Low and Low: painted once ---------- */
 const DX = 2.6, DY = 1.1;   // how far the back of the phone shows past the front, on the right and below
 class Painted {
-  constructor(level) { this.level = level; this.el = make(1, 1); this.g = this.el.getContext("2d"); this.live = false; }
+  constructor(level, ready) {
+    this.level = level; this.el = make(1, 1); this.g = this.el.getContext("2d"); this.live = false;
+    if (level) withPrints((im) => { this.prints = im; if (this.k) this.size(this.k); ready(); });
+  }
   size(k) {
     const { g, el, level } = this; el.width = Math.round(CW * k); el.height = Math.round(CH * k); this.k = k;
     const rr = (c, x, y, w, h, r) => { c.beginPath(); c.roundRect(x, y, w, h, r); };
@@ -70,9 +47,9 @@ class Painted {
     rr(b, 0, 0, BW, BH, 21); b.fillStyle = metal(0, BW, [[0, "#9aa0a9"], [0.2, "#565a62"], [0.88, "#7a7f88"], [1, "#c9ced6"]]); b.fill();
     rr(b, 1, 1, BW - 2, BH - 2, 20); b.fillStyle = "#060608"; b.fill();
     const [over, v] = begin(); this.over = over; v.save(); rr(v, 1, 1, BW - 2, BH - 2, 20); v.clip();
-    if (level) {
-      const m = marks(k, false), c = make(m.w, m.h), q = c.getContext("2d"), im = q.createImageData(m.w, m.h);
-      for (let i = 0; i < im.data.length; i += 4) { im.data[i] = 214; im.data[i + 1] = 224; im.data[i + 2] = 236; im.data[i + 3] = m.data[i] * 0.06 + m.data[i + 1] * 0.08; }
+    if (this.prints) {
+      const c = make(BW * k, BH * k), q = c.getContext("2d"); q.drawImage(this.prints, 0, 0, c.width, c.height);
+      const im = q.getImageData(0, 0, c.width, c.height), d = im.data; for (let i = 0; i < d.length; i += 4) { d[i + 3] = d[i] * 0.15; d[i] = 214; d[i + 1] = 224; d[i + 2] = 236; }
       q.putImageData(im, 0, 0); v.drawImage(c, 0, 0, BW, BH);
     }
     const f = v.createLinearGradient(0, 0, 150, 178), s = level ? 1 : 0.6;
@@ -139,24 +116,22 @@ void main(){
   if(q.y<=min(q.x,q.z)+.01){
     // glass. The picture sits just under it, so it shifts a touch as the phone turns
     vec2 s=p.xy+rd.xy/abs(rd.z)*1.3, g=s/vec2(${W}.,${H}.)+.5; g.y=1.-g.y; float in_=clamp(.5-rbox(s,vec2(${W / 2},${H / 2}.),${R}.)*uPx,0.,1.);
-    vec3 mk=texture(uMark,vec2(p.x/${BW}.+.5,.5-p.y/${BH}.)).rgb; if(!flat_)mk*=.4;
-#if ULTRA
-    vec3 pic=textureLod(uUI,g,mk.r*2.1).rgb;
-#else
-    vec3 pic=texture(uUI,g).rgb;
-#endif
+    vec2 mp=vec2(p.x/${BW}.+.5,.5-p.y/${BH}.); vec3 pic=texture(uUI,g).rgb;
     c=mix(vec3(.0035,.0035,.0045),lin(pic)*uLit,in_);
     // glare: the reflection itself, and a broad window of light that slides as you look around
     vec3 e=grey(env(r,0.),.45); float F=.05+.95*f;
     float a=uYaw+vn.x*2.2+dot(p.xy,vec2(.62,.78))/142.*.62, w=fract(a/1.55+.36), win=smoothstep(0.,.012,w)*drop(.1,.46,w)+.5*smoothstep(.53,.542,w)*drop(.598,.61,w);
     float lum=dot(lin(textureLod(uUI,g,4.).rgb),vec3(.3,.6,.1))*in_, room=1./(1.+lum*9.); vec3 light=grey(mix(uHor,uTop,.3),.3);
     vec3 gl=e*F*.8+light*win*uGlare*(flat_?${ultra ? "1.2" : ".85"}:.6);
-    // grease: scatters the light that lands on it, and takes the edge off what's lit behind it
-    float grease=mk.r*${ultra ? ".45+mk.g*1.25" : ".62+mk.g*.4"}; float catch_=${ultra ? ".17" : ".10"}+win*uGlare*${ultra ? "1.5" : "1.05"}+pow(max(dot(r,uSunDir),0.),6.)*.10;
-    c=c*(1.-grease*.13)+gl*(1.-grease*.45)*room+(light*.9+uSun*.05+.03)*grease*catch_/(1.+lum*3.5);
+    // grease: next to nothing straight on. It shows where the light catches it, and that place slides as the phone or the camera turns
+    float grease=texture(uMark,mp${ultra ? "" : ",.7"}).r, sheen=pow(.5+.5*cos((a-.35)*4.2),4.);
 #if ULTRA
-    c+=light*mk.b*(.10+win*uGlare*1.4)/(1.+lum*3.5);
-    c+=light*uGlare*.55*exp(-pow((w-.80)*70.,2.))*room;   // a second, thin line of light if(!flat_){vec2 s2=clamp(p.xy,vec2(-${W / 2 - 3},-${H / 2 - 3}.),vec2(${W / 2 - 3},${H / 2 - 3}.))/vec2(${W}.,${H}.)+.5; c+=lin(textureLod(uUI,vec2(s2.x,1.-s2.y),4.5).rgb)*uLit*.16;}
+    vec2 way=vec2(cos(a*3.),sin(a*3.))*vec2(.006,.0029); grease*=clamp(1.+(texture(uMark,mp+way).r-texture(uMark,mp-way).r)*3.,.3,2.);   // ridges facing the light glint, the rest go quiet
+#endif
+    if(!flat_)grease*=.4; float catch_=.03+sheen*(${ultra ? ".34" : ".24"}+uGlare*.6)+win*uGlare*.8+pow(max(dot(r,uSunDir),0.),6.)*.10;
+    c=c*(1.-grease*(.035+sheen*.22))+gl*(1.-grease*.3)*room+(light*.9+uSun*.05+.03)*grease*catch_/(1.+lum*3.5);
+#if ULTRA
+    c+=light*uGlare*.55*exp(-pow((w-.80)*70.,2.))*room;   // a second, thin line of light
 #endif
     if(!flat_)c+=env(r,.12)*(.10+.5*f);   // the rounded edge gathers the sky into a line
     c*=1.-.7*drop(0.,.6,abs(q.x-q.y)*step(p.z,5.4)+step(5.4,p.z));
@@ -174,7 +149,7 @@ void main(){
   o=vec4(c*cover,cover)+under*(1.-cover);
 }`;
 class Shaded {
-  constructor(level) {
+  constructor(level, ready) {
     this.level = level; this.live = true; this.el = make(1, 1); this.lost = false;
     this.el.addEventListener("webglcontextlost", (e) => { e.preventDefault(); this.lost = true; });
     const gl = this.gl = this.el.getContext("webgl2", { alpha: true, premultipliedAlpha: true, antialias: false, depth: false, stencil: false, powerPreference: "high-performance" });
@@ -185,7 +160,8 @@ class Shaded {
     gl.useProgram(P); this.u = {}; for (const n of ["uRes", "uPx", "uR", "uCam", "uUI", "uMark", "uTop", "uHor", "uGround", "uSun", "uSunDir", "uGlare", "uYaw", "uLit"]) this.u[n] = gl.getUniformLocation(P, n);
     gl.bindVertexArray(gl.createVertexArray());
     const tex = (unit, mip) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); for (const [a, b] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_MIN_FILTER, mip ? gl.LINEAR_MIPMAP_LINEAR : gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, a, b); return t; };
-    tex(1, true); const m = marks(level > 2 ? 4 : 2.6, level > 2); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, m.w, m.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(m.data.buffer)); gl.generateMipmap(gl.TEXTURE_2D);
+    tex(1, true); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    withPrints((im) => { if (this.lost) return; gl.activeTexture(gl.TEXTURE1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE0); ready(); });
     tex(0, true); gl.uniform1i(this.u.uUI, 0); gl.uniform1i(this.u.uMark, 1);
   }
   size(k) { const s = this.level > 2 ? 2 : 1.4; this.el.width = Math.round(CW * k * s); this.el.height = Math.round(CH * k * s); this.k = this.el.width / CW; }
@@ -206,7 +182,8 @@ class Shaded {
   free() { const x = this.gl && this.gl.getExtension("WEBGL_lose_context"); if (x) x.loseContext(); }
 }
 
-export function makeBody(level) {
-  if (level > 1) try { return new Shaded(level); } catch (e) { console.warn("Offshore: the phone falls back to its painted body", e); }
-  return new Painted(Math.min(1, level));
+// ready: called when the prints land on a body that was already drawn
+export function makeBody(level, ready = () => {}) {
+  if (level > 1) try { return new Shaded(level, ready); } catch (e) { console.warn("Offshore: the phone falls back to its painted body", e); }
+  return new Painted(Math.min(1, level), ready);
 }

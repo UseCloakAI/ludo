@@ -193,7 +193,7 @@ export class Phone {
     if (document.fonts && document.fonts.load) Promise.all([400, 500, 600, 700].map((w) => document.fonts.load(w + " 12px PhoneUI"))).then(() => { this.ui.wide.clear(); this.ui.dirty = true; }, () => {});
   }
   size() {
-    const lv = this.level(); if (!this.body || this.body.want !== lv) { if (this.body) { this.body.el.remove(); this.body.free(); } this.body = makeBody(lv); this.body.want = lv; this.body.el.className = "phone-body"; this.box.appendChild(this.body.el); this.sized = 0; }
+    const lv = this.level(); if (!this.body || this.body.want !== lv) { if (this.body) { this.body.el.remove(); this.body.free(); } this.body = makeBody(lv, () => { this.fresh = true; }); this.body.want = lv; this.body.el.className = "phone-body"; this.box.appendChild(this.body.el); this.sized = 0; }
     const u = SHARE * innerHeight / BH, dpr = Math.min(lv ? 2 : 1.25, Math.max(1, window.devicePixelRatio || 1)), key = u * dpr; this.unit = u; if (this.sized === key) return; this.sized = key;
     const s = this.box.style; s.width = CW * u + "px"; s.height = CH * u + "px"; s.right = 34 - PAD * u + "px"; s.bottom = 28 - PAD * u + "px"; this.root.style.setProperty("--phone", Math.ceil(BW * u + 52) + "px");
     this.body.size(u * dpr); this.ui.size(this.body.live ? Math.min(6, u * dpr * (lv > 2 ? 2 : 1.4)) : u * dpr); this.fresh = true;
