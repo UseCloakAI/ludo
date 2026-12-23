@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 /* node tools/human/check.mjs <pack folder>      is a freshly built pack sound? Exits 1 if not. */
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { Pack, shapeBody, buildRig, wear, boneMap, heightMeters, RIGS } from "../../lowtide/game/people/shape.js";
-const dir = process.argv[2], b = readFileSync(dir + "/people.bin"), pack = new Pack(JSON.parse(readFileSync(dir + "/people.json")), b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), M = pack.meta;
+const dir = process.argv[2], b = existsSync(dir + "/people.bin") ? readFileSync(dir + "/people.bin") : gunzipSync(readFileSync(dir + "/people.pak")), pack = new Pack(JSON.parse(readFileSync(dir + "/people.json")), b.buffer.slice(b.byteOffset, b.byteOffset + b.length)), M = pack.meta;
 let bad = 0; const ok = (yes, what) => { if (!yes) bad++; console.log(yes ? "  ok  " : " FAIL ", what); };
 const kinds = (k) => M.proxies.filter((p) => p.kind === k), tris = (d) => (d ? d.n / 3 : 0);
 

@@ -18,7 +18,8 @@ export class Pack {
     this.items = {}; for (const p of meta.proxies) (this.items[p.kind] ||= {})[p.id] = p;
     this.sliders = Object.fromEntries(meta.local.map((l) => [l.key, l]));
   }
-  get(d) { return d.view ||= new TYPES[d.t](this.buffer, d.o, d.n); }
+  // a list of numbers; those stored as whole steps of size k come back as ordinary ones
+  get(d) { if (d.view) return d.view; const a = new TYPES[d.t](this.buffer, d.o, d.n); if (!d.k) return (d.view = a); const f = d.view = new Float32Array(d.n), k = d.k; for (let i = 0; i < d.n; i++) f[i] = a[i] * k; return f; }
 }
 
 export function heightMeters(p) { return 1.57 + clamp(p.height ?? 0.55, 0, 1) * 0.39; }

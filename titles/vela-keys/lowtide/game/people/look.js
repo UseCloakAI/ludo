@@ -2,20 +2,34 @@
 import * as THREE from "three";
 import { Pack, shapeBody, buildRig, wear, normals, boneMap } from "./shape.js?v=dev";
 
-const texCache = new Map(), loader = new THREE.TextureLoader();
-export function texture(pack, path, srgb = true) {
-  const key = path + srgb; if (texCache.has(key)) return texCache.get(key);
-  const t = loader.load(new URL(path, pack.base_url).href); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  texCache.set(key, t); return t;
+/* Pictures. Until one has arrived its texture is a single dot of `dot`, the colour it averages to, so nobody is ever seen
+   black. size: the widest a picture may be; small computers get small ones. */
+export const PICTURES = { size: 2048 };
+const texCache = new Map(), waiting = new Set();
+export async function picture(url, size, flip = true) {
+  const blob = await fetch(url).then((r) => { if (!r.ok) throw new Error(r.status + " " + url); return r.blob(); }), o = { imageOrientation: flip ? "flipY" : "from-image", premultiplyAlpha: "none", colorSpaceConversion: "none" };
+  let im = await createImageBitmap(blob, o); if (im.width > size) { const w = size, h = Math.max(1, Math.round(im.height * size / im.width)); const small = await createImageBitmap(im, { resizeWidth: w, resizeHeight: h, resizeQuality: "high", premultiplyAlpha: "none", colorSpaceConversion: "none" }); im.close(); im = small; }
+  return im;
 }
+export function texture(pack, path, srgb = true, dot = [0.5, 0.5, 0.5]) {
+  const size = PICTURES.size, key = path + srgb + size; if (texCache.has(key)) return texCache.get(key);
+  const c = document.createElement("canvas"); c.width = c.height = 1; const x = c.getContext("2d"), col = new THREE.Color(...dot); x.fillStyle = srgb ? "#" + col.getHexString() : `rgb(${dot.map((v) => Math.round(v * 255))})`; x.fillRect(0, 0, 1, 1);
+  const t = new THREE.Texture(c); t.flipY = false; t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; t.anisotropy = 4; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true;
+  const job = picture(new URL(path, pack.base_url).href, size).then((im) => { t.dispose(); t.image = im; t.needsUpdate = true; }, (e) => { texCache.delete(key); console.warn("Vela Keys: picture missing", path, e); }).finally(() => waiting.delete(job));
+  waiting.add(job); texCache.set(key, t); return t;
+}
+// everything asked for so far has arrived
+export const pictures = async () => { while (waiting.size) await Promise.all(waiting); };
+
 export async function loadPack(base) {
-  const [meta, bin] = await Promise.all([fetch(new URL("people.json", base)).then((r) => r.json()), fetch(new URL("people.bin", base)).then((r) => r.arrayBuffer())]);
+  const unzip = (r) => new Response(r.body.pipeThrough(new DecompressionStream("gzip"))).arrayBuffer(), get = async (n) => { const r = await fetch(new URL(n, base)); if (!r.ok) throw new Error(r.status + " " + n); return r; };
+  const [meta, bin] = await Promise.all([get("people.json?v=dev").then((r) => r.json()), get("people.pak?v=dev").then(unzip)]);
   const pack = new Pack(meta, bin); pack.base_url = base; return pack;
 }
 
 /* ---- materials ---- */
-const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
-const ratio = (want, mean, top = 6) => want.map((x, i) => Math.min(top, x / Math.max(0.004, mean[i])));
+export const lin = (hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+export const ratio = (want, mean, top = 6) => want.map((x, i) => Math.min(top, x / Math.max(0.004, mean[i])));
 
 // light goes a little way into skin: it reaches past the shadow line, and red goes furthest
 const SKIN_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace("reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );", `
@@ -27,23 +41,41 @@ const HAIR_LIGHT = THREE.ShaderChunk.lights_physical_pars_fragment.replace("refl
   float a1 = dot( normalize( strand + geometryNormal * 0.12 ), hv ), a2 = dot( normalize( strand - geometryNormal * 0.16 ), hv ), lit = smoothstep( -0.2, 0.6, dot( geometryNormal, directLight.direction ) );
   reflectedLight.directSpecular += directLight.color * lit * ( pow( max( 0.0, 1.0 - a1 * a1 ), 70.0 ) * 0.022 + material.diffuseColor * pow( max( 0.0, 1.0 - a2 * a2 ), 16.0 ) * 0.16 );`);
 
-const AGES = [["young", 42], ["middleage", 62], ["old", 999]];
+/* Low quality swaps every shiny material for a plain one (main.js liteMat), and takes ours if there is one already waiting.
+   Kept off the list of things that get copied, or a copy of the material would try to write it out as text. */
+function plain(m) {
+  let l = null; Object.defineProperty(m.userData, "lite", { enumerable: false, configurable: true, set(v) { l = v; }, get() {
+    if (!l) {
+      l = new THREE.MeshLambertMaterial({ map: m.map, color: m.color.clone(), vertexColors: m.vertexColors, alphaTest: m.alphaTest, transparent: m.transparent, depthWrite: m.depthWrite, side: m.side, polygonOffset: m.polygonOffset, polygonOffsetFactor: m.polygonOffsetFactor });
+      Object.defineProperty(l.userData, "hi", { enumerable: false, value: m }); if (m.userData.u) { l.userData.u = m.userData.u; l.onBeforeCompile = m.onBeforeCompile; l.customProgramCacheKey = () => "plain skin"; }
+    }
+    return l;
+  } }); return m;
+}
+export const AGES = [["young", 42], ["middleage", 62], ["old", 999]];
+// which photograph of skin: the one that's nearest their shade already, so it's never dyed far
+export const skinId = (p, tone) => {
+  const tail = p.sex > 0.5 ? "male" : "female", age = AGES.find((a) => (p.age ?? 30) < a[1])[0], id = (r) => `${age}_${r}_${tail}`, want = p.skinColor && lin(p.skinColor), races = ["caucasian", "asian", "african"];
+  const far = (r) => { let d = 0; for (let i = 0; i < 3; i++) d += Math.log(want[i] / Math.max(0.004, tone[id(r)][i])) ** 2; return d - 0.12 * (p[r] || 0); };
+  return id(races.reduce((a, r) => (want ? far(r) < far(a) : (p[r] || 0) > (p[a] || 0)) ? r : a));
+};
+export const BEARDS = { none: 0, stubble_light: 0.22, stubble: 0.42, goatee: 0.6, mustache: 0.6, beard: 0.8 };
 export function skinMaterial(pack, p) {
-  const race = ["african", "asian", "caucasian"].reduce((a, r) => ((p[r] || 0) > (p[a] || 0) ? r : a), "caucasian"), age = AGES.find((a) => p.age < a[1])[0];
-  const id = `${age}_${race}_${p.sex > 0.5 ? "male" : "female"}`, m = new THREE.MeshStandardMaterial({ map: texture(pack, pack.meta.skins[id]), roughness: 0.5, metalness: 0 });
+  const id = skinId(p, pack.meta.tone), m = new THREE.MeshStandardMaterial({ map: texture(pack, pack.meta.skins[id], true, pack.meta.tone[id]), roughness: 0.5, metalness: 0 });
   if (p.skinColor) m.color.setRGB(...ratio(lin(p.skinColor), pack.meta.tone[id], 4));
-  const beard = { none: 0, stubble_light: 0.22, stubble: 0.42, goatee: 0.6, mustache: 0.6, beard: 0.8 }[p.facialHair || "none"] || 0, hairless = !p.hair || p.hair === "none";
-  const U = m.userData.u = { pores: { value: texture(pack, pack.meta.fabrics.pores, false) }, hairTint: { value: new THREE.Color(p.hairColor || "#2a1d14") }, beardTint: { value: new THREE.Color(p.browColor || p.hairColor || "#2a1d14") }, beard: { value: beard }, scalp: { value: hairless ? 0.25 : 0.86 },
-    lipTint: { value: new THREE.Color(p.lipColor || "#ffffff") }, blush: { value: p.blush || 0 } };
+  const beard = BEARDS[p.facialHair] || 0, hairless = !p.hair || p.hair === "none";
+  const U = m.userData.u = { pores: { value: texture(pack, pack.meta.fabrics.pores, false, [0.5, 0.5, 1]) }, hairTint: { value: new THREE.Color(p.hairColor || "#2a1d14") }, beardTint: { value: new THREE.Color(p.browColor || p.hairColor || "#2a1d14") }, beard: { value: beard }, scalp: { value: hairless ? 0.25 : 0.86 },
+    lipTint: { value: new THREE.Color(p.lipColor || "#ffffff") }, blush: { value: p.blush || 0 }, tone: { value: p.tone || 0 } };
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U);
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nattribute vec4 paint; varying vec4 vPaint;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvPaint = paint;");
-    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vPaint; uniform sampler2D pores; uniform vec3 hairTint, beardTint, lipTint; uniform float beard, scalp, blush;")
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec4 vPaint; uniform sampler2D pores; uniform vec3 hairTint, beardTint, lipTint; uniform float beard, scalp, blush, tone;")
       .replace("#include <map_fragment>", `#include <map_fragment>
   vec3 grain = texture2D( pores, vMapUv * 46.0 ).xyz * 2.0 - 1.0; float stub = smoothstep( 0.35, 0.75, texture2D( pores, vMapUv * 31.0 ).z * 0.5 + texture2D( pores, vMapUv.yx * 57.0 ).x );
   float bg = vPaint.g * beard, sg = vPaint.a * scalp, grow = max( bg, sg ); diffuseColor.rgb = mix( diffuseColor.rgb, hairTint * ( 0.55 + 0.45 * stub ), sg * ( 0.62 + 0.38 * stub ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, beardTint * ( 0.35 + 0.5 * stub ), clamp( bg * ( 0.35 + 1.1 * stub ), 0.0, 0.95 ) );
   diffuseColor.rgb = mix( diffuseColor.rgb, diffuseColor.rgb * lipTint, vPaint.b );
+  diffuseColor.rgb *= exp2( tone * 0.7 );
   float cave = vPaint.r; vec3 shade = pow( vec3( cave ), vec3( 0.95, 1.12, 1.2 ) );`)   // creases in skin go red before they go dark
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness + ( 1.0 - grain.z ) * 0.5 - vPaint.b * 0.16 + grow * 0.3 + ( 1.0 - cave ) * 0.3;")
       .replace("#include <normal_fragment_maps>", `{ vec3 q0 = dFdx( - vViewPosition ), q1 = dFdy( - vViewPosition ); vec2 s0 = dFdx( vMapUv ), s1 = dFdy( vMapUv ); vec3 T = normalize( q0 * s1.y - q1 * s0.y + 1e-9 ), Bn = normalize( q1 * s0.x - q0 * s1.x + 1e-9 );
@@ -51,28 +83,28 @@ export function skinMaterial(pack, p) {
       .replace("#include <aomap_fragment>", "reflectedLight.indirectDiffuse *= shade; reflectedLight.directDiffuse *= mix( vec3( 1.0 ), shade, 0.45 ); reflectedLight.indirectSpecular *= cave * cave; reflectedLight.directSpecular *= cave;")
       .replace("#include <lights_physical_pars_fragment>", SKIN_LIGHT);
   };
-  m.customProgramCacheKey = () => "skin"; return m;
+  m.customProgramCacheKey = () => "skin"; return plain(m);
 }
 export function clothMaterial(pack, item, fabric) {
-  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map), roughness: 0.88, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
-  if (item.tex.normalMap) { m.normalMap = texture(pack, item.tex.normalMap, false); }
-  if (item.tex.aoMap) { m.aoMap = texture(pack, item.tex.aoMap, false); m.aoMapIntensity = 0.9; }
+  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map, true, Array.isArray(item.mean[0]) ? item.mean[0] : item.mean), roughness: 0.88, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  if (item.tex.normalMap) { m.normalMap = texture(pack, item.tex.normalMap, false, [0.5, 0.5, 1]); }
+  if (item.tex.aoMap) { m.aoMap = texture(pack, item.tex.aoMap, false, [1, 1, 1]); m.aoMapIntensity = 0.9; }
   if (fabric && m.normalMap) {
-    const weave = { value: texture(pack, pack.meta.fabrics[fabric], false) };
+    const weave = { value: texture(pack, pack.meta.fabrics[fabric], false, [0.5, 0.5, 1]) };
     m.onBeforeCompile = (s) => { s.uniforms.weave = weave; s.fragmentShader = s.fragmentShader.replace("#include <normalmap_pars_fragment>", "#include <normalmap_pars_fragment>\nuniform sampler2D weave;")
       .replace("#include <normal_fragment_maps>", THREE.ShaderChunk.normal_fragment_maps.replace("mapN.xy *= normalScale;", "mapN.xy = mapN.xy * normalScale + ( texture2D( weave, vNormalMapUv * 22.0 ).xy * 2.0 - 1.0 ) * 0.55;")); };
     m.customProgramCacheKey = () => "weave";
   }
-  return m;
+  return plain(m);
 }
 export function hairMaterial(pack, item, hex) {
-  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map), roughness: 0.82, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true });
+  const m = new THREE.MeshStandardMaterial({ map: texture(pack, item.tex.map, true, item.mean), roughness: 0.82, side: THREE.DoubleSide, alphaTest: 0.35, alphaToCoverage: true });
   if (hex) m.color.setRGB(...ratio(lin(hex), item.mean, 9));
   m.onBeforeCompile = (s) => {
     s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vStrand;").replace("#include <project_vertex>", "#include <project_vertex>\nvStrand = normalize( ( modelViewMatrix * vec4( 0.0, 1.0, -0.25, 0.0 ) ).xyz );");
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vStrand;").replace("#include <lights_physical_pars_fragment>", HAIR_LIGHT);
   };
-  m.customProgramCacheKey = () => "hair"; return m;
+  m.customProgramCacheKey = () => "hair"; return plain(m);
 }
 
 /* ---- geometry ---- */
