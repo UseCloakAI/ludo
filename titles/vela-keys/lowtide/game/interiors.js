@@ -1328,6 +1328,7 @@ export class Interiors {
     const R = rng(e.seed), kind = e.home ? "home" : e.kind;
     let w = THREE.MathUtils.clamp(e.u1 - e.u0, 4.0, 30), d = THREE.MathUtils.clamp(e.depth, 5.0, 30), uR = e.u1;
     if (e.home) { w = Math.min(w, 12); d = Math.min(d, 10); uR = e.door + w / 2; }
+    else if (e.u1 - e.u0 > w) uR = THREE.MathUtils.clamp(e.door + w / 2, e.u0 + w, e.u1);   // wider than a room gets: keep the part with the door in it
     if (kind === "bank") d = Math.max(d, 26);   // Keys Federal runs deep: lobby, staff wall, hallway, vault and office
     const H = HEIGHT_BY_KIND[kind] || 3.3;
     this.inside = {
@@ -2018,13 +2019,14 @@ export class Interiors {
     for (let x = 2; x < w - 1; x += 4.2) for (let z = 2; z < d - 1; z += 4.2) lamps.push([x, z]);
     if (!lamps.length) lamps.push([w / 2, d / 2]);
 
-    const dim = {
+    const night = kind === "bank" && !!this.heist && !this.heist.isOpen();   // Keys Federal after hours: troffers off, emergency light
+    const dim = night ? 0.3 : {
       home: 0.85, bar: 0.56, club: 0.52, theatre: 0.44, warehouse: 0.72, garage: 0.76,
       hall: 0.84, motel: 0.76, apartment: 0.82, house: 0.82, gunshop: 0.86, precinct: 0.92, hospital: 1.02, baitshop: 0.82, store: 1.04, liquor: 0.98
     }[kind] || 0.94;
     const conv = CONV.includes(kind), brand = conv ? ["#c4262c", "#1f6a3a", "#e07a1a", "#1f4f9c"][(R() * 4) | 0] : null;
     I.brand = brand;
-    const warm = {
+    const warm = night ? C("#88a8cc") : {
       home: C("#ffd9a8"), bar: C("#ff9e58"), club: C("#e046ff"), theatre: C("#ff9660"),
       motel: C("#ffca96"), apartment: C("#ffddb4"), house: C("#ffddb4"), hotel: C("#ffe0b6"),
       hospital: C("#dcf4f6"), precinct: C("#dce8f6"), gunshop: C("#ffe4b8"), baitshop: C("#d8ece8"),
@@ -2040,7 +2042,7 @@ export class Interiors {
     }));
     // Venue accent pools (e.g., fridge cyan glow, bar neon, hospital monitors, gunshop counter spots)
     if (kind === "store" || kind === "liquor" || kind === "pharmacy") lights.push({ x: w - 0.8, y: 1.4, z: Math.min(d - 3, 4.5), col: C("#74d0f0"), pow: 0.42 });
-    if (kind === "bar") lights.push({ x: 1.0, y: 1.3, z: 1.6, col: C("#ff58a4"), pow: 0.48 }, { x: w / 2, y: 2.2, z: d - 1.9, col: C("#54d8e8"), pow: 0.44 });
+    if (kind === "bar") lights.push({ x: DX > 2.15 ? 1.0 : w - 0.75, y: 1.3, z: 1.6, col: C("#ff58a4"), pow: 0.48 }, { x: w / 2, y: 2.2, z: d - 1.9, col: C("#54d8e8"), pow: 0.44 });
     if (kind === "club") lights.push({ x: w / 2, y: 1.6, z: d - 2.0, col: C("#30f0ff"), pow: 0.85 }, { x: w / 2, y: 0.5, z: d * 0.5, col: C("#ff2090"), pow: 0.75 });
     if (kind === "gunshop") lights.push({ x: w / 2, y: 2.2, z: d - 2.0, col: C("#ffaa50"), pow: 0.55 });
     if (kind === "baitshop") lights.push({ x: 1.2, y: 1.3, z: d * 0.5, col: C("#40c8e8"), pow: 0.5 });
@@ -2050,6 +2052,10 @@ export class Interiors {
         { x: w - 3.2, y: 1.6, z: d * 0.6, col: C("#52d8f4"), pow: 0.52 },     // Pharmacy blood-bank cooler glow
         { x: w / 2, y: 1.8, z: d - 2.8, col: C("#4af09a"), pow: 0.44 }        // ICU vital monitors glow
       );
+    }
+
+    if (night) {   // dim red pools: the way in, the alarm panel end of the back hall
+      for (const [x, z] of [[DX, 1.6], [w * 0.55, d - 1.4], [w * 0.75, 13.6]]) lights.push({ x, y: 2.8, z: Math.min(d - 1, z), col: C("#ff2a14"), pow: 0.42 });
     }
 
     const _lc = new THREE.Color();
@@ -2160,12 +2166,16 @@ export class Interiors {
         for (const [ax, c, r, sd] of faces()) zfAdd(ax, c, r, sd);
       }
       const c = typeof col === "string" ? C(col) : col, s = o.shade || 1, t = o.tex ? { tex: o.tex, zf: false } : { zf: false }, gl = o.glow;
-      const k = o.uvs || 1, sx = (x1 - x0) * k, sy = (y1 - y0) * k, sz = (z1 - z0) * k, F2 = o.fit ? [[0, 0], [1, 0], [1, 1], [0, 1]] : null;
-      quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], c, { ...t, shade: 1.05 * s, glow: gl, uv: o.fit ? [[0, 0], [1, 0], [1, 0.12], [0, 0.12]] : [[0, 0], [sx, 0], [sx, sz], [0, sz]] });
-      quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], c, { ...t, shade: 0.82 * s, glow: gl, uv: F2 || [[0, 0], [sx, 0], [sx, sy], [0, sy]] });
-      quad([x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1], c, { ...t, shade: 0.72 * s, glow: gl, uv: F2 || [[0, 0], [sx, 0], [sx, sy], [0, sy]] });
-      quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], c, { ...t, shade: 0.66 * s, glow: gl, uv: F2 || [[0, 0], [sz, 0], [sz, sy], [0, sy]] });
-      quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], c, { ...t, shade: 0.76 * s, glow: gl, uv: F2 || [[0, 0], [sz, 0], [sz, sy], [0, sy]] });
+      const k = o.uvs || 1, sx = (x1 - x0) * k, sy = (y1 - y0) * k, sz = (z1 - z0) * k;
+      // a fitted print's top shows the top strip of it, as deep as the box, instead of a smeared sliver
+      const k1 = 1 - Math.min(1, (z1 - z0) / (y1 - y0));
+      quad([x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1], c, { ...t, shade: 1.05 * s, glow: gl, uv: o.fit ? [[1, k1], [0, k1], [0, 1], [1, 1]] : [[0, 0], [sx, 0], [sx, sz], [0, sz]] });
+      // each side's u runs left to right as seen from outside that side, so print reads the right way round
+      const R2 = (u) => (o.fit ? [[1, 0], [0, 0], [0, 1], [1, 1]] : [[u, 0], [0, 0], [0, sy], [u, sy]]);
+      quad([x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0], c, { ...t, shade: 0.82 * s, glow: gl, uv: R2(sx) });
+      quad([x1, y0, z1], [x0, y0, z1], [x0, y1, z1], [x1, y1, z1], c, { ...t, shade: 0.72 * s, glow: gl, uv: R2(sx) });
+      quad([x0, y0, z1], [x0, y0, z0], [x0, y1, z0], [x0, y1, z1], c, { ...t, shade: 0.66 * s, glow: gl, uv: R2(sz) });
+      quad([x1, y0, z0], [x1, y0, z1], [x1, y1, z1], [x1, y1, z0], c, { ...t, shade: 0.76 * s, glow: gl, uv: R2(sz) });
       if (under) quad([x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0], c, { ...t, shade: 0.55 * s, glow: gl, uv: [[0, 0], [sx, 0], [sx, sz], [0, sz]] });
       if (o.solid !== false && y0 < 1.6) solid(x0, x1, z0, z1, y1);
     };
@@ -2217,9 +2227,10 @@ export class Interiors {
     const ceilTex = conv ? "cs_ceiling" : ["warehouse", "garage", "gunshop", "club"].includes(kind) ? "concrete" : "ceil", cs = conv ? 2.4 : 1.2;
     quad([0, H, 0], [w, H, 0], [w, H, d], [0, H, d], kind === "club" ? C("#2c2438") : C("#ffffff"), { tex: ceilTex, shade: conv ? 0.9 : 0.78, sub: 1.6, zfSide: -1, uv: [[0, 0], [w / cs, 0], [w / cs, d / cs], [0, d / cs]] });
 
+    const PENDANT = ["bar", "apartment", "house", "motel", "hotel", "theatre", "home", "cafe", "baitshop"];
     for (let i = 0; i < lamps.length; i++) {
       const [lx, lz] = lamps[i];
-      if (["bar", "apartment", "house", "motel", "hotel", "theatre", "home", "cafe", "baitshop"].includes(kind)) {
+      if (PENDANT.includes(kind)) {
         box(lx - 0.18, lx + 0.18, H - 0.55, H - 0.3, lz - 0.18, lz + 0.18, warm.clone(), { glow: true, solid: false });
         box(lx - 0.02, lx + 0.02, H - 0.3, H, lz - 0.02, lz + 0.02, "#222", { solid: false });
       } else if (kind === "club") {
@@ -2228,7 +2239,7 @@ export class Interiors {
         box(lx - 0.66, lx + 0.66, H - 0.05, H - 0.005, lz - 0.34, lz + 0.34, "#c8c8cc", { tex: "steel", solid: false });
         quad([lx - 0.6, H - 0.055, lz - 0.29], [lx + 0.6, H - 0.055, lz - 0.29], [lx + 0.6, H - 0.055, lz + 0.29], [lx - 0.6, H - 0.055, lz + 0.29], C(R() < 0.06 ? "#b8c0c8" : "#f4f8ff"), { tex: "troffer", glow: true });
       } else {
-        quad([lx - 0.6, H - 0.02, lz - 0.25], [lx + 0.6, H - 0.02, lz - 0.25], [lx + 0.6, H - 0.02, lz + 0.25], [lx - 0.6, H - 0.02, lz + 0.25], warm.clone(), { glow: true });
+        quad([lx - 0.6, H - 0.02, lz - 0.25], [lx + 0.6, H - 0.02, lz - 0.25], [lx + 0.6, H - 0.02, lz + 0.25], [lx - 0.6, H - 0.02, lz + 0.25], night ? C("#39424e") : warm.clone(), { glow: true });
       }
     }
 
@@ -2262,7 +2273,8 @@ export class Interiors {
     if (!woodDoor) plaque("f", DX, 0.52, 0.22, 2.42, board(["EXIT"], { bg: "#142218", fg: "#4eff88", big: 12 }), true);
 
     // Front windows
-    const FACE = { shop: [0.25, 3.75, 0.05, 2.7], stucco: [1, 3, 0.73, 2.48], siding: [1.125, 2.625, 0.75, 2.25], motel: [2.25, 3.75, 1.3, 2.33] }[I.e.face];
+    const lived = kind === "apartment" || kind === "house" || kind === "home";
+    const FACE = { shop: lived ? [0.9, 3.1, 0.9, 2.3] : [0.25, 3.75, 0.05, 2.7], stucco: [1, 3, 0.73, 2.48], siding: [1.125, 2.625, 0.75, 2.25], motel: [2.25, 3.75, 1.3, 2.33] }[I.e.face];
     if (FACE && kind !== "club") {
       const ws = I.e.ws || 0, u0 = I.uL ?? I.e.u0, u1 = I.uR ?? I.e.u1;
       for (let b = ws; b < u1; b += 4) {
@@ -2279,6 +2291,11 @@ export class Interiors {
 
     // Grounded ceiling fan with canopy, downrod & motor housing (fixed floating blades!)
     const fan = (x, z) => {
+      // blades reach .71 m and hang level with the pendant shades: shift to the nearest spot clear of every lamp
+      if (PENDANT.includes(kind)) {
+        const clear = (px, pz) => px > 0.74 && px < w - 0.74 && pz > 0.74 && pz < d - 0.74 && lamps.every(([lx, lz]) => Math.hypot(px - lx, pz - lz) > 0.94);
+        if (!clear(x, z)) spot: for (let r = 0.2; r < 2.6; r += 0.2) for (const [dx, dz] of [[0, r], [0, -r], [r, 0], [-r, 0], [r, r], [-r, r], [r, -r], [-r, -r]]) if (clear(x + dx, z + dz)) { x += dx; z += dz; break spot; }
+      }
       const f = new THREE.Group(), m = this.mat("flat", null, false);
       const mkPart = (geo, shade) => {
         geo.setAttribute("color", new THREE.Float32BufferAttribute(new Array(geo.attributes.position.count * 3).fill(shade), 3));
@@ -2345,7 +2362,7 @@ export class Interiors {
         quad(...a);
       }
     }
-    I.acts = acts; I.nav = new Nav(w, d, walls);
+    I.acts = acts; I.nav = new Nav(w, d, walls, [DX, 1.4]);
     for (const a of screens) this.addTV(a, ox, oz, g, R);
     if (this.life && I.kind === "home" && I.w >= 11 && I.d >= 9) this.life.dress(I, g);
 
@@ -2361,12 +2378,23 @@ export class Interiors {
     // threshold, loose items and rugs are kept clear of the contact pass.
     if(contacts.length) {
       const positions=[],rgba=[],indices=[];
-      for(const [x0,x1,z0,z1] of contacts) {
+      // one skirt per footprint: drop the ones inside another, and give each side half the gap to whatever is next to it
+      const feet = contacts.filter((a, i) => !contacts.some((b, j) => j !== i && b[0] <= a[0] + 0.02 && b[1] >= a[1] - 0.02 && b[2] <= a[2] + 0.02 && b[3] >= a[3] - 0.02 && (j < i || b[1] - b[0] > a[1] - a[0] + 0.04 || b[3] - b[2] > a[3] - a[2] + 0.04)));
+      const inX = (x) => Math.max(0.004, Math.min(w - 0.004, x)), inZ = (z) => Math.max(0.004, Math.min(d - 0.004, z));
+      for (const A of feet) {
+        const [x0,x1,z0,z1] = A, pads = [0.19, 0.19, 0.19, 0.19];   // -x +x -z +z
+        for (const B of feet) {
+          if (B === A) continue;
+          const gx = Math.max(B[0] - x1, x0 - B[1]), gz = Math.max(B[2] - z1, z0 - B[3]);
+          if (gx >= 0.38 || gz >= 0.38 || (gx < 0 && gz < 0)) continue;
+          const side = gx >= gz ? (B[0] + B[1] > x0 + x1 ? 1 : 0) : (B[2] + B[3] > z0 + z1 ? 3 : 2);
+          pads[side] = Math.min(pads[side], Math.max(0, Math.max(gx, gz) / 2 - 0.001));
+        }
         const base=positions.length/3;
-        for(const pad of [-.035,.19]) {
-          for(const [x,z] of [[x0-pad,z0-pad],[x1+pad,z0-pad],[x1+pad,z1+pad],[x0-pad,z1+pad]]) {
-            positions.push(ox+x,.006,oz+z);
-            rgba.push(.015,.009,.018,pad<0 ? .38 : 0);
+        for (const [l, r, n, f, a] of [[-0.035, -0.035, -0.035, -0.035, 0.38], [...pads, 0]]) {
+          for (const [x,z] of [[x0-l,z0-n],[x1+r,z0-n],[x1+r,z1+f],[x0-l,z1+f]]) {
+            positions.push(ox+inX(x),.006,oz+inZ(z));
+            rgba.push(.015,.009,.018,a);
           }
         }
         for(let i=0;i<4;i++){
@@ -2535,7 +2563,7 @@ function table4(o, x0, x1, z0, z1, h = 0.76, topCol = "#dfd8cc", legCol = "#3a38
 }
 // Grounded 4-legged chair
 function chair4(o, x, z, face = 0, col = "#6a4a32", does = "wait") {
-  o.act("sit", x, z, { y: 0.32, seat: 0.46, face, does });
+  o.act("sit", x, z, { y: 0.42, seat: 0.46, face, does });   // y touches the seat, so the two get moved off the door together
   const hw = 0.22;
   for (const [lx, lz] of [[x - hw, z - hw], [x + hw - 0.04, z - hw], [x - hw, z + hw - 0.04], [x + hw - 0.04, z + hw - 0.04]]) {
     o.box(lx, lx + 0.04, 0, 0.44, lz, lz + 0.04, "#2a2420", { solid: false });
@@ -2586,7 +2614,7 @@ function sofa(o, x, z, len, col, back, does = "wait") {
 function plant(o, x, z) {
   o.box(x-.22, x+.22, 0, .42, z-.22, z+.22, "#915339", { planter:true });
 }
-function rug(o, x0, x1, z0, z1, col) { o.quad([x0, 0.012, z0], [x1, 0.012, z0], [x1, 0.012, z1], [x0, 0.012, z1], o.C(col)); }
+function rug(o, x0, x1, z0, z1, col) { o.quad([x0, 0.025, z0], [x1, 0.025, z0], [x1, 0.025, z1], [x0, 0.025, z1], o.C(col)); }
 function counter(o, x0, x1, z0, z1, top = "#2a2a2e", body = "#6a4a32") {
   o.box(x0 + 0.04, x1 - 0.04, 0, 0.1, z0 + 0.04, z1 - 0.04, "#1e1c1a", { solid: false });
   o.box(x0, x1, 0.1, 0.98, z0, z1, lift(body, 0.45), { tex: "wooddark" });
