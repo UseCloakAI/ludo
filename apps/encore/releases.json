@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.10.0-alpha",
+      "date": "2026-12-23",
+      "title": "Stems that stay",
+      "notes": [
+        "Songs you’ve separated once always open with their stems. No more pressing Separate again after a reload, a new search or the next song in a mix.",
+        "Mute, solo and volume work during Smart Mix and Smart DJ, even while two songs blend. The controls stay where they are.",
+        "All stems now come from Cloak Brain. The rougher ones made on your device are gone. If Brain is offline, Encore says so, keeps the song playing and lets you try again.",
+        "A song starts playing right away and changes over to its stems, in time, once they’re all in.",
+        "New stem lanes: the stems slide out of the full song and take their own shape, and a waveform sinks or flattens as you turn it down or mute it. Easier to use on a phone, and lighter on a Chromebook."
+      ]
+    },
+    {
       "version": "0.9.1-alpha",
       "date": "2026-12-22",
       "title": "Cleaner transitions",

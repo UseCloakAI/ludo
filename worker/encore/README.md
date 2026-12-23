@@ -1,7 +1,7 @@
 # Encore: MP3 Stems + Stem Splitting Backend
 
 Encore is a **Ludo app** (Store → Download → Apps tab → Open), typed `kind: 'app'`.
-Type a song, pull pre-separated MP3 stems from searches and websites—or, if none are available, find the best matching MP3 and split it into stems (`Vocals`, `Drums`, `Bass`, `Other`) for synchronized multi-stem playback and scrubbing.
+Type a song, pull pre-separated MP3 stems from searches and websites—or, if none are available, find the best matching MP3 and have Cloak Brain split it into stems (`Vocals`, `Drums`, `Bass`, `Other`) for synchronized multi-stem playback and scrubbing.
 
 ## How search & stem splitting work
 Everything is pulled **server-side through Cloak's server** (`cloak-api` `/v1/raw` for files, `/v1/file` for pages, `/v1/search` for web search). The browser only ever talks to `/api/encore`.
@@ -14,10 +14,8 @@ Everything is pulled **server-side through Cloak's server** (`cloak-api` `/v1/ra
 3. **Pass 2 — Best matching full-mix MP3 fallback + Stem splitting**:
    - When no verified pre-separated MP3 stem pack is found, searches **Internet Archive** (`mediatype:audio`) and **Cloak web search** + page crawling for the best matching full-song MP3 (≤ 10 MB, verified via `parseMp3()`).
    - **Nemotron 3 Ultra** (`rank()`) ranks candidates against the requested song (title/artist/ID3 match, duration closeness to the original, bitrate/channels, penalizing 30s previews).
-   - Since v8, search never splits: a full-mix result comes back as `mode: "mp3-split-client"` and plays as the full song. Stems are made only when the player's **Separate stems** button calls `/split` (below).
-   - **Stem Splitting (`worker/encore/split.js`, on demand)**:
-     - If `STEM_SPLITTER_URL` (custom Demucs / Cloak Brain HTTP splitter, optional `STEM_SPLITTER_TOKEN`) or `REPLICATE_API_TOKEN` (Replicate HTDemucs) is configured in Worker secrets/vars, splits the MP3 server-side into 4 cached MP3 stems (`mode: "mp3-stems"`, `split: "server"`, cached 90 days in KV at `encore:split:v1:<sha256>`).
-     - Otherwise returns `mode: "mp3-split-client"` (`split: "client"`) with the verified MP3 URL so Encore's browser splitter (`apps/encore/splitter.js`) splits it immediately into 4 phase-coherent complementary `AudioBuffer` stems (`Vocals`, `Drums`, `Bass`, `Other`) with zero external keys required.
+   - Search never splits: a full-mix result comes back as `mode: "mp3"` with no stems and plays as the full song. Its stems are made only when the player asks (`/split` below).
+   - **Stems (`worker/encore/split.js`, on demand)** come from Cloak Brain (Demucs htdemucs, over the `BLINKS` binding) and nowhere else: four MP3 stems (`mode: "mp3-stems"`, `split: "brain"`), kept 90 days in KV at `encore:split:v1:<sha256>` so a song is separated once. There is no lesser fallback: when Brain can't do it, `/split` answers with an error and Encore offers another try.
 4. **Caching & Limits**:
    - Search responses cached 7 days in KV (`encore:q:v5:<hash>`). Each song stored at `encore:song:<id>` for 90 days.
    - Fresh searches rate-limited to 8/min/IP (`CLOAK_RL_LOW`); cached searches are free.
@@ -38,8 +36,8 @@ When `stream: true` (or `Accept: text/event-stream`), streams SSE `event: status
   "target": { "title": "Africa", "artist": "Toto", "year": 1982, "genre": "soft rock", "key": "B major", "bpm": 93, "durationSec": 295 },
   "results": [{
     "id": "74b0a9db5cafbd8b",
-    "mode": "mp3-stems",             // "mp3-stems" | "mp3-split-client"
-    "split": "source",               // "source" (web MP3 stems) | "server" (Demucs) | "client" (browser DSP)
+    "mode": "mp3-stems",             // "mp3-stems" | "mp3" (the full song; ask /split for its stems)
+    "split": "source",               // "source" (studio stem recordings from the web) | "brain" (Demucs on Cloak Brain) | null
     "title": "Africa",
     "artist": "Toto",
     "name": "Toto - Africa",
@@ -48,7 +46,7 @@ When `stream: true` (or `Accept: text/event-stream`), streams SSE `event: status
     "rankedBy": "ai",
     "source": { "site": "archive", "page": "https://archive.org/...", "url": "https://..." },
     "audio": {
-      "url": "/api/encore/audio/<sha256>.mp3", // full-mix MP3 URL when available (always set for mp3-split-client)
+      "url": "/api/encore/audio/<sha256>.mp3", // full-mix MP3 URL when available (always set for "mp3")
       "sha256": "...",
       "bytes": 4821300,
       "durationSec": 295.4,
@@ -61,12 +59,12 @@ When `stream: true` (or `Accept: text/event-stream`), streams SSE `event: status
       "role": "vocals",
       "label": "Vocals",
       "family": "vocals",
-      "url": "/api/encore/audio/<stem-sha256>.mp3", // null when split === "client"
+      "url": "/api/encore/audio/<stem-sha256>.mp3",
       "sha256": "...",
       "bytes": 3210400,
       "durationSec": 295.4,
       "bitrateKbps": 128
-    }]
+    }]                               // empty for "mp3"
   }]
 }
 ```
@@ -86,7 +84,7 @@ pulls). Returns `{ ok, shared, votes, needed }`. Rate-limited 30/min/IP (`CLOAK_
 Verified `audio/mpeg` bytes with HTTP `Range` (`206 Partial Content`), `Accept-Ranges: bytes`, `Cache-Control: public, max-age=31536000, immutable`, CORS `*`.
 
 ### `POST /api/encore/split`
-Body `{ "sha256": "<64-hex>", "stream"?: true }` → runs `splitMp3Stems` on a cached MP3 and returns `{ mode, split, stems }`. With `stream: true` (or `Accept: text/event-stream`) it sends SSE `status` events, then `result`. Called by the player's Separate button, and in the background by Lyrics to get isolated vocals for timing.
+Body `{ "sha256": "<64-hex>", "stream"?: true }` → `{ mode, split, stems }`, all four stems or none. With `stream: true` (or `Accept: text/event-stream`) it sends SSE `status` events (with `pct` when Brain gives one), then `result` or `error`. Errors: `503 brain_offline` (Brain can't be reached), `502 split_failed` (it answered but couldn't separate the song), `404 not_found` (the song's MP3 is gone). Called through `apps/encore/stem-store.js`: by the player's Separate button, by Lyrics for isolated vocals to time against, and by Smart DJ.
 
 ### `POST /api/encore/lyrics`
 Body `{ "title", "artist", "durationSec" }` → `{ found, synced, source, duration, lines: [{ t, text, words? }] }` (`worker/encore/lyrics.js`). Order: LRCLIB synced (closest duration), synced LRC found by web search, LRCLIB plain, plain lyrics read from the web and cleaned by the fast model. Cached in KV `encore:lyr:v1:*` (30 days, 1 day for misses). Unsynced lyrics are timed in the browser (`apps/encore/lyrics.js`) against the vocals.
@@ -97,8 +95,3 @@ Returns one stored result (90-day TTL).
 ### Legacy routes (preserved for existing saved songs)
 - `GET /api/encore/midi/:sha256.mid`
 - `GET /api/encore/sf/:bank/:instrument.json[?lo=&hi=]`
-
-## Optional Server-Side Neural Splitter Env Vars
-Set either in Cloudflare Worker secrets/vars to automatically upgrade full-mix fallback splitting from browser DSP to server-side Demucs MP3 stems (no code change required):
-- `STEM_SPLITTER_URL` (+ optional `STEM_SPLITTER_TOKEN` Bearer header): custom Demucs / Cloak Brain HTTP endpoint accepting `POST { audioUrl, format: "mp3", stems: ["vocals","drums","bass","other"] }`.
-- `REPLICATE_API_TOKEN` (+ optional `REPLICATE_DEMUCS_VERSION`): Replicate HTDemucs API.

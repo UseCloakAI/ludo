@@ -1,27 +1,28 @@
 /* Encore Web Audio Multi-Stem Player.
-   Supports:
-   1. mp3-stems        — pre-separated MP3 stems (from websites/Archive or server-side Demucs)
-   2. mp3-split-client — full-mix MP3 split in-browser via phase-coherent 4-stem DSP splitter
-   3. midi (legacy)    — backward compatibility for previously saved MIDI songs
-   All modes use per-stem GainNodes with smooth setTargetAtTime ramps for click-free Mute/Solo/Volume,
-   synchronized scrubbing, Cache Storage backing, and Chromebook-friendly lightweight activity metering. */
+   Plays a song's full mix, its stems (Cloak Brain's, a studio pack's, a mashup's lanes), or an old saved MIDI song.
+   A song with both starts on the full mix at once; its stems take over underneath, in time, when all are here.
+   Per-stem GainNodes with smooth setTargetAtTime ramps for click-free Mute/Solo/Volume, synchronized scrubbing,
+   Cache Storage backing, and Chromebook-friendly lightweight activity metering. */
 
 import { parseMidi } from './midi.js';
 import { fetchCached } from './api.js';
-import { splitAudioBuffer, computePeaks } from './splitter.js';
+import { computePeaks } from './peaks.js';
+import { delayOf } from './dj/separation.js';
+import { stemKey } from './stem-store.js';
 
 const LOOKAHEAD_SEC = 0.11;
 const PREDECODE_AHEAD_SEC = 1.6;
 const TICK_MS = 25;
 const MAX_VOICES = 48;
-const PEAK_BINS = 180;
+const PEAK_BINS = 320;
+const START_LEAD = 0.025;   // sources are scheduled this far ahead
+const MIX_LANE = { id: 'mix', role: 'mix', label: 'Full song' };
 
 // iPhone, iPad (iPadOS reports as a Mac with touch), iPod.
 const IOS = typeof navigator !== 'undefined' &&
   (/iP(hone|ad|od)/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 // Phones and tablets get small caches: iOS closes a tab that holds too many decoded songs.
 const SMALL = IOS || (typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches);
-const CACHE_SONGS = SMALL ? 1 : 3;
 
 // Older Safari only has the callback form of decodeAudioData.
 function decode(ctx, buf) {
@@ -44,12 +45,6 @@ function silentWav() {
   str(36, 'data'); v.setUint32(40, n, true); bytes.fill(128, 44);
   let bin = ''; for (const b of bytes) bin += String.fromCharCode(b);
   return (SILENT = 'data:audio/wav;base64,' + btoa(bin));
-}
-
-// Map that forgets the oldest entries past a limit.
-function lru(map, key, value, limit) {
-  map.delete(key); map.set(key, value);
-  while (map.size > limit) map.delete(map.keys().next().value);
 }
 
 const NOTE_OFFSETS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -117,7 +112,9 @@ export class EncorePlayer {
     this.ready = false;
 
     this.stems = new Map(); // stemId -> stem state
-    this.splitCache = new Map(); // sha256 -> { vocals, drums, bass, other }
+    this.bed = null;        // { buffer, peaks, gain }: the full mix, playing while the stems load
+    this.separated = false; // the lanes are stems (not the full song)
+    this.fillSeq = 0;
     this.audioBufferCache = new Map(); // url -> AudioBuffer
     this.sfJsonCache = new Map();
     this.sfInFlight = new Map();
@@ -475,6 +472,7 @@ export class EncorePlayer {
       if (st.stemGain && this.ctx) {
         st.stemGain.gain.setTargetAtTime(target, now, 0.015);
       }
+      if (this.bed?.gain) this.bed.gain.gain.setTargetAtTime(this._bedLevel(), now, 0.015);
       if (this.kind === 'midi' && this.isStemAudible(st.id) && st.sfStatus === 'idle' && this.ctx) {
         this._loadSoundFont(st);
       }
@@ -482,7 +480,12 @@ export class EncorePlayer {
     this.cb.onMixChange?.();
   }
 
+  // The full mix can't be mixed by hand, but muting every lane still means silence.
+  _bedLevel() { return [...this.stems.keys()].some((id) => this.isStemAudible(id)) ? 1 : 0; }
+
   _teardownStemNodes() {
+    try { this.bed?.gain?.disconnect(); } catch {}
+    this.bed = null;
     for (const st of this.stems.values()) {
       try { st.channelGain?.disconnect(); } catch {}
       try { st.channelPan?.disconnect(); } catch {}
@@ -520,230 +523,202 @@ export class EncorePlayer {
     return decoded;
   }
 
-  /* separated: false plays the full song as one lane ('mix') when the song has a full-mix MP3. Stems come later,
-     when the player's Separate button asks (buildSeparated + adopt, without stopping playback). Songs that only
-     exist as stems (a multitrack pack) load their stems either way and play them summed. */
-  async load(songResult, { separated = true } = {}) {
-    const seq = ++this.loadSeq;
+  // Let go of the song: silent, nothing to play until the next load.
+  unload() {
+    this.loadSeq++;
+    this.fillSeq++;
     this.stop(true);
     this._teardownStemNodes();
-
-    this.song = songResult;
+    this.song = null;
     this.midi = null;
     this.ready = false;
+    this.separated = false;
     this.stems.clear();
     this.stemActivity.clear();
     this.songTime = 0;
-    this.duration = songResult.audio?.durationSec || songResult.midi?.durationSec || 0;
+    this.duration = 0;
+  }
 
-    const isLegacyMidi = !songResult.audio && Boolean(songResult.midi);
+  /* stems: the lanes to play, or null for the full song as one lane ('mix'). A song with a full mix is ready as soon
+     as that is decoded; its stems fill in behind it. Songs that only exist as stems need all of theirs first. */
+  async load(song, { stems = null } = {}) {
+    const kept = this.hasCustomMix() && stemKey(song) === stemKey(this.song) ? this._handMix() : null;
+    this.unload();
+    const seq = this.loadSeq;
+    this.song = song;
+    this.duration = song.audio?.durationSec || song.midi?.durationSec || 0;
+
+    const isLegacyMidi = !song.audio && Boolean(song.midi);
     this.kind = isLegacyMidi ? 'midi' : 'audio';
+    if (isLegacyMidi) return this._loadLegacyMidi(song, seq);
 
-    if (isLegacyMidi) {
-      return this._loadLegacyMidi(songResult, seq);
-    }
-
-    if (!separated && songResult.audio?.url) {
-      this.separated = false;
-      const st = this._stemState({ id: 'mix', role: 'mix', label: 'Full song' });
-      this.stems.set('mix', st);
-      this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
-      this.cb.onMixChange?.();
-      const buf = await this._decodeAudioUrl(songResult.audio.url);
-      if (seq !== this.loadSeq) return null;
-      st.buffer = buf;
-      st.peaks = computePeaks(buf, PEAK_BINS);
-      st.status = 'ready';
-      this.duration = buf.duration || this.duration;
-      this.ready = true;
-      this.cb.onTrackLoaded?.({ kind: 'audio', duration: this.duration, binsCount: PEAK_BINS });
-      this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
-      return { duration: this.duration };
-    }
-    this.separated = true;
-
-    const stemsList = songResult.stems || [];
-    for (const s of stemsList) {
-      const id = s.id || s.role;
-      this.stems.set(id, {
-        id,
-        meta: s,
-        role: s.role || id,
-        volume: 1.0,
-        muted: Boolean(s.defaultMuted),
-        solo: false,
-        buffer: null,
-        peaks: null,
-        status: 'loading',
-        stemGain: null,
-      });
-    }
-
-    const isClientSplit = songResult.mode === 'mp3-split-client' || songResult.split === 'client' || stemsList.every((s) => !s.url);
-    this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+    const mixUrl = song.audio?.url;
+    this.separated = Boolean(stems?.length) || !mixUrl;
+    this._setLanes(stems?.length ? stems : mixUrl ? [MIX_LANE] : song.stems || [], kept);
+    this.cb.onStateChange?.({ loading: true, playing: false });
     this.cb.onMixChange?.();
 
-    if (isClientSplit) {
-      if (!songResult.audio?.url) throw new Error('Missing source audio URL');
-      for (const st of this.stems.values()) this.cb.onStemStatus?.(st.id, 'loading');
-
-      const sha = songResult.audio.sha256 || songResult.audio.url;
-      let splitBuffers = this.splitCache.get(sha);
-
-      if (!splitBuffers) {
-        const fullBuf = await this._decodeAudioUrl(songResult.audio.url);
-        if (seq !== this.loadSeq) return null;
-
-        this.cb.onStateChange?.({ loading: true, splitting: true, playing: false });
-        for (const st of this.stems.values()) this.cb.onStemStatus?.(st.id, 'splitting');
-
-        // Yield one frame so the UI renders the "Splitting…" state cleanly
-        await new Promise((r) => setTimeout(r, 20));
-        if (seq !== this.loadSeq) return null;
-
-        splitBuffers = await splitAudioBuffer(this._ensureDecodeContext(), fullBuf);
-        if (seq !== this.loadSeq) return null;
-        lru(this.splitCache, sha, splitBuffers, CACHE_SONGS);
-        // The full mix isn't needed once it's split; dropping it saves a whole song of memory.
-        this.audioBufferCache.delete(songResult.audio.url);
-      }
-
-      let maxDur = 0;
-      for (const st of this.stems.values()) {
-        const buf = splitBuffers[st.role] || splitBuffers.other;
-        if (buf) {
-          st.buffer = buf;
-          st.peaks = computePeaks(buf, PEAK_BINS);
-          st.status = 'ready';
-          if (buf.duration > maxDur) maxDur = buf.duration;
-          this.cb.onStemStatus?.(st.id, 'ready');
-        }
-      }
-      this.duration = maxDur || this.duration;
-    } else {
-      // Pre-separated MP3 stems (Archive.org multitracks or Brain PC Demucs):
-      // Fetch & decode 4 at a time so 20+ track studio multitracks load smoothly & draw progressively.
-      let maxDur = 0;
-      let cursor = 0;
-      const loadWorker = async () => {
-        while (cursor < stemsList.length) {
-          const s = stemsList[cursor++];
-          const id = s.id || s.role;
-          const st = this.stems.get(id);
-          if (!st || !s.url) continue;
-          this.cb.onStemStatus?.(id, 'loading');
-          try {
-            const buf = await this._decodeAudioUrl(s.url);
-            if (seq !== this.loadSeq) return;
-            st.buffer = buf;
-            st.peaks = computePeaks(buf, PEAK_BINS);
-            st.status = 'ready';
-            if (buf.duration > maxDur) {
-              maxDur = buf.duration;
-              this.duration = maxDur;
-            }
-            this.ready = true;
-            this.cb.onStemStatus?.(id, 'ready');
-            this.cb.onStemReady?.(id);
-          } catch {
-            if (seq !== this.loadSeq) return;
-            st.status = 'error';
-            this.cb.onStemStatus?.(id, 'error');
-          }
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(4, stemsList.length) }, loadWorker));
+    let full = null;
+    if (mixUrl) {
+      try { full = await this._decodeAudioUrl(mixUrl); } catch (e) { if (!this.separated && seq === this.loadSeq) throw e; }
       if (seq !== this.loadSeq) return null;
-      if (maxDur <= 0) throw new Error('Could not decode any audio stems');
-      this.duration = maxDur;
     }
-
+    if (full && !this.separated) {
+      const st = this.stems.get('mix');
+      st.buffer = full;
+      st.peaks = computePeaks(full, PEAK_BINS);
+      st.status = 'ready';
+    } else if (full) {
+      this.bed = { buffer: full, peaks: computePeaks(full, PEAK_BINS), gain: null };
+    } else {
+      if (!(await this._fillStems())) return null;
+      if (![...this.stems.values()].some((st) => st.buffer)) throw new Error('Could not decode any audio stems');
+    }
+    this.duration = full?.duration || Math.max(...[...this.stems.values()].map((st) => st.buffer?.duration || 0));
     this.ready = true;
     this.cb.onTrackLoaded?.({ kind: 'audio', duration: this.duration, binsCount: PEAK_BINS });
-    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+    this.cb.onStateChange?.({ loading: false, playing: false });
+    if (this.bed) this._fillStems();
     return { duration: this.duration };
   }
 
-  _stemState(meta) {
-    const id = meta.id || meta.role;
-    return { id, meta, role: meta.role || id, volume: 1.0, muted: Boolean(meta.defaultMuted), solo: false, buffer: null, peaks: null, status: 'loading', stemGain: null };
-  }
-
-  // The four browser-split stems for a song with a full-mix MP3 (cached per song).
-  async _clientSplit(song) {
-    const sha = song.audio.sha256 || song.audio.url;
-    let parts = this.splitCache.get(sha);
-    if (parts) return parts;
-    const full = this.stems.get('mix')?.buffer || await this._decodeAudioUrl(song.audio.url);
-    await new Promise((r) => setTimeout(r, 20));
-    parts = await splitAudioBuffer(this._ensureDecodeContext(), full);
-    lru(this.splitCache, sha, parts, CACHE_SONGS);
-    return parts;
-  }
-
-  /* Separate button: build the stems for `song` while the full song keeps playing. Returns a stems Map for adopt(),
-     or null if another song was loaded meanwhile. onStem(id, status) reports each stem as it lands. */
-  async buildSeparated(song, onStem = () => {}) {
-    const seq = this.loadSeq;
-    const list = song.stems || [];
-    const map = new Map(list.map((s) => { const st = this._stemState(s); return [st.id, st]; }));
-    const isClient = song.mode === 'mp3-split-client' || song.split === 'client' || list.every((s) => !s.url);
-    if (isClient) {
-      if (!song.audio?.url) throw new Error('Missing source audio URL');
-      const parts = await this._clientSplit(song);
-      if (seq !== this.loadSeq) return null;
-      for (const st of map.values()) {
-        const buf = parts[st.role] || parts.other;
-        if (buf) { st.buffer = buf; st.peaks = computePeaks(buf, PEAK_BINS); st.status = 'ready'; onStem(st.id, 'ready'); }
-      }
-    } else {
-      let cursor = 0;
-      const items = [...map.values()];
-      const work = async () => {
-        while (cursor < items.length) {
-          const st = items[cursor++];
-          if (!st.meta.url) continue;
-          try {
-            const buf = await this._decodeAudioUrl(st.meta.url);
-            if (seq !== this.loadSeq) return;
-            st.buffer = buf; st.peaks = computePeaks(buf, PEAK_BINS); st.status = 'ready'; onStem(st.id, 'ready');
-          } catch { st.status = 'error'; onStem(st.id, 'error'); }
-        }
-      };
-      await Promise.all(Array.from({ length: Math.min(3, items.length) }, work));
-      if (seq !== this.loadSeq) return null;
+  /* The song's stems arrived: their lanes replace the full song's, which keeps playing until they're all in.
+     Also how a failed set is tried again. */
+  showStems(stems) {
+    const mix = this.stems.get('mix');
+    if (this.kind !== 'audio' || !this.ready || !(mix?.buffer || this.bed)) return;
+    if (mix) {
+      this.bed = { buffer: mix.buffer, peaks: mix.peaks, gain: mix.stemGain };
     }
-    if (![...map.values()].some((st) => st.buffer)) throw new Error('Could not build the stems');
-    return map;
+    this.separated = true;
+    this._setLanes(stems, this._handMix());
+    this.cb.onMixChange?.();
+    this._fillStems();
   }
 
-  // Swap in the stems from buildSeparated() at the current position, without a gap in playback.
-  adopt(song, map) {
-    const t = this.getCurrentTime();
-    const was = this.playing;
-    if (was) this._stopAudioSources();
-    this._teardownStemNodes();
-    this.song = song;
-    this.stems = map;
-    this.separated = true;
-    let maxDur = 0;
-    for (const st of map.values()) if (st.buffer && st.buffer.duration > maxDur) maxDur = st.buffer.duration;
-    this.duration = maxDur || this.duration;
-    this.songTime = Math.min(t, this.duration);
-    if (was) this._startAudioSourcesAt(this.songTime);
+  // The stems couldn't be loaded: back to one lane, with the full song playing on as if nothing happened.
+  showFull() {
+    const { bed } = this;
+    if (!bed) return;
+    this.bed = null;
+    this.separated = false;
+    this._setLanes([MIX_LANE]);
+    Object.assign(this.stems.get('mix'), { buffer: bed.buffer, peaks: bed.peaks, stemGain: bed.gain, status: 'ready' });
+    bed.gain?.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015);
     this.cb.onMixChange?.();
+  }
+
+  _setLanes(list, kept = null) {
+    this.fillSeq++;
+    this.stems.clear();
+    for (const meta of list) {
+      const id = meta.id || meta.role;
+      this.stems.set(id, { id, meta, role: meta.role || id, volume: 1.0, muted: Boolean(meta.defaultMuted), solo: false,
+        ...kept?.get(id), buffer: null, peaks: null, shift: 0, status: 'loading', stemGain: null });
+    }
+  }
+
+  // What the listener set by hand, to carry over when the same song is loaded again.
+  _handMix() {
+    return new Map([...this.stems.values()].map(({ id, volume, muted, solo }) => [id, { volume, muted, solo }]));
+  }
+
+  // Decode every lane, four at a time (a studio pack can have over 20). Resolves false if the lanes changed meanwhile.
+  async _fillStems() {
+    const seq = ++this.fillSeq;
+    const items = [...this.stems.values()];
+    let next = 0;
+    const work = async () => {
+      while (next < items.length) {
+        const st = items[next++];
+        st.status = 'loading';
+        this.cb.onStemStatus?.(st.id, 'loading');
+        try {
+          const buf = await this._decodeAudioUrl(st.meta.url);
+          if (seq !== this.fillSeq) return;
+          st.buffer = buf;
+          st.peaks = computePeaks(buf, PEAK_BINS);
+          st.status = 'ready';
+        } catch {
+          if (seq !== this.fillSeq) return;
+          st.status = 'error';
+        }
+        this.cb.onStemStatus?.(st.id, st.status);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(4, items.length) }, work));
+    if (seq !== this.fillSeq) return false;
+    if (this.bed) {
+      // One lane missing would be missing from the music, so the full mix stays until every lane is here.
+      if (items.every((st) => st.buffer)) this._bringInStems();
+      else this.cb.onStems?.('failed');
+    }
+    return true;
+  }
+
+  // Cross over from the full mix to its stems at the same spot in the song, with no gap.
+  _bringInStems() {
+    const { bed } = this;
+    const lanes = [...this.stems.values()];
+    const shift = delayOf(bed.buffer, lanes.map((st) => st.buffer));
+    for (const st of lanes) st.shift = shift;
+    this.bed = null;
+    if (this.playing) {
+      const old = this.activeSources;
+      this.activeSources = [];
+      this._startAudioSourcesAt(this.getCurrentTime() + START_LEAD * this.rate, { fadeIn: true });
+      const at = this.ctx.currentTime + START_LEAD;
+      bed.gain.gain.setTargetAtTime(0, at, 0.018);
+      for (const s of old) { s.onended = null; try { s.stop(at + 0.2); } catch {} }
+      setTimeout(() => bed.gain.disconnect(), 400);
+    } else bed.gain?.disconnect();
+    if (SMALL && this.song.audio?.url) this.audioBufferCache.delete(this.song.audio.url);
+    this.cb.onStems?.('ready');
+  }
+
+  // Every lane is decoded and playing as itself.
+  get stemsReady() {
+    return this.separated && !this.bed && this.stems.size > 0 && [...this.stems.values()].every((st) => st.buffer);
+  }
+
+  // The lanes as they should sound, for Smart Mix to follow.
+  stemLevels() {
+    return [...this.stems.values()].map((st) => ({ id: st.id, role: st.role, buffer: st.buffer, gain: this.isStemAudible(st.id) ? st.volume : 0 }));
   }
 
   // For lyric timing: the isolated vocals if the song is already separated, else null.
   vocalsBuffer() {
     for (const st of this.stems.values()) if (st.role === 'vocals' && st.buffer) return st.buffer;
-    const sha = this.song?.audio?.sha256 || this.song?.audio?.url;
-    return (sha && this.splitCache.get(sha)?.vocals) || null;
+    return null;
   }
 
   // The full song's decoded audio, when there is one.
   mixBuffer() {
-    return this.stems.get('mix')?.buffer || (this.song?.audio?.url && this.audioBufferCache.get(this.song.audio.url)) || null;
+    return this.bed?.buffer || this.stems.get('mix')?.buffer || (this.song?.audio?.url && this.audioBufferCache.get(this.song.audio.url)) || null;
+  }
+
+  // A lane's own waveform (an old MIDI song's comes from its notes), or null while it isn't here yet.
+  lanePeaks(stemId) {
+    const st = this.stems.get(stemId);
+    if (!st) return null;
+    if (this.kind === 'midi' && !st.peaks) {
+      const bins = this.midi?.byChannel.get(st.channel)?.bins;
+      const top = bins && Math.max(...bins);
+      if (top) st.peaks = Float32Array.from(bins, (v) => v / top);
+    }
+    return st.peaks || null;
+  }
+
+  // The whole song's waveform, whatever it's made of.
+  songPeaks() {
+    if (this.bed) return this.bed.peaks;
+    for (const id of this.stems.keys()) this.lanePeaks(id);
+    const all = [...this.stems.values()].filter((st) => st.peaks);
+    if (all.length < 2) return all[0]?.peaks || null;
+    const sum = new Float32Array(all[0].peaks.length);
+    for (const st of all) for (let i = 0; i < sum.length; i++) sum[i] += st.peaks[i];
+    const top = Math.max(...sum) || 1;
+    return sum.map((v) => v / top);
   }
 
   /* ---------- Synchronized Multi-Stem MP3 Playback ---------- */
@@ -762,22 +737,38 @@ export class EncorePlayer {
     this.activeSources = [];
   }
 
-  _startAudioSourcesAt(offsetSec) {
+  _startAudioSourcesAt(offsetSec, { fadeIn = false } = {}) {
     this._stopAudioSources();
     const ctx = this._ensureContext();
-    for (const st of this.stems.values()) this._ensureStemNodes(st);
-
-    const startAt = ctx.currentTime + 0.025;
+    const startAt = ctx.currentTime + START_LEAD;
     this.startCtxTime = startAt - (offsetSec / this.rate);
 
-    for (const st of this.stems.values()) {
-      if (!st.buffer || offsetSec >= st.buffer.duration) continue;
+    const start = (buffer, gain, shift = 0) => {
+      const from = offsetSec + shift;
+      if (!buffer || from >= buffer.duration) return;
       const src = ctx.createBufferSource();
-      src.buffer = st.buffer;
+      src.buffer = buffer;
       src.playbackRate.value = this.rate;
-      src.connect(st.stemGain);
-      src.start(startAt, Math.max(0, offsetSec));
+      src.connect(gain);
+      src.start(startAt + Math.max(0, -from) / this.rate, Math.max(0, from));
       this.activeSources.push(src);
+    };
+    if (this.bed) {
+      if (!this.bed.gain) {
+        this.bed.gain = ctx.createGain();
+        this.bed.gain.gain.value = this._bedLevel();
+        this.bed.gain.connect(this.masterGain);
+      }
+      start(this.bed.buffer, this.bed.gain);
+    } else {
+      for (const st of this.stems.values()) {
+        this._ensureStemNodes(st);
+        if (fadeIn) {
+          st.stemGain.gain.setValueAtTime(0, ctx.currentTime);
+          st.stemGain.gain.setTargetAtTime(this._computeStemGain(st), startAt, 0.018);
+        }
+        start(st.buffer, st.stemGain, st.shift);
+      }
     }
 
     const remainingRealMs = Math.max(30, ((this.duration - offsetSec) / this.rate) * 1000 + 40);
@@ -789,7 +780,7 @@ export class EncorePlayer {
         this.songTime = this.duration;
         this.playing = false;
         this._stopAudioSources();
-        this.cb.onStateChange?.({ loading: false, splitting: false, playing: false, ended: true });
+        this.cb.onStateChange?.({ loading: false, playing: false, ended: true });
       }
     }, remainingRealMs);
   }
@@ -809,7 +800,7 @@ export class EncorePlayer {
 
     this.playing = true;
     this._startAudioSourcesAt(this.songTime);
-    this.cb.onStateChange?.({ loading: false, splitting: false, playing: true });
+    this.cb.onStateChange?.({ loading: false, playing: true });
   }
 
   pause() {
@@ -824,7 +815,7 @@ export class EncorePlayer {
       this.timer = null;
       this._releaseAllVoices(0.03);
     }
-    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+    this.cb.onStateChange?.({ loading: false, playing: false });
   }
 
   stop(silent = false) {
@@ -835,7 +826,7 @@ export class EncorePlayer {
     clearTimeout(this.timer);
     this.timer = null;
     this._releaseAllVoices(0.02);
-    if (!silent) this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+    if (!silent) this.cb.onStateChange?.({ loading: false, playing: false });
   }
 
   togglePlay() {
@@ -941,19 +932,20 @@ export class EncorePlayer {
     return false;
   }
 
-  getStemActivity(stemId) {
-    if (!this.playing || !this.isStemAudible(stemId)) return 0;
+  // How loud a lane is at a moment of the song, 0 to 1, whoever is playing it (this player or Smart Mix's decks).
+  loudness(stemId, time) {
     const st = this.stems.get(stemId);
-    if (!st) return 0;
-    if (this.kind === 'audio' && st.peaks && this.duration > 0) {
-      const idx = Math.max(0, Math.min(st.peaks.length - 1, Math.floor((this.getCurrentTime() / this.duration) * st.peaks.length)));
-      return Math.min(1, st.peaks[idx] * st.volume);
+    const buf = st?.buffer || (stemId === 'mix' && (this.mixBuffer() || this.stems.values().next().value?.buffer));
+    if (buf) {
+      const data = buf.getChannelData(0);
+      const from = Math.floor((time + (st?.shift || 0)) * buf.sampleRate) - 512;
+      if (from < 0 || from + 1024 > data.length) return 0;
+      let sum = 0;
+      for (let i = from; i < from + 1024; i += 8) sum += data[i] * data[i];
+      return Math.min(1, Math.sqrt(sum / 128) * 3.2);
     }
     const a = this.stemActivity.get(stemId);
-    if (!a) return 0;
-    const age = performance.now() - a.at;
-    if (age > 420) return 0;
-    return a.peak * Math.max(0, 1 - age / 420);
+    return a ? a.peak * Math.max(0, 1 - (performance.now() - a.at) / 420) : 0;
   }
 
   /* ==========================================================================
@@ -987,7 +979,7 @@ export class EncorePlayer {
       });
     }
 
-    this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+    this.cb.onStateChange?.({ loading: true, playing: false });
     const buf = await fetchCached(songResult.midi.url, 'arrayBuffer');
     if (seq !== this.loadSeq) return null;
 
@@ -998,7 +990,7 @@ export class EncorePlayer {
     this.duration = parsed.duration;
     this.ready = true;
     this.cb.onTrackLoaded?.({ kind: 'midi', duration: parsed.duration, parsed });
-    this.cb.onStateChange?.({ loading: false, splitting: false, playing: false });
+    this.cb.onStateChange?.({ loading: false, playing: false });
 
     for (const st of this.stems.values()) {
       if (this.isStemAudible(st.id) && st.sfUrl) this._loadSoundFont(st, seq);
@@ -1084,7 +1076,7 @@ export class EncorePlayer {
       if (this.isStemAudible(st.id) && st.sfStatus !== 'ready' && st.sfStatus !== 'fallback') loads.push(this._loadSoundFont(st, seq));
     }
     if (loads.length) {
-      this.cb.onStateChange?.({ loading: true, splitting: false, playing: false });
+      this.cb.onStateChange?.({ loading: true, playing: false });
       await Promise.race([Promise.allSettled(loads), new Promise((r) => setTimeout(r, 2000))]);
       if (seq !== this.loadSeq) return;
     }
@@ -1095,7 +1087,7 @@ export class EncorePlayer {
     this.ccCursor = lowerBound(this.midi.controls, this.songTime, (c) => c.time);
     this.playing = true;
     this.startCtxTime = this.ctx.currentTime - (this.songTime / this.rate);
-    this.cb.onStateChange?.({ loading: false, splitting: false, playing: true });
+    this.cb.onStateChange?.({ loading: false, playing: true });
     this._scheduleLoop();
   }
 
@@ -1157,7 +1149,7 @@ export class EncorePlayer {
       this.songTime = this.midi.duration;
       this.playing = false;
       this._releaseAllVoices(0.05);
-      this.cb.onStateChange?.({ loading: false, splitting: false, playing: false, ended: true });
+      this.cb.onStateChange?.({ loading: false, playing: false, ended: true });
       return;
     }
 

@@ -56,7 +56,7 @@ export class Deck {
     this.ctl = { trim: 0, low: 0, mid: 0, high: 0, filter: 0, fader: 1 };
     this.lanes = {};
 
-    // Chain: stems → sum → trim → 3-band isolator → filter → FX → fader → crossfader side → bus
+    // Chain: stems (the DJ's gain → the listener's) → sum → trim → 3-band isolator → filter → FX → fader → crossfader side → bus
     this.sum = ctx.createGain();
     this.autoG = ctx.createGain();   // loudness match: brings every song to about the same level
     this.trimG = ctx.createGain();
@@ -77,6 +77,7 @@ export class Deck {
     this.cueG = ctx.createGain(); this.cueG.gain.value = 0;
     this.fx.output.connect(this.cueG).connect(engine.cueBus);
     this.stemGains = new Map();
+    this.hand = null;                // role → level the listener set by hand (Encore's stem lanes), on top of the DJ's own moves
   }
 
   /* ----- timing model ----- */
@@ -179,23 +180,25 @@ export class Deck {
     if (this.segs.length && this.segs[this.segs.length - 1].t === at) this.segs[this.segs.length - 1] = seg;
     else this.segs.push(seg);
     if (this.segs.length > 400) this.segs = this.segs.slice(-200);
-    if (this.node) {
-      const L = seg.loop;
-      // The stretcher reads `outputTime` (not `output`): with the wrong key every change landed "now" and
-      // dropped whatever was scheduled after it (glides, brakes, delayed starts).
-      this.node.schedule({
-        outputTime: at,
-        input: seg.input,
-        rate: seg.rate,
-        semitones: seg.semis,
-        formantCompensation: Math.abs(seg.semis) > 0.01,
-        active: seg.playing,
-        loopStart: L ? L.start : 0,
-        loopEnd: L ? L.end : 0,
-      });
-    }
+    this.send(seg);
     this.engine.emit('deck', this);
     return seg;
+  }
+
+  send(seg) {
+    const L = seg.loop;
+    // The stretcher reads `outputTime` (not `output`): with the wrong key every change landed "now" and
+    // dropped whatever was scheduled after it (glides, brakes, delayed starts).
+    this.node?.schedule({
+      outputTime: seg.t,
+      input: seg.input,
+      rate: seg.rate,
+      semitones: seg.semis,
+      formantCompensation: Math.abs(seg.semis) > 0.01,
+      active: seg.playing,
+      loopStart: L ? L.start : 0,
+      loopEnd: L ? L.end : 0,
+    });
   }
 
   /* ----- loading ----- */
@@ -206,6 +209,7 @@ export class Deck {
     const old = this.node;
     this.original?.dispose();
     this.original = null;
+    this.hand = null;
     const oldGains = [...this.stemGains.values()];
     this.track = track;
     this.loop = null;
@@ -267,27 +271,28 @@ export class Deck {
 
     const split = ctx.createChannelSplitter(laid.length);
     node.connect(split);
-    const gains = new Map();
+    const gains = new Map(), hands = new Map();
     stems.forEach((s, i) => {
-      const g = ctx.createGain();
+      const g = ctx.createGain(), h = ctx.createGain();
       g.gain.value = 0;
       if (width === 2) {
         const m = ctx.createChannelMerger(2);
         split.connect(m, i * 2, 0); split.connect(m, i * 2 + 1, 1);
         m.connect(g);
       } else split.connect(g, i, 0);
-      g.connect(this.sum);
+      g.connect(h).connect(this.sum);
       gains.set(s.role, g);
+      hands.set(s.role, h);
     });
     // Smaller blocks answer faster; phones keep the cheaper default for CPU.
     try { await node.configure(this.engine.small ? { blockMs: 0, preset: 'cheaper' } : { blockMs: 80 }); } catch {}
     const latency = (await node.latency().catch(() => 0.1)) || 0.1;
     // "Now" actions are scheduled this far ahead so the stretcher lands them exactly (it covers its own latency).
     this.engine.lead = Math.max(this.engine.lead, latency + 0.012);
-    return { node, split, gains, latency, track, dispose() {
+    return { node, split, gains, hands, latency, track, dispose() {
       node.disconnect();
       node.dropBuffers();
-      for (const g of gains.values()) g.disconnect();
+      for (const g of [...gains.values(), ...hands.values()]) g.disconnect();
     } };
   }
 
@@ -300,16 +305,18 @@ export class Deck {
     this.track = source.track;
   }
 
-  // Commit a verified source only at a safe boundary, while preserving
-  // every transport setting and the current input position.
+  // Commit a verified source, preserving every transport setting, the
+  // current input position and whatever is still scheduled (a tempo glide).
   useStems(source) {
     const old = this.source, gains = this.stemGains;
-    if (source.track.stemQuality) this.original = old;
+    if (source.track.stemQuality || source.track.byHand) this.original = old;
     else this.original = null;
     const at = this.now() + this.engine.lead + 0.04;
-    const seg = this.segAt(at);
+    const seg = this.segAt(at), later = this.segs.filter((x) => x.t > at);
     this.installSource(source);
+    if (this.hand) this.setHand(this.hand, { now: true });
     this.sched(at, { ...seg, input: this.posAt(at) });
+    for (const x of later) { this.segs.push(x); this.send(x); }
     this.applyAutoGain();
     for (const g of gains.values()) {
       g.gain.setValueAtTime(1, at);
@@ -322,6 +329,18 @@ export class Deck {
     if (this.original === old) {
       old.node.schedule({ outputTime: at + 0.06, active: false, input: 0 });
     } else this.engine.at(at + 0.1, () => old.dispose());
+  }
+
+  // The listener's own stem levels: their own gain, so automation, transitions and resets never undo a mute.
+  setHand(levels, { now = false } = {}) {
+    this.hand = levels;
+    const t = this.now();
+    for (const [role, g] of this.source?.hands || []) {
+      const v = levels?.get(role) ?? 1;
+      cancelHold(g.gain, t);
+      if (now) g.gain.setValueAtTime(v, t);
+      else g.gain.setTargetAtTime(v, t, TC);
+    }
   }
 
   stems() { return this.track ? this.track.stems.map((s) => s.role) : []; }

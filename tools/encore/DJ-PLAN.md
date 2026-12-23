@@ -6,8 +6,8 @@ update together with the design thread's held branch (now playing bar redesign +
 Progress and what's left: `tools/encore/DJ-HANDOFF.md`.
 
 ## What already exists (reused, not rebuilt)
-- `player.js` (EncorePlayer): one AudioContext, decode + LRU cache (`_decodeAudioUrl`), stems from the server
-  (`api.splitSong` → Brain Demucs MP3 stems) or the browser splitter (`splitter.js`). DJ mode borrows the context
+- `player.js` (EncorePlayer): one AudioContext, decode + LRU cache (`_decodeAudioUrl`), stems from Cloak Brain only
+  (`stem-store.js` → `api.splitSong` → Demucs MP3 stems, remembered per recording). DJ mode borrows the context
   and the decode cache, and pauses the normal player while it plays.
 - Library entries (`entry.active` = song: `audio {url, sha256, durationSec}`, `stems [{id, role, url}]`), playlists
   (`collections.js`), Up next, preferred versions. BPM/key in the header are AI metadata (`entry.target.bpm/key`),
