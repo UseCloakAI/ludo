@@ -18,8 +18,15 @@
    Stealth & Evasion: directional vision cones shown on the radar (glass-aware LOS so car windows
    don't blind officers while walls/ducking behind cars give real cover), visual persistence grace
    so brief pillar/corner breaks never flicker the chase state, immediate local unit reaction when
-   an officer gets suspicious (?) or radios (!), honest LKP grid search, and clean-car / outfit /
-   night / rain stealth recognition.
+   an officer gets suspicious (?) or radios (!), and honest LKP grid search.
+
+   The case file (evidence.js): officers only know what somebody saw. A witness reports what they could make out
+   from where they stood; an officer in sight picks up more the longer they look. Each lead (face, clothes, car,
+   weapon, the bank's tape) is a symbol under the stars while it still fits you. With nothing on file the stars are
+   hollow: units go to the scene and look for someone acting strangely, and one on foot may come over for a word.
+   They act on what they have: a second look at cars and people who fit, an abandoned car found and searched round,
+   officers out on foot when that's how you were last seen. Once they give up, the area stays hot for a while and an
+   officer who recognises you there picks the case back up.
 
    Performance: Chromebook-first zero-allocation hot paths, shared weapon meshes, and live
    tier scaling (Very Low / Low / High Performance on Mac Chrome) via setPerf(tier). */
@@ -30,6 +37,7 @@ import { createSpotlight, updateSpotlight, setSpotlightVisible, disposeSpotlight
 import { describeCar } from "./carmodels.js?v=dev";
 import { difficulty, perfProfile, radioDelay, line as radioLine, SearchGrid } from "./dispatch.js?v=dev";
 import * as Witness from "./witness.js?v=dev";
+import { CaseFile, person, glimpse, recognise, oddness, starState, SURE, WEAPONS, FACE, CLOTHES, CAR, WEAPON, CAMERA } from "./evidence.js?v=dev";
 import {
   Blackboard, AttackTokens, CoverRegistry, scoreCoverPoint,
   UtilityScorer, Curves, SpatialHash2D, Steering
@@ -55,6 +63,17 @@ const SAY = {
   roadblock: ["Roadblock established ahead!", "Spikes and barricade set!"],
   respot: ["Visual re-acquired!", "Got eyes on the suspect!"],
   swap: ["Suspect switched vehicles — now in {car}!", "Alert: suspect is now driving {car}!"],
+  face: ["Got a clear look at their face. Sending it out.", "I saw their face, updating the description."],
+  clothes: ["Suspect's wearing {clothes}.", "Update: look for {clothes}."],
+  car: ["Suspect's driving {car}.", "Vehicle is {car}, all units."],
+  weapon: ["They've got {weapon}!", "Careful, {weapon}!"],
+  ask: ["Hey. You. Hold up a second.", "Police. Can I have a word?", "Excuse me. Did you see what happened here?"],
+  cleared: ["All right. Move along.", "Okay. You're good to go.", "Fine. Head home, it's not safe out here."],
+  bolt: ["Hey! Stop right there!", "They're running! That's got to be them!"],
+  look: ["Hold on. Does that fit the description?", "Check that one."],
+  wrong: ["Negative. Not them.", "Wrong one. Keep looking."],
+  canvass: ["Excuse me, did you see what happened?", "Police. Anybody get a look at who did this?", "You been here long? See anything?"],
+  thanks: ["All right. Thanks anyway.", "Okay. Nobody saw a thing.", "If you remember anything, call us."],
   radio: ["Dispatch, suspect is {dir} on {street}.", "All units, suspect last seen {dir} on {street}.", "Suspect in {car}, heading {dir} on {street}."]
 };
 // what a witness who doesn't call says about it
@@ -62,6 +81,8 @@ const LOOK = ["{Holy shit, did you see that?|Whoa, did you see that?}", "Nope. N
   "{Man, fuck this street.|Man, this street.}", "Is that... is that real?", "Oh, that's going on my story.", "{Hell no. Not my business.|Nope. Not my business.}", "Every single night out here.", "Keep walking, keep walking."];
 const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
 const pick = (L) => L[(Math.random() * L.length) | 0];
+// a witness's call, as it goes out on the scanner
+const REPORTED = { shots: "Shots fired", assault: "Assault", murder: "Homicide", copassault: "Officer assaulted", copkill: "Officer down", carjack: "Carjacking", copcar: "Cruiser stolen", explosion: "Explosion" };
 
 // Zero-allocation scratch math & AI objects shared across all hot loops
 const _vA = new THREE.Vector3(), _vB = new THREE.Vector3(), _vC = new THREE.Vector3();
@@ -340,10 +361,15 @@ export class Police {
     }
     this.strips = []; this.stripT = 0; this.searchTime = 0; this.recycleT = 0; this.rockets = [];
     this.heli = null; this.t = 0; this.lookT = 0; this.busted = 0; this.lastLine = -9;
-    this.spotFill = 0; this.lostGraceT = 0; this.hotCar = null; this.hotOutfit = ""; this.carKnown = true;
-    this.knownCars = new WeakMap();
+    this.spotFill = 0; this.lostGraceT = 0; this.hotCar = null; this.carKnown = false;
+    this.file = new CaseFile(); this.match = 0;   // what they know, and which of it fits you right now
+    this.watchT = 0;          // how long the officer who has you in sight has been looking
+    this.check = null;        // an officer coming over for a word: { pd, t, wait }
+    this.second = null;       // a unit looking at someone who only fits the description
+    this.heat = null;         // after they give up: { x, z, r, level, until }
     this.caseId = 0;
     this.onLevel = null;      // (level) for stats
+    this.onLead = null;       // ("car") a new lead on you, for tips
     this.radio = null;        // a sighting on its way to dispatch: { t, who, at, swapped }
     this.susWho = null;       // current suspicious spotter investigating locally
     this.grid = null; this.perim = []; this.commandUp = false; this.recenterT = 10;
@@ -408,7 +434,12 @@ export class Police {
     n = Math.max(0, Math.min(MAX_LEVEL, n));
     if (n === this.level) return;
     const was = this.level; this.level = n;
-    if (!was) this.nextTail=0;
+    if (!was) {
+      this.nextTail=0; this.swept=false;
+      // a new crime where they're still looking is the same case; anywhere else starts a new one
+      if (this.heat && !this.inHeat()) this.file.clear();
+      this.heat=null;
+    }
     const sawNow = opts.seen !== false;
     if (this.hud.setWanted) this.hud.setWanted(n);
     if (n > was) {
@@ -417,8 +448,7 @@ export class Police {
         this.clearLocalSpotter(); this.radio = null; this.susIcon.visible = false;
         if (this.grid) this.grid.clearAll();
         this.last.copy(this.player.pos); this.recordPlayerVel(); this.lastIntel=this.t;
-        this.identify(this.vehicles.car,this.outfit?.());
-        if (this.hud.searching) this.hud.searching(false);
+        if (!opts.leads) this.identify(this.vehicles.car,CLOTHES);
       }
       if (this.sfx.wantedUp) this.sfx.wantedUp(n, was === 0);
       this.mobilizePatrols();
@@ -428,6 +458,7 @@ export class Police {
     if (n === 0) this.standDown();
     if (n < 2) this.clearPerimeter();
     if (this.onLevel) this.onLevel(n);
+    this.syncHud();
   }
 
   recordPlayerVel(out = this.lastVel) {
@@ -437,34 +468,87 @@ export class Police {
     else out.set(0, 0, 0);
   }
 
-  // Vehicles receive a new index whenever traffic reuses a pooled object.
-  // Remember each identified vehicle until the case ends. Changing clothes
-  // does not make the same vehicle anonymous.
-  identify(car, outfit, index=car?.i) {
-    this.hotCar = car || null;
-    this.reportHeading=car?.a;
-    if (car) this.knownCars.set(car,index);
-    if (outfit) this.hotOutfit=outfit;
-    this.carKnown=true;
+  /* ---------- the case file ---------- */
+  // you, right now, as they'd write you down. `car`: what you're in, or the car they're after if you're stood by it
+  me(car=this.vehicles.car, out=this._me || (this._me={})) {
+    if (!car) {
+      const L=this.file.lastCar, P=this.player.pos;
+      const d=L && !L.hidden ? Math.hypot(L.x-P.x,L.z-P.z) : Infinity;
+      if (d<(this._byCar ? 10 : 7)) { this._byCar=true; car=L; } else this._byCar=false;
+    }
+    const w=this.vehicles.car ? null : this.arsenal?.weapon;
+    return person(out,{car,outfit:this.outfit?.(),face:this.face?.(),weapon:w?.id,masked:this.masked?.(),wearing:this.wearing?.()});
   }
 
-  checkDescription(car,outfit) {
-    this.carKnown = car ? this.knownCars.has(car) && this.knownCars.get(car)===car.i :
-      !this.hotOutfit || outfit===this.hotOutfit;
+  // The latest sighting: which car they're chasing now, plus whatever could be made out.
+  identify(car, bits, who=this.me(car)) {
+    this.hotCar=car || null;
+    this.reportHeading=car?.a;
+    this.learn(bits | (car ? CAR : 0),who);
+    this.checkDescription();
+  }
+
+  // New facts go on file and out on the radio.
+  learn(bits, who=this.me(), quiet=false) {
+    const fresh=this.file.learn(bits,who);
+    if (!fresh) return 0;
+    if (!quiet) {
+      const key=fresh&CAR ? "car" : fresh&CLOTHES ? "clothes" : fresh&WEAPON ? "weapon" : "face";
+      const cop=this.cops.find(q=>q.active && !q.dead);
+      if (cop) this.line(pick(SAY[key]).replace("{car}",describeCar(who.car)).replace("{clothes}",who.wearing || "dark clothes").replace("{weapon}",WEAPONS[who.weapon] || "a weapon"),cop);
+    }
+    if (this.onLead) for (const [bit,name] of [[CAR,"car"],[CLOTHES,"clothes"],[FACE,"face"],[WEAPON,"weapon"]]) if (fresh&bit) { this.onLead(name); break; }
+    return fresh;
+  }
+
+  // Which leads still fit. A face or a tape on record from the bank counts in any case.
+  checkDescription(car=this.vehicles.car) {
+    const who=this.me(car);
+    this.match=this.file.match(who) | this.onRecord;
+    this.carKnown=car ? !!(this.match&CAR) : !!(this.match&(FACE|CLOTHES|CAR));
+    return this.match;
+  }
+  get onRecord() {
+    const now=performance.now(), bare=!(this.masked && this.masked()), T=this.tape;
+    return (bare && this.faceKnown ? FACE : 0) |
+      (now<(this.footageUntil || 0) && (!T || T.outfit===this.outfit?.() || (bare && T.face && T.face===this.face?.())) ? CAMERA : 0);
+  }
+  // Everything the police have, whether or not it still fits.
+  get known() {
+    const now=performance.now();
+    return this.file.known | (now<(this.faceUntil || 0) ? FACE : 0) | (now<(this.footageUntil || 0) ? CAMERA : 0);
+  }
+
+  // What an officer makes out while they're looking at you, more the longer they do.
+  observe(spotter, car, secs=this.watchT) {
+    this.spotterPos(spotter,_vD);
+    const P=this.player.pos, dx=_vD.x-P.x, dz=_vD.z-P.z, dist=Math.hypot(dx,dz) || 1, yaw=car ? car.a : this.player.yaw || 0;
+    return glimpse({dist,secs,light:this.lightMul(),inCar:!!car,masked:!!(this.masked && this.masked()),
+      facing:dist<2.5 || (dx*Math.sin(yaw)+dz*Math.cos(yaw))/dist>-.15,armed:!!this.arsenal?.weapon,air:!!spotter.heli});
+  }
+
+  // Stars and symbols follow the file. Cheap enough to ask every frame, in or out of doors.
+  syncHud() {
+    if (!this.level && !this.heat && !this.silent && !this._hudState && !this._hudLeads) return;
+    this.checkDescription();
+    const state=starState({level:this.level,seen:this.seen,grace:this.lostGraceT,since:this.lostAt!=null ? this.t-this.lostAt : 99,known:this.known,match:this.match});
+    if (state!==this._hudState) { this._hudState=state; this.hud.wantedState?.(state); }
+    // after the stars are gone the symbols only come back where somebody might still act on them
+    const show=this.level || this.inHeat() ? this.match : this.silent ? this.onRecord : 0;
+    if (show!==this._hudLeads) { this._hudLeads=show; this.hud.leads?.(show,!this.level,this._me.weapon); }
   }
 
   visibilityFactor(car) {
     const light=this.lightMul();
-    if (this.seen || this.armed()) return light;
+    if (!this.level || this.seen || (!car && this.armed())) return light;
     if (car) return this.carKnown ? light : .55*light;
     const walk=this.player.speed<1.6 ? .72 : 1;
     return light*walk*(this.carKnown || this.faceKnown ? 1 : .72);
   }
 
   loseSight() {
-    this.seen=false; this.spotFill=0; this.lostGraceT=0; this.searchTime=0;
-    this.recenterT=10;
-    this.hud.searching?.(true);
+    this.seen=false; this.spotFill=0; this.lostGraceT=0; this.searchTime=0; this.watchT=0;
+    this.recenterT=10; this.lostAt=this.t;
     this.startSearch(false);
     const cop=this.cops.find(q=>q.active && !q.dead) || this.cops[0];
     if (cop) this.line(pick(SAY.search),cop);
@@ -472,11 +556,11 @@ export class Police {
 
   // Freeze the report at the officer's last observation. Movement behind
   // cover cannot change a pending call's direction, car or description.
-  noteRadio(spotter,car,outfit) {
+  noteRadio(spotter,car) {
     if (!this.radio) {
       const delay=radioDelay(this.D);
-      this.radio={t:delay,duration:delay,who:spotter,sourceId:spotter.car?.i,
-        at:new THREE.Vector3(),velocity:new THREE.Vector3()};
+      this.radio={t:delay,duration:delay,sourceId:spotter.car?.i,
+        at:new THREE.Vector3(),velocity:new THREE.Vector3(),who:spotter,me:{},bits:0};
     }
     const r=this.radio;
     if (!sameObserver(spotter,r.who)) return;
@@ -484,12 +568,12 @@ export class Police {
     this.recordPlayerVel(r.velocity);
     r.car=car;
     r.heading=car?.a;
-    r.index=car?.i;
-    r.outfit=outfit;
+    r.bits|=this.observe(spotter,car,Math.max(1,this.watchT || 0));
+    this.me(car,r.me);
     r.swapped=!!car && !this.carKnown && car!==this.hotCar;
   }
 
-  tickRadio(dt,car,outfit) {
+  tickRadio(dt,car) {
     const r=this.radio;
     if (!r) return;
     if (r.who.car?.i!==r.sourceId || !this.spotterOk(r.who)) {
@@ -501,13 +585,13 @@ export class Police {
     const P=this.player.pos;
     const live=this.copSees(P.x,P.z,84,false,r.who);
     const confirmed=sameObserver(live,r.who);
-    if (confirmed) this.noteRadio(live,car,outfit);
+    if (confirmed) this.noteRadio(live,car);
     this.clearLocalSpotter(); this.radio=null; this.susIcon.visible=false;
     this.last.copy(r.at); this.lastVel.copy(r.velocity); this.lastIntel=this.t;
     this.evade=0; this.searchTime=0; this.lostGraceT=0;
-    this.identify(r.car,r.outfit,r.index);
+    this.identify(r.car,r.bits,r.me);
     this.reportHeading=r.heading;
-    this.checkDescription(car,outfit);
+    this.check=null;
     this.spotBy=live;
     this.seen=confirmed;
     this.spotFill=confirmed ? 1 : 0;
@@ -516,7 +600,6 @@ export class Police {
       return;
     }
     this.grid?.clearAll();
-    this.hud.searching?.(false);
     for (const u of this.units) {
       if (u.car?.pursue) { u.car.target=null; u.car.planT=0; }
     }
@@ -620,36 +703,37 @@ export class Police {
       const direct=byCop && ((P.x===x && P.z===z) || this.copSees(P.x,P.z,78,true,byCop));
       // A delayed civilian report cannot demote a newer pursuit or bypass
       // an officer's normal recognition and radio delay.
-      this.setLevel(Math.max(lvl,this.level),{seen:!!direct});
+      this.setLevel(Math.max(lvl,this.level),{seen:!!direct,leads:true});
       if (direct) {
         this.seen=true; this.spotFill=1; this.lostGraceT=0;
         this.last.copy(P); this.recordPlayerVel(); this.lastIntel=this.t;
         this.evade=0; this.searchTime=0; this.clearLocalSpotter(); this.radio=null;
-        this.susIcon.visible=false;
-        this.identify((kind==="carjack" || kind==="copcar") && at?.m ? at : this.vehicles.car,this.outfit?.());
-        this.hud.searching?.(false);
+        this.susIcon.visible=false; this.check=null;
+        const car=(kind==="carjack" || kind==="copcar") && at?.m ? at : this.vehicles.car;
+        this.identify(car,this.observe(byCop,car,1));
         this.grid?.clearAll();
         return;
       }
+      // Two callers rarely saw the same things. Whatever each one adds goes on file, even mid-chase.
+      const added=report?.bits ? this.learn(report.bits,report.me,true) : 0;
+      if (report?.said && (added || !wasWanted)) this.scanner(report);
+      this.checkDescription();
       if (this.seen) return;
       const observedAt=report?.at ?? this.t;
       if (wasWanted && this.lastIntel!=null && observedAt<=this.lastIntel) return;
-      if (report && Witness.credibility(report)>=.52) {
-        this.identify(report.carRef,report.outfit,report.carIndex);
+      if (report?.bits) {
+        this.hotCar=report.bits&CAR ? report.carRef : null;
         this.reportHeading=report.heading;
       }
-      this.checkDescription(this.vehicles.car,this.outfit?.());
       // Multiple calls about one event must not keep restarting the sweep.
       this.lastIntel=observedAt;
       const rx=report?.x ?? x, rz=report?.z ?? z;
       if (wasWanted && Math.hypot(this.last.x-rx,this.last.z-rz)<5 && this.searchTime<2) return;
       this.last.set(rx,0,rz); this.lastVel.set(0,0,0);
-      if (report?.carRef && Witness.credibility(report)>=.52)
-        this.lastVel.set(report.vx || 0,0,report.vz || 0);
+      if (report?.bits&CAR) this.lastVel.set(report.vx || 0,0,report.vz || 0);
       this.evade=Math.max(0,this.evade-3);
       if (!wasWanted) {
-        this.spotFill=0; this.lostGraceT=0;
-        this.hud.searching?.(true);
+        this.spotFill=0; this.lostGraceT=0; this.lostAt=null;
       }
       this.startSearch(wasWanted);
     };
@@ -664,7 +748,8 @@ export class Police {
     const fleeDir = Math.hypot(v.x, v.z) > 1.8 ? DIRS[((Math.round(Math.atan2(v.x, -v.z) / (Math.PI / 4)) % 8) + 8) % 8] : "";
     const ev = Object.assign({
       kind, perp: this.perp || "man", night: nightVal, masked: isMasked,
-      x,z,at:now,outfit:this.outfit?.(),carIndex:curCar?.i,carRef:curCar,heading:curCar?.a,vx:v.x,vz:v.z,carDesc: curCar ? describeCar(curCar) : "", fleeDir
+      x,z,at:now,said:true,me:this.me(curCar,{}),carRef:curCar,heading:curCar?.a,vx:v.x,vz:v.z,carDesc: curCar ? describeCar(curCar) : "", fleeDir,
+      wearing:this.wearing?.() || "", hair:this.hair?.() || ""
     }, info || {});
     if (kind === "copkill" || kind === "copassault") ev.victim = "cop";
     if (kind === "murder" || kind === "copkill") ev.dead = true;
@@ -684,11 +769,16 @@ export class Police {
       const sawSuspect=kind==="carjack" || kind==="copcar" || (dist<=48 &&
         ((P.x===x && P.z===z) || this._losClear(_vA.set(g.x,g.y+1.6,g.z),
           _vB.set(P.x,P.y+(curCar ? 1.08 : 1.35),P.z),true)));
-      const wEv = Object.assign({}, ev, { dist: Math.max(d,dist), sawSuspect });
-      if (!sawSuspect) {
-        wEv.perp=null; wEv.masked=false; wEv.outfit=null; wEv.carRef=null;
-        wEv.heading=undefined; wEv.vx=wEv.vz=0; wEv.carIndex=null; wEv.carDesc=""; wEv.fleeDir="";
-      }
+      // what this one could make out from there, less whatever nerves cost them
+      const nerves = 0.2 + (1 - (pd.brave ?? 0.5)) * 0.3, yaw = curCar ? curCar.a || 0 : this.player.yaw || 0;
+      let bits = sawSuspect ? glimpse({ dist, secs: 1, light: 1 - nightVal * 0.4, inCar: !!curCar, masked: isMasked, armed: !!ev.me.weapon,
+        facing: dist < 2.5 || ((g.x - P.x) * Math.sin(yaw) + (g.z - P.z) * Math.cos(yaw)) / dist > -0.15 }) : 0;
+      for (const bit of [FACE, CLOTHES, CAR, WEAPON]) if (bits & bit && Math.random() > 1 - nerves * (bit === CAR ? 0.4 : 1)) bits &= ~bit;
+      const wEv = Object.assign({}, ev, { dist: Math.max(d,dist), sawSuspect, bits });
+      if (!sawSuspect) { wEv.perp=null; wEv.masked=false; }
+      if (!(bits & CAR)) { wEv.carRef=null; wEv.heading=undefined; wEv.vx=wEv.vz=0; wEv.carDesc=""; wEv.fleeDir=""; }
+      if (!(bits & CLOTHES)) wEv.wearing="";
+      if (!(bits & FACE)) wEv.hair="";
       const w0 = pd.wit;
       if (w0 && w0.caseId===caseId && now - w0.at < 14 && w0.pending) {
         if (worse >= w0.worse) { w0.ev = wEv; w0.worse = worse; w0.street = street; }
@@ -724,7 +814,18 @@ export class Police {
         if (started && pd.calling) pd.calling.witness=true;
       } });
     }
-    if (!callers && (sev >= 0.6 || this.crimeN > 4)) this.pending.push({ t: 9 + Math.random() * 9, go: () => { if (this.level < n) go(n,{x,z,at:now,sawSuspect:false}); } });
+    if (!callers && (sev >= 0.6 || this.crimeN > 4)) this.pending.push({ t: 9 + Math.random() * 9, go: () => { if (this.level < n) go(n,{kind,x,z,at:now,sawSuspect:false,said:true}); } });
+  }
+
+  // the call as dispatch puts it out: what happened, where, and exactly what they have to go on
+  scanner(report) {
+    const b=report.bits || 0, who=report.perp==="woman" ? "woman" : "man", got=[];
+    if (b&CLOTHES && report.wearing) got.push("wearing "+report.wearing);
+    if (b&FACE && report.hair) got.push("with "+report.hair);
+    if (b&CAR && report.carDesc) got.push("in "+report.carDesc+(report.fleeDir ? ", heading "+report.fleeDir : ""));
+    if (b&WEAPON && WEAPONS[report.me?.weapon]) got.push("carrying "+WEAPONS[report.me.weapon]);
+    const street=this.streetAt(report.x,report.z);
+    this.hud.subtitle?.("Police scanner: "+(REPORTED[report.kind] || "Disturbance")+" on "+street+". "+(got.length ? "Suspect is a "+who+" "+got.join(", ")+"." : "No description of the suspect."),{priority:true});
   }
 
   // directional vision cone + glass-aware zero-alloc LOS check
@@ -732,7 +833,7 @@ export class Police {
     const py = this.world.heightAt(x, z);
     const curCar = this.vehicles && this.vehicles.car;
     const sneaking = !curCar && !loud && !this.seen && this.player && this.player.speed < 1.6;
-    const cleanCar = !!curCar && !this.carKnown && !loud && !this.seen;
+    const cleanCar = !!curCar && this.level > 0 && !this.carKnown && !loud && !this.seen;
     const to = _vB.set(x, py + (curCar ? 1.08 : (sneaking ? 0.92 : 1.35)), z);
     const visMul = loud ? 1 : this.visibilityFactor(curCar);
     const proxFoot = loud ? 24 : (cleanCar ? 5 : sneaking ? 6 : 9.5);
@@ -807,7 +908,13 @@ export class Police {
     const R = 58 + this.level * 22, drift = 3.8;
     const hx = this.last.x + this.lastVel.x * drift, hz = this.last.z + this.lastVel.z * drift;
     this.grid.build(this.last.x, this.last.z, R, hx, hz);
-    this.searchTime = 0;
+    this.searchTime = 0; this.swept = this.onScene = false;
+    // the nearest unit goes to where you were last seen, the rest spread out round it
+    let near = Infinity; this.firstId = 0;
+    for (const u of this.units) {
+      const d = u.car?.pursue && !u.perim && !u.roadblock ? Math.hypot(u.car.x - this.last.x, u.car.z - this.last.z) : Infinity;
+      if (d < near) { near = d; this.firstId = u.id; }
+    }
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u.perim && !u.roadblock) {
@@ -825,12 +932,15 @@ export class Police {
 
   // units clear the cells they pass through and slowly diffuse uncertainty across stale cleared blocks
   tickCells(stepDt = 0.2) {
+    if (this.searchTime > 30) this.onScene = true;   // nobody could get to it: they've had time to look from the road
     const G = this.grid; if (!G || !G.cells.length) return;
     G.diffuse(stepDt, this.t, this.D.reheatDelay || 15);
     let n = 0;
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i], c = u.car;
-      if (c && c.active && !c.wreck && (c.pursue || u.perim)) n += G.clearNear(c.x, c.z, 17, this.t);
+      if (!c || !c.active || c.wreck || !(c.pursue || u.perim)) continue;
+      n += G.clearNear(c.x, c.z, 17, this.t);
+      if (Math.hypot(c.x - this.last.x, c.z - this.last.z) < 26) this.onScene = true;
     }
     for (let i = 0; i < this.cops.length; i++) {
       const pd = this.cops[i];
@@ -915,8 +1025,13 @@ export class Police {
     if (this.hud.subtitle) this.hud.subtitle("Police scanner: " + radioLine("cold"), { priority: true });
     this.noise(at.x, at.z, 400);
   }
-  get faceKnown() { return performance.now() < (this.faceUntil || 0); }
-  knowFace(ms = 48 * 60 * 1000) { this.faceUntil = performance.now() + ms; }
+  // your face on record (a teller who got a good look), for as long as it's still the same face: a haircut helps
+  get faceKnown() { return performance.now() < (this.faceUntil || 0) && (!this.faceWas || this.faceWas === this.face?.()); }
+  knowFace(ms = 48 * 60 * 1000) { this.faceUntil = performance.now() + ms; this.faceWas = this.face?.() || ""; }
+  // the bank's tape: what you had on, and your face if it was showing
+  onTape(ms, tape) { this.footageUntil = performance.now() + ms; this.tape = tape || { outfit: this.outfit?.(), face: this.masked?.() ? "" : this.face?.() }; }
+  // someone stood right in front of you and got through to them (a shop, the bank)
+  describedBy() { this.learn(FACE | CLOTHES | WEAPON, this.me(null), true); this.checkDescription(); }
 
   noise(x, z, r) {
     if (this.level > 0) return;
@@ -946,6 +1061,10 @@ export class Police {
 
   // honest LKP search point using stable ownerId so cell claims never deadlock when units array shifts
   pickSearchPoint(ownerId = 0, unit = null) {
+    if (this.level > 0 && !this.onScene) {
+      if (this.firstId !== ownerId && !this.units.some((u) => u.id === this.firstId && u.car?.active && u.car.pursue)) this.firstId = ownerId;
+      if (this.firstId === ownerId) return { x: this.last.x, z: this.last.z };
+    }
     if (this.grid && this.grid.cells.length) {
       const from = unit && unit.car ? unit.car : this.last, cell = this.grid.assign(ownerId, from.x, from.z);
       if (cell) return { x: cell.x, z: cell.z, cell };
@@ -1054,7 +1173,7 @@ export class Police {
       const role = sendSwat || needTail ? "lead" : this.assignRole(live);
       const id = ++this._nextUnitId;
       const searchPt = this.seen ? null : this.pickSearchPoint(id, null);
-      const car = this.traffic.spawnCop(ahead, searchPt, { min: 48, max: 118, ok: unseen, swat: sendSwat, role, trail:needTail ? trail : null });
+      const car = this.traffic.spawnCop(ahead, searchPt, { min: 48, max: 118, ok: unseen, swat: sendSwat, role, trail:needTail ? trail : null, toward:!this.seen && !this.onScene });
       if (!car) { this.grid?.releaseOwner(id); break; }
       if (needTail) { this.nextTail=this.t+7; needTail=false; }
       const count = sendSwat ? Math.min(3, free.length) : Math.min(COPS_PER_CAR, free.length);
@@ -1095,24 +1214,176 @@ export class Police {
       if (pd.active === "foot" && !pd.unit && !pd.dead && !pd.incap) pd.state = "return";
     }
     this.kills = 0; this.copKills = 0; this.evade = 0; this.searchTime = 0; this.spotFill = 0; this.lostGraceT = 0;
-    this.hotCar=null; this.hotOutfit=""; this.knownCars=new WeakMap();
-    this.spotBy=null; this.seen=false; this.carKnown=true;
+    this.hotCar=null; this.file.clear(); this.heat=null; this.check=null; this.lostAt=null; this.watchT=0; this.boltT=this.clearT=0;
+    this.dropSecond();
+    this.spotBy=null; this.seen=false;
     this.radio = null; this.susIcon.visible = false; if (this.grid) this.grid.clearAll(); this.clearPerimeter();
     if (this.heli) this.heli.leave = true;
-    if (this.hud.searching) this.hud.searching(false);
     if (this.hud.searchArea) this.hud.searchArea(null);
     if (this.hud.policeStatus) this.hud.policeStatus("");
+  }
+
+  /* ---------- after they give up: the area stays hot ---------- */
+  // The stars go, the file doesn't. For a while an officer round there who recognises you picks the case back up.
+  escape() {
+    const file=this.file, x=this.last.x, z=this.last.z, level=Math.min(5,this.level);
+    this.file=new CaseFile();
+    this.setLevel(0);
+    if (!file.known) return;
+    this.file=file;
+    this.heat={x,z,r:58+level*22,level,until:this.t+60+level*25,tone:"heat"};
+    this.syncHud();
+  }
+  inHeat() { const H=this.heat, P=this.player.pos; return !!H && Math.hypot(P.x-H.x,P.z-H.z)<H.r; }
+  coolOff() {
+    if (!this.heat) return;
+    this.heat=null; this.file.clear(); this.spotFill=0; this.clearLocalSpotter(); this.susIcon.visible=false;
+    this.hud.searchArea?.(null);
+  }
+  tickHeat(dt) {
+    const H=this.heat;
+    if (!H) return;
+    if (this.t>H.until) { this.coolOff(); return; }
+    this.hud.searchArea?.(H);
+    if ((this.heatT=(this.heatT || 0)-dt)>0) return;
+    this.heatT=.25;
+    const P=this.player.pos, car=this.vehicles.car || null;
+    this.checkDescription(car);
+    const s=this.match && this.inHeat() ? this.copSees(P.x,P.z,56,false) : null;
+    if (s) this.spotterPos(s,_vD);
+    if (!s || recognise(this.match,{dist:Math.hypot(_vD.x-P.x,_vD.z-P.z),inCar:!!car,light:this.lightMul()})<SURE) {
+      this.spotFill=Math.max(0,this.spotFill-.2);
+      if (!this.spotFill) { this.clearLocalSpotter(); this.susIcon.visible=false; }
+      return;
+    }
+    this.spotFill=Math.min(1,this.spotFill+.2/this.D.spotMin);
+    this.susWho=s;
+    this.showSus(s,this.spotFill>=1);
+    if (this.spotFill<1) return;
+    this.setLevel(H.level,{leads:true});
+    this.identify(car,this.observe(s,car,1));
+    const cop=this.cops.find(q=>q.active && !q.dead) || this.cops[0];
+    if (cop) this.line(pick(SAY.respot),cop);
+  }
+
+  /* ---------- working with what they've got ---------- */
+  // Nothing on file fits. How odd do you look?
+  strangeness(car,dist) {
+    const P=this.player.pos, w=car ? null : this.arsenal?.weapon;
+    return oddness({dist,speed:car ? Math.hypot(car.vx || 0,car.vz || 0) : this.player.speed || 0,inCar:!!car,masked:!!(this.masked && this.masked()),
+      gun:!!w && !w.melee,club:!!w && !!w.melee,copCar:!!car?.m && (car.m.livery==="police" || car.m.livery==="swat"),
+      near:Math.hypot(P.x-this.last.x,P.z-this.last.z)<38,fresh:this.searchTime<25,
+      bolted:this.t<(this.boltT || 0),cleared:this.t<(this.clearT || 0),level:this.level});
+  }
+
+  // An officer comes over for a word. Stand there or stroll and they let you go; run and that settles it.
+  tickCheck(dt) {
+    const C=this.check;
+    if (!C) return;
+    const P=this.player.pos, g=C.pd.h.group.position, d=Math.hypot(P.x-g.x,P.z-g.z), v=this.vehicles.car ? 9 : this.player.speed || 0;
+    if (!onFootAndAlert(C.pd) || this.seen || this.radio) {
+      this.check=null;
+      if (this.radio && v>3.4 && onFootAndAlert(C.pd)) this.line(pick(SAY.bolt),C.pd,true);
+      return;
+    }
+    if (this.spotBy?.pd===C.pd || d<4.6) C.pd.investigateSpot={x:P.x,z:P.z};
+    // a moment to stop in, then it's a choice
+    if ((C.age+=dt)>1.4 && d<30 && (v>5.8 || (v>3.4 && d>9))) {
+      this.check=null; this.boltT=this.t+7; this.clearT=0;
+      this.line(pick(SAY.bolt),C.pd,true);
+    } else if (d<4.6) {
+      if ((C.t+=dt)<2.6) return;
+      this.check=null; this.clearT=this.t+30; this.spotFill=0;
+      this.clearLocalSpotter(); C.pd.investigateSpot=null; this.susIcon.visible=false;
+      this.line(pick(SAY.cleared),C.pd,true);
+    } else if ((C.wait+=dt)>11) { this.check=null; this.clearT=this.t+8; }
+  }
+
+  // They go by the description too: a car or a walker who fits it gets a second look, and that's time not spent on you.
+  secondLook(dt) {
+    const S=this.second;
+    if (S) {
+      const o=S.who;
+      if (S.car) S.car.investigateSpot={x:o.x,z:o.z}; else S.pd.investigateSpot={x:o.position.x,z:o.position.z};
+      if ((S.t-=dt)>0) return;
+      const cop=S.pd || S.cop;
+      this.dropSecond();
+      if (cop) this.line(pick(S.ask ? SAY.thanks : SAY.wrong),cop);
+      return;
+    }
+    if (this.susWho || this.radio || (this.secondT=(this.secondT ?? 5)-dt)>0) return;
+    this.secondT=5+Math.random()*4;
+    const hot=this.file.lastCar;
+    if (hot?.m && this.hotCar) {
+      const words=describeCar(hot);
+      for (const u of this.units) {
+        const c=u.car;
+        if (!c?.pursue || !c.ai || u.perim || u.roadblock || c.investigateSpot) continue;
+        for (const o of this.traffic.cars) {
+          if (!o.active || !o.ai || o.cop || o===hot || o.m?.kind!==hot.m.kind) continue;
+          const dx=o.x-c.x, dz=o.z-c.z, d=Math.hypot(dx,dz);
+          if (d>30 || dx*Math.sin(c.a)+dz*Math.cos(c.a)<.3*d || describeCar(o)!==words) continue;
+          this.second={car:c,who:o,cop:u.cops[0],t:3};
+          if (u.cops[0]) this.line(pick(SAY.look),u.cops[0]);
+          return;
+        }
+      }
+    }
+    // on foot: someone in the same clothes, or with nothing to go on, whoever's about might have seen something
+    const ask=!this.known;
+    if ((!ask && !this.file.outfitId) || !this.peds?.nearest) return;
+    for (const pd of this.cops) {
+      if (!onFootAndAlert(pd) || pd.investigateSpot || pd.state!=="chase") continue;
+      const g=pd.h.group.position, o=this.peds.nearest(g.x,g.z,13);
+      if (!o || (!ask && o.h.p?.outfit!==this.file.outfitId)) continue;
+      this.second={pd,who:o.h.group,t:ask ? 4 : 3,ask};
+      this.line(pick(ask ? SAY.canvass : SAY.look),pd);
+      return;
+    }
+  }
+  dropSecond() {
+    const S=this.second;
+    if (!S) return;
+    this.second=null;
+    const o=S.car || S.pd;
+    if ((this.susWho?.car || this.susWho?.pd)!==o) o.investigateSpot=null;
+  }
+
+  // The car they're after, found with nobody in it: search round there, on foot.
+  findCar(cur) {
+    const c=this.hotCar;
+    if (!c || c===cur || c.hidden) return;
+    const P=this.player.pos;
+    if (Math.hypot(P.x-c.x,P.z-c.z)<12) return;
+    _vB.set(c.x,(c.y || 0)+1,c.z);
+    const at=(x,y,z)=>Math.hypot(x-c.x,z-c.z)<24 && this._losClear(_vA.set(x,y,z),_vB,true);
+    let who=null;
+    for (const u of this.units) { const k=u.car; if (k?.active && !k.wreck && k!==c && at(k.x,(k.y || 0)+1.4,k.z)) { who=u.cops[0]; break; } }
+    if (!who) who=this.cops.find(pd=>onFootAndAlert(pd) && at(pd.h.group.position.x,pd.h.group.position.y+1.6,pd.h.group.position.z));
+    if (!who) return;
+    this.hotCar=null;
+    this.last.set(c.x,0,c.z); this.lastVel.set(0,0,0); this.lastIntel=this.t;
+    this.evade=Math.max(0,this.evade-2);
+    this.startSearch(false);
+    this.line(radioLine("foundCar"),who,true);
   }
 
   // Called when the player exits a building while wanted: cruisers roll in down the street and indoor breach officers chase you out
   onExitBuilding(door, opt = {}) {
     if (!this.wanted || !door) return;
     const y = this.world.heightAt(door.x, door.z);
+    if (opt.breachCount) this.learn(FACE|CLOTHES|WEAPON,this.me(),true);
+    this.checkDescription();
+    // Nobody saw you go in, or whoever's walking out doesn't look like who did: they have to spot you all over again.
+    const followed = this.seen || opt.breachCount || opt.breachEnRoute || opt.alarmed;
+    if (!followed || (!opt.breachCount && this.known && !this.match)) {
+      if (this.seen) { this.last.set(door.x, y, door.z); this.lastVel.set(0, 0, 0); this.lastIntel = this.t; this.hotCar = null; this.loseSight(); }
+      return;
+    }
     this.seen = true; this.spotFill = 1; this.lostGraceT = 0; this.evade = 0; this.searchTime = 0;
     this.clearLocalSpotter(); this.radio=null; this.susIcon.visible=false;
-    this.identify(this.vehicles.car,this.outfit?.());
+    this.identify(this.vehicles.car,CLOTHES);
     this.last.set(door.x, y, door.z); this.recordPlayerVel(); this.lastIntel=this.t;
-    if (this.hud.searching) this.hud.searching(false);
     if (this.hud.searchArea) this.hud.searchArea(null);
 
     this.pending.push({
@@ -1180,7 +1451,7 @@ export class Police {
   reset() {
     if (!this.wanted) this.closeCase();
     this.silent = null; this.clearPerimeter(); this.pending.length = 0; this.radio = null;   // nothing from before carries past a respawn
-    this.setLevel(0);
+    this.setLevel(0); this.coolOff();
     for (const u of this.units) { const c = u.car; if (c.sirenSfx) { c.sirenSfx.stop(); c.sirenSfx = null; } if (c.ai !== undefined && c.active && c.cop) { c.active = false; this.traffic.hide(c); this.traffic.uncop(c); if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } } }
     for (const c of this.patrols) { if (c.active && c.cop) { c.active = false; this.traffic.hide(c); this.traffic.uncop(c); } }
     this.patrols.length = 0;
@@ -1225,6 +1496,7 @@ export class Police {
     pd.coverPt = null; pd.coverT = 0; pd.holdCar = holdCar;
     pd.investigateSpot = null; pd.footCell = null; pd.steerSide = 0; pd.steerHold = 0; pd.steerOff = 0; pd.shotsOnSight = 0;
     pd.intent = null; pd.hasLos = false;
+    pd.toScene = u && k === 0 && this.t - (u.sweep ?? -99) < 5 ? this.t + 14 : 0;   // one of them walks over to where it happened, the other goes round
   }
 
   doorFor(pd, c) {
@@ -1262,7 +1534,7 @@ export class Police {
     return n;
   }
 
-  deploy(u, isRoadblock = false) {
+  deploy(u, isRoadblock = false, words = null) {
     const c = u.car, lx = Math.cos(c.a), lz = -Math.sin(c.a), isSwat = !!u.swat;
     const holdCar = isRoadblock ? c : null;
     const maxFoot = this.P.maxActiveFoot || 12;
@@ -1289,13 +1561,13 @@ export class Police {
       const g = pd.h.group; g.position.set(q.x, this.world.heightAt(q.x, q.z), q.z); g.rotation.y = c.a; g.visible = true;
       this.initFootCop(pd, u, k, isSwat, holdCar);
     });
-    c.ai = false; c.pursue = false; c.speed = 0; c.occ = null; c.investigateSpot = null;
+    c.ai = false; c.pursue = false; c.speed = 0; c.occ = null; c.investigateSpot = null; c.pullUp = false;
     if (!c.obb && !c.taken && c !== this.vehicles.car) { c.obb = this.world.grid.obb(c.x, c.z, c.S ? c.S.hw : 0.95, c.S ? c.S.hl : 2.2, -c.a, (c.y || 0) + (c.m ? c.m.cab.roof : 1.5)); c.obb.car = c; }
-    if (!isRoadblock && this.say && u.cops[0]) this.line(isSwat ? pick(SAY.swat) : this.armed() ? pick(SAY.armed) : this.level <= 1 ? pick(SAY.stop) : radioLine("footDeploy"), u.cops[0]);
+    if (!isRoadblock && this.say && u.cops[0]) this.line(words ? words : isSwat ? pick(SAY.swat) : this.armed() ? pick(SAY.armed) : this.level <= 1 ? pick(SAY.stop) : radioLine("footDeploy"), u.cops[0]);
   }
 
   armed() { const w = this.arsenal && this.arsenal.weapon; return !!(w && !w.melee); }
-  line(text, pd) { if (this.t - this.lastLine < 3.0) return; this.lastLine = this.t; if (this.say) this.say(text, pd); }
+  line(text, pd, now = false) { if (!now && this.t - this.lastLine < 3.0) return; this.lastLine = this.t; if (this.say) this.say(text, pd); }
 
   update(dt) {
     this.t += dt;
@@ -1322,7 +1594,7 @@ export class Police {
     }
     for (let i = 0; i < this.patrols.length; i++) this.patrols[i].crew = COPS_PER_CAR;
     this.tickPatrols(dt); this.tickInvestigate(dt);
-    if (this.level === 0) this.tickSilent(dt); else if (this.silent) this.silent = null;
+    if (this.level === 0) { this.tickSilent(dt); this.tickHeat(dt); } else if (this.silent) this.silent = null;
     if (this.susIcon.visible) {
       const track = this.radio ? this.radio.who : this.susWho;
       if (track && this.spotterOk(track)) this.spotterPos(track, this.susIcon.position);
@@ -1333,10 +1605,9 @@ export class Police {
     if (this.level > 0) {
       // track hot-car / outfit swap while unseen
       const curCar = this.vehicles.car || null;
-      const curOutfit = this.outfit ? this.outfit() : "";
       if (!this.seen || this.lostGraceT>0) {
-        this.checkDescription(curCar,curOutfit);
-        if (this.seen && !this.carKnown) this.loseSight();
+        this.checkDescription(curCar);
+        if (this.seen && !this.carKnown && this.file.known&(curCar ? CAR : FACE|CLOTHES)) this.loseSight();
       }
 
       // directional vision, persistence grace, & immediate local spotter reaction (? -> !)
@@ -1347,16 +1618,31 @@ export class Police {
         this.spotBy = spotter || null;
         if (spotter) {
           this.lostGraceT = 0;
-          const fast = this.seen || this.carKnown || this.armed() || (!curCar && this.faceKnown);
-          let inc = (fast ? 0.55 : 0.24) * (hz / 0.2) * (this.faceKnown && !(this.masked && this.masked()) ? 1.35 : 1);
-          if (!this.seen) inc=Math.min(inc,hz/D.spotMin*(fast ? 1 : .65));
-          if (!this.radio && this.susWho && !sameObserver(this.susWho,spotter)) this.spotFill=0;
+          this.watchT += hz;
           const was = this.spotFill;
-          this.spotFill = Math.min(1, this.spotFill + inc);
+          let odd = 1;
           if (this.seen) {
+            this.spotFill = 1;
             this.last.copy(P); this.recordPlayerVel(); this.lastIntel=this.t; this.evade = 0; this.searchTime = 0;
-            this.identify(curCar,curOutfit);
+            this.identify(curCar,this.observe(spotter,curCar));
           } else {
+            // How well do you fit what they've got? Failing that, how odd do you look? Short of both, they carry on.
+            if (!this.radio && this.susWho && !sameObserver(this.susWho,spotter)) this.spotFill=this.watchT=0;
+            this.spotterPos(spotter,_vD);
+            const d=Math.hypot(_vD.x-P.x,_vD.z-P.z), sure=recognise(this.match,{dist:d,inCar:!!curCar,light:this.lightMul()});
+            odd=sure>=SURE ? 1 : Math.max(sure,this.strangeness(curCar,d));
+            const cap=odd>=SURE ? 1 : odd>=.3 ? .45 : 0;
+            this.spotFill=this.spotFill>cap ? Math.max(cap,this.spotFill-.25*(hz/.2)) : Math.min(cap,this.spotFill+hz/D.spotMin*(.45+.55*odd));
+            if (cap===.45 && !curCar && this.spotFill>=.3 && !this.check && this.level<=3 && this.t>(this.clearT || 0)) {
+              const u=spotter.car && this.units.find(q=>q.car===spotter.car);
+              if (spotter.pd) { this.check={pd:spotter.pd,t:0,wait:0,age:0}; this.line(pick(SAY.ask),spotter.pd,this.t-(this.askT ?? -9)>6); this.askT=this.t; }
+              else if (u && d<20 && spotter.car.ai && spotter.car.speed<3) { this.deploy(u,false,pick(SAY.ask)); this.askT=this.t; }
+            }
+          }
+          if (!this.seen && !this.radio && this.spotFill<=.01) {
+            this.clearLocalSpotter();
+            this.susIcon.visible=false;
+          } else if (!this.seen) {
             // Immediate local reaction: the spotting officer/cruiser brakes & turns toward you instead of cruising past!
             if (this.susWho && !sameObserver(this.susWho,spotter)) this.clearLocalSpotter();
             this.susWho = spotter;
@@ -1368,19 +1654,20 @@ export class Police {
 
             if (this.spotFill >= 1) {
               if (!this.radio) {
-                this.noteRadio(spotter,curCar,curOutfit);
+                this.noteRadio(spotter,curCar);
                 const cop = spotter.pd || (spotter.car && (this.units.find((u) => u.car === spotter.car) || { cops: [] }).cops[0]) || this.cops.find((q) => q.active && !q.dead);
                 if (cop) this.line(radioLine("call"), cop);
               } else {
-                this.noteRadio(spotter,curCar,curOutfit);
+                this.noteRadio(spotter,curCar);
               }
-            } else if (was === 0 && this.spotFill > 0) {
+            } else if (was === 0 && this.spotFill > 0 && odd>=SURE) {
               const cop = spotter.pd || this.cops.find((q) => q.active && !q.dead);
               if (cop && Math.random() < 0.55) this.line(radioLine("sus"), cop);
             }
             this.showSus(spotter, this.spotFill >= 1);
           }
         } else {
+          this.watchT = 0;
           if (this.seen) {
             // Visual persistence grace: hold Pursuing briefly behind a pillar/corner without cheating this.last
             this.lostGraceT += hz;
@@ -1393,9 +1680,10 @@ export class Police {
             }
           }
         }
+        this.tickCheck(hz);
         if (!this.seen) {
-          this.tickCells(hz);
-        }
+          this.tickCells(hz); this.findCar(curCar); this.secondLook(hz);
+        } else this.dropSecond();
         this.tickPerimeter(hz);
         // Sync squad blackboard
         this.bb.set("seen", this.seen, this.t);
@@ -1408,7 +1696,7 @@ export class Police {
         }
       }
 
-      this.tickRadio(dt,curCar,curOutfit);
+      this.tickRadio(dt,curCar);
 
       // 6★: the command drone keeps the case warm, re-centring the search on you every 10 s
       if (this.level >= 6 && this.commandUp && !this.seen && (this.recenterT -= dt) <= 0) {
@@ -1419,16 +1707,20 @@ export class Police {
         this.searchTime += dt;
         const R = 58 + this.level * 22;
         const out = Math.hypot(P.x - this.last.x, P.z - this.last.z) > R;
-        if (this.hud.searchArea) this.hud.searchArea({ x: this.last.x, z: this.last.z, r: R, cells: this.grid && this.grid.cells.length ? this.grid.radar() : null });
-        const hiding = this.spotFill <= 0.05 && (!this.carKnown || this.player.speed < 2.2);
+        if (this.hud.searchArea) this.hud.searchArea({ x: this.last.x, z: this.last.z, r: R, cells: this.grid && this.grid.cells.length ? this.grid.radar() : null, tone: this.known ? "" : "blank" });
+        // With every lead broken you can walk out past them. With nothing on file they take
+        // their time going round the scene, and it's on you to walk away from it.
+        // Lying low where it happened doesn't count for much until somebody's been to look there.
+        const lay = (this.match ? 0.48 : this.known ? 0.95 : 0.35) * (this.onScene ? 1 : 0.4);
+        const hiding = this.spotFill <= 0.05 && (!this.match || this.player.speed < 2.2) && (this.known || !this.spotBy);
         const warm = this.level >= 6 && this.commandUp;
         if (!warm && !this.radio) {
           if (out) this.evade += dt;
-          else if (hiding) this.evade += dt * 0.48;
+          else if (hiding) this.evade += dt * lay;
           if (this.grid && this.grid.finished && hiding) this.evade += dt * 1.5;
         }
-        if (!this.radio && !warm && (this.evade > 6 + Math.min(5, this.level) * 2.5 || this.searchTime > this.D.searchCap * Math.min(5, this.level))) {
-          this.setLevel(0);
+        if (!this.radio && !warm && (this.evade > 6 + Math.min(5, this.level) * 2.5 || this.searchTime > this.D.searchCap * Math.min(5, this.level) + (this.known ? 8 : 26))) {
+          this.escape();
           if (this.cops[0]) this.line(pick(SAY.lost), this.cops[0]);
         }
       } else if (this.hud.searchArea) {
@@ -1467,8 +1759,12 @@ export class Police {
           if (u.searchPt && u.searchPt.cell && Math.hypot(c.x - u.searchPt.x, c.z - u.searchPt.z) < 18) this.grid && this.grid.markDone(u.searchPt.cell, this.t);
           if (!u.searchPt || (u.searchPt.cell && u.searchPt.cell.done) || Math.hypot(c.x - u.searchPt.x, c.z - u.searchPt.z) < 18) u.searchPt = this.pickSearchPoint(u.id, u);
           c.target = u.searchPt;
+          c.urgent = !this.onScene && u.id === this.firstId;
+          // last seen on foot, or nobody knows: one crew gets out where it happened and goes round the block
+          if (!this.swept && !this.hotCar && !c.investigateSpot && Math.hypot(c.x-this.last.x,c.z-this.last.z)<24) { this.swept=true; c.pullUp=true; }
+          if (c.pullUp && c.speed<1.5) { u.sweep=this.t; this.deploy(u,false,radioLine("sweep")); continue; }
         } else {
-          c.target = null;
+          c.target = null; c.pullUp = false;
           c.chaseTarget = memory;
           if (c.maneuver && this.t - this._maneuverLineT > 9) {
             this._maneuverLineT = this.t;
@@ -1516,7 +1812,8 @@ export class Police {
     const P=this.player.pos, life=this.life;
     let statusHint="", progress=0;
     this.xNear=false;
-    if (this.level===1) {
+    // Only for someone they have reason to stop, or who gives themselves up. Nobody gets cuffed for standing near an officer.
+    if (this.level===1 && (this.seen || this.radio || this.carKnown || this.spotFill>=1 || this.input?.down("KeyX"))) {
       const car=this.vehicles.driving ? this.vehicles.car : null;
       let close=null,closeD=9;
       for (const pd of this.cops) {
@@ -1547,13 +1844,17 @@ export class Police {
       if (this.radio) {
         statusHint="Officer reporting";
         progress=1-this.radio.t/this.radio.duration;
+      } else if (this.check) {
+        statusHint="Officer checking you out";
       } else if (this.spotFill>.01) {
         statusHint="Under suspicion";
         progress=this.spotFill;
-      } else if (!this.carKnown && !this.armed() && this.vehicles.car) {
+      } else if (!this.known) {
+        statusHint="No description";
+      } else if (this.vehicles.car && this.file.known&CAR && !this.carKnown) {
         statusHint="Vehicle unrecognized";
-      } else if (!this.carKnown && !this.faceKnown && !this.armed()) {
-        statusHint="Outfit changed";
+      } else if (!this.match) {
+        statusHint="Description doesn't fit";
       } else statusHint="Police searching";
     }
     this.hud.policeStatus?.(statusHint,progress);
@@ -1975,7 +2276,9 @@ export class Police {
         targetZ = pd.investigateSpot.z;
       } else {
         searchingFoot = true;
-        if (this.grid && this.grid.cells.length) {
+        if (pd.toScene && (this.t > pd.toScene || Math.hypot(this.last.x - g.position.x, this.last.z - g.position.z) < 4)) pd.toScene = 0;
+        if (pd.toScene) pd.footCell = null;
+        else if (this.grid && this.grid.cells.length) {
           if (pd.footCell && (pd.footCell.done || Math.hypot(pd.footCell.x - g.position.x, pd.footCell.z - g.position.z) < 9)) {
             this.grid.markDone(pd.footCell, this.t); pd.footCell = null;
           }
@@ -2033,7 +2336,7 @@ export class Police {
         // Re-board cruiser if suspect escaped far away, drove off, or foot search finished local sweep
         const car0 = pd.unit && pd.unit.car;
         const wantsBoard = car0 && car0.active && !car0.wreck && !car0.stalled && !car0.flip && !car0.taken && car0 !== this.vehicles.car && !pd.holdCar && !pd.investigateSpot &&
-          ((this.seen && (d > 38 || (driving && d > 15))) || (searchingFoot && !pd.footCell && this.searchTime > 10));
+          ((this.seen && (d > 38 || (driving && d > 15))) || (searchingFoot && !pd.footCell && !pd.toScene && this.searchTime > 10));
         if (wantsBoard && Math.hypot(car0.x - g.position.x, car0.z - g.position.z) < 34) {
           for (const q of pd.unit.cops) if (q.active === "foot" && !q.dead && !q.incap) q.state = "board";
         }
@@ -2052,7 +2355,8 @@ export class Police {
         }
         const maxHp = pd.swat ? 160 : 100;
         const hpRatio = Math.max(0, Math.min(1, (pd.hp || maxHp) / maxHp));
-        const keep = arrest ? 1.25 : lethal ? (sees ? (pd.arm === "shotgun" ? 6.5 : pd.arm === "carbine" ? 13 : 10) + (pd.k % 3) : 2.2) : 2.8;
+        const calm = this.check?.pd === pd || this.second?.pd === pd;   // over for a word, not a fight
+        const keep = calm ? 2.2 : arrest ? 1.25 : lethal ? (sees ? (pd.arm === "shotgun" ? 6.5 : pd.arm === "carbine" ? 13 : 10) + (pd.k % 3) : 2.2) : 2.8;
 
         // Reload timer
         if (pd.reloadT > 0) {
@@ -2133,7 +2437,7 @@ export class Police {
         } else if (!spot && d > keep) {
           _goalScratch.x = targetX; _goalScratch.z = targetZ;
           goal = _goalScratch;
-          speed = searchingFoot ? pd.speed * 1.45 : d > 9 ? pd.run * 1.06 : (arrest ? pd.run * 0.94 : pd.speed * 1.6);
+          speed = calm ? pd.speed * 1.25 : searchingFoot ? pd.speed * 1.45 : d > 9 ? pd.run * 1.06 : (arrest ? pd.run * 0.94 : pd.speed * 1.6);
           arrivalR = searchingFoot ? 2.0 : 1.0;
         }
         pd.inCover = !!(spot && spot.cover && sd < 1.35);
@@ -2151,7 +2455,7 @@ export class Police {
           if (Math.abs(Math.atan2(Math.sin(ga - fa), Math.cos(ga - fa))) > 1.35) aiming = false;
         }
         if (pd.inCover && Math.random() < dt * 0.14) this.line(pick(SAY.cover), pd);
-        if (arrest && liveD < 5.5 && Math.random() < dt * 0.35) this.line(pick(SAY.arrest), pd);
+        if (arrest && (this.seen || this.radio) && liveD < 5.5 && Math.random() < dt * 0.35) this.line(pick(SAY.arrest), pd);
 
         // 1-star non-lethal TASER shot with fair dodgeable accuracy
         if (usingTaser) {
@@ -2729,6 +3033,9 @@ export class Police {
       level: this.level,
       seen: this.seen,
       carKnown: this.carKnown,
+      stars: this._hudState || "",
+      known: this.known,
+      match: this.match,
       units: this.units.length,
       foot,
       maxFoot: this.P.maxActiveFoot,

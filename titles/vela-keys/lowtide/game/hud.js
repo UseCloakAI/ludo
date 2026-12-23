@@ -2,6 +2,7 @@
    cross into a district, a help box, cash and wanted stars. Plain canvas and
    DOM, so it costs next to nothing. */
 import { DISTRICT_NAMES, waterline, promenade, inMarina, BRIDGE, MARINA } from "./world.js?v=dev";
+import { WantedHud } from "./wantedhud.js?v=dev";
 
 const S = 1.25;   // map pixels per metre (expanded 860m island)
 
@@ -177,7 +178,7 @@ export class Hud {
     this.radarDist = root.querySelector(".radar-dist");
     this.dest = null; this.route = null; this._roadGraph = null; this._routeOrigin = null;
     this.areaEl = root.querySelector(".area"); this.area = null;
-    this.cashEl = root.querySelector(".cash"); this.starsEl = root.querySelector(".stars");
+    this.cashEl = root.querySelector(".cash"); this.stars = new WantedHud(root);
     this._cash = 4820; this._cashReady = false; this.wanted = 0;
     try { const saved = localStorage.getItem("lowtide_cash"); if (saved!==null && Number.isFinite(+saved) && +saved >= 0) this._cash = Math.round(+saved); } catch (e) { /* */ }
     if (this.cashEl && this.cashEl.parentElement && !this.cashEl.parentElement.classList.contains("cash-wrap")) {
@@ -505,13 +506,10 @@ export class Hud {
     el.getAnimations().forEach((a) => a.cancel());
     el.animate([{ opacity: 1, scale: 1.25 }, { opacity: 1, scale: 1, offset: 0.25 }, { opacity: 0, scale: 1 }], { duration: head ? 900 : incap ? 700 : kill ? 420 : 260, easing: "cubic-bezier(.16,1,.3,1)" });
   }
-  setWanted(n) {
-    this.wanted = n;
-    // a sixth slot only exists once you've earned it: nothing hints at it before
-    this.starsEl.innerHTML = [0, 1, 2, 3, 4].map((i) => `<i class="${i < n ? "on" : ""}">★</i>`).join("") + (n >= 6 ? `<i class="on six">★</i>` : "");
-    this.starsEl.classList.toggle("six", n >= 6);
-    this.starsEl.style.visibility = n ? "visible" : "hidden";
-  }
+  setWanted(n) { this.wanted = n; this.stars.level(n); }
+  // where the police are with you, and what they have that still fits you (wantedhud.js)
+  wantedState(state) { this.stars.state(state); }
+  leads(bits, over, weapon) { this.stars.leads(bits, over, weapon); }
   showArea(key) {
     if (key === this.area) return; this.area = key;
     const el = this.areaEl;
@@ -520,19 +518,7 @@ export class Hud {
     el.animate([{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none", offset: 0.12 }, { opacity: 1, transform: "none", offset: 0.8 }, { opacity: 0, transform: "none" }],
       { duration: 4200, easing: "cubic-bezier(.16,1,.3,1)", fill: "forwards" });
   }
-  // under the stars: the police have your description (person) / the bank's cameras have you (camera)
-  wantedFlags(desc, cam) {
-    const r = this.flagsEl || (this.flagsEl = this.root.querySelector(".wflags")); if (!r) return;
-    const k = (desc ? 1 : 0) | (cam ? 2 : 0); if (k === this._flags) return;
-    const was = this._flags || 0; this._flags = k;
-    for (const [cls, bit] of [["wf-desc", 1], ["wf-cam", 2]]) {
-      const el = r.querySelector("." + cls); if (!el) continue;
-      el.hidden = !(k & bit);
-      if ((k & bit) && !(was & bit)) { el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
-    }
-  }
-  // wanted: the stars flash while they've lost sight of you; the search area on the radar; cop blips
-  searching(on) { this.starsEl.classList.toggle("search", !!on); }
+  // where they're looking for you, on the radar. tone: "blank" with no description to go on, "heat" once they've given up
   searchArea(a) { this.search = a; }
   policeStatus(text,progress=0) {
     if (!this.polEl) {
@@ -758,7 +744,9 @@ export class Hud {
       }
     }
     if (this.search) {   // where they're looking for you
-      g.fillStyle = flash ? "rgba(229,72,77,.14)" : "rgba(60,110,255,.14)"; g.strokeStyle = flash ? "rgba(229,72,77,.65)" : "rgba(60,110,255,.65)"; g.lineWidth = 2 / k;
+      const tone = this.search.tone;
+      g.fillStyle = tone === "blank" ? "rgba(236,240,246,.1)" : tone === "heat" ? "rgba(196,22,28,.16)" : flash ? "rgba(229,72,77,.14)" : "rgba(60,110,255,.14)";
+      g.strokeStyle = tone === "blank" ? (flash ? "rgba(236,240,246,.75)" : "rgba(236,240,246,.4)") : tone === "heat" ? "rgba(196,22,28,.5)" : flash ? "rgba(229,72,77,.65)" : "rgba(60,110,255,.65)"; g.lineWidth = 2 / k;
       g.beginPath(); g.arc((this.search.x - player.pos.x) * S, (this.search.z - player.pos.z) * S, this.search.r * S, 0, Math.PI * 2); g.fill(); g.stroke();
     }
     const blips = this.blips ? this.blips() : [];

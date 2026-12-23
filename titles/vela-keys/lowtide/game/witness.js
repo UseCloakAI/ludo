@@ -5,7 +5,10 @@
    made now; "{rough|clean}" is left for lang.js (the Strong language setting) to settle when it's spoken.
 
    info: { kind, weapon: pistol|shotgun|gun|melee|bat|machete|fists|car|blast, dead, decap, fight,
-           victim: man|woman|cop, perp: man|woman } */
+           victim: man|woman|cop, perp: man|woman,
+           bits: what they could make out of whoever did it (evidence.js), wearing, hair, carDesc, fleeDir } */
+
+import { FACE, CLOTHES, CAR } from "./evidence.js?v=dev";
 
 const R = Math.random;
 const pick = (L) => L[(R() * L.length) | 0];
@@ -158,8 +161,13 @@ export function call(info, street, shaky = 0.5) {
   } else if (street && R() < 0.45) {
     lines.push(tidy(roll("Right out here on the street, [by the corner|out in the open]!")));
   }
-  // credible eyewitnesses also report getaway vehicle & heading
-  if (cred >= 0.52 && info.carDesc && R() < 0.85) {
+  // what they can say about who did it, which is what goes on file: the clothes, the hair, the car and where it went
+  const b = info.bits ?? (cred >= 0.52 ? CAR : 0), worn = b & CLOTHES && info.wearing, hair = b & FACE && info.hair;
+  if (worn || hair) {
+    const got = proCap.replace(/'(re|s)$/, (m) => (m === "'re" ? "'ve" : m)) + " got ";
+    lines.push(tidy(roll(worn ? "[$PRO wearing|$PRO in|Look for] " + info.wearing + (hair ? ", [and|with] " + info.hair : "") + "[.|!]" : got + info.hair + "[.|!]").replace("$PRO", proCap)));
+  }
+  if (b & CAR && info.carDesc) {
     const dirBit = info.fleeDir ? ", heading " + info.fleeDir : "";
     lines.push(tidy(roll(pick([
       "$PRO in " + info.carDesc + dirBit + "!",
@@ -168,6 +176,8 @@ export function call(info, street, shaky = 0.5) {
     ])).replace("$PRO", proCap)));
   } else if (info.masked && R() < 0.65) {
     lines.push(tidy(roll("I couldn't see their face, they've got a mask on!")));
+  } else if (info.bits === 0 && R() < 0.8) {
+    lines.push(tidy(roll("[I didn't see who did it!|I didn't get a look at them!|I don't know who it was, it happened so fast!|I just heard it, I didn't see anybody!]")));
   }
   // and the end
   if (R() < 0.7) {
