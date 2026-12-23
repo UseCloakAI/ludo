@@ -514,6 +514,17 @@ export class HomeLife {
     } catch (e) { console.warn("Offshore: the wardrobe couldn't change her", e); }   // (for this session: saving clothes belongs to the character editor)
   }
 
+  // out of a car's trunk (vehicles.js): what's in the bag goes on, what she had on goes in the bag
+  changeAt(c) {
+    const h = this.player.human, P = this.police; if (!h || !h.p || this.cs) return;
+    if (P && P.wanted && P.seen) { this.hud.subtitle("Not while they're watching."); return; }
+    const on = h.p.outfit, k = this.currentOutfit(), n = OUTFITS.length;
+    if (!c.bag || c.bag.i !== c.i) c.bag = { i: c.i, outfit: OUTFITS[(k + 1 + (c.i || 0) % (n - 1)) % n][0] };
+    const next = c.bag.outfit === on ? OUTFITS[(k + 1) % n][0] : c.bag.outfit;
+    this.interiors.cut(() => { c.bag.outfit = on; this.wear(next); this.hud.subtitle("Changed: " + OUTFITS[this.currentOutfit()][1].toLowerCase() + "."); });
+    this.snd("clothes", { vol: 0.55 });
+  }
+
   /* the first time in: the building from across the street, then every room, what you can do there */
   sTour() {
     const I = this.I(), e = I.e, f = e.frame, d = I.d;

@@ -560,7 +560,7 @@ export class Interiors {
     this.police.searchTime = 0;
     this.police.last.set(I.e.x, 0, I.e.z);
     if (this.police.lastVel) this.police.lastVel.set(0, 0, 0);
-    if (this.hud && this.hud.searching) this.hud.searching(false);
+    if (this.police.describedBy) this.police.describedBy();   // whoever called was looking right at you
     if (!I.breachStarted) {
       I.breachStarted = true;
       I.breachT = this.responseTime(I, n);

@@ -35,7 +35,8 @@ import { createHuman, EXAMPLE_BLONDE_MALE } from "./human.js?v=dev";
 import { HomeLife } from "./homelife.js?v=dev";
 import { Encounters } from "./encounters.js?v=dev";
 import { StreetLife } from "./streetlife.js?v=dev";
-import { Drones, describe } from "./drones.js?v=dev";
+import { Drones } from "./drones.js?v=dev";
+import { describe, wearing, hairOf } from "./evidence.js?v=dev";
 import { DebugMenu } from "./debug.js?v=dev";
 import { Feel } from "./feel.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
@@ -229,8 +230,15 @@ export async function start(o) {
     if (o.sfx && o.sfx.punch) o.sfx.punch("fist", 0);
   };
   // the police and the wanted level
+  // how you look, as the police would write it down. Worked out again only when the character really changes
+  let lookOf = null, look = { outfit: "", face: "", wearing: "", hair: "" };
+  const looks = () => {
+    const p = player.human && player.human.p;
+    if (p && p !== lookOf) { lookOf = p; look = { outfit: [p.outfit, p.topColor, p.pantsColor].join("|"), face: [p.sex, p.hair, p.hairColor, p.hat].join("|"), wearing: wearing(p), hair: hairOf(p) }; }
+    return look;
+  };
   police = new Police({ scene, world, player, peds, traffic, vehicles, life, hud, input, sfx: o.sfx || {}, fx: arsenal.fx, arsenal, cops, camera, rig, sky, root: o.hud, threats, mental,
-    outfit: () => (player.human && player.human.p && player.human.p.outfit) || "",
+    outfit: () => looks().outfit, face: () => looks().face, wearing: () => looks().wearing, hair: () => looks().hair,
     say: (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "angry", { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); } });
   police.perp = player.human && player.human.p && player.human.p.sex < 0.5 ? "woman" : "man";   // how witnesses describe you
   vehicles.onCarDestroyed = (c) => police.carDestroyed(c);
@@ -362,10 +370,12 @@ export async function start(o) {
   interiors.heist = heist; police.masked = () => heist.mask.on;
   // safehouse routines + bed/fridge/stash/caseboard
   const homeLife = new HomeLife({ interiors, player, hud, sfx: o.sfx || {}, camera, playerLife: life, arsenal, police, advanceTime, mental, heist }); interiors.life = homeLife;
+  vehicles.onChange = (c) => homeLife.changeAt(c);
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; customs.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
   arsenal.xBlocked = () => !!police.xNear;   // X is surrender while the police are on you, not a grab
   life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
+  police.onLead = (k) => { if (police.wanted && TIPS["lead:" + k]) hud.tipOnce("lead:" + k, TIPS["lead:" + k]); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) { police.crime("copcar", c); police.loseCruiser(c); } else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
   wrap(vehicles, "explode", (c) => { if (performance.now() - (c.byPlayerT || -1e9) < 15000) police.crime("explosion", c); });
   { let ram = 0; const ic0 = vehicles.impactCar.bind(vehicles); vehicles.impactCar = (c, ...a) => { if (c.cop && vehicles.car && c !== vehicles.car && performance.now() - ram > 2000) { ram = performance.now(); police.crime("copassault", c); } return ic0(c, ...a); }; }
@@ -399,7 +409,11 @@ export async function start(o) {
     "carry:body": "Heavy going: no running, no weapons. {E} sets them down, or stows them in a nearby car trunk.",
     "stow:body": "Stowed in the trunk. Walk behind the trunk with empty hands and press {E} to unload.",
     "equip:machete": "Click or {F} to slash, right-click for an overhead cleave. Aim at limbs, neck, or waist to dismember.",
-    wanted: "Wanted. Get out of the flashing area on the radar and stay out of sight to lose them. One star, unarmed and still: they'll arrest you.",
+    wanted: "Wanted. Hollow stars: it's been reported, but nobody can describe you. Each symbol under the stars is something that ties you to it. Get out of the area on the radar and stay out of sight.",
+    "lead:car": "They've linked the car to you. Leave it where nobody's looking and that symbol goes.",
+    "lead:clothes": "They know what you're wearing. Change at home, or out of the trunk of a car you've driven: open it, then {V}.",
+    "lead:face": "They've seen your face. Keep your distance from officers: up close they'll know you. A new haircut changes that.",
+    "lead:weapon": "They know what you're carrying. Put it away and that symbol goes.",
     "in-car": "{W} drives, {S} brakes and reverses, {A} {D} steer, {Space} is the handbrake. {H} sounds the horn. {E} gets out.",
     "near-person": "Hold {Q} while unarmed to talk to someone: {E} greets or defuses tense situations, {R} taunts."
   };
@@ -445,7 +459,7 @@ export async function start(o) {
   // five stars: the drones (loudspeakers with your description, a citywide siren, strike drones that dive at you)
   const PA = { female: true, pitch: 0.82, age: 45 };
   const drones = new Drones({ scene, world, player, police, vehicles, life, hud, interiors, sfx: o.sfx || {}, rig, root: o.hud, low: lowLoad,
-    describe: () => describe(player.human && player.human.p),
+    describe: () => describe(player.human && player.human.p, police.match),
     say: (t, dist, radio) => { const line = (radio ? "" : "Police drone: ") + t; voice.speak(t, PA, radio ? 0 : (dist || 0), "calm", radio ? { priority: true, onPlay: () => hud.subtitle(line) } : { pa: true, onPlay: () => hud.subtitle(line, { priority: true }) }); } });
   police.drones = drones;
   debug.drones = drones;
@@ -884,6 +898,7 @@ export async function start(o) {
     debug.update(dt);
     if (police && !indoors) police.update(dw);
     heist.update(dw);
+    if (police) police.syncHud();   // the stars and what's under them, indoors too: changing clothes at home counts
     drones.update(dw, indoors);
     if (!input.locked || life.down || vehicles.driving || talking) interiors.update(dt, { hit: () => false }, camera, dw);   // talking indoors must not freeze the room
     rig.update(dt, input, player); interiors.watchCam(camera, dt); homeLife.cam(camera, dt); customs.cam(camera, dt);

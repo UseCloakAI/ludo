@@ -210,18 +210,58 @@ body.low-ui .ow-glint,body.low-ui .ow-flare::before{display:none}
 .radar-dist[hidden]{display:none}
 body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-webkit-backdrop-filter:none}
 .hud-tr{position:absolute;right:32px;top:26px;text-align:right}
-.stars{font-size:26px;letter-spacing:4px;color:rgba(247,242,234,.25);text-shadow:0 2px 0 rgba(0,0,0,.5)}
-.stars i{font-style:normal}.stars i.on{color:var(--gold)}
-.stars.search i.on{animation:starflash .5s steps(1) infinite}
-.stars i.six{color:#ff3b30;display:inline-block;animation:sixin .7s cubic-bezier(.2,1.6,.4,1) both,sixflash .45s steps(1) .7s infinite}
-.stars.six i.on:not(.six){color:#ff8a70}
-.wflags{display:flex;justify-content:flex-end;gap:8px;margin-top:4px;min-height:0}
-.wflags i{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:50%;background:rgba(10,14,22,.72);box-shadow:0 0 0 2px rgba(247,242,234,.32);color:var(--gold)}
-.wflags i[hidden]{display:none}
-.wflags svg{width:18px;height:18px;fill:currentColor}
-.wflags i.wf-cam{color:#ff6a5a}
-.wflags i.pop{animation:wfpop .5s cubic-bezier(.2,1.6,.4,1) both}
-@keyframes wfpop{from{transform:scale(.2);opacity:0}to{transform:none;opacity:1}}
+/* the wanted level (game/wantedhud.js): the stars fill, empty and turn red one after another; the leads sit under them */
+.stars{display:inline-flex;gap:3px;opacity:0;transition:opacity .34s var(--e-in)}
+.stars.up{opacity:1;transition:opacity .16s linear}
+.stars svg{width:33px;height:33px;overflow:visible;opacity:.5;transition:opacity .2s linear}
+.stars svg.on{opacity:1}
+.stars svg.six{display:none}.stars.max svg.six{display:block}
+.stars path{stroke-linejoin:round}
+.stars .edge{fill:rgba(8,12,20,.5);stroke:#0A0D14;stroke-width:5.4}
+.stars .rim{fill:none;stroke:rgba(247,242,234,.2);stroke-width:1.1}
+.stars .fill{fill:#fff;transform:scale(0);transform-origin:12px 12.4px;transform-box:view-box}
+.stars svg.on .rim{stroke:#fff;stroke-width:2.1;transition:stroke .2s linear calc(var(--i)*45ms)}
+.stars svg.on .fill{transition:transform .36s var(--e-out) calc(var(--i)*45ms),fill .2s linear calc(var(--i)*45ms)}
+.stars:is([data-s=chase],[data-s=lost],[data-s=hunt]) svg.on .fill{transform:none}
+.stars:is([data-s=hunt],[data-s=clear]) svg.on .rim{stroke:#E0262E}
+.stars[data-s=hunt] svg.on .fill{fill:#C4161C}
+.stars[data-s=clear] svg.on .fill{fill:#C4161C}
+.stars[data-s=lost] svg.on .fill{animation:starlost .64s steps(1) infinite}
+.stars svg.new{animation:starnew .34s var(--e-out) calc(var(--k,0)*70ms) backwards}
+.stars.max svg.on .rim{stroke:#FF3B30}.stars.max svg.on .fill{fill:#FF3B30;transform:none;animation:sixflash .45s steps(1) infinite}
+@keyframes starnew{from{transform:scale(1.7);opacity:0}to{transform:none;opacity:1}}
+@keyframes starlost{50%{opacity:0}}
+@keyframes sixflash{50%{fill:#ffe0dc}}
+.leads{position:relative;height:0;transition:transform .34s var(--e-out)}
+.stars:not(.up)+.leads{transform:translateY(-38px)}
+.lead{position:absolute;right:0;top:6px;width:34px;height:34px;transform:translateX(calc(var(--x,0)*-41px));transition:transform .36s var(--e-out);visibility:hidden}
+.lead.on{visibility:visible}
+.lead.still,.lead.still *{transition:none!important}
+.lead i{position:absolute;inset:0;display:grid;place-items:center;border-radius:50%;background:#A30D12;box-shadow:0 0 0 2.5px #0A0D14;color:#fff;transform:scale(.4);opacity:0;transition:transform .22s var(--e-in),opacity .2s linear,background .2s linear}
+.lead.on i{transform:none;opacity:1;transition:transform .36s var(--e-out) var(--d,0ms),opacity .12s linear var(--d,0ms),background .2s linear}
+.lead svg{width:21px;height:21px;fill:currentColor;transition:opacity .2s linear}
+.lead svg .ln{fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.lead svg.long{width:28px;transform:rotate(-32deg);stroke:currentColor;stroke-width:4;stroke-linejoin:round}
+.lead i::after{content:"";position:absolute;inset:-2px;border-radius:50%;border:2.5px solid #FF4A45;opacity:0;pointer-events:none}
+.lead.on:not(.cut) i::after{animation:leadring .62s var(--e-out) var(--d,0ms) backwards}
+@keyframes leadring{from{transform:scale(1);opacity:1}to{transform:scale(1.75);opacity:0}}
+.lead .cut{position:absolute;inset:0;width:100%;height:100%;fill:none;stroke-linecap:round;opacity:0}
+.lead .cut path{stroke:#0A0D14;stroke-width:5;stroke-dasharray:1;stroke-dashoffset:1}
+.lead .cut path+path{stroke:#fff;stroke-width:2.2}
+.lead.cut i{background:#39404C}
+.lead.cut svg:first-child{opacity:.45}
+.lead.cut .cut{opacity:1}
+.lead.cut .cut path{stroke-dashoffset:0;transition:stroke-dashoffset .26s var(--e-out)}
+.lead.out i{transform:scale(.4);opacity:0;transition:transform .24s var(--e-in),opacity .2s linear}
+.stars~:not(.leads){transition:translate .36s var(--e-out)}
+.has-leads .stars~:not(.leads){translate:0 8px}
+.has-leads .stars.up~:not(.leads){translate:0 44px}
+@media (prefers-reduced-motion:reduce){
+  .stars svg.new,.stars[data-s=lost] svg.on .fill,.stars.max svg.on .fill,.lead i::after{animation:none!important}
+  .stars[data-s=lost] svg.on .fill{opacity:.45}
+  .stars *,.leads,.lead,.lead i,.lead.on i,.lead.out i,.lead .cut path,.stars~:not(.leads){transition-duration:.01s,.16s!important;transition-delay:0s!important}
+  .lead i,.lead.out i{transform:none}
+}
 /* the bank's mini-games (heist.js) */
 .hmini{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(520px,92vw);padding:16px 18px 14px;background:rgba(8,12,18,.92);border:1px solid rgba(255,255,255,.22);color:#f7f2ea;font:600 13px/1.3 Archivo,sans-serif;letter-spacing:.04em;z-index:30;pointer-events:none}
 .hmini h3{margin:0 0 10px;font:800 14px/1 Archivo,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:#ffd23a}
@@ -238,9 +278,6 @@ body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-web
 .hmini .term .sel{background:#5ad0a0;color:#05140c}
 .hmini .term .gone{opacity:.35;text-decoration:line-through}
 .htimer{position:fixed;left:0;top:0;z-index:19;pointer-events:none;font:800 20px/1 Archivo,sans-serif;color:#fff;background:#c4262c;padding:4px 8px;border-radius:3px;box-shadow:0 2px 0 rgba(0,0,0,.4);display:none;white-space:nowrap}
-@keyframes sixin{from{transform:translateX(26px) scale(1.8);opacity:0}to{transform:none;opacity:1}}
-@keyframes sixflash{50%{color:#ffe0dc}}
-@keyframes starflash{50%{color:rgba(247,242,234,.35)}}
 .wasted.busted b{color:#3C6EFF}
 .cash-wrap{position:relative;display:inline-flex;flex-direction:column;align-items:flex-end}
 .cash{display:inline-flex;align-items:baseline;justify-content:flex-end;font:italic 900 30px/1 var(--fd);font-variant-numeric:tabular-nums;color:#7CE3A1;text-shadow:0 2px 0 rgba(0,0,0,.6),0 0 12px rgba(0,0,0,.35);transform-origin:right center;transition:transform .28s cubic-bezier(.22,1.28,.36,1),color .22s ease,text-shadow .28s ease;will-change:transform}

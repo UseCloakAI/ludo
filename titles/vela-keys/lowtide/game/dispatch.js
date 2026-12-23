@@ -153,6 +153,8 @@ export const RADIO = {
   cell: ["Block's clear.", "Nothing here, moving on.", "Area clear, next block."],
   perimeter: ["Perimeter's up, nobody gets out.", "Units holding the corners.", "Setting up a perimeter."],
   heard: ["Shots heard, moving to check.", "Dispatch, shots in my area.", "Heard gunfire, heading over."],
+  sweep: ["Out on foot, checking the block.", "Taking a walk round. Watch the corners."],
+  foundCar: ["Found the vehicle. It's empty, they're on foot.", "Suspect's car is here, nobody in it. Start with this block."],
   cold: ["Dispatch, possible break-in reported. Units respond.", "We've got a robbery call, suspect is gone."],
   boxIn: ["Boxing them in!", "Cutting off their lane, hold steady!", "Pinning the suspect vehicle!"],
   pit: ["Moving in for a PIT!", "Taking out their rear quarter!", "Executing PIT maneuver!"],

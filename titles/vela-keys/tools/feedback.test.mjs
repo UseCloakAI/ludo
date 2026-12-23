@@ -7,7 +7,7 @@ test("Crime Reported plays once per wanted period, even when starting above one 
   const police = {
     level: 0, hud: {}, cops: [],
     sfx: { wantedUp: (level, first) => cues.push([level, first]) },
-    mobilizePatrols() {}, standDown() {}, clearPerimeter() {}
+    mobilizePatrols() {}, standDown() {}, clearPerimeter() {}, syncHud() {}
   };
   for (const level of [2, 2, 3, 1, 0, 1]) {
     Police.prototype.setLevel.call(police, level, { seen: false });

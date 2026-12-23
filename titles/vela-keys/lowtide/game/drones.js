@@ -2,9 +2,8 @@
 
    - A city-wide siren winds up and down over the whole island.
    - Police loudspeaker drones (blue and white, lights flashing, a searchlight under each) cruise the streets round
-     you, broadcasting a wanted notice: who you are (as anyone would describe you: a woman or a man, about how old,
-     the hair) and what you're wearing right now (change in the wardrobe and the description changes), and where
-     you were last seen.
+     you, broadcasting a wanted notice: only what's on the police file (evidence.js: your face and hair, your clothes,
+     the car), and where you were last seen.
    - Strike drones: small, black, a warhead slung under them. One comes in high, finds you, and locks on: a red line
      on you and a beep that speeds up. Break the line (get under cover, or indoors) and it has to find you again.
      Then it dives at where you'll be. It steers all the way down until the last few metres: a sharp change of
@@ -22,6 +21,7 @@ import * as THREE from "three";
 import { createSpotlight, updateSpotlight, setSpotlightVisible, disposeSpotlight } from "./spotlight.js?v=dev";
 import { describeCar } from "./carmodels.js?v=dev";
 import { inVisionCone } from "./police.js?v=dev";
+import { CAR } from "./evidence.js?v=dev";
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3(), _spOrigin = new THREE.Vector3(), _spTarget = new THREE.Vector3(), UP = new THREE.Vector3(0, 1, 0);
 const _anchor = new THREE.Vector3(), _vT = new THREE.Vector3(), _vVel = new THREE.Vector3(), _vPrev = new THREE.Vector3();
@@ -29,41 +29,6 @@ const _vAim = new THREE.Vector3(), _vCur = new THREE.Vector3(), _vLook = new THR
 const _hitRes = { t: 1, n: null, box: null };
 const pick = (a) => a[(Math.random() * a.length) | 0];
 const DIRS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"];
-
-// what you're wearing, in words (the wardrobe's names, and the rest)
-const OUTFIT = {
-  male_casualsuit01: "a leather bomber jacket and jeans", male_casualsuit05: "a field jacket and jeans",
-  male_casualsuit03: "a striped shirt and chinos", male_casualsuit06: "a white t-shirt and jeans",
-  female_casualsuit01: "a fitted t-shirt and jeans", female_casualsuit02: "a tank top and denim shorts",
-  male_casualsuit02: "a knit sweater and jeans", female_sportsuit01: "a sport top and leggings",
-  female_elegantsuit01: "a blouse, tie and skirt", female_dress01: "a retro dress",
-  male_worksuit01: "a work shirt and cargo pants", male_elegantsuit01: "a dark suit and tie",
-  male_casualsuit04: "a hooded top and jeans"
-};
-const HAIR = {
-  afro01: "an afro", bob01: "a bob", bob02: "a layered bob", braid01: "a braid",
-  long01: "long hair", long02: "long wavy hair", medium01: "medium wavy hair",
-  ponytail01: "a ponytail", short01: "short parted hair", short02: "a crew cut",
-  short03: "slicked back hair", short04: "curtained hair", short05: "tousled hair",
-  buzz01: "a buzz cut", bald: "a shaved head"
-};
-const HAT = { fedora01: ", and a fedora", cap01: ", and a baseball cap", beanie01: ", and a knit beanie" };
-const _hslTmp = { h: 0, s: 0, l: 0 }, _colTmp = new THREE.Color();
-function hairColour(hex) {
-  _colTmp.set(hex || "#2a1c14").getHSL(_hslTmp);
-  const hsl = _hslTmp;
-  if (hsl.s < 0.12 && hsl.l > 0.6) return "white"; if (hsl.s < 0.12 && hsl.l > 0.35) return "grey";
-  if (hsl.l < 0.1) return "black"; if (hsl.h < 0.05 && hsl.s > 0.4 && hsl.l > 0.2) return "red"; if (hsl.l < 0.22) return "dark brown"; if (hsl.l < 0.36) return "brown"; if (hsl.l < 0.5) return "light brown"; return "blond";
-}
-// a description anyone would give
-export function describe(p) {
-  if (!p) return "a suspect in dark clothes";
-  const woman = p.sex < 0.5, age = Math.round((p.age || 30) / 5) * 5, decade = age < 22 ? "about twenty" : age < 30 ? "in " + (woman ? "her" : "his") + " twenties" : age < 40 ? "in " + (woman ? "her" : "his") + " thirties" : age < 50 ? "in " + (woman ? "her" : "his") + " forties" : "about " + age;
-  const col = hairColour(p.hairColor), hs = HAIR[p.hair] || "hair";
-  const hair = p.hair === "bald" ? "a shaved head" : (/^an? /.test(hs) ? "a " + col + " " + hs.replace(/^an? /, "") : col + " " + hs);
-  const clothes = OUTFIT[p.outfit] || "dark clothes", hat = (p.hat && HAT[p.hat]) || (p.hat ? ", and a hat" : "");
-  return `${woman ? "a woman" : "a man"} ${decade}, with ${hair}, wearing ${clothes}${hat}`;
-}
 
 /* ---------------- shared drone assets (zero rebuilds on spawn) ---------------- */
 let _SH = null;
@@ -245,7 +210,7 @@ export class Drones {
     const desc = this.describe ? this.describe() : "a woman";
     const street = this.police && this.police.streetAt ? this.police.streetAt(A.x, A.z) : "the street";
     const dir = sp > 2 ? DIRS[((Math.round(Math.atan2(v.x, -v.z) / (Math.PI / 4)) % 8) + 8) % 8] : null;
-    const carDesc = this.vehicles.car && this.police && this.police.carKnown !== false ? describeCar(this.vehicles.car) : null;
+    const carDesc = this.vehicles.car && this.police && this.police.match & CAR ? describeCar(this.vehicles.car) : null;
     const lines = [
       `Attention Vela Keys. An armed and dangerous suspect is at large: ${desc}. Last seen on ${street}. Do not approach. Stay indoors.`,
       `This is the Vela Keys Police Department. We are looking for ${desc}. ${dir ? `Heading ${dir} on ${street}.` : `Near ${street}.`} If you see this person, call 911.`,

@@ -63,9 +63,32 @@ Low, Very Low, retro rendering and automatic performance fallback disable the ro
 
 ## Police searches and witnesses
 
-At one star, watch the amber line under “Under suspicion” and “Officer reporting”. Break sight before the first meter fills to let suspicion fade. Once the officer starts a call, getting behind cover still lets the report go through with the last position, movement and description the officer saw. An officer who goes down during the call cannot complete it. A witness who saw only the scene can give dispatch its location. Nearby gunfire and explosions can also redirect an active search.
+The police only know what somebody saw. `game/evidence.js` keeps the case file: your face, clothes, car, weapon and whether they have you on camera, each with what it looked like at the time. Every officer, witness and camera gives what they could make out from where they stood, and the search uses the file, never your real position.
 
-Try switching vehicles out of sight and returning to the first one. The new car should draw less attention until identified. Changing clothes leaves known cars recognizable for the rest of that pursuit. At one star, stand near an officer with a wall between you and then step into the open. The surrender prompt and arrest should require a clear path. Repeat on Very Low and High. The six-star command drone still updates the search area while airborne.
+The stars say how close they are:
+
+| Stars | Meaning |
+|---|---|
+| Hollow white | It's been reported, but nothing on file describes you |
+| Solid white | They can see you |
+| Flashing white | They've just lost sight of you |
+| Red | Out of sight, and the description on file still fits you |
+| Hollow red | They have a description, but nothing in it fits you now |
+
+Each thing that ties you to the crime is a symbol under the stars: a person (face), a hanger (clothes), a car, a weapon and a camera. A symbol comes in when it goes on file and fits you, is crossed out and leaves when it stops fitting, and comes back if you go back to it. `game/wantedhud.js` draws both. It only touches the page when something changes.
+
+How the officers work a case:
+
+- The nearest unit drives to where it happened, the rest take the streets round it. Then two officers get out: one walks to the spot, the other goes round the block.
+- With nothing on file they ask the people nearby. If you're close and look out of place (running, armed, hanging about) they stop you for a word. Stand still and you're cleared. Run and it goes out on the radio.
+- With a description they check people dressed like you and cars like yours.
+- When they give up, the area stays hot for a while, shown in dim red on the radar with the symbols still up. Being recognized there reopens the case. A crime somewhere else starts a new file.
+
+To check it, commit a crime with a witness behind you and out of view of your face: the stars should be hollow, with no symbols, until somebody gives a description. Leave a reported car out of sight and its symbol should be crossed out and go. Change clothes at home, or from the open trunk of a car you've driven, and the hanger should go. You can't change while they're watching.
+
+At one star, watch the amber line under “Under suspicion” and “Officer reporting”. Break sight before the first meter fills to let suspicion fade. Once the officer starts a call, getting behind cover still lets the report go through with the last position, movement and description the officer saw. An officer who goes down during the call cannot complete it. Nearby gunfire and explosions can also redirect an active search.
+
+Stand near an officer with a wall between you and then step into the open. The surrender prompt and arrest should require a clear path. Repeat on Very Low and High. The six-star command drone still updates the search area while airborne. Tests are in `tools/evidence.test.mjs` and `tools/dispatch.test.mjs`.
 
 ## Foot placement and falls
 
