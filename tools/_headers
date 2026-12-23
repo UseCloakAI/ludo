@@ -5,10 +5,18 @@
   Cache-Control: no-store
 /apps/*/ludo.json
   Cache-Control: no-store
+# HTML: no-transform keeps Cloudflare's Bot Fight Mode from adding its script to the page. Installs and updates are
+# hash-checked, so a page changed on the way fails them. Every .html that ships needs a rule here.
 /index.html
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
 /
-  Cache-Control: no-cache
+  Cache-Control: no-cache, no-transform
+/apps/*/
+  Cache-Control: no-cache, no-transform
+/brand/
+  Cache-Control: no-cache, no-transform
+/brand/*/
+  Cache-Control: no-cache, no-transform
 /*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
