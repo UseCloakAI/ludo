@@ -2,7 +2,8 @@
 // the full mix, then check the residual across the song and both channels.
 // Reject a shifted, clipped, missing or near-duplicate lane before it is soloed.
 export function inspectStems(full, lanes) {
-  const bad = reason => ({ ok: false, reason });
+  let offset = 0;
+  const bad = reason => ({ ok: false, reason, offset });
   const n = full.length, sr = full.sampleRate;
   if (lanes.length !== 4 || lanes.some(b => !b || b.sampleRate !== sr || Math.abs(b.length - n) > sr * 0.1))
     return bad('incomplete or different lengths');
@@ -13,7 +14,7 @@ export function inspectStems(full, lanes) {
   const step = Math.max(1, Math.floor(n / 512));
   const indices = [];
   for (let i = limit; i < n - limit * 3; i += step) indices.push(i);
-  let offset = 0, best = Infinity;
+  let best = Infinity;
   for (let delay = -limit; delay <= limit; delay++) {
     let cost = 0;
     for (const i of indices) {
@@ -58,4 +59,11 @@ export function aligned(ctx, buffer, offset, length) {
   for (let c = 0; c < buffer.numberOfChannels; c++)
     result.copyToChannel(buffer.getChannelData(c).subarray(Math.max(0, offset)), c, Math.max(0, -offset));
   return result;
+}
+
+// Just the shared delay, in seconds: how far the stems sit behind the full mix they were made from. 0 when it can't
+// be told. An empty or doubled lane (a song with no bass, say) doesn't matter here, only that they add up.
+export function delayOf(full, lanes) {
+  const { ok, reason, offset } = inspectStems(full, lanes);
+  return ok || reason === 'empty lane' || reason === 'correlated lanes' ? offset / full.sampleRate : 0;
 }

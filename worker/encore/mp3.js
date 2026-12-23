@@ -245,10 +245,3 @@ export function cleanStemLabel(fileName, fallback = 'Stem') {
   s = s.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim();
   return s || fallback;
 }
-
-export const DEFAULT_SPLIT_STEMS = [
-  { id: 'vocals', role: 'vocals', label: 'Vocals', family: 'vocals' },
-  { id: 'drums', role: 'drums', label: 'Drums', family: 'drums' },
-  { id: 'bass', role: 'bass', label: 'Bass', family: 'bass' },
-  { id: 'other', role: 'other', label: 'Other', family: 'other' },
-];

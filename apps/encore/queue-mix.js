@@ -2,7 +2,10 @@ import { AutoDJ } from './dj/autodj.js';
 import { DJEngine } from './dj/engine.js';
 import { Brain } from './dj/brain.js';
 import { bridges, discover, measuredScore } from './dj/discovery.js';
-import { loadTrack, songKey } from './dj/loader.js';
+import { loadTrack, roleOf, songKey } from './dj/loader.js';
+import { aligned, inspectStems } from './dj/separation.js';
+
+const HAND_REST = 20;   // seconds a deck keeps its stems after the listener puts every level back
 
 // One session owns the two background decks. Explicit queue edits take priority
 // over the rest of a set or a web pick, except during an audible transition.
@@ -20,6 +23,11 @@ export class QueueMix extends AutoDJ {
       loading = loading.catch(() => {}).then(async () => {
         signal.throwIfAborted();
         await deck.load(track);
+        deck.handOn = false;
+        deck.handRest = 0;
+        signal.throwIfAborted();
+        // Stem levels set before the mix took over: in place before the deck is heard.
+        if (!this.started && this.hand?.key === track.songKey) await this.fitHand(deck).catch(() => {});
         signal.throwIfAborted();
       });
       await loading;
@@ -34,6 +42,8 @@ export class QueueMix extends AutoDJ {
     this.smart = new Brain(engine);
     this.smart.mark = () => {}; // Queue owns its cues. Manual decks keep their own markers.
     this.staging = new Map();
+    this.hand = null;          // the listener's stem levels for the song that's on: { key, lanes, custom }
+    this.fitting = null;       // { track, job, source }: that song's stems being made ready for its deck
     this.removals = new Set();
     this.player = player;
     this.finder = new AbortController();
@@ -44,7 +54,7 @@ export class QueueMix extends AutoDJ {
       if (item.queued) consume(item.entry.id);
     };
     this.startPosition = (entry) => {
-      const same = entry.active && entry.active === player.song && player.getCurrentTime() < this.deck.duration() - engine.lead;
+      const same = entry.active && player.song && songKey(entry.active) === songKey(player.song) && player.getCurrentTime() < this.deck.duration() - engine.lead;
       const pos = same ? player.getCurrentTime() : 0;
       const overlap = same && player.playing ? engine.lead : 0;
       if (overlap) {
@@ -182,6 +192,109 @@ export class QueueMix extends AutoDJ {
     this.staging.clear();
   }
 
+  /* ----- the listener's stem levels -----
+     The decks play the full song. When someone mutes, solos or turns down a lane, the deck that's heard changes over
+     to that song's stems, in time and without a gap, and their levels sit on their own gains there: automation,
+     transitions and a song handing over never undo them.
+     lanes: [{ role, gain, buffer }] from the player. Returns 'on', 'soon' (the stems are being made ready) or 'no'
+     (they can't play on a deck: a studio pack with several lanes per part). */
+  listen(song, lanes, custom) {
+    const key = songKey(song);
+    if (new Set(lanes.map(roleOf)).size !== lanes.length || this.handFailed === key) { this.hand = null; return custom ? 'no' : 'on'; }
+    this.hand = { key, lanes, custom };
+    const deck = this.started && this.landing().deck;
+    if (deck?.track?.songKey !== key) return 'soon';
+    if (!custom && !deck.hand) return 'on';
+    return this.applyHand(deck) ? 'on' : 'soon';
+  }
+
+  // Are there levels set by hand that can't be heard yet?
+  get handWaits() {
+    const deck = this.started && this.landing().deck;
+    return Boolean(this.hand?.custom && deck?.track?.songKey === this.hand.key && this.laneless(deck));
+  }
+
+  // Someone is reaching for a lane: have the stems ready before they press.
+  reach(song, lanes) {
+    const { deck } = this.landing();
+    if (deck?.track?.songKey !== songKey(song) || this.engine.small || !this.laneless(deck) || lanes.some((l) => !l.buffer)) return;
+    if (new Set(lanes.map(roleOf)).size === lanes.length) this.fit(deck, lanes).catch(() => this.dropFit());
+  }
+
+  laneless(deck) { return deck.stems()[0] === 'mix'; }
+
+  // Stems for a deck, lined up with the recording it's playing. Shared by reach() and listen().
+  fit(deck, lanes) {
+    const track = deck.track;
+    if (this.fitting?.track === track) return this.fitting.job;
+    this.dropFit();
+    const fit = this.fitting = { track, source: null };
+    const full = track.stems[0].buffer;
+    const quality = inspectStems(full, lanes.map((l) => l.buffer));
+    const near = quality.ok || quality.reason === 'empty lane' || quality.reason === 'correlated lanes';
+    const stems = lanes.map((l) => ({ role: roleOf(l), buffer: aligned(this.engine.ctx, l.buffer, near ? quality.offset : 0, full.length) }));
+    return fit.job = deck.prepareSource({ ...track, stems, byHand: true, stemQuality: quality.ok ? quality : undefined }).then((source) => {
+      if (this.fitting !== fit) { source.dispose(); return null; }
+      return fit.source = source;
+    });
+  }
+
+  dropFit() {
+    this.fitting?.source?.dispose();
+    this.fitting = null;
+  }
+
+  levels() { return new Map(this.hand.lanes.map((l) => [roleOf(l), l.gain])); }
+
+  // Before the mix has taken over nothing is heard yet: change over right after loading.
+  async fitHand(deck) {
+    const { custom, lanes } = this.hand;
+    if (!custom || !this.laneless(deck) || lanes.some((l) => !l.buffer)) return;
+    if (!(await this.fit(deck, lanes)) || !this.applyHand(deck)) return;
+    await new Promise((r) => setTimeout(r, (this.engine.lead + 0.12) * 1000));   // the crossover is done before it plays
+  }
+
+  // Put the levels on the deck that's heard, blending or not. False while the stems are still being made ready.
+  applyHand(deck = this.landing().deck) {
+    const { hand, engine } = this;
+    if (!hand || deck?.track?.songKey !== hand.key) return true;
+    if (this.laneless(deck)) {
+      if (!hand.custom) return true;
+      if (hand.lanes.some((l) => !l.buffer)) return false;
+      if (this.fitting?.track !== deck.track || !this.fitting.source) {
+        this.fit(deck, hand.lanes).then((source) => {
+          if (source && this.running && this.applyHand()) this.emit('change');
+        }, () => {
+          this.dropFit();
+          this.handFailed = hand.key;   // the page hands the song to the player instead
+          this.emit('change');
+        });
+        return false;
+      }
+      const { source } = this.fitting;
+      this.fitting = null;
+      // The deck's cues may have moved since the stems were asked for: only the audio is new.
+      const { stems, stemQuality } = source.track;
+      source.track = { ...deck.track, stems, stemQuality, byHand: true };
+      deck.useStems(source);
+      deck.setHand(this.levels(), { now: true });
+    } else deck.setHand(this.levels());
+    hand.on = deck.source;
+    if (!hand.custom) deck.handRest = engine.ctx.currentTime + HAND_REST;
+    deck.handOn = hand.custom;
+    return true;
+  }
+
+  // Levels that had to wait go on as soon as they can, and go on again if the deck changed its source since.
+  keepHand() {
+    const { deck } = this.landing();
+    if (this.fitting && this.fitting.track !== deck.track) this.dropFit();
+    if (this.hand?.custom && this.hand.on !== deck.source && this.applyHand(deck) && this.hand.on) this.emit('change');
+  }
+
+  // Is the listener using this deck's stems, or were they a moment ago?
+  handHeld(deck) { return (deck.handOn || deck.handRest > this.engine.ctx.currentTime); }
+
   // Analysis and separation run alongside the original mix. Only install a
   // complete, verified pair. Never start or delay a handoff from a response.
   preparePair() {
@@ -194,7 +307,7 @@ export class QueueMix extends AutoDJ {
     }
     for (const deck of decks) {
       const track = deck.track;
-      if (!track || track.stemQuality || this.staging.has(track) || !track.entry.active.audio?.sha256) continue;
+      if (!track || track.stemQuality || track.byHand || this.staging.has(track) || !track.entry.active.audio?.sha256) continue;
       const controller = new AbortController();
       const job = { controller };
       this.staging.set(track, job);
@@ -307,7 +420,9 @@ export class QueueMix extends AutoDJ {
   // A seek lands a moment from now: don't plan the next transition from where the song still is.
   tick() {
     if (this.sought && this.engine.ctx.currentTime < this.sought.t) return;
-    if (this.transferring || !this.running || !this.started || this.engine.transition || this.paused) return;
+    if (this.transferring || !this.running || !this.started) return;
+    if (this.hand || this.fitting) this.keepHand();
+    if (this.engine.transition || this.paused) return;
     const d = this.deck, now = this.engine.ctx.currentTime;
     if (this.mode === 'dj' && this.next?.ok && !this.holding) this.activatePair();
     // Restore the original full mix for subsequent ordinary gaps, retaining
@@ -315,7 +430,7 @@ export class QueueMix extends AutoDJ {
     const ready = this.next?.ok && this.next.deck.track?.stemQuality?.ok;
     if (this.mode !== 'dj' || !ready && this.outAt() - d.pos() < 4) {
       for (const deck of [d, this.next?.ok && this.next.deck]) {
-        if (deck?.original && !(deck.glideUntil > now)) deck.useStems(deck.original);
+        if (deck?.original && !(deck.glideUntil > now) && !this.handHeld(deck)) deck.useStems(deck.original);
       }
     }
     const waiting = this.next && !this.next.ok || this.retryAt != null;
@@ -423,6 +538,7 @@ export class QueueMix extends AutoDJ {
     this.transfer?.();
     this.ahead?.controller.abort();
     this.cancelPreparation();
+    this.dropFit();
     this.finder.abort();
     if (!this.player.playing) this.player._mediaKeepAlive(false);
     super.stop();

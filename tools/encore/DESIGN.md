@@ -99,3 +99,14 @@ parts. Phones get one deck at a time (tabs or a swipe) and sheets from the botto
 Every square that shows a song's cover is a `.cover` box filled by app.js `setCover`: a record icon with the status
 line's light passing over it while covers.js looks the cover up, then the art, or a still note when there is none.
 Lists that change while you look at them keep their elements and update them; they never rebuild with `innerHTML`.
+
+## Stems
+
+`stems-view.js` + `stems.css`: one lane for a whole song, one per stem once it's separated. Lanes are kept and updated
+in place. Separating slides the stems out from under the full song's lane: each starts with its waveform and settles
+into its own. A lane's wave is the state of its volume (it sinks, a muted one is a dotted line), so its controls never
+dim, move or go away, with Smart Mix on too. The playhead is amber; each lane keeps its own colour.
+
+`waveform.js` draws bars only when their shape changes. Playing moves transforms and draws nothing.
+
+Tests: `node --test tools/encore/stems.test.mjs` (and `dj.test.mjs`).
