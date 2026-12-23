@@ -1936,9 +1936,11 @@ export class Interiors {
       if (T.snow > 0) T.snow = Math.max(0, T.snow - dt);
       const frame = T.v.readyState >= 2 && T.v.videoWidth > 0 && !T.v.seeking && T.snow <= 0;
       if (!frame) {
-        if (T.snow > 0 || T.mat.map !== T.tex) {
-          const x = T.sc.getContext("2d"), im = x.createImageData(64, 48);
-          for (let k = 0; k < im.data.length; k += 4) { const c = (Math.random() * 255) | 0; im.data[k] = im.data[k + 1] = im.data[k + 2] = c; im.data[k + 3] = 255; }
+        if ((T.snow > 0 || T.mat.map !== T.tex) && ((T.hiss = (T.hiss || 0) - dt) <= 0 || T.mat.map !== T.st)) {
+          // new snow about 14 times a second, into the same pixels: every frame was more work and more garbage for no more snow
+          T.hiss = 1 / 14;
+          const x = T.sc.getContext("2d"), im = T.im || (T.im = x.createImageData(64, 48)), px = T.px || (T.px = new Uint32Array(im.data.buffer));
+          for (let k = 0; k < px.length; k++) px[k] = 0xff000000 | ((Math.random() * 256) | 0) * 0x010101;
           x.putImageData(im, 0, 0); T.st.needsUpdate = true; if (T.mat.map !== T.st) { T.mat.map = T.st; T.mat.needsUpdate = true; }
         }
       } else { T.tex.needsUpdate = true; if (T.mat.map !== T.tex) { T.mat.map = T.tex; T.mat.needsUpdate = true; } }
