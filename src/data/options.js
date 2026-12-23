@@ -142,8 +142,8 @@ export const CATS = () => [
 const find = (s) => { const [c, r] = s.split('/'); return CATS().find((x) => x.id === c)?.rows.find((x) => x.id === r); };
 on({
   opt: (s) => { const [k, a] = s.split('/'); sfx.select(); ({ rumble, update, check: checkAll, net: testNet, delete: () => askRemove(GAMES.find((g) => g.id === a)) })[k](); },
-  flip: (s) => { const r = find(s), on = !r.sw; sfx.toggle(on); r.set(on); redraw(); },
-  signout: () => { sfx.select(); dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this device stay.', buttons: [{ label: 'Sign Out', run: () => { signOut(); toast('Signed out'); if (S.route.name === 'profile') go('home'); } }, { label: 'Cancel' }] }); },
+  flip: (s) => { const r = find(s), on = !r.sw; if (!on) sfx.toggle(false); r.set(on); if (on) sfx.toggle(true); redraw(); },
+  signout: () => { sfx.select(); dialog({ title: 'Sign out of Ludo?', text: 'Games and saves on this device stay.', buttons: [{ label: 'Sign Out', run: () => { sfx.powerOff(); signOut(); toast('Signed out'); if (S.route.name === 'profile') go('home'); } }, { label: 'Cancel' }] }); },
   voltap: (s, el, ev) => { if (!Number.isFinite(ev?.clientX) || ev.detail === 0) return;   // Enter or a pad's confirm: arrows change it
     const r = el.querySelector('.track').getBoundingClientRect(); volume(Math.round(Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * 10)); },
 });

@@ -1,19 +1,15 @@
-// Ludo's tonal cues. Both players share a room and send bass straight to the master.
+// The tunes that announce a notice from Ludo's team (info, general, status, critical). Everything else Ludo plays is in
+// src/sfx.js. They have their own room, and bass goes straight to the master.
 export class Cues {
-  constructor(ctx, out, room, noise) {
+  constructor(ctx, out, room) {
     this.ctx = ctx;
     this.inputBus = ctx.createGain();
     this.bassBus = ctx.createGain();
     this.inputBus.connect(new GainNode(ctx, { gain: 0.76 })).connect(out);
     this.bassBus.connect(out);
-    this.setLevel(1);
+    this.bassBus.gain.value = 0.76;
     this.inputBus.connect(room);
-    this.pinkNoiseBuffer = noise || this._createPinkNoiseBuffer(2);
-  }
-
-  setLevel(value) {
-    this.inputBus.gain.value = value;
-    this.bassBus.gain.value = 0.76 * value;
+    this.pinkNoiseBuffer = this._createPinkNoiseBuffer(2);
   }
 
   _createPinkNoiseBuffer(duration = 3.6) {
@@ -127,78 +123,6 @@ export class Cues {
     this.drop(t, first, 0.32, level, -0.06, 0.975, 0.009);
     this.drop(t + spacing, last, 0.53, level * 0.86, 0.06, 1.012, 0.014);
     this.drop(t + spacing + 0.026, last * 2, 0.46, level * 0.12, 0.16, 1, 0.021);
-  }
-
-  nav_tick(t, dir = 0) {
-    this.drop(t, 493 + 12 * dir, 0.092, 0.145, dir * 0.09, 1.44, 0.0015);
-  }
-  nav_hover(t) { this.drop(t, 506, 0.07, 0.09); }
-  nav_edge(t, dir) { this.drop(t, 182, 0.108, 0.16, dir * 0.2, 1.8); }
-  nav_section(t, dir) {
-    this.drop(t, 294, 0.14, 0.13);
-    this.drop(t + 0.023, dir < 0 ? 660 : 440, 0.125, 0.085, 0, 0.87);
-  }
-  nav_tab(t) {
-    this.boom(t, 92.5, 0.23, 0.125);
-    this.drop(t, 370, 0.15, 0.14, -0.15);
-    this.drop(t + 0.042, 554, 0.19, 0.115, 0.15);
-  }
-  slider(t, value) { this.drop(t, 440 * 2 ** (value / 10), 0.065, 0.11); }
-  toggle(t, on) {
-    this.drop(t, on ? 440 : 740, 0.069, 0.12);
-    this.drop(t + 0.029, on ? 740 : 440, 0.112, 0.12);
-  }
-  confirm(t) {
-    this.boom(t, 82.4, 0.29, 0.16);
-    this.chime(t, 494, 659, 0.065, 0.112);
-  }
-  cancel(t) {
-    this.chime(t, 440, 294, 0.054, 0.107);
-  }
-  error(t) {
-    this.drop(t, 208, 0.19, 0.19);
-    this.drop(t + 0.104, 165, 0.24, 0.18);
-  }
-
-  // Sweep a narrow band of air past the tonal landing point.
-  slide(t, opening, wide) {
-    if (!wide) this.boom(t + 0.04, opening ? 73.4 : 65.4, 0.37, 0.205);
-    const length = wide ? 0.46 : 0.29;
-    this.playAirSwell(t, length, {
-      attackRatio: 0.31, gain: 1.15, Q: 2.2, panOffset: wide ? 0.72 : 0.38,
-      freqStart: opening ? 270 : 2300, freqPeak: opening ? 1740 : 690,
-      freqEnd: opening ? 3300 : 190
-    });
-    this.drop(t, opening ? 220 : 330, length, 0.085, 0, opening ? 0.84 : 1.22, 0.035);
-    this.drop(t + length * 0.29, opening ? 440 : 220, length, 0.082, 0, opening ? 0.93 : 1.08, 0.012);
-  }
-  control_open(t) { this.slide(t, true, false); }
-  control_close(t) { this.slide(t, false, false); }
-  details_in(t) {
-    this.drop(t, 587, 0.14, 0.125);
-    this.slide(t, true, true);
-    this.boom(t + 0.075, 73.4, 0.72, 0.38);
-    this.drop(t + 0.154, 740, 0.52, 0.065, 0.23, 0.99);
-  }
-  details_out(t) {
-    this.slide(t, false, true);
-    this.boom(t + 0.098, 55, 0.55, 0.30);
-  }
-  game_launch(t) {
-    this.playAirSwell(t, 0.7, { gain: 0.65, freqPeak: 2600 });
-    this.drop(t, 294, 0.32, 0.15, -0.18);
-    this.drop(t + 0.071, 440, 0.42, 0.14, 0.18);
-    this.boom(t + 0.146, 55, 1.04, 0.46);
-    this.drop(t + 0.16, 659, 0.78, 0.11, -0.12, 0.98);
-    this.drop(t + 0.182, 880, 0.86, 0.065, 0.18, 1.01);
-  }
-  controller_connect(t) {
-    this.boom(t, 82.4, 0.34, 0.17);
-    this.chime(t, 330, 494, 0.096, 0.13);
-  }
-  notification(t) {
-    this.chime(t, 587, 740, 0.115, 0.118);
-    this.drop(t + 0.118, 370, 0.58, 0.063, 0, 1, 0.024);
   }
 
   // A sustained bell with a rounded attack. The octave fades early,

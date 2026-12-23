@@ -187,7 +187,7 @@ function key(name, ev) {
       if (l) return tab(name === 'next' ? 1 : -1);
       const i = SECTIONS.indexOf(sectionOf()), j = i < 0 ? 0 : i + (name === 'next' ? 1 : -1);
       if (!SECTIONS[j]) return sfx.bump(name === 'next' ? 1 : -1);
-      sfx.tab(); return go(SECTIONS[j]);
+      sfx.tab(name === 'next' ? 1 : -1); return go(SECTIONS[j]);
     }
     case 'pageup': case 'pagedown': return tab(name === 'pagedown' ? 1 : -1);
     case 'menu': case 'quick': return game.quickOpen() ? game.closeQuick() : game.openQuick();
@@ -198,30 +198,38 @@ export function tab(d) {
   const l = topLayer(), box = l ? $(`[data-layer="${l.id}"] [data-tabs]`) : $('#app [data-tabs]'); if (!box) return false;
   const L = $$('[role=tab]', box), i = L.findIndex((n) => n.classList.contains('on')), n = L[i + d];
   if (!n) { sfx.bump(d); return false; }
-  sfx.tab(); focus.keyMode() && focus.set(n, { quiet: true }); run(n.dataset.act, n); return true;
+  sfx.tab(d); focus.keyMode() && focus.set(n, { quiet: true }); run(n.dataset.act, n); return true;
 }
+// A tab picked by hand sounds like going that way along the row; the one that's already open is only a tap.
+function turn(el) {
+  const L = el ? $$('[role=tab]', el.parentElement) : [], to = L.indexOf(el), d = to - L.findIndex((n) => n.classList.contains('on'));
+  if (to >= 0 && !d) sfx.tap(); else sfx.tab(to < 0 ? 1 : d);
+}
+// Whatever's pressed is heard: what it does makes its own sound (sfx.js), and anything that doesn't gets a tap.
+function sounded(fn) { const n = sfx.calls; fn(); if (sfx.calls === n) sfx.tap(); }
 const pressable = (el) => el && !el.disabled && !calm() && !el.matches('.ix, input, textarea');
 function press(el, ev) {
   if (!el) return focus.ensure(true);
-  if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else el.focus(); return; }
+  sfx.from(el);
+  if (el.matches('input, textarea')) { if (S.mod === 'pad') run('osk:' + el.dataset.field, el); else { el.focus(); sfx.tap(); } return; }
   motion.caused(el);
   if (pressable(el)) { const a = motion.pressIn(el); setTimeout(() => motion.pressOut(el, a), 70); ring.press(); }
-  if (el.dataset.act) run(el.dataset.act, el, ev);
+  if (el.dataset.act) sounded(() => run(el.dataset.act, el, ev));
 }
 function shortcut(k, ev) {
   if (layer('osk')) return oskType(ev);
   if (S.phase !== 'home') { if (S.phase === 'power' && k.length === 1) powerOn(); return false; }
   const l = topLayer();
   if ((k === 'n' || k === 'N') && S.note?.open) return openNote();
-  if (k === 'f' || k === 'F') { game.toggleFullscreen(); return true; }
+  if (k === 'f' || k === 'F') { run('full:'); return true; }
   if (k === 'm' || k === 'M') { run('mute:'); toast(isMuted() ? 'Sound off' : 'Sound on'); return true; }
   if (l) return false;
   if (k === '/') { run('search:'); return true; }
-  if (k === ',') { go('settings'); return true; }
+  if (k === ',') { run('go:settings'); return true; }
   if (k === '?') { run('keys:'); return true; }
   if (k === 'c' || k === 'C') { run('dock:people'); return true; }
   if (k === '[' || k === ']') { key(k === ']' ? 'next' : 'prev'); return true; }
-  if (/^[1-4]$/.test(k)) { go(SECTIONS[+k - 1]); return true; }
+  if (/^[1-4]$/.test(k)) { run('go:' + SECTIONS[+k - 1]); return true; }
   if (k === 'PageDown' || k === 'PageUp') { tab(k === 'PageDown' ? 1 : -1); return true; }
   return false;
 }
@@ -238,12 +246,12 @@ focus.setHooks({
   moved(el, dir, rep) {
     edgeFeedback?.cancel();
     pace();
-    if (focus.keyMode()) sfx.move(dir);
+    sfx.from(el); if (focus.keyMode()) sfx.move(dir);
     if (el.dataset.peek && S.shell === 'console') return split(el.dataset.peek)[1] !== S.route.arg && run(el.dataset.peek);
     const s = el.dataset.sel; if (s && s !== S.sel && (S.shell === 'console' || S.route.name === 'home')) { const r = (el.querySelector('.cv') || el).getBoundingClientRect(); artFrom = S.route.name === 'home' && !rep ? r : null; S.sel = s; redrawNow(); }
   },
   edge(el, dir) {
-    if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
+    sfx.from(el); if (focus.keyMode()) sfx.bump(dir === 'right' ? 1 : dir === 'left' ? -1 : 0);
     if (calm() || edgeFeedback?.playState === 'running') return;
     const x = { left: -5, right: 5 }[dir] || 0, y = { up: -4, down: 4 }[dir] || 0;
     const k = [{ translate: '0 0' }, { translate: `${x}px ${y}px`, offset: .35 }, { translate: '0 0' }], o = { duration: 220, easing: 'ease-out' };
@@ -257,13 +265,14 @@ document.addEventListener('click', (e) => {
   if (performance.now() - eat < 700) { eat = -1e4; e.preventDefault(); return e.stopPropagation(); }
   if (S.phase === 'power') return powerOn();
   if (S.phase === 'boot') return skipBoot();
-  const el = e.target.closest('[data-act]'); if (!el || el.disabled) return;
-  if (e.target.closest('input, textarea') && !el.matches('input, textarea')) return;
+  const el = e.target.closest('[data-act]'), field = e.target.closest('input, textarea'); if (e.detail) sfx.from(null, e.clientX);
+  if (field && !el?.matches('input, textarea')) { sfx.tap(); return; }
+  if (!el || el.disabled) return;
   focus.follow(el); motion.caused(el, e);
   // a second click on a cover starts it (the first one already opened its page)
   if (twice && e.timeStamp - twice.t < 380 && Math.hypot(e.clientX - twice.x, e.clientY - twice.y) < 6) { const a = twice.act; twice = null; return run(a); }
   twice = el.dataset.dbl && e.pointerType === 'mouse' ? { act: el.dataset.dbl, t: e.timeStamp, x: e.clientX, y: e.clientY } : null;
-  run(el.dataset.act, el, e);
+  sounded(() => run(el.dataset.act, el, e));
 });
 // Art that can't load (offline, never downloaded) leaves its name, or a gap, never a broken picture
 addEventListener('error', (e) => { const n = e.target; if (n.nodeName !== 'IMG') return; const l = n.closest('.logo'); if (l) l.setAttribute('data-word', n.alt); else n.setAttribute('data-bad', ''); }, true);
@@ -274,21 +283,22 @@ document.addEventListener('pointerdown', (e) => {
   if (e.button || S.phase !== 'home') return;
   const el = e.target.closest('[data-act]'); if (!pressable(el)) return;
   held = { el, a: motion.pressIn(el) };
+  if (e.pointerType === 'mouse' && !el.matches('.scrim')) { sfx.from(null, e.clientX); sfx.press(); }   // a finger may only be scrolling
 }, { passive: true });
 for (const t of ['pointerup', 'pointercancel']) document.addEventListener(t, () => { if (held) { motion.pressOut(held.el, held.a); held = null; } }, { passive: true });
 let hoverAt = 0;
 document.addEventListener('pointerover', (e) => {
   if (e.pointerType !== 'mouse' || S.mod !== 'mouse') return;
-  const tile = e.target.closest('.tile:not(.open)');
-  if (tile && !tile.contains(e.relatedTarget) && e.timeStamp - hoverAt > 50) {
-    hoverAt = e.timeStamp;
-    sfx.hover();
+  const tile = e.target.closest('.tile:not(.open)'), on = tile || e.target.closest('[data-f]:not(input, textarea, :disabled)');
+  if (on && !on.contains(e.relatedTarget) && e.timeStamp - hoverAt > 60 && (e.movementX || e.movementY)) {   // not when the page scrolls under a still mouse
+    hoverAt = e.timeStamp; sfx.from(null, e.clientX); sfx.hover(!!tile);
   }
   if (S.shell === 'console') { focus.follow(e.target); if (tile) redraw(); }
 }, { passive: true });
 addEventListener('contextmenu', (e) => {
   if (S.phase === 'game' || e.target.closest('input, textarea')) return;
   e.preventDefault(); if (S.mod === 'touch') return;
+  sfx.from(null, e.clientX);
   if (menuFor(e.target, { x: e.clientX, y: e.clientY })) sfx.open('select');
 });
 document.addEventListener('input', (e) => {
@@ -302,30 +312,30 @@ initGestures({ tab, eat: (off) => { eat = off ? -1e4 : performance.now(); } });
 
 /* ---------- Actions that belong to no one page ---------- */
 on({
-  soc: (v) => { sfx.tab(); const o = { replace: S.route.name === 'social' || S.route.name === 'messages' }; if (!['social', 'messages'].includes(S.route.name)) o.replace = false; v === 'messages' ? go('messages', '', o) : go('social', v === 'activity' ? '' : v, o); },
-  cat: (c, el) => { if (S.route.arg !== c) { if (S.shell !== 'console') sfx.tab(); go('settings', c, { replace: S.shell !== 'mobile' }); } else if (S.shell === 'console') focus.move('right'); },
-  kind: (k) => { sfx.tab(); go('store', k === 'all' ? '' : k, { replace: true }); },
-  peopletab: (v) => { sfx.tab(); S.people = v; redrawNow(); },
+  soc: (v, el) => { turn(el); const o = { replace: S.route.name === 'social' || S.route.name === 'messages' }; if (!['social', 'messages'].includes(S.route.name)) o.replace = false; v === 'messages' ? go('messages', '', o) : go('social', v === 'activity' ? '' : v, o); },
+  cat: (c, el) => { if (S.route.arg !== c) { if (S.shell !== 'console') { if (S.shell === 'mobile') sfx.select(); else turn(el); } go('settings', c, { replace: S.shell !== 'mobile' }); } else if (S.shell === 'console') focus.move('right'); },
+  kind: (k, el) => { turn(el); go('store', k === 'all' ? '' : k, { replace: true }); },
+  peopletab: (v, el) => { turn(el); S.people = v; redrawNow(); },
   signin: () => { sfx.select(); const d = layer('dock'); if (d) closeLayer(d); signIn(); }, form: (id) => { sfx.select(); accountForm(id); }, pair: () => { sfx.select(); pairFlow(); },
   shot: (s) => { const [id, i] = s.split('/'), t = GAMES.find((g) => g.id === id); sfx.open(); lightbox(t.cards, i, nameOf(id)); },
   notesof: (s) => { const [id, v] = s.split('/'), h = (disk.remote(id) || disk.installed(id))?.history?.find((x) => x.version === v); sfx.select(); h?.notes ? dialog({ title: `${nameOf(id)} ${v}`, text: h.title, list: h.notes }) : go('game', id); },
   recheck: async () => { sfx.select(); await Promise.all(GAMES.map((g) => disk.check(g.id))); redraw(); },
   reopen: (id) => { const n = notices().find((x) => x.id === id); if (!n) return; sfx.select(); if (n.act === 'read:') read(n); else if (n.act) { const d = layer('dock'); if (d) closeLayer(d); run(n.act); } else dialog({ title: n.title, text: n.text }); },
-  clearnotes: () => { sfx.back(); clearNotes(); },
+  clearnotes: () => { sfx.remove(); clearNotes(); },
   quickgo: (a) => { game.closeQuick(); setTimeout(() => run(a), 60); },
   keys: () => { sfx.open(); dialog({ title: 'Keyboard shortcuts', body: html`<dl class="keys">${[['1 to 4', 'Home, Library, Store, Social'], ['/ or Ctrl K', 'Search and commands'], ['Arrows, Enter', 'Move and open'], ['Esc', 'Back'], ['Menu or Shift F10', 'Options'], ['C', 'People and chat'], [',', 'Settings'], ['N', 'Open the notification'], ['[ and ]', 'Previous and next section'], ['F', 'Full screen'], ['M', 'Mute'], ['`', 'Quick menu, in a game too']].map(([k, d]) => html`<div><dt><kbd>${k}</kbd></dt><dd>${d}</dd></div>`)}</dl>`, buttons: [{ label: 'Done' }] }); },
-  go: (r) => { const i = r.indexOf('/'); if (!r.startsWith('game/')) sfx.select(); closeDialogs(); go(i < 0 ? r : r.slice(0, i), i < 0 ? '' : r.slice(i + 1)); },
+  go: (r) => { const i = r.indexOf('/'); const to = SECTIONS.indexOf(r), at = SECTIONS.indexOf(sectionOf()); if (to >= 0 && to !== at) sfx.tab(at < 0 ? 1 : to - at); else if (!r.startsWith('game/')) sfx.select(); closeDialogs(); go(i < 0 ? r : r.slice(0, i), i < 0 ? '' : r.slice(i + 1)); },
   back: () => back(),
-  mute: () => { prefs.muted = !prefs.muted; save(); applyPrefs(); },
-  full: () => { sfx.select(); game.toggleFullscreen(); },
-  quickshut: () => game.closeQuick(), quit: () => { sfx.select(); game.closeGame(); },
-  libfilter: (f) => { S.lib.filter = f; redrawNow(); }, libview: (v) => { S.lib.view = v; sfx.select(); redrawNow(); },
+  mute: () => { if (!prefs.muted) sfx.toggle(false); prefs.muted = !prefs.muted; save(); applyPrefs(); if (!prefs.muted) sfx.toggle(true); },
+  full: () => { sfx.toggle(!document.fullscreenElement); game.toggleFullscreen(); },
+  quickshut: () => game.closeQuick(), quit: () => game.closeGame(),
+  libfilter: (f, el) => { turn(el); S.lib.filter = f; redrawNow(); }, libview: (v) => { S.lib.view = v; sfx.select(); redrawNow(); },
   libsort: (s) => { S.lib.flip = S.lib.sort === s ? !S.lib.flip : false; S.lib.sort = s; redrawNow(); },
   me: () => { sfx.select(); account.signedIn ? go('profile') : signIn(); },
   dock: (v) => { if (v === 'notes' && S.note) dismissNote(true);
     if (v === 'back') sfx.back();
-    else if (S.shell === 'desktop' && (S.dock === v || (v === 'people' && S.dock === 'chat'))) sfx.close('select');
-    else sfx.open('select');
+    else if (S.shell === 'desktop' && (S.dock === v || (v === 'people' && S.dock === 'chat'))) sfx.close('select', 1);
+    else sfx.open('select', S.shell === 'mobile' ? 0 : 1);
     if (v === 'back') { const d = layer('dock'); if (d) d.view = 'people'; else S.dock = 'people'; return redrawNow(); }
     if (S.shell !== 'desktop') { const d = layer('dock'); if (d) { d.view = v; redrawNow(); } else openLayer({ kind: 'dock', view: v }); }
     else { S.dock = S.dock === v || (v === 'people' && S.dock === 'chat') ? null : v; S.dockTouched = !!S.dock; prefs.dock = S.dock === 'chat' ? 'people' : S.dock; save(); redrawNow(); }
@@ -369,7 +379,7 @@ account.onChange(() => { if (!account.signedIn) syncedFor = null; else syncNow()
 let boot = null, bootAt = 0, onHome = null;
 async function powerOn() {
   if (S.phase !== 'power') return;
-  initAudio(); sfx.select(); S.phase = 'setup'; redrawNow();
+  initAudio(); sfx.power(); S.phase = 'setup'; redrawNow();
   await pairIfNew();                                   // a DualSense that isn't set up yet, then who's playing: only when there's something to ask
   if (account.needed) await signInFlow('setup');
   S.phase = 'boot'; redrawNow(); bootAt = performance.now(); $('#boot').classList.add('on');
@@ -416,7 +426,7 @@ initInput({
   padOff: () => {
     if (pad.connected()) return redraw();
     if (S.phase === 'game') { if (S.mod === 'pad') game.padLost(); return; }
-    if (S.phase === 'home') toast('Controller disconnected');
+    if (S.phase === 'home') { sfx.padOff(); toast('Controller disconnected'); }
     if (S.mod === 'pad' && matchMedia('(pointer: coarse)').matches) use('touch');   // a phone goes back to being a phone; a desk waits for what's touched next
     redraw();
   },

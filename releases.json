@@ -1,7 +1,12 @@
 {
   "name": "Ludo",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "New menu sounds, made from struck wood, glass and real buttons instead of beeps. They stay in tune with each other and with the start-up sound.",
+      "Sounds come from where you press: left, right, or sliding in with a panel.",
+      "Almost everything you press now makes a sound, including tabs, filters, switches, the camera, downloads, deleting, replies and controllers connecting or disconnecting.",
+      "Announcement tunes haven’t changed. Turn menu sounds off any time in Settings > Sound."
+    ]
   },
   "releases": [
     {
