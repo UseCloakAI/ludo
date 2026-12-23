@@ -2283,7 +2283,7 @@ export class Interiors {
     const spots = { worker: null, extra: [], till: null };
     const F = FURNISH[kind] || (isStore ? FURNISH.store : FURNISH.store), rec = [];
     const act = (type, x, z, opt = {}) => { const y = opt.y ?? 0.4; rec.push(["s", [x - 0.02, x + 0.02, y, y + 0.04, z - 0.02, z + 0.02, { type, ...opt }]]); };
-    F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand });
+    F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand, name: I.e.name });
     keepDoorClear(rec, spots, w, d, DX);
     // Build folded leaves on the final pot location, in the existing flat batch.
     for (const [type, a] of rec) if (type === "b" && a[7]?.planter) {
@@ -2531,7 +2531,7 @@ function chair4(o, x, z, face = 0, col = "#6a4a32", does = "wait") {
 }
 
 function gondola(o, x0, x1, z, palette) {
-  for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.3) { o.act("shelf", x, z, { oz: -0.8, face: 0, hi: o.R() < 0.4 }); o.act("shelf", x, z, { oz: 0.8, face: Math.PI, hi: o.R() < 0.4 }); }
+  for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.3) { o.act("shelf", x, z, { oz: past(z - 0.44, -1) - z, face: 0, hi: o.R() < 0.4 }); o.act("shelf", x, z, { oz: past(z + 0.44, 1) - z, face: Math.PI, hi: o.R() < 0.4 }); }
   o.box(x0, x1, 0, 0.12, z - 0.44, z + 0.44, "#3a3a40", { tex: "steel" });
   o.box(x0 + 0.05, x1 - 0.05, 0.12, 1.7, z - 0.03, z + 0.03, "#ffffff", { tex: "peg", uvs: 2, solid: false });
   o.box(x0, x1, 0.12, 1.7, z - 0.02, z + 0.02, "#8a8a90", { solid: true });
@@ -2544,7 +2544,7 @@ function gondola(o, x0, x1, z, palette) {
       o.box(x0 + 0.06, x1 - 0.06, y - 0.07, y, Math.min(zl, zf + sd * 0.025), Math.max(zl, zf + sd * 0.025), "#f2efe6", { solid: false });
       for (let x = x0 + 0.1; x < x1 - 0.2;) {
         const c = palette[(o.R() * palette.length) | 0], wv = 0.09 + o.R() * 0.1, h = 0.12 + o.R() * 0.2, n = 1 + ((o.R() * 4) | 0), dz = 0.18 + o.R() * 0.12;
-        for (let k = 0; k < n && x + wv < x1 - 0.1; k++, x += wv + 0.015) o.box(x, x + wv, y, y + h, sd < 0 ? z - 0.4 : z + 0.4 - dz, sd < 0 ? z - 0.4 + dz : z + 0.4, lift(c, 0.15), { tex: o.R() < 0.3 ? "bottle" : "pack", fit: true, solid: false });
+        for (let k = 0; k < n && x + wv < x1 - 0.1; k++, x += wv + 0.015) o.box(x, x + wv, y, y + h, sd < 0 ? z - 0.4 : z + 0.4 - dz, sd < 0 ? z - 0.4 + dz : z + 0.4, lift(c, 0.15), { tex: o.R() < 0.3 ? "bottle" : "pack", fit: true, solid: false, zf: false });
         x += 0.03 + o.R() * 0.05;
       }
     }
@@ -2594,17 +2594,88 @@ function fridges(o, x0, x1, z0, z1, wallX, texs = ["bottle"]) {
   o.box(x0 + 0.02, x0 + 0.06, 2.18, 2.38, z0 + 0.3, z1 - 0.3, "#3fa0c0", { glow: true, solid: false });
   o.box(wallX - 0.06, wallX, 0.12, 2.12, z0, z1, "#b8dce8", { glow: true, solid: false });
   for (let z = z0; z < z1 - 0.3; z += 0.85) {
-    if (((z - z0) / 0.85 | 0) % 2 === 0) o.act("shelf", x0 + 0.3, z + 0.42, { ox: -0.95, face: Math.PI / 2, hi: true });
+    if (((z - z0) / 0.85 | 0) % 2 === 0) o.act("shelf", x0 + 0.3, z + 0.42, { ox: past(x0 - 0.06, -1) - x0 - 0.3, face: Math.PI / 2, hi: true });
     const za = z + 0.04, zb = Math.min(z1, z + 0.85) - 0.04;
     for (let y = 0.4; y < 2.0; y += 0.42) {
       o.box(x0 + 0.1, wallX - 0.06, y - 0.02, y, za, zb, "#e8f2f6", { glow: true, solid: false });
-      for (let q = za + 0.03; q < zb - 0.08; q += 0.085) { const c = ["#c23b2a", "#2f5d8c", "#e0b040", "#3f7a4a", "#e8e2d6", "#d9772a", "#56a0c0"][(o.R() * 7) | 0]; for (let r = 0; r < 3; r++) o.box(x0 + 0.14 + r * 0.16, x0 + 0.2 + r * 0.16, y, y + 0.22 + (q * 7 % 1) * 0.08, q, q + 0.065, lift(c, 0.2), { tex: texs[((q * 13 + y * 7) | 0) % texs.length], fit: true, glow: true, solid: false }); }
+      // one front row is all the glass door shows: the lit back plane carries the depth (rows behind it tripled the room's entry time)
+      for (let q = za + 0.03; q < zb - 0.08; q += 0.085) { const c = ["#c23b2a", "#2f5d8c", "#e0b040", "#3f7a4a", "#e8e2d6", "#d9772a", "#56a0c0"][(o.R() * 7) | 0]; o.box(x0 + 0.14, x0 + 0.3, y, y + 0.22 + (q * 7 % 1) * 0.08, q, q + 0.065, lift(c, 0.2), { tex: texs[((q * 13 + y * 7) | 0) % texs.length], fit: true, glow: true, solid: false, zf: false }); }
     }
     o.box(x0 - 0.02, x0 + 0.04, 0.12, 2.12, z, z + 0.05, "#b8b8be", { tex: "steel", solid: false });
     o.box(x0 - 0.06, x0 - 0.02, 0.8, 1.5, zb - 0.12, zb - 0.08, "#d8d8dc", { solid: false });
   }
   o.box(x0 - 0.02, x0 + 0.04, 0.12, 2.12, z1 - 0.05, z1, "#b8b8be", { tex: "steel", solid: false });
   o.box(x0, wallX, 0.12, 2.12, z0, z1, "#000", { solid: true, glow: true, skip: true });
+}
+/* ---- shop fittings ---- */
+// Nav is a .25 m grid with .30 m of body clearance: the middle of the first open cell past a solid face (dir +1 / -1),
+// so a stand point beside furniture never lands in its margin
+const past = (edge, dir) => (Math.floor((edge + dir * 0.32) / 0.25) + (dir > 0 ? 1.5 : -0.5)) * 0.25;
+// a counter centred on the door where it can be, always with one end 1.2 m off the wall: the way round for the clerk
+// (and for anyone after them). Returns [x0, x1, the open end]
+function counterAt(w, dx, span, end) {
+  const s = Math.min(span, w - 1.2 - end);
+  let x0 = Math.max(end, Math.min(dx - s / 2, w - end - s));
+  if (x0 < 1.199 && w - x0 - s < 1.199) x0 = Math.abs(1.2 - x0) <= Math.abs(w - 1.2 - s - x0) ? 1.2 : w - 1.2 - s;
+  return [x0, x0 + s, x0 >= 1.199 ? x0 : x0 + s];
+}
+// the half door at the open end of a counter, swung back: the staff way through
+function gate(o, x, z1) { o.box(x - 0.025, x + 0.025, 0.14, 0.94, z1 + 0.06, z1 + 0.68, "#c8a878", { tex: "woodlight", solid: false }); }
+// an open frame where glass would be: corner posts and a rim, no pane, so what's behind stays in view
+function frame(o, x0, x1, y0, y1, z0, z1, col = "#c8ccd4") {
+  const t = 0.025, nb = { solid: false };
+  for (const x of [x0, x1 - t]) { for (const z of [z0, z1 - t]) o.box(x, x + t, y0, y1 - t, z, z + t, col, nb); o.box(x, x + t, y1 - t, y1, z0, z1, col, nb); }
+  for (const z of [z0, z1 - t]) o.box(x0 + t, x1 - t, y1 - t, y1, z, z + t, col, nb);
+}
+// a flat round face on a side wall (clock, dartboard, washer door), seen from the +x (dir 1) or -x side; angle 0 is
+// up and runs clockwise as you look at it. r0 > 0 makes a ring, from/to a slice
+function disc(o, x, y, z, r, col, dir, n = 12, r0 = 0, from = 0, to = Math.PI * 2) {
+  const at = (a, q) => [x, y + Math.cos(a) * q, z - dir * Math.sin(a) * q], c = o.C(col);
+  for (let k = 0; k < n; k++) {
+    const a = from + (to - from) * k / n, b = from + (to - from) * (k + 1) / n;
+    if (r0) o.quad(at(a, r0), at(a, r), at(b, r), at(b, r0), c, { zf: false });
+    else { const p = at(b, r); o.quad([x, y, z], at(a, r), p, p, c, { zf: false }); }
+  }
+}
+// one canvas per distinct sign per room, shaped like the face it goes on (so the lettering isn't stretched); every face
+// showing it shares the one texture and draw
+function sign(o, lines, opt, aspect) {
+  const h = opt.h || 32, w = Math.round(h * aspect), key = "board" + JSON.stringify([lines, opt, w]), signs = o.signs || (o.signs = new Map());
+  let map = signs.get(key); if (!map) signs.set(key, map = o.board(lines, { ...opt, w, h, aspect }));
+  return { tex: key, map, glow: true, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] };
+}
+// shallow open shelving against a side wall (left: side -1, right: 1); hardware stocks lumber, paint and tools
+function wallRack(o, side, z0, z1, pal, kind) {
+  const { R, w } = o, X = (a, b) => (side < 0 ? [a, b] : [w - b, w - a]), goods = { solid: false, zf: false };
+  if ((side < 0 ? o.door : w - o.door) < 1.5) z0 = Math.max(z0, 3.45);   // a door at this end: start behind its clear zone, or the rack gets shoved into the room
+  if (z1 - z0 < 0.8) return;
+  o.box(...X(0.02, 0.47), 0, 0.14, z0, z1, "#3a3a40", { tex: "steel", solid: false });
+  o.box(...X(0.02, 0.06), 0.14, 1.8, z0, z1, "#e8e6e0", { tex: "peg", uvs: 2, solid: false });
+  o.box(...X(0.02, 0.47), 0, 1.8, z0, z1, "#000", { skip: true });
+  const n = Math.max(1, Math.round((z1 - z0) / 1.3)), len = (z1 - z0) / n, edge = side < 0 ? 0.47 : w - 0.47;
+  for (let i = 0; i <= n; i++) { const z = Math.min(z1 - 0.04, z0 + i * len); o.box(...X(0.06, 0.47), 0.14, 1.8, z, z + 0.04, "#b8b8be", { tex: "steel", solid: false }); }
+  for (let i = 0; i < n; i++) {
+    const a = z0 + i * len + 0.08, b = z0 + (i + 1) * len - 0.04, bay = kind === "hardware" ? i % 3 : -1;
+    o.act("shelf", edge, (a + b) / 2, { ox: past(edge, -side) - edge, face: side * Math.PI / 2 });
+    if (bay === 0) {   // tools on the pegboard over a bin of lengths
+      for (let z = a + 0.06; z < b - 0.1; z += 0.24) { o.box(...X(0.07, 0.1), 0.95 + R() * 0.1, 1.55, z, z + 0.04, "#8a5a2a", goods); o.box(...X(0.07, 0.12), 1.55, 1.66, z - 0.05, z + 0.09, R() < 0.5 ? "#8a8e94" : "#c23b2a", goods); }
+      o.box(...X(0.06, 0.45), 0.14, 0.55, a, b - 0.02, "#c9a14a", { tex: "crate", solid: false });
+      continue;
+    }
+    if (bay === 1) {   // lumber, stacked flat
+      for (let y = 0.14, k = 0; y < 1.25; y += 0.11, k++) o.box(...X(0.08 + (k % 3) * 0.02, 0.44 - (k % 2) * 0.03), y, y + 0.085, a + (k % 2) * 0.03, b - 0.02 - (k % 3) * 0.02, k % 2 ? "#d8b47c" : "#c09460", { tex: "woodlight", solid: false, zf: false });
+      continue;
+    }
+    for (const y of [0.55, 1.0, 1.45]) o.box(...X(0.06, 0.47), y - 0.03, y, a - 0.04, b, "#d8d6d0", { tex: "steel", solid: false });
+    for (const y of [0.14, 0.55, 1.0, 1.45]) {
+      for (let z = a; z < b - 0.14;) {
+        const c = lift(pal[(R() * pal.length) | 0], 0.12), q = bay === 2 ? 0.17 : 0.09 + R() * 0.12, h = bay === 2 ? 0.2 : 0.14 + R() * 0.18;
+        o.box(...X(0.14, 0.42), y, y + h, z, z + q, c, { tex: bay === 2 ? "can" : R() < 0.3 ? "bottle" : "pack", fit: true, solid: false, zf: false });
+        if (bay === 2) o.box(...X(0.15, 0.41), y + h, y + h + 0.02, z + 0.01, z + q - 0.01, "#c8c8cc", goods);
+        z += q + 0.03 + (R() < 0.12 ? 0.16 : 0);
+      }
+    }
+  }
 }
 function serviceCounter(o, x0, x1, top, body, pay = true) {
   const { d } = o, z1 = d - 1.55, z0 = z1 - 0.72;
@@ -2614,8 +2685,13 @@ function serviceCounter(o, x0, x1, top, body, pay = true) {
   register(o, mx, mz);
   if (pay) o.act("pay", mx, z0, { oz: -0.85, face: 0 });
   o.spots.worker = [mx, Math.min(d - 0.48, z1 + 0.58), Math.PI];
-  o.box(x0 + 0.08, x1 - 0.08, 0.4, 1.65, d - 0.26, d - 0.08, "#4a3428", { tex: "wooddark", solid: false });
-  for (let x = x0 + 0.18; x < x1 - 0.25; x += 0.38) o.box(x, x + 0.2, 1.12, 1.38, d - 0.24, d - 0.1, STOCK[(o.R() * STOCK.length) | 0], { tex: "pack", fit: true, solid: false });
+  // open shelving on the back wall, the stock standing proud of its back board
+  o.box(x0 + 0.08, x1 - 0.08, 0.4, 1.72, d - 0.08, d - 0.04, "#c8a878", { tex: "woodlight", solid: false });
+  for (const x of [x0 + 0.08, x1 - 0.11]) o.box(x, x + 0.03, 0.4, 1.72, d - 0.3, d - 0.08, "#8a6440", { solid: false });
+  for (const y of [0.68, 1.08, 1.48]) {
+    o.box(x0 + 0.11, x1 - 0.11, y - 0.035, y, d - 0.3, d - 0.08, "#8a6440", { solid: false });
+    for (let x = x0 + 0.18; x < x1 - 0.34; x += 0.3) o.box(x, x + 0.16 + (x * 7 % 1) * 0.08, y, y + 0.2 + o.R() * 0.12, d - 0.27, d - 0.12, STOCK[(o.R() * STOCK.length) | 0], { tex: "pack", fit: true, solid: false, zf: false });
+  }
   return { x0, x1, z0, z1, mx };
 }
 
@@ -2625,31 +2701,31 @@ function serviceCounter(o, x0, x1, top, body, pay = true) {
    price channels, a coffee + roller-grill bar, a chip wall, and a checkout with a real POS, a
    cash drawer (its own mesh, so it can slide open), a tobacco power wall, lotto and impulse racks. */
 const PACKAGE_COLORS = ["#c4262c", "#e0b040", "#2f5d8c", "#3f7a4a", "#d9772a", "#8a3b6a", "#56a0c0", "#e8e2d6", "#1a1a1a", "#ff6fa8"];
-function signQuad(o, x0, x1, y0, y1, z, lines, opt, both = false) {   // sign facing -z (customers); both: a second face reads right from behind
-  const map = o.board(lines, opt), k = "board" + Math.random(), uv = [[0, 0], [1, 0], [1, 1], [0, 1]];
-  o.quad([x1, y0, z], [x0, y0, z], [x0, y1, z], [x1, y1, z], o.C("#ffffff"), { tex: k, map, glow: true, uv });
-  if (both) o.quad([x0, y0, z + 0.012], [x1, y0, z + 0.012], [x1, y1, z + 0.012], [x0, y1, z + 0.012], o.C("#ffffff"), { tex: k, map, glow: true, uv });
+function signQuad(o, x0, x1, y0, y1, z, lines, opt = {}, both = false, front = false) {   // sign facing -z (customers); front: facing +z (on a fixture by the door wall); both: a second face reads right from behind
+  const s = sign(o, lines, opt, (x1 - x0) / (y1 - y0)), a = front ? x0 : x1, b = front ? x1 : x0;
+  o.quad([a, y0, z], [b, y0, z], [b, y1, z], [a, y1, z], o.C("#ffffff"), s);
+  if (both) o.quad([b, y0, z + 0.012], [a, y0, z + 0.012], [a, y1, z + 0.012], [b, y1, z + 0.012], o.C("#ffffff"), s);
 }
-function priceStrip(o, x0, x1, y, z, side) {
-  const L = x1 - x0, uv = [[0, 0], [L / 0.45, 0], [L / 0.45, 1], [0, 1]];
-  o.quad([x0, y - 0.07, z], [x1, y - 0.07, z], [x1, y, z], [x0, y, z], o.C("#ffffff"), { tex: "price", uv: side < 0 ? uv : uv });
+function priceStrip(o, x0, x1, y, z, side) {   // side: which way it faces along z (the tags read left to right from there)
+  const L = (x1 - x0) / 0.45, a = side < 0 ? x1 : x0, b = side < 0 ? x0 : x1;
+  o.quad([a, y - 0.07, z], [b, y - 0.07, z], [b, y, z], [a, y, z], o.C("#ffffff"), { tex: "price", uv: [[0, 0], [L, 0], [L, 1], [0, 1]] });
 }
 function product(o, cat, x, wv, y, z0, z1, tint) {
   const H = { chips: 0.26 + o.R() * 0.06, cereal: 0.3 + o.R() * 0.06, can: 0.12, jug: 0.24, candy: 0.16, bottle: 0.2 + o.R() * 0.08 }[cat] || 0.2;
-  o.box(x, x + wv, y, y + H, z0, z1, lift(tint, 0.12), { tex: cat === "candy" ? "pack" : cat, fit: true, solid: false });
+  o.box(x, x + wv, y, y + H, z0, z1, lift(tint, 0.12), { tex: cat === "candy" ? "pack" : cat, fit: true, solid: false, zf: false });
   return H;
 }
 function gondolaC(o, x0, x1, z, cats, title) {
   const { R } = o;
-  for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.3) { o.act("shelf", x, z, { oz: -0.8, face: 0, hi: R() < 0.4 }); o.act("shelf", x, z, { oz: 0.8, face: Math.PI, hi: R() < 0.4 }); }
+  for (let x = x0 + 0.5; x < x1 - 0.3; x += 1.3) { o.act("shelf", x, z, { oz: past(z - 0.45, -1) - z, face: 0, hi: R() < 0.4 }); o.act("shelf", x, z, { oz: past(z + 0.45, 1) - z, face: Math.PI, hi: R() < 0.4 }); }
   o.box(x0, x1, 0, 0.14, z - 0.45, z + 0.45, "#3a3a40", { tex: "steel" });                       // kick base
   o.box(x0 + 0.05, x1 - 0.05, 0.14, 1.62, z - 0.03, z + 0.03, "#e8e6e0", { tex: "peg", uvs: 2, solid: false });
   o.box(x0, x1, 0.14, 1.62, z - 0.02, z + 0.02, "#8a8a90", { solid: true });
   for (const x of [x0, x1 - 0.05]) o.box(x, x + 0.05, 0, 1.68, z - 0.45, z + 0.45, "#e4e2dc", { tex: "steel", solid: false });   // uprights
   o.box(x0, x1, 1.62, 1.68, z - 0.12, z + 0.12, "#e4e2dc", { tex: "steel", solid: false });
   if (title) {   // aisle header sign riding on the top rail, both faces
-    const map = o.board([title], { bg: o.brand || "#c4262c", fg: "#ffffff", big: 12, w: 64, h: 16 }), k = "board" + Math.random(), mx = (x0 + x1) / 2, hw = Math.min(0.9, (x1 - x0) / 2 - 0.1);
-    for (const sd of [-1, 1]) o.quad([mx - hw * sd, 1.7, z + sd * 0.025], [mx + hw * sd, 1.7, z + sd * 0.025], [mx + hw * sd, 1.92, z + sd * 0.025], [mx - hw * sd, 1.92, z + sd * 0.025], o.C("#ffffff"), { tex: k, map, glow: true, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
+    const mx = (x0 + x1) / 2, hw = Math.min(0.9, (x1 - x0) / 2 - 0.1), s = sign(o, [title], { bg: o.brand || "#c4262c", fg: "#ffffff", big: 12, h: 16 }, hw * 2 / 0.22);
+    for (const sd of [-1, 1]) o.quad([mx - hw * sd, 1.7, z + sd * 0.025], [mx + hw * sd, 1.7, z + sd * 0.025], [mx + hw * sd, 1.92, z + sd * 0.025], [mx - hw * sd, 1.92, z + sd * 0.025], o.C("#ffffff"), s);
     o.box(mx - hw, mx + hw, 1.68, 1.7, z - 0.03, z + 0.03, "#2a2a2e", { solid: false });
   }
   const levels = [0.14, 0.5, 0.86, 1.22];
@@ -2686,16 +2762,16 @@ function wallShelf(o, z0, z1, cats) {   // single-sided chip / snack wall on the
   o.box(0.02, 0.62, 0, 0.14, z0, z1, "#3a3a40", { tex: "steel" });
   o.box(0.02, 0.08, 0.14, 1.95, z0, z1, "#e8e6e0", { tex: "peg", uvs: 2, solid: false });
   for (const z of [z0, z1 - 0.05]) o.box(0.02, 0.62, 0, 2.0, z, z + 0.05, "#e4e2dc", { tex: "steel", solid: false });
-  for (let z = z0 + 0.5; z < z1 - 0.3; z += 1.3) o.act("shelf", 0.62, z, { ox: 0.7, face: -Math.PI / 2, hi: R() < 0.5 });
+  for (let z = z0 + 0.5; z < z1 - 0.3; z += 1.3) o.act("shelf", 0.62, z, { ox: past(0.62, 1) - 0.62, face: -Math.PI / 2, hi: R() < 0.5 });
   for (const y of [0.14, 0.52, 0.9, 1.28, 1.66]) {
     if (y > 0.2) o.box(0.08, 0.6, y - 0.025, y, z0 + 0.05, z1 - 0.05, "#d8d6d0", { tex: "steel", solid: false });
-    const L = z1 - z0 - 0.1; o.quad([0.603, y - 0.07, z0 + 0.05], [0.603, y - 0.07, z1 - 0.05], [0.603, y, z1 - 0.05], [0.603, y, z0 + 0.05], o.C("#ffffff"), { tex: "price", uv: [[0, 0], [L / 0.45, 0], [L / 0.45, 1], [0, 1]] });
+    const L = z1 - z0 - 0.1; o.quad([0.603, y - 0.07, z1 - 0.05], [0.603, y - 0.07, z0 + 0.05], [0.603, y, z0 + 0.05], [0.603, y, z1 - 0.05], o.C("#ffffff"), { tex: "price", uv: [[0, 0], [L / 0.45, 0], [L / 0.45, 1], [0, 1]] });
     const cat = cats[(R() * cats.length) | 0], f = cat === "chips" ? 0.2 : cat === "can" ? 0.075 : 0.16;
     for (let z = z0 + 0.1; z < z1 - 0.1 - f;) {
       const tint = PACKAGE_COLORS[(R() * PACKAGE_COLORS.length) | 0], n = 2 + ((R() * 3) | 0);
       for (let k = 0; k < n && z + f < z1 - 0.1; k++, z += f + 0.012) {
         const h = cat === "chips" ? 0.28 : cat === "can" ? 0.12 : 0.22;
-        o.box(0.12, 0.5, y, y + h, z, z + f, lift(tint, 0.12), { tex: cat === "candy" ? "pack" : cat, fit: true, solid: false });
+        o.box(0.12, 0.5, y, y + h, z, z + f, lift(tint, 0.12), { tex: cat === "candy" ? "pack" : cat, fit: true, solid: false, zf: false });
       }
       z += 0.02;
     }
@@ -2705,7 +2781,7 @@ function coffeeBar(o, z0, z1) {   // coffee brewers, cup stacks, roller grill un
   o.box(0.02, 0.72, 0, 0.1, z0 + 0.03, z1 - 0.03, "#1e1c1a", { solid: false });
   o.box(0.02, 0.72, 0.1, 0.9, z0, z1, "#d8ccb4", { tex: "cs_laminate", uvs: 0.8 });
   o.box(0.0, 0.76, 0.9, 0.95, z0 - 0.03, z1 + 0.03, "#e8e4dc", { tex: "cs_concrete", uvs: 1.5, solid: false });
-  o.act("shelf", 0.76, (z0 + z1) / 2, { ox: 0.6, face: -Math.PI / 2, hi: true });
+  o.act("shelf", 0.76, (z0 + z1) / 2, { ox: past(0.72, 1) - 0.76, face: -Math.PI / 2, hi: true });
   let z = z0 + 0.12;
   for (let k = 0; k < 3 && z + 0.4 < z1 - 1.0; k++, z += 0.46) {   // brewers with warmers + glass pots
     o.box(0.05, 0.5, 0.95, 1.55, z, z + 0.38, "#2a2a2e", { tex: "steel" , solid: false });
@@ -2744,14 +2820,25 @@ function posRegister(o, x, z, y) {   // POS terminal over a cash drawer housing 
   o.box(x + 0.33, x + 0.39, y + 0.1, y + 0.15, z - 0.275, z - 0.27, "#7ad07a", { glow: true, solid: false });
   o.spots.till = [x, z, y];
 }
+// the same fixture turned a quarter: swaps x and z for whatever it places (and mirrors lettering back)
+function turned(o) {
+  const sw = (p) => [p[2], p[1], p[0]];
+  return { ...o,
+    box: (x0, x1, y0, y1, z0, z1, col, opt) => o.box(z0, z1, y0, y1, x0, x1, col, opt),
+    quad: (a, b, c, e, col, opt = {}) => { const uv = opt.uv, m = uv && Math.max(...uv.map((t) => t[0])); o.quad(sw(a), sw(b), sw(c), sw(e), col, uv ? { ...opt, uv: uv.map(([u, v]) => [m - u, v]) } : opt); },
+    act: (type, x, z, opt = {}) => o.act(type, z, x, { ...opt, ox: opt.oz, oz: opt.ox, face: Math.PI / 2 - (opt.face || 0) }) };
+}
 function convenience(o) {
   const { w, d, R, kind } = o, dx = o.door ?? w / 2, liquor = kind === "liquor", brand = o.brand || "#c4262c";
   const aisle0 = dx - 1.15, aisle1 = dx + 1.15;
   // ---- checkout at the back ----
-  const z1 = d - (d >= 6.6 ? 1.55 : 1.25), z0 = z1 - 0.72, span = Math.min(5.0, Math.max(2.2, w * 0.5));
+  // the aisle behind the counter is a true 1.15 m (counter face to back cabinet), so the clerk can be got at
+  const back = d >= 6 ? 1.6 : 1.25, z1 = d - back, z0 = z1 - 0.72;
+  const wide = w > 12 && w > 2 * d;   // a gas-station mart: the aisles run front to back in two wings
   let till = null;
   if (z0 >= 3.45 && w >= 3.2) {
-    const x0 = Math.max(0.45, Math.min(dx - span / 2, w - 0.45 - span)), x1 = x0 + span, mx = x0 + Math.min(1.1, span * 0.4), top = 0.99;
+    const [x0, x1, open] = counterAt(w, dx, Math.min(5.0, Math.max(2.2, w * 0.5)), 0.45), span = x1 - x0, mx = x0 + Math.min(1.1, span * 0.4), top = 0.99;
+    gate(o, open, z1);
     o.box(x0 + 0.03, x1 - 0.03, 0, 0.12, z0 + 0.02, z1, "#9a9aa0", { tex: "cs_diamond", uvs: 2 });
     o.box(x0, x1, 0.12, 0.94, z0, z1, "#e2d6c2", { tex: "cs_laminate", uvs: 0.8 });
     o.box(x0 - 0.006, x1 + 0.006, 0.6, 0.7, z0 - 0.012, z0 + 0.03, brand, { solid: false });
@@ -2767,20 +2854,24 @@ function convenience(o) {
     }
     if (mx - 0.5 - x0 > 0.45) o.box(x0 + 0.08, mx - 0.5, top, top + 0.36, z0 + 0.02, z0 + 0.3, "#ffffff", { tex: "lotto", uvs: 1.6, glow: true, solid: false });
     // rubber anti-fatigue mat behind the counter
-    o.quad([x0, 0.014, z1 + 0.05], [x1, 0.014, z1 + 0.05], [x1, 0.014, d - 0.66], [x0, 0.014, d - 0.66], o.C("#ffffff"), { tex: "cs_mat", uv: [[0, 0], [span, 0], [span, 0.6], [0, 0.6]] });
+    o.quad([x0, 0.014, z1 + 0.05], [x1, 0.014, z1 + 0.05], [x1, 0.014, d - 0.5], [x0, 0.014, d - 0.5], o.C("#ffffff"), { tex: "cs_mat", uv: [[0, 0], [span, 0], [span, 0.6], [0, 0.6]] });
     // back bar: base cabinets + tobacco power wall (or spirits wall at a liquor mart) + header
-    o.box(x0, x1, 0, 0.95, d - 0.6, d - 0.02, "#d8ccb4", { tex: "cs_laminate", uvs: 0.8 });
-    o.box(x0 - 0.02, x1 + 0.02, 0.95, 0.99, d - 0.62, d - 0.02, "#ece8e0", { tex: "cs_concrete", uvs: 1.5, solid: false });
+    o.box(x0, x1, 0, 0.95, d - 0.45, d - 0.02, "#d8ccb4", { tex: "cs_laminate", uvs: 0.8, solid: back > 1.3 });
+    o.box(x0 - 0.02, x1 + 0.02, 0.95, 0.99, d - 0.47, d - 0.02, "#ece8e0", { tex: "cs_concrete", uvs: 1.5, solid: false });
     o.box(x0 + 0.05, x1 - 0.05, 1.02, 2.22, d - 0.32, d - 0.04, "#e0e0e0", { tex: liquor ? "liquorwall" : "cigs", uvs: 0.85, glow: true, solid: false });
     o.box(x0 + 0.02, x1 - 0.02, 2.22, 2.27, d - 0.34, d - 0.02, "#2a2a2e", { solid: false });
-    o.plaque("b", (x0 + x1) / 2, Math.min(2.6, span - 0.3), 0.26, 2.28, o.board([liquor ? "SPIRITS · WINE" : "TOBACCO · VAPE", "MUST BE 21 · WE CARD"], { bg: brand, fg: "#ffffff", w: 96, h: 20 }), true);
+    // header on the front of the power wall's trim (flat on the back wall the trim cut it off), the shop's own name over it
+    const hw = Math.min(1.3, (span - 0.3) / 2), hx = (x0 + x1) / 2;
+    signQuad(o, hx - hw, hx + hw, 2.24, 2.55, d - 0.36, [liquor ? "SPIRITS · WINE" : "TOBACCO · VAPE", "MUST BE 21 · WE CARD"], { bg: brand, fg: "#ffffff", h: 24 });
+    if (o.name) signQuad(o, hx - hw, hx + hw, 2.66, 3.02, d - 0.035, [o.name.toUpperCase()], { bg: "#f4f0e4", fg: brand, big: 17 });
     // "WE CARD" + "NO CASH OVER $50 IN REGISTER" stickers on the counter front
     signQuad(o, x0 + 0.15, x0 + 0.55, 0.3, 0.5, z0 - 0.015, ["WE CARD", "UNDER 21 NO SALE"], { bg: "#f4f0e4", fg: "#c4262c", border: "#c4262c" });
     if (x1 - x0 > 2.6) signQuad(o, x1 - 0.62, x1 - 0.15, 0.3, 0.5, z0 - 0.015, ["CLERK CAN'T OPEN SAFE", "< $50 IN REGISTER"], { bg: "#1a1a1e", fg: "#ffd040", small: 6 });
-    // CCTV monitor hung over the till (customers see themselves) + dome camera
-    o.box(mx - 0.02, mx + 0.02, 2.62, o.H, z0 + 0.15, z0 + 0.19, "#2a2a2e", { solid: false });
-    o.box(mx - 0.26, mx + 0.26, 2.3, 2.66, z0 + 0.1, z0 + 0.3, "#1a1a1e", { solid: false });
-    signQuad(o, mx - 0.23, mx + 0.23, 2.33, 2.63, z0 + 0.095, ["CAM1   CAM2", "CAM3   CAM4", "REC ●"], { bg: "#0e1612", fg: "#8cffaa", big: 8, small: 7 });
+    // CCTV monitor hung over the end of the counter (customers see themselves), clear of the headers
+    const tv = x0 + 0.24;
+    o.box(tv - 0.02, tv + 0.02, 2.62, o.H, z0 + 0.15, z0 + 0.19, "#2a2a2e", { solid: false });
+    o.box(tv - 0.26, tv + 0.26, 2.3, 2.66, z0 + 0.1, z0 + 0.3, "#1a1a1e", { solid: false });
+    signQuad(o, tv - 0.23, tv + 0.23, 2.33, 2.63, z0 + 0.095, ["CAM1   CAM2", "CAM3   CAM4", "REC ●"], { bg: "#0e1612", fg: "#8cffaa", big: 8, small: 7 });
     // employee-only door to the back room
     if (w - x1 > 1.4) {
       const ex0 = x1 + 0.3, ex1 = Math.min(w - 0.2, ex0 + 0.95);
@@ -2791,19 +2882,19 @@ function convenience(o) {
     }
     till = { x0, x1, z0, z1, mx };
   }
-  const zLim = (till ? till.z0 : d - 1.0) - 1.4;
+  const zLim = (till ? till.z0 : d - 1.0) - 1.4, zEnd = wide ? d - 0.9 : zLim;   // in the wings, wall stock runs right to the back
   // ---- left wall: chip wall up front, coffee + roller grill toward the back ----
   let gl0 = 0.5, leftWall = false;
-  if (aisle0 >= 1.5 && zLim - 2.3 > 1.5) {
+  if (aisle0 >= 1.5 && zEnd - 2.3 > 1.5) {
     leftWall = true;
-    const zA = 2.3, zB = zLim, coffeeLen = zB - zA >= 4.6 ? 2.4 : 0;
+    const zA = 2.3, zB = zEnd, coffeeLen = zB - zA >= 4.6 ? 2.4 : 0;
     if (coffeeLen) coffeeBar(o, zB - coffeeLen, zB);
     if (zB - coffeeLen - 0.15 - zA > 1.2) wallShelf(o, zA, zB - coffeeLen - 0.15, liquor ? ["chips", "can", "bottle"] : ["chips", "chips", "candy", "cereal"]);
-    gl0 = 1.75;
+    gl0 = 1.85;
   }
   // ---- aisles ----
-  const useFridge = w - 1.02 > aisle1 + 0.25 && Math.min(zLim - 0.2, d - 4.0) - 2.5 > 1.3;
-  const left1 = aisle0 - 0.12, right0 = aisle1 + 0.12, right1 = useFridge ? w - 2.1 : w - 0.5;
+  const coolEnd = wide ? d - 1.2 : Math.min(zLim - 0.2, d - 4.0), useFridge = w - 1.02 > aisle1 + 0.25 && coolEnd - 2.5 > 1.3;
+  const left1 = aisle0 - 0.12, right0 = aisle1 + 0.12, right1 = useFridge ? w - 2.2 : w - 0.5;
   const cats = liquor ? [["bottle", "bottle", "can"], ["bottle", "chips"], ["can", "bottle"]] : [["chips", "candy"], ["cereal", "can", "jug"], ["can", "candy", "cereal"]];
   const titles = liquor ? ["WINE", "SPIRITS", "MIXERS · SNACKS"] : ["SNACKS · CHIPS", "GROCERY", "CANDY · GUM", "HOUSEHOLD", "AUTO · HEALTH"];
   let ai = 0, runs = 0;
@@ -2816,8 +2907,17 @@ function convenience(o) {
       gondolaC(o, a, b, z, cats[ai % cats.length], b - a > 1.6 ? titles[ai % titles.length] : null);
     }
   };
-  if (left1 - gl0 > 1.3) run(gl0, left1, 1);
-  if (right1 - right0 > 1.3) run(right0, right1, -1);
+  if (wide) {   // gas-station mart: front-to-back aisles fill both wings, the floor in front of the counter stays open
+    const q = turned(o), wing = (a, b) => {
+      for (let x = a + 0.45; x + 0.45 <= b; x += 3.6, ai++) { runs++; gondolaC(q, 2.4, d - 1.2, x, cats[ai % cats.length], titles[ai % 3]); }   // wide aisles, few signs: cheap to enter
+    };
+    wing(gl0, (till ? till.x0 : aisle0) - 1.2);
+    wing((till ? till.x1 : aisle1) + 1.2, right1);
+    for (const x of [dx - 2.6, dx + 1.8]) if (zLim - 2.6 > 1.0) endCap(o, x, x + 0.8, 2.8, 3.7);
+  } else {
+    if (left1 - gl0 > 1.3) run(gl0, left1, 1);
+    if (right1 - right0 > 1.3) run(right0, right1, -1);
+  }
   // ---- narrow shotgun bodega: no room for islands, so both walls carry the stock ----
   let narrowFridge = false;
   if (!runs && w >= 2.9 && zLim - 3.45 > 1.5) {
@@ -2827,10 +2927,10 @@ function convenience(o) {
   }
   // ---- reach-in coolers along the right wall ----
   if (useFridge || narrowFridge) {
-    const fz0 = narrowFridge && w - 1.02 < dx + 1.05 ? 3.45 : 2.5, fz1 = narrowFridge ? zLim - 0.1 : Math.min(zLim - 0.2, d - 4.0);
+    const fz0 = narrowFridge && w - 1.02 < dx + 1.05 ? 3.45 : 2.5, fz1 = narrowFridge ? zLim - 0.1 : coolEnd;
     fridges(o, w - 1.02, w - 0.02, fz0, fz1, w - 0.02, liquor ? ["bottle", "can", "bottle"] : ["can", "bottle", "jug", "can"]);
-    const map = o.board([liquor ? "ICE COLD BEER" : "COLD DRINKS · BEER · DAIRY"], { bg: "#0e2a44", fg: "#9ee4ff", big: 11, w: 128, h: 16 }), k = "board" + Math.random();
-    o.quad([w - 1.025, 2.16, fz0 + 0.1], [w - 1.025, 2.16, fz1 - 0.1], [w - 1.025, 2.42, fz1 - 0.1], [w - 1.025, 2.42, fz0 + 0.1], o.C("#ffffff"), { tex: k, map, glow: true, uv: [[0, 0], [1, 0], [1, 1], [0, 1]] });
+    const s = sign(o, [liquor ? "ICE COLD BEER" : "COLD DRINKS · BEER · DAIRY"], { bg: "#0e2a44", fg: "#9ee4ff", big: 11, h: 16 }, (fz1 - fz0 - 0.2) / 0.26);
+    o.quad([w - 1.025, 2.16, fz0 + 0.1], [w - 1.025, 2.16, fz1 - 0.1], [w - 1.025, 2.42, fz1 - 0.1], [w - 1.025, 2.42, fz0 + 0.1], o.C("#ffffff"), s);
   }
   // ---- front of store: entrance mat, ATM, ice chest, news rack, wet-floor sign ----
   o.quad([dx - 0.85, 0.012, 0.1], [dx + 0.85, 0.012, 0.1], [dx + 0.85, 0.012, 1.45], [dx - 0.85, 0.012, 1.45], o.C("#ffffff"), { tex: "cs_mat", uv: [[0, 0], [1.7, 0], [1.7, 1.35], [0, 1.35]] });
@@ -2841,7 +2941,7 @@ function convenience(o) {
     o.box(0.38, 0.82, 1.1, 1.37, 0.8, 0.805, "#4a9ad8", { glow: true, solid: false });
     o.box(0.4, 0.8, 0.88, 0.98, 0.78, 0.98, "#5a5e68", { tex: "steel", solid: false });
     o.box(0.48, 0.72, 0.98, 0.985, 0.82, 0.94, "#2a2a2e", { solid: false });
-    signQuad(o, 0.38, 0.82, 1.52, 1.68, 0.785, ["ATM", "CASH 24/7"], { bg: brand, fg: "#ffffff", big: 12 });
+    signQuad(o, 0.38, 0.82, 1.52, 1.68, 0.785, ["ATM", "CASH 24/7"], { bg: brand, fg: "#ffffff", big: 12 }, false, true);
     if (dx - 1.1 > 2.3) {   // newspaper & magazine rack
       o.box(1.15, 2.05, 0, 0.35, 0.12, 0.6, "#5a5a60", { tex: "steel" });
       o.box(1.15, 2.05, 0.35, 1.3, 0.12, 0.3, "#ffffff", { tex: "mags", uvs: 1.3, solid: false });
@@ -2852,11 +2952,11 @@ function convenience(o) {
     const ix1 = w - 0.15, ix0 = ix1 - 1.3;
     o.box(ix0, ix1, 0, 1.3, 0.12, 0.92, "#f2f4f6", { tex: "steel" });
     o.box(ix0 + 0.05, ix1 - 0.05, 0.12, 0.16, 0.12, 0.94, "#3a3a40", { solid: false });
-    signQuad(o, ix0 + 0.1, ix1 - 0.1, 0.55, 1.15, 0.925, ["ICE", "KEEP DOOR CLOSED"], { bg: "#2a74c8", fg: "#ffffff", big: 14, border: "#e8f4ff" });
+    signQuad(o, ix0 + 0.1, ix1 - 0.1, 0.55, 1.15, 0.925, ["ICE", "KEEP DOOR CLOSED"], { bg: "#2a74c8", fg: "#ffffff", big: 14, border: "#e8f4ff" }, false, true);
     o.box(ix0 + 0.08, ix1 - 0.08, 1.22, 1.24, 0.9, 0.93, "#c8c8cc", { solid: false });
   }
   if (till && R() < 0.35) {   // yellow wet-floor sign in the main aisle
-    const sx = dx + (R() - 0.5) * 1.0, sz = 2.6 + R() * Math.max(0.5, zLim - 3.2);
+    const sx = Math.min(dx + (R() - 0.5) * 1.0, w - 1.3), sz = 2.6 + R() * Math.max(0.5, zLim - 3.2);   // not against the coolers, or they get shoved along with it
     o.box(sx - 0.14, sx + 0.14, 0, 0.62, sz - 0.12, sz - 0.1, "#f0c020", { solid: false });
     o.box(sx - 0.14, sx + 0.14, 0, 0.62, sz + 0.1, sz + 0.12, "#f0c020", { solid: false });
     o.box(sx - 0.14, sx + 0.14, 0.58, 0.64, sz - 0.12, sz + 0.12, "#f0c020", { solid: false });
@@ -2963,9 +3063,10 @@ const FURNISH = {
   store(o) {
     if (CONV.includes(o.kind)) return convenience(o);
     const { w, d, R, kind } = o, dx = o.door ?? w / 2;
-    const span = Math.min(4.4, Math.max(2, Math.min(w - 1, w * 0.55)));
-    let x0 = Math.max(0.4, Math.min(dx - span / 2, w - 0.4 - span));
-    const till = serviceCounter(o, x0, x0 + span);
+    const [x0, x1, open] = counterAt(w, dx, Math.min(4.4, Math.max(2, Math.min(w - 1, w * 0.55))), 0.4);
+    const till = serviceCounter(o, x0, x1);
+    if (till) gate(o, open, till.z1);
+    if (o.name) { const c = till ? till.mx : w / 2, hw = Math.min(1.2, w / 2 - 0.3); signQuad(o, c - hw, c + hw, 1.95, 2.33, d - 0.035, [o.name.toUpperCase()], { bg: "#f4e9d2", fg: "#8a2418", big: 17 }); }
     const zLim = (till ? till.z0 : d - 2.2) - 1.55;
     const pal = {
       liquor: ["#4a6e3a", "#9e5c24", "#7a2224", "#c8a038"],
@@ -2976,158 +3077,251 @@ const FURNISH = {
     }[kind] || STOCK;
     const aisle0 = dx - 1.15, aisle1 = dx + 1.15;
     if (kind === "pawn" || kind === "checks") {
-      for (let z = 3.6; z < zLim; z += 2.15) {
+      for (let z = 3.6; z + 0.6 < zLim; z += 2.15) {
         const hw = Math.min(1.45, w * 0.2), sx0 = Math.max(1.15, dx - hw), sx1 = Math.min(w - 1.15, dx + hw);
         if (sx1 - sx0 < 0.7) continue;
-        o.act("shelf", (sx0 + sx1) / 2, z + 0.35, { oz: -0.9, face: 0 });
+        o.act("shelf", (sx0 + sx1) / 2, z + 0.35, { oz: past(z, -1) - z - 0.35, face: 0 });
         o.box(sx0, sx1, 0, 0.9, z, z + 0.7, "#5a3c28");
-        o.box(sx0, sx1, 0.9, 1.15, z, z + 0.7, "#9fc4dc", { solid: false, glow: true });
+        if (kind === "pawn") {   // open display case: velvet, the pledged goods, a chrome frame
+          o.box(sx0 + 0.04, sx1 - 0.04, 0.9, 0.92, z + 0.04, z + 0.66, "#5a1c28", { tex: "fabric", solid: false });
+          for (let x = sx0 + 0.12; x < sx1 - 0.2; x += 0.27) o.box(x, x + 0.1 + R() * 0.08, 0.92, 0.95 + R() * 0.08, z + 0.2 + R() * 0.2, z + 0.42 + R() * 0.14, ["#e0c060", "#d8d8dc", "#e0c060", "#2a2a2e"][(R() * 4) | 0], { solid: false, zf: false });
+          frame(o, sx0, sx1, 0.9, 1.16, z, z + 0.7);
+        } else {   // writing counter: forms, a pen on its chain
+          for (let x = sx0 + 0.14; x < sx1 - 0.3; x += 0.42) { o.box(x, x + 0.22, 0.9, 0.915 + R() * 0.02, z + 0.18, z + 0.5, "#f4f0e4", { solid: false }); o.box(x + 0.26, x + 0.28, 0.9, 0.92, z + 0.22, z + 0.42, "#1a2a5a", { solid: false }); }
+        }
       }
       if (kind === "pawn") for (let z = 2.5; z < zLim; z += 0.7) {
         o.box(0.06, 0.2, 1.05, 2.25, z, z + 0.16, ["#8a5a2a", "#c9a14a", "#2a2a2e"][(R() * 3) | 0], { solid: false });
         if (w > 5) o.box(w - 0.2, w - 0.06, 1.05, 2.25, z, z + 0.16, ["#8a5a2a", "#c9a14a", "#2a2a2e"][(R() * 3) | 0], { solid: false });
       }
-      if (kind === "checks" && till) o.box(till.x0, till.x1, 1.08, 2.05, till.z0 - 0.03, till.z0 + 0.02, "#9fc4dc", { solid: false, glow: true });
+      if (kind === "checks" && till) {   // teller window: mullions and a head rail, open glass, a clear slot at the till
+        const z = till.z0 - 0.02, posts = Math.max(2, Math.round((till.x1 - till.x0) / 0.75));
+        for (let i = 0; i <= posts; i++) { const x = till.x0 + (till.x1 - till.x0 - 0.04) * i / posts; if (Math.abs(x + 0.02 - till.mx) > 0.42) o.box(x, x + 0.04, 1.05, 2.05, z, z + 0.04, "#b8a46a", { solid: false }); }
+        o.box(till.x0, till.x1, 2.05, 2.12, z - 0.01, z + 0.05, "#b8a46a", { solid: false });
+        for (const x of [till.mx - 0.42, till.mx + 0.38]) o.box(x, x + 0.04, 1.05, 2.05, z, z + 0.04, "#b8a46a", { solid: false });
+      }
       if (kind === "checks" && aisle0 > 1.3) for (let z = 2.7; z < zLim - 0.4; z += 1.35) chair4(o, 0.65, z, Math.PI / 2, "#6a5a4a", "wait");
     } else if (kind === "surf") {
-      for (let z = 2.5; z < zLim; z += 0.48) o.box(0.05, 0.18, 0.35, 2.3, z, z + 0.1, pal[(R() * pal.length) | 0], { solid: false });
+      for (let z = 2.5; z < zLim; z += 0.48) {   // boards racked nose up, a stringer down each
+        const c = pal[(R() * pal.length) | 0], nb = { solid: false, zf: false };
+        o.box(0.05, 0.11, 0.55, 1.95, z, z + 0.26, c, nb); o.box(0.05, 0.11, 0.35, 0.55, z + 0.05, z + 0.21, c, nb);
+        o.box(0.05, 0.11, 1.95, 2.18, z + 0.04, z + 0.22, c, nb); o.box(0.05, 0.11, 2.18, 2.34, z + 0.09, z + 0.17, c, nb);
+        o.box(0.11, 0.116, 0.45, 2.24, z + 0.12, z + 0.14, "#f4f0e4", nb);
+      }
       const sx0 = aisle1 + 0.15, sx1 = w - 0.5;
       if (sx1 - sx0 > 1.25) for (let z = 3.2; z < zLim; z += 2.4) gondola(o, sx0, sx1, z, ["#2f5d8c", "#e8e2d6", "#2a2a2e"]);
+      else wallRack(o, 1, 3.45, zLim, ["#2f5d8c", "#e8e2d6", "#2a2a2e"], kind);
     } else {
-      const cool = ["store", "liquor", "pharmacy", "hardware"].includes(kind);
       const fridgeX = w - 1.02, fz1 = Math.min(zLim - 0.2, d - 4.4);
-      const useFridge = cool && fridgeX > aisle1 + 0.25 && fz1 - 2.5 > 1.3;
-      const left1 = aisle0 - 0.12, right0 = aisle1 + 0.12, right1 = useFridge ? w - 2.05 : w - 0.5;
-      let stocked = false;
-      if (left1 - 0.5 > 1.25) { stocked = true; for (let z = 3.2; z < zLim; z += 2.4) gondola(o, 0.5, left1, z, pal); }
-      if (right1 - right0 > 1.25) { stocked = true; for (let z = 3.2; z < zLim; z += 2.4) gondola(o, right0, right1, z, pal); }
+      const useFridge = kind === "pharmacy" && fridgeX > aisle1 + 0.25 && fz1 - 2.5 > 1.3;
+      const left1 = aisle0 - 0.12, right0 = aisle1 + 0.12, right1 = useFridge ? w - 2.2 : w - 0.5;
+      const twoL = left1 - 0.5 > 1.25, twoR = right1 - right0 > 1.25;
+      if (twoL) for (let z = 3.2; z < zLim; z += 2.4) gondola(o, 0.5, left1, z, pal);
+      if (twoR) for (let z = 3.2; z < zLim; z += 2.4) gondola(o, right0, right1, z, pal);
       if (useFridge) fridges(o, fridgeX, w - 0.02, 2.5, fz1, w - 0.02);
-      if (!stocked) for (let z = 3.55; z < zLim; z += 1.5) {
-        o.box(0.12, 0.5, 0.35, 1.7, z, z + 0.32, "#8a8a90", { tex: "steel" });
-        o.box(w - 0.5, w - 0.12, 0.35, 1.7, z, z + 0.32, "#8a8a90", { tex: "steel" });
-        o.act("shelf", 0.5, z + 0.16, { ox: 0.7, face: -Math.PI / 2 });
-      }
-      if (kind === "liquor" && till) o.box(till.x0, till.x1, 1.05, 1.95, till.z0 - 0.02, till.z0 + 0.02, "#7aa2b8", { solid: false, glow: true });
+      // no room for an island on a side: its wall takes the stock instead
+      if (!twoL) wallRack(o, -1, 2.5, zLim, pal, kind);
+      if (!twoR && !useFridge) wallRack(o, 1, 2.5, zLim, pal, kind);
     }
-    o.plaque("l", Math.min(d - 1, Math.max(2.2, d * 0.45)), 1.4, 0.6, 2.2, o.board([kind === "liquor" ? "TOP SHELF" : kind === "pharmacy" ? "PHARMACY" : kind === "hardware" ? "TOOLS" : kind === "checks" ? "NO CHECKS OVER $500" : "SALE", kind === "liquor" ? "ID REQUIRED" : "2 FOR $1"], { bg: "#9e2c22", fg: "#fff" }));
+    const promo = { liquor: ["TOP SHELF", "ID REQUIRED"], pharmacy: ["PHARMACY", "ASK YOUR PHARMACIST"], hardware: ["TOOLS", "KEYS CUT HERE"], checks: ["NO CHECKS OVER $500", "TWO FORMS OF ID"], surf: ["SALE", "WAX · LEASHES · FINS"], pawn: ["CASH LOANS", "WE BUY GOLD"] }[kind] || ["SALE", "ASK AT THE COUNTER"];
+    o.plaque("l", Math.min(d - 1, Math.max(2.2, d * 0.45)), 1.4, 0.6, 2.36, o.board(promo, { bg: "#9e2c22", fg: "#fff" }));
     if (w > 4) o.plaque("f", Math.min(w - 1.1, Math.max(dx + 1.6, w - 2)), 1, 0.5, 2.6, o.board(["OPEN", "24 HRS"], { bg: "#1c2026", fg: "#ff5fa0", big: 13 }), true);
   },
 
   // Distinct Cafe (espresso bar, glass pastry case, grounded bistro tables & chairs!)
   cafe(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.35, zc1 = d - 1.6;
-    counter(o, 0.6, w - 0.6, zc0, zc1, "#d8cfc0", "#5a3c28");
-    // Espresso machine + glowing glass pastry display case on counter
+    const { w, d, R } = o, dx = o.door ?? w / 2;
+    const zc0 = d - 2.35, zc1 = d - 1.6, cx0 = 0.6, cx1 = w - 1.2, mid = (cx0 + cx1) / 2;   // the counter stops short of the right wall: the way behind it
+    counter(o, cx0, cx1, zc0, zc1, "#d8cfc0", "#5a3c28");
+    gate(o, cx1, zc1);
+    // Espresso machine on the counter, then the pastry case: a tray and an open frame, so the clerk shows through
     o.box(0.85, 1.65, 1.05, 1.55, zc0 + 0.12, zc1 - 0.08, "#a6aab0", { tex: "steel", solid: false });
-    const caseOn = w > 5.2;
-    if (caseOn) o.box(w - 2.5, w - 0.9, 1.05, 1.52, zc0 + 0.06, zc1 - 0.06, "#cde4ec", { glow: true, solid: false });
-    register(o, Math.min(caseOn ? w - 3.05 : w - 1.2, Math.max(2.0, w * 0.48)), (zc0 + zc1) / 2);
-    // Bistro tables with grounded 4-legged chairs on both sides of the aisle
-    for (const sideX of [Math.max(1.1, dx - 2.3), Math.min(w - 1.1, dx + 2.3)]) {
-      if (Math.abs(sideX - dx) < 1.35 || sideX < 0.8 || sideX > w - 0.8) continue;
-      for (let z = 2.4; z + 1.2 < zc0 - 0.7; z += 2.35) {
-        table4(o, sideX - 0.45, sideX + 0.45, z - 0.45, z + 0.45, 0.75, "#e0d8cc", "#2a2624");
-        chair4(o, sideX - 0.75, z, Math.PI / 2, "#6a4428", "eat");
-        chair4(o, sideX + 0.75, z, -Math.PI / 2, "#6a4428", "eat");
+    o.box(0.83, 1.67, 1.55, 1.6, zc0 + 0.1, zc1 - 0.06, "#8a2418", { solid: false });
+    for (const x of [1.0, 1.38]) { o.box(x, x + 0.12, 1.3, 1.36, zc0 + 0.04, zc0 + 0.12, "#2a2a2e", { solid: false }); o.box(x + 0.02, x + 0.1, 1.05, 1.13, zc0 + 0.02, zc0 + 0.1, "#f4f0e8", { solid: false }); }
+    const caseOn = cx1 - cx0 > 3.4;
+    if (caseOn) {
+      o.box(cx1 - 1.65, cx1 - 0.15, 1.05, 1.09, zc0 + 0.06, zc1 - 0.06, "#f4f0e8", { solid: false });
+      for (let x = cx1 - 1.58; x < cx1 - 0.3; x += 0.2) o.box(x, x + 0.13, 1.09, 1.14 + R() * 0.05, zc0 + 0.18, zc0 + 0.46, ["#d9a04a", "#c97a3a", "#e8c088", "#8a4a2a"][(R() * 4) | 0], { solid: false, zf: false });
+      frame(o, cx1 - 1.65, cx1 - 0.15, 1.09, 1.45, zc0 + 0.06, zc1 - 0.06);
+    }
+    register(o, Math.max(2.0, Math.min(caseOn ? cx1 - 2.2 : cx1 - 0.55, w * 0.48)), (zc0 + zc1) / 2);
+    // Bistro tables, a chair each side and far enough off to get into; a narrow room gets a row of two-tops along each wall
+    const seat = 0.87, sides = [Math.max(1.15, dx - 2.3), Math.min(w - 1.15, dx + 2.3)].filter((x) => Math.abs(x - dx) >= 1.35);
+    for (const x of sides) {
+      for (let z = Math.abs(x - dx) >= seat + 1.23 ? 2.4 : 3.9; z + 1.2 < zc0 - 0.7; z += 2.35) {
+        table4(o, x - 0.38, x + 0.38, z - 0.38, z + 0.38, 0.75, "#e0d8cc", "#2a2624");
+        chair4(o, x - seat, z, Math.PI / 2, "#6a4428", "eat");
+        chair4(o, x + seat, z, -Math.PI / 2, "#6a4428", "eat");
       }
     }
-    o.plaque("b", w / 2, Math.min(2.6, w - 1.2), 0.75, 2.2, o.board(["ESPRESSO $2 · CORTADITO $2.50", "PASTELITO $3 · CUBAN SUB $6"], { bg: "#1a2420", fg: "#f2d68a" }));
+    if (!sides.length) for (const side of [-1, 1]) for (let z = 3.9; z + 0.4 < zc0 - 0.9; z += 1.7) {
+      const x = side < 0 ? 0.41 : w - 0.41;
+      table4(o, x - 0.35, x + 0.35, z - 0.35, z + 0.35, 0.75, "#e0d8cc", "#2a2624");
+      chair4(o, x - side * 0.85, z, side * Math.PI / 2, "#6a4428", "eat");
+    }
+    // the house name over the menu
+    const hw = Math.min(1.5, w / 2 - 0.5);
+    if (o.name) signQuad(o, w / 2 - hw, w / 2 + hw, 2.68, 3.08, d - 0.035, [o.name.toUpperCase()], { bg: "#f2d68a", fg: "#3a1c10", big: 18 });
+    signQuad(o, w / 2 - hw, w / 2 + hw, 1.95, 2.6, d - 0.035, ["ESPRESSO $2 · CORTADITO $2.50", "PASTELITO $3 · CUBAN SUB $6"], { bg: "#1a2420", fg: "#f2d68a", big: 9, small: 9, h: 28 });
     plant(o, 0.55, 1.1); if (w > 5) plant(o, w - 0.55, 1.1);
     o.fan(w / 2, Math.max(2.5, d * 0.45));
-    o.spots.worker = [w / 2, Math.min(d - 0.48, zc1 + 0.52), Math.PI];
+    o.spots.worker = [mid, zc1 + 0.62, Math.PI];
   },
 
   diner(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.45, zc1 = d - 1.7;
-    counter(o, 0.55, w - 0.55, zc0, zc1, "#a62e22", "#dcd6cc");
-    stools(o, 1.2, Math.max(1.3, w - 1.1), zc0 - 0.75, "#a62e22", "eat");
-    o.box(0.35, w - 0.35, 1.15, 2.15, d - 0.4, d - 0.1, "#a8a092", { solid: false });
-    o.box(0.85, Math.min(2.3, w - 0.8), 1.05, 1.42, zc0 + 0.08, Math.min(zc1 - 0.05, zc0 + 0.4), "#8a8e94", { solid: false });
+    const { w, d, R } = o, dx = o.door ?? w / 2;
+    const zc0 = d - 2.45, zc1 = d - 1.7, cx1 = w - 1.2;
+    counter(o, 0.55, cx1, zc0, zc1, "#a62e22", "#dcd6cc");
+    gate(o, cx1, zc1);
+    stools(o, 1.2, cx1 - 0.15, zc0 - 0.75, "#a62e22", "eat");
+    register(o, cx1 - 0.75, (zc0 + zc1) / 2);
+    o.box(0.85, Math.min(2.3, w - 0.8), 1.05, 1.42, zc0 + 0.08, Math.min(zc1 - 0.05, zc0 + 0.4), "#8a8e94", { tex: "steel", solid: false });
+    // the back bar: cabinets and coffee urns under a kitchen pass with the order rail, plates on a shelf beside it
+    const nb = { solid: false }, px0 = Math.max(0.6, w / 2 - 2.2), px1 = Math.min(w - 1.3, w / 2 + 2.2);
+    o.box(0.35, w - 1.3, 0, 0.92, d - 0.45, d - 0.02, "#dcd6cc", { tex: "cs_laminate", solid: false });
+    o.box(0.33, w - 1.28, 0.92, 0.96, d - 0.48, d - 0.02, "#c8c8cc", { tex: "steel", solid: false });
+    o.box(px0, px1, 1.2, 1.9, d - 0.06, d - 0.02, "#2a1c14", nb);
+    o.box(px0 + 0.1, px1 - 0.1, 1.82, 1.86, d - 0.1, d - 0.06, "#ffc878", { glow: true, solid: false });
+    for (const y of [1.14, 1.9]) o.box(px0 - 0.08, px1 + 0.08, y, y + 0.06, d - 0.2, d - 0.02, "#c8c8cc", { tex: "steel", solid: false });
+    for (let x = px0 + 0.3; x < px1 - 0.3; x += 0.34 + R() * 0.3) o.box(x, x + 0.14, 1.68, 1.82, d - 0.09, d - 0.07, "#f4f0e4", nb);
+    for (let x = px0 + 0.2; x < px1 - 0.45; x += 0.62) { o.box(x, x + 0.3, 1.2, 1.24, d - 0.19, d - 0.07, "#f4f0e8", nb); o.box(x + 0.05, x + 0.25, 1.24, 1.32, d - 0.17, d - 0.09, ["#c97a3a", "#e8c088", "#8a2a3a"][(R() * 3) | 0], nb); }
+    for (const x of [0.6, 1.15]) if (x + 0.3 < px0 - 0.05) { o.box(x, x + 0.3, 0.96, 1.42, d - 0.4, d - 0.12, "#a6aab0", { tex: "steel", solid: false }); o.box(x + 0.1, x + 0.2, 1.42, 1.48, d - 0.31, d - 0.21, "#1a1a1e", nb); }
+    if (w - 1.4 - px1 > 0.6) for (const y of [1.3, 1.7]) { o.box(px1 + 0.2, w - 1.35, y, y + 0.04, d - 0.3, d - 0.02, "#8a8e94", nb); for (let x = px1 + 0.3; x < w - 1.65; x += 0.3) o.box(x, x + 0.2, y + 0.04, y + 0.12 + R() * 0.1, d - 0.24, d - 0.06, "#f4f0e8", nb); }
     const lane0 = dx - 1.15, lane1 = dx + 1.15;
     const booths = (xStart, xEnd) => {
       const span = xEnd - xStart; if (span < 1.3) return;
-      const n = Math.max(1, Math.floor(span / 2.35)), len = Math.min(3.1, span / n - 0.28);
+      const gap = 1.1, n = Math.max(1, Math.floor((span + gap) / 3.1)), len = Math.min(3.1, (span - (n - 1) * gap) / n);   // a way in between booths, or nobody can get to the inner seats
       if (len < 1.2) return;
       for (let i = 0; i < n; i++) {
-        const x = xStart + i * (len + 0.28);
-        for (let z = 1.85; z + 2.55 < zc0 - 0.7; z += 2.75) {
+        const x = xStart + i * (len + gap);
+        for (let z = 1.85; z + 2.6 < zc0 - 0.7; z += 2.75) {
           sofa(o, x, z, len, "#a62e22", false, "eat");
-          // FIXED: grounded table with pedestal legs (was floating slab!)
-          table4(o, x + 0.12, x + len - 0.12, z + 0.95, z + 1.48, 0.78, "#dcd6cc", "#888c92", "steel");
-          sofa(o, x, z + 1.55, len, "#a62e22", true, "eat");
+          // table clear of both benches' stand points (0.47 in front of each seat)
+          table4(o, x + 0.12, x + len - 0.12, z + 1.0, z + 1.48, 0.78, "#dcd6cc", "#888c92", "steel");
+          sofa(o, x, z + 1.6, len, "#a62e22", true, "eat");
         }
       }
     };
     booths(0.3, lane0 - 0.15);
     booths(lane1 + 0.15, w - 0.3);
-    o.plaque("b", w / 2, Math.min(2.4, w - 1.2), 0.55, 2.4, o.board(["NITE OWL MENU", "PIE $1.25  COFFEE 50c  BURGER $2"], { bg: "#1a1a1e", fg: "#f2c14e" }));
-    o.plaque("l", Math.min(d - 1, Math.max(3.85, d * 0.45)), 0.5, 0.5, 2.2, o.board(["19:12"], { bg: "#e8dec8", fg: "#1a1a1e" }));
+    const mw = Math.min(1.5, w / 2 - 0.5);
+    signQuad(o, w / 2 - mw, w / 2 + mw, 2.14, 2.74, d - 0.035, ["NITE OWL MENU", "PIE $1.25  COFFEE 50c  BURGER $2"], { bg: "#1a1a1e", fg: "#f2c14e", big: 13, small: 9 });
+    { // wall clock on the left wall, stopped at 19:12
+      const z = Math.min(d - 1, Math.max(3.85, d * 0.45)), y = 2.45;
+      disc(o, 0.022, y, z, 0.3, "#8a2418", 1, 16); disc(o, 0.029, y, z, 0.25, "#f0e8d4", 1, 16);
+      for (let k = 0; k < 12; k++) disc(o, 0.036, y, z, 0.23, "#1a1a1e", 1, 1, 0.18, k * Math.PI / 6 - 0.03, k * Math.PI / 6 + 0.03);
+      disc(o, 0.042, y, z, 0.14, "#1a1a1e", 1, 1, 0, 7.2 * Math.PI / 6 - 0.11, 7.2 * Math.PI / 6 + 0.11);
+      disc(o, 0.048, y, z, 0.21, "#1a1a1e", 1, 1, 0, 2 * Math.PI / 5 - 0.055, 2 * Math.PI / 5 + 0.055);
+      disc(o, 0.054, y, z, 0.022, "#a62e22", 1, 8);
+    }
     tvSet(o, 0.02, 0.14, 2.05, 2.6, 2.4, 3.3, "+x", true);
     o.fan(w / 2, Math.max(2.5, d / 2 - 1));
-    o.spots.worker = [Math.min(w - 0.7, Math.max(0.7, w / 2)), Math.min(d - 0.48, zc1 + 0.55), Math.PI];
+    o.spots.worker = [Math.min(cx1 - 0.3, w / 2), zc1 + 0.62, Math.PI];
   },
 
   bar(o) {
     const { w, d, R } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.35, zc1 = d - 1.6;
-    counter(o, 0.7, w - 0.7, zc0, zc1, "#2a1a10", "#4a2a1a");
-    stools(o, 1.35, Math.max(1.4, w - 1.2), zc0 - 0.7, "#2a2a2e");
+    const zc0 = d - 2.35, zc1 = d - 1.6, cx1 = w - 1.2, nb = { solid: false };   // the counter stops short of the right wall
+    counter(o, 0.7, cx1, zc0, zc1, "#2a1a10", "#4a2a1a");
+    gate(o, cx1, zc1);
+    stools(o, 1.35, cx1 - 0.2, zc0 - 0.7, "#2a2a2e");
     for (let y = 1.15; y < 2.5; y += 0.48) {
-      o.box(0.45, w - 0.45, y, y + 0.04, d - 0.4, d - 0.1, "#3a2416", { solid: false });
-      for (let x = 0.65; x < w - 0.65; x += 0.22) o.box(x, x + 0.08, y + 0.04, y + 0.28 + R() * 0.1, d - 0.32, d - 0.22, ["#3f7a4a", "#8a5a2a", "#c9a14a", "#6a2a2a"][(R() * 4) | 0], { solid: false, glow: R() < 0.15 });
+      o.box(0.45, w - 0.45, y, y + 0.04, d - 0.4, d - 0.1, "#3a2416", nb);
+      for (let x = 0.65; x < w - 0.65; x += 0.22) o.box(x, x + 0.08, y + 0.04, y + 0.28 + R() * 0.1, d - 0.32, d - 0.22, ["#3f7a4a", "#8a5a2a", "#c9a14a", "#6a2a2a"][(R() * 4) | 0], { solid: false, glow: R() < 0.15, zf: false });
     }
-    // Real 4-legged pool table with felt, rails, overhead green lamp & racked balls!
-    let px0 = 0.65, px1 = Math.min(dx - 1.35, px0 + 2.5);
-    if (px1 - px0 < 1.7) { px1 = w - 0.65; px0 = Math.max(dx + 1.35, px1 - 2.5); }
-    const pz = 3.9;
-    if (px1 - px0 >= 1.7 && pz + 1.55 < zc0 - 0.8) {
-      for (const [lx, lz] of [[px0 + 0.08, pz + 0.08], [px1 - 0.2, pz + 0.08], [px0 + 0.08, pz + 1.25], [px1 - 0.2, pz + 1.25]]) o.box(lx, lx + 0.12, 0, 0.66, lz, lz + 0.12, "#3a2012", { solid: false });
+    // register and beer taps on the bar
+    register(o, cx1 - 0.6, (zc0 + zc1) / 2);
+    const tx = Math.min(1.1, cx1 - 2.0);
+    o.box(tx, tx + 0.62, 1.05, 1.1, zc0 + 0.16, zc0 + 0.42, "#b8b8bc", { tex: "steel", solid: false });
+    for (let k = 0; k < 3; k++) { o.box(tx + 0.1 + k * 0.2, tx + 0.14 + k * 0.2, 1.1, 1.36, zc0 + 0.26, zc0 + 0.3, "#c8c8cc", nb); o.box(tx + 0.09 + k * 0.2, tx + 0.15 + k * 0.2, 1.36, 1.46, zc0 + 0.25, zc0 + 0.31, ["#c23b2a", "#e0b040", "#2f5d8c"][k], nb); }
+    // pool table: against whichever side of the door lane has room (and room to stand round it), else mid-floor
+    const pz = 3.9, pl = dx - 1.2 - 1.15, pr = w - 1.15 - (dx + 1.2);
+    let px0 = null, px1 = 0;
+    if (pl >= 1.6) { px0 = 1.15; px1 = px0 + Math.min(2.4, pl); }
+    else if (pr >= 1.6) { px1 = w - 1.15; px0 = px1 - Math.min(2.4, pr); }
+    else if (w - 2.4 >= 1.4) { const pw = Math.min(2.2, w - 2.4); px0 = (w - pw) / 2; px1 = px0 + pw; }
+    if (px0 !== null && pz + 1.55 < zc0 - 1.0) {
+      for (const [lx, lz] of [[px0 + 0.08, pz + 0.08], [px1 - 0.2, pz + 0.08], [px0 + 0.08, pz + 1.25], [px1 - 0.2, pz + 1.25]]) o.box(lx, lx + 0.12, 0, 0.66, lz, lz + 0.12, "#3a2012", nb);
       o.box(px0, px1, 0.66, 0.82, pz, pz + 1.45, "#4a2a1a");
-      o.box(px0 + 0.12, px1 - 0.12, 0.82, 0.87, pz + 0.12, pz + 1.33, "#255e32", { solid: false });
-      o.box((px0 + px1) / 2 - 0.04, (px0 + px1) / 2 + 0.04, 0.87, 0.93, pz + 0.7, pz + 0.78, "#f4f0e4", { solid: false });
-      o.act("pool", (px0 + px1) / 2, pz + 0.3, { oz: -0.75, face: 0 });
-      o.act("pool", px0 + 0.25, pz + 0.7, { ox: -0.7, face: Math.PI / 2 });
-      o.act("pool", px1 - 0.25, pz + 0.7, { ox: 0.7, face: -Math.PI / 2 });
+      o.box(px0 + 0.12, px1 - 0.12, 0.82, 0.87, pz + 0.12, pz + 1.33, "#255e32", nb);
+      const mx = (px0 + px1) / 2;
+      o.box(mx - 0.04, mx + 0.04, 0.87, 0.93, pz + 0.7, pz + 0.78, "#f4f0e4", nb);
+      // a racked triangle of balls and the lamp over the cloth
+      for (let r = 0; r < 4; r++) for (let k = 0; k <= r; k++) { const bx = px0 + (px1 - px0) * 0.74 + r * 0.066, bz = pz + 0.725 + (k - r / 2) * 0.07; o.box(bx, bx + 0.058, 0.87, 0.925, bz - 0.029, bz + 0.029, ["#e0b040", "#2f5d8c", "#c23b2a", "#8a3b6a", "#1a1a1e"][(r + k * 2) % 5], nb); }
+      o.box(mx - 0.55, mx + 0.55, 1.95, 2.14, pz + 0.55, pz + 0.9, "#1e4a2a", nb);
+      o.quad([mx - 0.5, 1.94, pz + 0.6], [mx + 0.5, 1.94, pz + 0.6], [mx + 0.5, 1.94, pz + 0.85], [mx - 0.5, 1.94, pz + 0.85], o.C("#ffe8b0"), { glow: true });
+      for (const x of [mx - 0.4, mx + 0.38]) o.box(x, x + 0.02, 2.14, o.H, pz + 0.71, pz + 0.73, "#222", nb);
+      const zm = pz + 0.72;
+      o.act("pool", mx, pz + 0.3, { oz: past(pz, -1) - pz - 0.3, face: 0 });
+      o.act("pool", px0 + 0.25, zm, { ox: past(px0, -1) - px0 - 0.25, face: Math.PI / 2 });
+      o.act("pool", px1 - 0.25, zm, { ox: past(px1, 1) - px1 + 0.25, face: -Math.PI / 2 });
     }
-    if (dx > 2.15) { o.box(0.35, 1.1, 0, 1.55, 1.25, 1.85, "#b83a78", { glow: true }); o.box(0.4, 1.05, 0.95, 1.35, 1.78, 1.86, "#ffe090", { glow: true, solid: false }); }
-    else { o.box(w - 1.1, w - 0.35, 0, 1.55, 1.25, 1.85, "#b83a78", { glow: true }); o.box(w - 1.05, w - 0.4, 0.95, 1.35, 1.78, 1.86, "#ffe090", { glow: true, solid: false }); }
-    o.plaque("b", w / 2, Math.min(2.2, w - 1), 0.5, 2.7, o.board(["COLD BEER"], { bg: "#1c2026", fg: "#56d6e0", big: 14 }), true);
-    o.plaque("l", Math.min(d - 1.2, Math.max(2.4, d * 0.4), d > 8 && dx > 1.5 ? Math.min(d - 4.2, 5.2) - 0.6 : 99), 1, 1.2, 1.2, o.board(["DARTS"], { bg: "#1a1a1e", fg: "#c23b2a" }));
+    // jukebox flat against the left wall (its pink light is there whichever side the door is)
+    o.box(0.04, 0.62, 0, 1.55, 1.25, 2.1, "#b83a78", { glow: true });
+    o.box(0.62, 0.66, 0.95, 1.35, 1.33, 2.02, "#ffe090", { glow: true, solid: false });
+    for (let z = 1.4; z < 1.98; z += 0.1) o.box(0.62, 0.65, 0.2, 0.75, z, z + 0.05, "#c9a14a", nb);
+    const bw = Math.min(1.1, w / 2 - 0.5);
+    signQuad(o, w / 2 - bw, w / 2 + bw, 2.66, 3.04, d - 0.035, ["COLD BEER"], { bg: "#1c2026", fg: "#56d6e0", big: 22 });
+    { // dartboard, on the wall the pool table isn't against
+      const right = px0 === 1.15, x = right ? w - 0.022 : 0.022, dir = right ? -1 : 1, y = 1.73, off = (k) => x + dir * k * 0.006;
+      const z = Math.min(d - 1.2, Math.max(2.4, d * 0.4), d > 8 && dx > 1.5 ? Math.min(d - 4.2, 5.2) - 0.6 : 99);
+      o.box(right ? w - 0.02 : 0, right ? w : 0.02, y - 0.36, y + 0.36, z - 0.36, z + 0.36, "#6a4a32", { tex: "wooddark", solid: false });
+      disc(o, off(1), y, z, 0.26, "#141414", dir, 20);
+      for (let k = 0; k < 20; k++) {
+        const a = (k - 0.5) * Math.PI / 10, b = a + Math.PI / 10, odd = k % 2;
+        disc(o, off(2), y, z, 0.19, odd ? "#e8d8b0" : "#242424", dir, 1, 0, a, b);
+        disc(o, off(3), y, z, 0.215, odd ? "#2f7a44" : "#c23b2a", dir, 1, 0.19, a, b);
+        disc(o, off(3), y, z, 0.125, odd ? "#2f7a44" : "#c23b2a", dir, 1, 0.105, a, b);
+      }
+      disc(o, off(4), y, z, 0.036, "#2f7a44", dir, 10); disc(o, off(5), y, z, 0.016, "#c23b2a", dir, 8);
+    }
     if (d > 8 && dx > 1.5) tvSet(o, 0.02, 0.14, 2.0, 2.65, Math.min(d - 4.2, 5.2), Math.min(d - 3.1, 6.3), "+x", true);
     o.fan(w / 2, Math.max(2.5, d / 2 - 1));
-    o.spots.worker = [Math.min(w - 0.7, Math.max(0.7, w / 2)), Math.min(d - 0.48, zc1 + 0.5), Math.PI];
+    o.spots.worker = [Math.min(cx1 - 0.3, Math.max(1.0, w / 2)), zc1 + 0.62, Math.PI];
   },
 
   // NEW: Keys Gun & Tackle — steel racks, pistols/shotguns on pegboard, Kevlar vests, ammo cases
   gunshop(o) {
     const { w, d, R } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.4, zc1 = d - 1.65;
-    counter(o, 0.8, w - 0.8, zc0, zc1, "#2a2e34", "#3c3630");
-    // Glass gun display top along the counter
-    o.box(0.85, w - 0.85, 1.05, 1.35, zc0 + 0.04, zc1 - 0.04, "#92b8c8", { glow: true, solid: false });
-    register(o, Math.min(w - 1.3, dx + 0.6), (zc0 + zc1) / 2);
+    const zc0 = d - 2.4, zc1 = d - 1.65, cx1 = w - 1.25, nb = { solid: false };
+    counter(o, 0.8, cx1, zc0, zc1, "#2a2e34", "#3c3630");
+    gate(o, cx1, zc1);
+    // open gun cases along the counter (frame, red felt, handguns), broken for the register
+    const rx = Math.max(1.35, Math.min(cx1 - 0.6, dx + 0.6));
+    for (const [a, b] of [[0.85, rx - 0.4], [rx + 0.65, cx1 - 0.05]]) {
+      if (b - a < 0.5) continue;
+      o.box(a, b, 1.05, 1.07, zc0 + 0.04, zc1 - 0.04, "#6a1c20", { tex: "fabric", solid: false });
+      for (let x = a + 0.15; x < b - 0.35; x += 0.46) { o.box(x, x + 0.24, 1.07, 1.105, zc0 + 0.2, zc0 + 0.27, "#1c1e22", nb); o.box(x + 0.01, x + 0.09, 1.07, 1.1, zc0 + 0.27, zc0 + 0.42, "#3a2a1c", nb); }
+      frame(o, a, b, 1.07, 1.3, zc0 + 0.04, zc1 - 0.04, "#8a8e94");
+    }
+    register(o, rx, (zc0 + zc1) / 2);
     // Back pegboard gun wall lined with rifles & shotguns
     o.box(0.6, w - 0.6, 0.9, 2.7, d - 0.14, d - 0.05, "#8a867e", { tex: "peg", uvs: 2, solid: false });
     for (let x = 1.0; x < w - 1.2; x += 0.95) {
       for (const y of [1.35, 1.85, 2.32]) {
-        o.box(x, x + 0.72, y, y + 0.06, d - 0.22, d - 0.14, "#24262a", { solid: false });
-        o.box(x + 0.04, x + 0.26, y - 0.06, y + 0.04, d - 0.22, d - 0.14, "#5a3a22", { solid: false });
+        o.box(x, x + 0.72, y, y + 0.06, d - 0.22, d - 0.14, "#24262a", { solid: false, zf: false });
+        o.box(x + 0.04, x + 0.26, y - 0.06, y + 0.04, d - 0.23, d - 0.14, "#5a3a22", { solid: false, zf: false });
       }
     }
-    // Tactical Kevlar vest rack on left wall + ammo crates on right wall
-    for (let z = 3.2; z < zc0 - 1.2; z += 1.6) {
-      o.box(0.12, 0.65, 0, 1.85, z, z + 1.1, "#343a40", { tex: "steel" });
-      o.box(0.22, 0.56, 0.95, 1.65, z + 0.18, z + 0.92, "#24303c", { tex: "fabric", solid: false });
+    // Kevlar vests hung on open racks along the left wall, ammo crates on the right wall
+    for (let z = 3.2; z < zc0 - 2.2; z += 1.6) {
+      o.box(0.05, 0.6, 0, 1.85, z, z + 1.1, "#000", { skip: true });
+      for (const zz of [z, z + 1.06]) o.box(0.3, 0.34, 0, 1.82, zz, zz + 0.04, "#4a4e56", { tex: "steel", solid: false });
+      o.box(0.3, 0.34, 1.82, 1.86, z, z + 1.1, "#4a4e56", { tex: "steel", solid: false });
+      o.box(0.08, 0.58, 0.28, 0.34, z + 0.04, z + 1.06, "#343a40", { tex: "steel", solid: false });
+      for (const q of [0.14, 0.62]) o.box(0.14, 0.52, 0.34, 0.56, z + q, z + q + 0.34, "#4c5438", { tex: "crate", solid: false });
+      o.box(0.26, 0.4, 0.95, 1.55, z + 0.2, z + 0.9, "#24303c", { tex: "fabric", solid: false });
+      o.box(0.4, 0.42, 1.0, 1.32, z + 0.28, z + 0.82, "#34485c", { tex: "fabric", solid: false });
+      for (const q of [0.22, 0.72]) o.box(0.28, 0.38, 1.55, 1.82, z + q, z + q + 0.16, "#24303c", nb);
       o.act("shelf", 0.75, z + 0.55, { ox: 0.65, face: -Math.PI / 2 });
     }
-    for (let z = 3.2; z < zc0 - 1.2; z += 1.5) {
+    for (let z = 3.2; z < zc0 - 2.2; z += 1.5) {
       o.box(w - 0.95, w - 0.12, 0, 0.95, z, z + 1.1, "#4c5438", { tex: "crate" });
       o.box(w - 0.85, w - 0.2, 0.95, 1.45, z + 0.15, z + 0.95, "#b88a34", { tex: "pack", fit: true, solid: false });
     }
-    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.55, 2.75, o.board(["KEYS GUN & TACKLE", "AMMO · KEVLAR · SHOTGUNS · CASH ONLY"], { bg: "#1c1a16", fg: "#f29a34", big: 12 }), true);
-    o.spots.worker = [w / 2, Math.min(d - 0.55, zc1 + 0.52), Math.PI];
+    const sw = Math.min(1.7, w / 2 - 0.6);
+    signQuad(o, w / 2 - sw, w / 2 + sw, 2.74, 3.29, d - 0.035, ["KEYS GUN & TACKLE", "AMMO · KEVLAR · SHOTGUNS · CASH ONLY"], { bg: "#1c1a16", fg: "#f29a34", big: 14, small: 8 });
+    o.spots.worker = [Math.min(cx1 - 0.3, w / 2), zc1 + 0.62, Math.PI];
   },
 
   // NEW: Club Velvet — glowing dancefloor, DJ booth, neon columns, VIP booths, bottle bar
@@ -3141,29 +3335,46 @@ const FURNISH = {
         const alt = ((Math.floor(gx) + Math.floor(gz)) % 2) === 0;
         o.quad([gx, 0.015, gz], [Math.min(fx1, gx + 1.12), 0.015, gz], [Math.min(fx1, gx + 1.12), 0.015, Math.min(fz1, gz + 1.12)], [gx, 0.015, Math.min(fz1, gz + 1.12)], o.C(alt ? "#4e1458" : "#103a4e"), { glow: true });
       }
-      // Elevated DJ booth at back-left
-      o.box(0.5, 3.4, 0, 0.55, zc0 - 0.8, zc1 + 0.5, "#1c1626");
-      o.box(0.7, 3.2, 0.55, 1.48, zc0 - 0.5, zc0 + 0.2, "#241c32");
-      o.box(0.8, 3.1, 1.32, 1.44, zc0 - 0.52, zc0 - 0.48, "#ff34a4", { glow: true, solid: false });
       // Twin subwoofers
       o.box(0.4, 1.1, 0, 1.9, zc1 + 0.5, d - 0.2, "#16161c");
       o.box(w - 1.1, w - 0.4, 0, 1.9, zc1 + 0.5, d - 0.2, "#16161c");
     }
     // Long glowing club bar along back-right
     const bx0 = Math.min(w * 0.36, Math.max(3.8, w * 0.28));
+    // Elevated DJ booth at back-left, clear of the bar's end: two decks and a mixer on the console
+    const jx = Math.min(3.4, bx0 - 1.2);
+    if (jx >= 2.2) {
+      const nb = { solid: false }, c = (0.7 + jx - 0.2) / 2;
+      o.box(0.5, jx, 0, 0.55, zc0 - 0.8, zc1 + 0.5, "#1c1626");
+      o.box(0.7, jx - 0.2, 0.55, 1.48, zc0 - 0.5, zc0 + 0.2, "#241c32");
+      o.box(0.8, jx - 0.3, 1.32, 1.44, zc0 - 0.52, zc0 - 0.48, "#ff34a4", { glow: true, solid: false });
+      for (const x of [c - 0.72, c + 0.2]) if (x > 0.72 && x + 0.52 < jx - 0.22) {
+        o.box(x, x + 0.52, 1.48, 1.54, zc0 - 0.42, zc0 + 0.12, "#8a8e94", { tex: "steel", solid: false });
+        o.box(x + 0.07, x + 0.45, 1.54, 1.56, zc0 - 0.34, zc0 + 0.04, "#101014", nb); o.box(x + 0.21, x + 0.31, 1.56, 1.567, zc0 - 0.2, zc0 - 0.1, "#ff34a4", { glow: true, solid: false });
+      }
+      o.box(c - 0.16, c + 0.16, 1.48, 1.58, zc0 - 0.38, zc0 + 0.08, "#18181c", nb);
+      for (let k = 0; k < 4; k++) o.box(c - 0.12 + k * 0.07, c - 0.08 + k * 0.07, 1.58, 1.6, zc0 - 0.28, zc0 - 0.24, k % 2 ? "#38e8ff" : "#4eff88", { glow: true, solid: false });
+    }
     counter(o, bx0, w - 0.8, zc0, zc1, "#1e162a", "#321840");
+    register(o, (bx0 + w - 0.8) / 2 + 0.9, (zc0 + zc1) / 2);
+    // back bar: lit shelves of bottles
+    for (const y of [1.2, 1.66, 2.12]) {
+      o.box(bx0, w - 1.2, y, y + 0.04, d - 0.34, d - 0.02, "#38e8ff", { glow: true, solid: false });
+      for (let x = bx0 + 0.12; x < w - 1.35; x += 0.24) o.box(x, x + 0.09, y + 0.04, y + 0.26 + o.R() * 0.12, d - 0.24, d - 0.12, ["#3f7a4a", "#8a5a2a", "#c9a14a", "#6a2a6a", "#d8d8d0"][(o.R() * 5) | 0], { solid: false, glow: o.R() < 0.4, zf: false });
+    }
     o.box(bx0, w - 0.8, 0.94, 1.0, zc0 - 0.04, zc0, "#38e8ff", { glow: true, solid: false });
     stools(o, bx0 + 0.6, w - 1.2, zc0 - 0.72, "#a82468", "drink");
     // VIP velvet booths on right wall
-    for (let z = 3.6; z < zc0 - 2.0; z += 2.6) {
+    for (let z = 3.6; w >= 7 && z < zc0 - 2.0; z += 2.6) {
       sofa(o, w - 2.4, z, 2.0, "#6e1a4a", true, "drink");
-      table4(o, w - 2.1, w - 0.7, z - 0.75, z - 0.15, 0.68, "#262030", "#c8a040", "steel");
+      table4(o, w - 2.1, w - 0.7, z - 0.95, z - 0.4, 0.68, "#262030", "#c8a040", "steel");
     }
     // Glowing neon wall pillars
     for (const px of [0.15, w - 0.35]) for (let z = 3.5; z < d - 2.5; z += 4.2) {
       o.box(px, px + 0.2, 0, H, z, z + 0.2, px < 1 ? "#ff2ea8" : "#2ce8ff", { glow: true, solid: false });
     }
-    o.plaque("b", w / 2, Math.min(3.2, w - 1.2), 0.65, H - 1.1, o.board(["CLUB VELVET", "VELA KEYS"], { bg: "#140a1e", fg: "#ff38a4", big: 14 }), true);
+    const sw = Math.min(1.6, w / 2 - 0.6);
+    signQuad(o, w / 2 - sw, w / 2 + sw, H - 1.1, H - 0.45, d - 0.035, ["CLUB VELVET", "VELA KEYS"], { bg: "#140a1e", fg: "#ff38a4", big: 17, small: 10 });
     o.spots.worker = [(bx0 + w - 0.8) / 2, Math.min(d - 0.5, zc1 + 0.52), Math.PI];
   },
 
@@ -3420,61 +3631,116 @@ const FURNISH = {
 
   // NEW: Ruelas Bait & Ice — pier wooden cabin, glowing live-bait tanks, fishing rods, ice chest
   baitshop(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    const zc0 = d - 2.1, zc1 = d - 1.4;
-    counter(o, 0.6, w - 0.6, zc0, zc1, "#9c7c58", "#5a422c");
-    register(o, dx, (zc0 + zc1) / 2);
+    const { w, d, R } = o, dx = o.door ?? w / 2, nb = { solid: false };
+    const zc0 = d - 2.1, zc1 = d - 1.4, cx1 = w - 1.2;
+    counter(o, 0.6, cx1, zc0, zc1, "#9c7c58", "#5a422c");
+    gate(o, cx1, zc1);
+    register(o, Math.min(dx, cx1 - 0.6), (zc0 + zc1) / 2);
     // Glowing blue live-bait aeration tanks along left wall
-    for (let z = 2.4; z < zc0 - 0.8; z += 1.65) {
-      o.box(0.2, 1.05, 0, 0.85, z, z + 1.35, "#5a6870", { tex: "steel" });
-      o.box(0.24, 1.0, 0.85, 1.35, z + 0.06, z + 1.28, "#4ecce8", { glow: true, solid: false });
-      o.act("shelf", 1.1, z + 0.65, { ox: 0.45, face: -Math.PI / 2 });
+    for (let z = dx < 2.1 ? 3.45 : 2.4; z + 0.8 < zc0 - 0.35; z += 1.65) {
+      const len = Math.min(1.35, zc0 - 0.35 - z);   // the last tank is cut to stop short of the counter
+      o.box(0.2, 1.05, 0, 0.85, z, z + len, "#5a6870", { tex: "steel" });
+      o.box(0.24, 1.0, 0.85, 1.3, z + 0.06, z + len - 0.07, "#4ecce8", { glow: true, solid: false });
+      frame(o, 0.2, 1.05, 0.85, 1.36, z, z + len, "#5a6870");
+      for (let k = 0; k < 5; k++) { const x = 0.34 + R() * 0.55, q = z + 0.18 + R() * (len - 0.4); o.box(x, x + 0.07, 1.3, 1.31, q, q + 0.025, "#e8785a", nb); }
+      o.act("shelf", 1.1, z + len / 2, { ox: 0.45, face: -Math.PI / 2 });
     }
-    // Galvanized ice chest & fishing rod rack along right wall
-    o.box(w - 1.15, w - 0.2, 0, 0.92, 2.4, Math.min(zc0 - 0.8, 4.2), "#b8bec4", { tex: "steel" });
-    for (let z = 2.4; z < zc0 - 0.6; z += 0.35) o.box(w - 0.22, w - 0.14, 0.3, 2.35, z, z + 0.06, "#4a3a2a", { solid: false });
-    o.plaque("b", w / 2, Math.min(2.8, w - 1.0), 0.55, 2.35, o.board(["RUELAS BAIT & ICE", "LIVE SHRIMP · ICE $3 · TACKLE"], { bg: "#1c3644", fg: "#7ee8d8", big: 11 }), true);
+    // Galvanized ice chest (lid, label) and, past it, the rods leaning in their rack
+    const cs = w - dx < 2.2 ? 3.45 : 2.4, ce = Math.min(zc0 - 1.5, cs + 1.6), chest = ce - cs >= 0.7;
+    if (chest) {
+      o.box(w - 1.15, w - 0.2, 0, 0.86, cs, ce, "#b8bec4", { tex: "steel" });
+      o.box(w - 1.19, w - 0.18, 0.86, 0.94, cs - 0.04, ce + 0.04, "#e8ecee", { tex: "steel", solid: false });
+      const zm = (cs + ce) / 2, hw = Math.min(0.6, (ce - cs) / 2 - 0.08), x = w - 1.156;
+      o.quad([x, 0.28, zm - hw], [x, 0.28, zm + hw], [x, 0.7, zm + hw], [x, 0.7, zm - hw], o.C("#ffffff"), sign(o, ["ICE $3", "BAIT ON ICE"], { bg: "#2a74c8", fg: "#ffffff", big: 16, border: "#e8f4ff" }, hw * 2 / 0.42));
+    }
+    const r0 = chest ? ce + 0.3 : cs, r1 = zc0 - 0.4;
+    if (r1 - r0 > 0.3) {
+      o.box(w - 0.42, w - 0.04, 0, 0.12, r0, r1, "#4a3a2a", { tex: "wooddark", solid: false });
+      o.box(w - 0.14, w - 0.02, 1.35, 1.43, r0, r1, "#4a3a2a", { tex: "wooddark", solid: false });
+      for (let z = r0 + 0.08; z < r1 - 0.05; z += 0.2) {   // butt out on the floor board, tip back against the wall
+        const top = 2.1 + R() * 0.35, c = o.C(["#8a5a2a", "#2a2a2e", "#2f5d8c"][(R() * 3) | 0]);
+        o.quad([w - 0.34, 0.12, z], [w - 0.34, 0.12, z + 0.03], [w - 0.06, top, z + 0.03], [w - 0.06, top, z], c, { zf: false });
+        o.box(w - 0.34, w - 0.27, 0.5, 0.58, z - 0.02, z + 0.05, "#b8bec4", nb);
+      }
+    }
+    const sw = Math.min(1.4, w / 2 - 0.5);
+    signQuad(o, w / 2 - sw, w / 2 + sw, 2.3, 2.86, d - 0.035, ["RUELAS BAIT & ICE", "LIVE SHRIMP · ICE $3 · TACKLE"], { bg: "#1c3644", fg: "#7ee8d8", big: 13, small: 8 });
     o.fan(w / 2, Math.max(2.2, d * 0.45));
-    o.spots.worker = [dx, Math.min(d - 0.48, zc1 + 0.48), Math.PI];
+    o.spots.worker = [Math.min(dx, cx1 - 0.3), zc1 + 0.6, Math.PI];
   },
 
   laundry(o) {
-    const { w, d } = o, dx = o.door ?? w / 2, zStop = d - 2.5;
-    for (let z = 2.55; z < zStop; z += 0.95) {
-      if (dx > 1.85) { o.box(0.2, 1.0, 0, 0.95, z, Math.min(z + 0.8, zStop), "#dcdcd8"); o.box(0.98, 1.02, 0.35, 0.75, z + 0.15, z + 0.55, "#2a3440", { solid: false }); o.act("stand", 0.6, z + 0.4, { ox: 0.85, face: -Math.PI / 2 }); }
-      if (w - dx > 1.85) { o.box(w - 1, w - 0.2, 0, 0.95, z, Math.min(z + 0.8, zStop), "#dcdcd8"); o.box(w - 1.02, w - 0.98, 0.35, 0.75, z + 0.15, z + 0.55, "#2a3440", { solid: false }); o.act("stand", w - 0.6, z + 0.4, { ox: -0.85, face: Math.PI / 2 }); }
+    const { w, d } = o, dx = o.door ?? w / 2, zStop = d - 2.5, nb = { solid: false };
+    // washers flush to the wall on a shared plinth (one floor shadow for the row), round doors facing the aisle
+    for (const side of [-1, 1]) {
+      if ((side < 0 ? dx : w - dx) < 1.76) continue;
+      const X = (a, b) => (side < 0 ? [a, b] : [w - b, w - a]), face = side < 0 ? 0.75 : w - 0.75;
+      let end = 0;
+      for (let z = 2.55; z + 0.5 < zStop; z += 0.95) {
+        const z1 = Math.min(z + 0.8, zStop); end = z1;
+        o.box(...X(0.05, 0.75), 0.2, 0.95, z, z1, "#dcdcd8");
+        const zm = (z + z1) / 2;
+        disc(o, face - side * 0.007, 0.56, zm, Math.min(0.24, (z1 - z) / 2 - 0.05), "#8a8e94", -side);
+        disc(o, face - side * 0.014, 0.56, zm, Math.min(0.17, (z1 - z) / 2 - 0.1), "#2a3440", -side);
+        o.box(...X(0.73, 0.758), 0.84, 0.91, z + 0.08, z1 - 0.08, "#3a3e48", nb);
+        o.act("stand", side < 0 ? 0.4 : w - 0.4, zm, { ox: past(face, -side) - (side < 0 ? 0.4 : w - 0.4), face: side * Math.PI / 2 });
+      }
+      if (end) o.box(...X(0.07, 0.72), 0, 0.2, 2.55, end, "#8a8e94", { tex: "steel" });
     }
     const tz = Math.max(4.1, Math.min(d * 0.48, zStop - 0.8));
-    if (tz + 0.7 < zStop && w > 4.2) {
+    if (tz + 1.7 < zStop && w > 5.6) {   // narrower, and the bench would close the aisle; shallower, and it sits on the till
       o.box(dx - 0.85, dx + 0.85, 0, 0.45, tz, tz + 0.65, "#6a6a70");
       o.act("sit", dx - 0.35, tz + 0.32, { y: 0.3, seat: 0.45, face: 0, does: "wait" });
       o.act("sit", dx + 0.35, tz + 0.32, { y: 0.3, seat: 0.45, face: 0, does: "wait" });
     }
-    const till = serviceCounter(o, 0.35, Math.min(2.45, Math.max(1.7, w * 0.38)));
-    if (!till) o.spots.worker = [Math.min(w - 0.7, Math.max(0.7, w / 2)), d - 1.1, Math.PI];
-    if (w - (till ? till.x1 : 2) > 1.6) o.box(w - 1.7, w - 0.4, 0.7, 1.05, d - 0.55, d - 0.15, "#c9a14a", { solid: false });
+    const till = serviceCounter(o, 0.5, 0.5 + Math.max(1.6, Math.min(2.1, w - 2.4)));   // its middle clear of the washers, the way behind it at the right, even at 4 m
+    if (till) gate(o, till.x1, till.z1);
+    else o.spots.worker = [Math.min(w - 0.7, Math.max(0.7, w / 2)), d - 1.1, Math.PI];
+    if (w - (till ? till.x1 : 2) > 1.6) {   // folding table against the back wall, a basket on it
+      const a = w - 1.55, b = w - 0.35;
+      o.box(a, b, 0.82, 0.88, d - 0.6, d - 0.1, "#c9a14a", { tex: "woodlight", solid: false });
+      for (const x of [a + 0.04, b - 0.09]) for (const z of [d - 0.56, d - 0.19]) o.box(x, x + 0.05, 0, 0.82, z, z + 0.05, "#4a4a52", nb);
+      o.box(a + 0.15, a + 0.65, 0.88, 1.1, d - 0.52, d - 0.18, "#56a0c0", { tex: "fabric", solid: false });
+      o.box(a + 0.2, a + 0.6, 1.1, 1.16, d - 0.48, d - 0.22, "#e8e2d6", { tex: "fabric", solid: false });
+    }
     o.plaque("l", Math.min(d - 1, Math.max(2.0, d * 0.5)), Math.min(1.6, d * 0.3), 0.55, 2.25, o.board(["WASH 75c", "DRY 25c / 10 MIN"], { bg: "#e8dec8", fg: "#2f5d8c" }));
     if (w > 5) tvSet(o, w / 2 - 0.55, w / 2 + 0.55, 2.05, 2.65, d - 0.14, d - 0.02, "-z", true);
   },
 
   barber(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    let n = 0;
-    for (let z = 2.8; z < d - 1.2 && n < 4; z += 2.05) {
+    const { w, d } = o, dx = o.door ?? w / 2, nb = { solid: false };
+    let n = 0, first = null;
+    for (let z = 3.2; z < d - 1.2 && n < 4; z += 2.05) {
       const x = w - 1.05;
       if (z < 3.5 && Math.abs(x - dx) < 1.2) continue;
-      n++;
+      n++; if (first === null) first = z;
       o.act("sit", x, z + 0.28, { y: 0.3, seat: 0.52, face: Math.PI / 2, does: "wait" });
-      o.box(x - 0.32, x + 0.32, 0, 0.5, z, z + 0.58, "#2a2a2e");
-      o.box(x - 0.32, x + 0.34, 0.5, 1.15, z, z + 0.58, "#a62e22");
-      o.box(w - 0.08, w - 0.02, 0.95, 2.15, z - 0.2, z + 0.8, "#c2d6e4", { solid: false, glow: true });
+      // open chair: pedestal (the only solid part), seat, back and headrest behind the sitter, arms, footrest
+      o.box(x - 0.14, x + 0.14, 0, 0.36, z + 0.15, z + 0.43, "#b8b8be", { tex: "steel" });
+      o.box(x - 0.24, x + 0.24, 0, 0.05, z + 0.05, z + 0.53, "#2a2a2e", nb);
+      o.box(x - 0.28, x + 0.28, 0.36, 0.5, z + 0.04, z + 0.54, "#a62e22", { tex: "fabric", solid: false });
+      o.box(x - 0.34, x - 0.22, 0.5, 1.14, z + 0.07, z + 0.51, "#a62e22", { tex: "fabric", solid: false });
+      o.box(x - 0.33, x - 0.25, 1.18, 1.34, z + 0.18, z + 0.4, "#2a2a2e", nb); o.box(x - 0.3, x - 0.28, 1.14, 1.18, z + 0.27, z + 0.31, "#b8b8be", nb);
+      for (const q of [z, z + 0.53]) { o.box(x - 0.24, x + 0.22, 0.66, 0.72, q, q + 0.05, "#2a2a2e", nb); o.box(x + 0.12, x + 0.17, 0.44, 0.66, q + 0.01, q + 0.04, "#b8b8be", nb); }
+      o.box(x + 0.28, x + 0.44, 0.14, 0.2, z + 0.12, z + 0.46, "#b8b8be", { tex: "steel", solid: false });
+      // framed mirror and the station shelf with its bottles
+      o.box(w - 0.06, w - 0.02, 0.98, 2.14, z - 0.2, z + 0.8, "#4a2e1c", { tex: "wooddark", solid: false });
+      o.box(w - 0.07, w - 0.06, 1.05, 2.07, z - 0.13, z + 0.73, "#6c8494", nb);
+      o.box(w - 0.075, w - 0.07, 1.12, 2.0, z + 0.42, z + 0.52, "#a8bcc8", nb);
+      o.box(w - 0.3, w - 0.02, 0.86, 0.9, z - 0.24, z + 0.84, "#d8d0c0", nb);
+      for (let k = 0; k < 4; k++) o.box(w - 0.22, w - 0.15, 0.9, 1.0 + (k % 3) * 0.05, z - 0.1 + k * 0.13, z - 0.04 + k * 0.13, ["#56a0c0", "#3f7a4a", "#e0b040", "#e8e2d6"][k], nb);
     }
     const len = Math.min(2.2, dx - 1.6);
     if (len > 1.15) sofa(o, 0.3, 2.5, len, "#4a4a52", false);
-    o.plaque("l", Math.min(d - 1, 3.4), 0.4, 1.2, 1.05, o.board(["", ""], { bg: "#a62e22", w: 16, h: 64 }));
+    { // barber pole on the left wall
+      const z = Math.min(d - 1, 3.55);
+      for (let y = 1.1, k = 0; y < 2.14; y += 0.08, k++) o.box(0.02, 0.14, y, y + 0.08, z - 0.07, z + 0.07, ["#c23b2a", "#f4f0e8", "#2f5d8c", "#f4f0e8"][k % 4], { solid: false, glow: true });
+      for (const y of [1.02, 2.14]) o.box(0.0, 0.16, y, y + 0.08, z - 0.09, z + 0.09, "#c8c8cc", { tex: "steel", solid: false });
+    }
     o.plaque("l", Math.min(d - 0.9, Math.max(4.4, d * 0.6)), Math.min(1.4, d * 0.25), 0.55, 2.3, o.board(["CUTS $35", "DYE $30"], { bg: "#1a2b3c", fg: "#f2c14e" }));
     if (d > 5) tvSet(o, Math.max(0.4, dx - 2.4), Math.max(1.2, dx - 1.3), 2.05, 2.65, d - 0.14, d - 0.02, "-z", true);
-    o.spots.worker = [Math.max(0.55, w - 1.9), 3.05, Math.PI / 2];
+    // the barber stands behind the first chair, out of the door lane
+    o.spots.worker = [Math.max(0.55, w - 1.8), Math.max(3.45, (first ?? 3.2) + 0.29), Math.PI / 2];
   },
 
   hotel(o) {
