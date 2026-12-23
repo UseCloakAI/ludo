@@ -70,6 +70,7 @@ const identity = new THREE.Quaternion();
 // Both actions advance from one contact phase, even through a reduced-rate crowd tick.
 export function gait(actions, speed, runWeight, height, rate = 1) {
   const walk = actions.walk, run = actions.run;
+  walk.going = speed * rate;   // for people/moves.js, which goes by the speed itself
   const dw = walk.getClip().duration, dr = run.getClip().duration;
   const stride = (1.45*dw + (4.8*dr - 1.45*dw)*runWeight) * height/1.78;
   const cycles = clamp(speed / stride, .48, 1.65 + .65*runWeight) * rate;

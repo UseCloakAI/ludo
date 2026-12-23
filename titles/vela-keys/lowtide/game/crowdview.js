@@ -143,7 +143,7 @@ export class CrowdView {
     };
     this.swaps = [];
     this.compact = this.culled = 0;
-    for (const pd of peds) this.prepare(pd);
+    for (const pd of peds) if (!pd.h.pick) this.prepare(pd);   // new people carry their own levels of detail
   }
 
   prepare(pd) {
@@ -175,6 +175,7 @@ export class CrowdView {
         this.culled++;
         continue;
       }
+      if (h.pick) { h.pick(focal*h.height/Math.max(.1,-(e[2]*c.x+e[6]*c.y+e[10]*c.z+e[14]))/height, tier===0 ? 1 : tier===1 ? .7 : .45); continue; }
       const m=this.models.get(h);
       if (!m || m.body!==h.body || !m.body.visible || pd.headless || pd.dead ||
           pd.wounds?.length || pd.ko || pd.incap) continue;
