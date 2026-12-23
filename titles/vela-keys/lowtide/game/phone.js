@@ -7,7 +7,7 @@
 import { PhoneUI, Spring, ORDER, W, H } from "./phoneui.js?v=dev";
 import { makeBody, BW, BH, PAD, CW, CH } from "./phonebody.js?v=dev";
 
-const SHARE = 0.37;   // of the window's height
+const SHARE = 0.42;   // of the window's height
 const TONES = [["slack-water", "Slack Water"], ["bellwether", "Bellwether"], ["no-vacancy", "No Vacancy"]];
 const PLACES = [["Pier", 42, 330], ["Marina", 267, 234], ["Park", -199, -253], ["Viaduct", 409, -150]];
 // what the phone takes for itself while it's out: its own buttons, and anything that swings, shoots or switches a weapon
@@ -93,7 +93,7 @@ export class Phone {
   takeOut() {
     if (this.open || !this.ready()) return false;
     this.open = true; this.input.mask = this.input.mask || new Set(); for (const c of MINE) this.input.mask.add(c); this.input.wheel = 0;
-    if (!this.ringing) { this.st = [this.st[0]]; this.turn.put(0.55); this.tip.put(-0.12); this.snd("fabric", 0.34, 1.6); } else this.ringing.i = 0;
+    if (!this.ringing) { this.st = [this.st[0]]; this.turn.put(-0.4); this.tip.put(-0.12); this.snd("fabric", 0.34, 1.6); } else this.ringing.i = 0;
     this.show(); return true;
   }
   putAway(quietly) {
@@ -102,7 +102,7 @@ export class Phone {
     for (const s of this.st) this.leave(s); this.open = false; this.st = [this.st[0]]; this.st[0].cold = false;
     if (!quietly) this.snd("fabric", 0.26, 1.3);
     this.up.go(1, () => { this.away = true; this.box.style.display = "none"; this.root.classList.remove("phone-out"); this.ui.sync(); this.ui.rest(); });
-    this.turn.go(0.4);
+    this.turn.go(-0.3);
   }
   leave(s) { this.drop(s.a); this.drop(s.b); this.drop(s.tick); if (s.id === "incoming" || s.id === "tone") this.hush(); }
   push(id, arg) {
@@ -158,7 +158,7 @@ export class Phone {
     if (this.ringing || this.top.id === "oncall") return false;
     if (this.set.quiet) { this.missed++; this.changed(); return false; }
     const s = { id: "incoming", arg: who, i: 0, note: "mobile", cold: !this.open }; if (!this.open) this.st = [this.st[0]]; this.st[0].cold = s.cold;
-    this.st.push(s); this.ringing = s; this.ring(this.set.tone); if (!this.open) this.turn.put(0.5); this.show();
+    this.st.push(s); this.ringing = s; this.ring(this.set.tone); if (!this.open) this.turn.put(-0.35); this.show();
     const shake = () => { if (this.ringing !== s) return; this.buzz(); this.after(1.3, shake); }; shake();
     s.a = this.after(18, () => { if (this.ringing !== s) return; if (this.open) this.back(); else this.putAway(true); }); return true;
   }
@@ -220,7 +220,8 @@ export class Phone {
     // turning the camera leaves the phone a beat behind
     if (dy || dp) { this.turn.v += Math.max(-0.5, Math.min(0.5, dy * 1.7)); this.tip.v += Math.max(-0.4, Math.min(0.4, dp * 1.4)); }
     const light = L.glare + L.top[2] * 3 + L.sun[0]; if (!(mv || drawn || this.fresh || dy || dp || Math.abs(light - this.light) > 0.004)) return; this.light = light;
-    L.ry = 0.25 + Math.max(-0.5, Math.min(0.7, this.turn.x)); L.rx = -0.075 + Math.max(-0.3, Math.min(0.3, this.tip.x)); L.rz = -this.turn.x * 0.12;
+    // it rests turned a little to the left, toward the middle of the screen
+    L.ry = -0.17 + Math.max(-0.5, Math.min(0.5, this.turn.x)); L.rx = -0.05 + Math.max(-0.3, Math.min(0.3, this.tip.x)); L.rz = -this.turn.x * 0.12;
     this.body.draw(this.ui.canvas, drawn || this.fresh, L); this.fresh = false;
   }
 }

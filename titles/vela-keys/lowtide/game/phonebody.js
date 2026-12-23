@@ -49,7 +49,7 @@ export function marks(k, fine) {
 }
 
 /* ---------- Very Low and Low: painted once ---------- */
-const DX = 3.9, DY = 1.7;   // how far the back of the phone shows past the front
+const DX = 2.6, DY = 1.1;   // how far the back of the phone shows past the front, on the right and below
 class Painted {
   constructor(level) { this.level = level; this.el = make(1, 1); this.g = this.el.getContext("2d"); this.live = false; }
   size(k) {
@@ -59,15 +59,15 @@ class Painted {
     const [body, b] = begin(); this.body = body;
     b.shadowColor = "rgba(8,6,16,.5)"; b.shadowBlur = 13 * k; b.shadowOffsetX = 2 * k; b.shadowOffsetY = 7 * k; rr(b, 0, 0, BW, BH, 21); b.fillStyle = "#000"; b.fill(); b.shadowColor = "transparent";
     const metal = (x0, x1, st) => { const f = b.createLinearGradient(x0, 0, x1, 0); st.forEach(([o, c]) => f.addColorStop(o, c)); return f; };
-    for (const [y, h] of [[60, 14], [84, 25], [114, 25]]) { rr(b, -DX - 1.5, y, 5, h, 1.3); b.fillStyle = "#8d929b"; b.fill(); rr(b, -DX - 0.8, y + 0.7, 4, h - 0.7, 1); b.fillStyle = "#4c5058"; b.fill(); }
+    { const y = 85, h = 35; rr(b, BW + DX - 3.5, y, 5, h, 1.3); b.fillStyle = "#8d929b"; b.fill(); rr(b, BW + DX - 3.2, y + 0.7, 4, h - 0.7, 1); b.fillStyle = "#4c5058"; b.fill(); }
     // the thickness, back to front: dark at the back, a bright line where the side turns to the light
     const N = Math.max(6, Math.round(DX * k)), tone = [[0, 58], [0.18, 96], [0.42, 150], [0.6, 122], [0.82, 92], [1, 186]];
     for (let n = 0; n <= N; n++) {
       const t = n / N; let j = 1; while (tone[j][0] < t) j++; const [a, p] = tone[j - 1], [c, q] = tone[j], v = p + (q - p) * (t - a) / (c - a || 1);
-      rr(b, -DX * (1 - t), DY * (1 - t), BW, BH, 21); b.fillStyle = `rgb(${v * 0.96 | 0},${v * 0.98 | 0},${v * 1.03 | 0})`; b.fill();
+      rr(b, DX * (1 - t), DY * (1 - t), BW, BH, 21); b.fillStyle = `rgb(${v * 0.96 | 0},${v * 0.98 | 0},${v * 1.03 | 0})`; b.fill();
     }
     // the front rim, then the glass sunk a hair inside it
-    rr(b, 0, 0, BW, BH, 21); b.fillStyle = metal(0, BW, [[0, "#c9ced6"], [0.12, "#7a7f88"], [0.8, "#565a62"], [1, "#9aa0a9"]]); b.fill();
+    rr(b, 0, 0, BW, BH, 21); b.fillStyle = metal(0, BW, [[0, "#9aa0a9"], [0.2, "#565a62"], [0.88, "#7a7f88"], [1, "#c9ced6"]]); b.fill();
     rr(b, 1, 1, BW - 2, BH - 2, 20); b.fillStyle = "#060608"; b.fill();
     const [over, v] = begin(); this.over = over; v.save(); rr(v, 1, 1, BW - 2, BH - 2, 20); v.clip();
     if (level) {
