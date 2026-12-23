@@ -6,7 +6,7 @@ Builds the people pack (bodies, faces, hair, clothes, skins) from CC0 sources: M
 sh tools/human/setup.sh <work folder>
 ```
 
-The first run downloads about 700 MB, then builds into `<work folder>/pack`. The pack isn't in git yet: it's still over its size limit.
+The first run downloads about 700 MB of sources and Blender's Python module (for baking the skin's soft shading), then builds into `<work folder>/pack`. The pack isn't in git yet: it's still over its size limit.
 
 | File | What |
 |---|---|

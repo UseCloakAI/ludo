@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* node tools/anim/reel.js <people pack folder> <out.mp4> [shots, e.g. ramp,sit] [--still=N] [--size=1280x720]
-   Films the animations on real people through the real graph. Each shot is a small script in SHOTS; shots film side by side
-   and are joined at the end. --still=N saves N evenly spaced frames of each shot as one picture instead. */
+   Films the animations on real people through the real graph. Each shot is a small script in table(); clip-<name> films any one
+   clip (clip-punch). Shots film side by side and are joined at the end. --still=N saves N evenly spaced frames of each shot as one picture instead. */
 const { chromium } = require("playwright"), fs = require("fs"), path = require("path"), { spawn, spawnSync } = require("child_process");
 const [pack, out, ...rest] = process.argv.slice(2), still = +(rest.find((a) => a.startsWith("--still=")) || "=0").split("=")[1], [W, H] = ((rest.find((a) => a.startsWith("--size=")) || "=1280x720").split("=")[1]).split("x").map(Number), want = rest.find((a) => !a.startsWith("--")), ROOT = path.resolve(__dirname, "../../../.."), FPS = 30;
 const TYPES = { ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png" };
@@ -26,7 +26,7 @@ function stage() {   // runs in the page
     }
     const chair = (x, z, face = 0) => { const g = new T.Group(), m = new T.MeshStandardMaterial({ color: 0x4a3b30, roughness: 0.7 }), box = (w, h, d, X, Y, Z) => { const o = new T.Mesh(new T.BoxGeometry(w, h, d), m); o.position.set(X, Y, Z); o.castShadow = o.receiveShadow = true; g.add(o); }; box(0.46, 0.035, 0.44, 0, 0.437, -0.47); for (const X of [-0.2, 0.2]) { box(0.035, 0.42, 0.035, X, 0.21, -0.28); box(0.035, 0.86, 0.035, X, 0.43, -0.68); } box(0.4, 0.09, 0.02, 0, 0.8, -0.68); box(0.4, 0.09, 0.02, 0, 0.64, -0.68); g.position.set(x, 0, z); g.rotation.y = face * D; s.add(g); return g; };
     const cam = new T.PerspectiveCamera(26, W / H, 0.05, 80), flat = document.createElement("canvas"); flat.width = W; flat.height = H; const F = flat.getContext("2d");
-    window.SHOT = (window.SHOTS = SHOT_TABLE({ T, G, Actor, chair, clips, D }))[NAME](); await new Promise((r) => setTimeout(r, 1500)); window.now = 0;
+    const shots = SHOT_TABLE({ T, G, Actor, chair, clips, D }); window.SHOT = NAME.startsWith("clip-") ? shots.clip(NAME.slice(5)) : shots[NAME](); await new Promise((r) => setTimeout(r, 1500)); window.now = 0;
     window.film = (n) => {
       const S = window.SHOT, dt = 1 / 60; for (let i = 0; i < n * 2; i++) { S.act(window.now, dt); S.all.forEach((a) => a.tick(dt)); window.now += dt; } const views = S.view(window.now), w = W / views.length;
       views.forEach((v, i) => { const [ex, ey, ez, tx, ty, tz, fov = 26] = v; sun.position.set(tx + 2.6, 4.6, tz + 3.4); sun.target.position.set(tx, 0.8, tz); rim.position.set(tx - 3, 3, tz - 3.5); rim.target.position.set(tx, 1, tz); s.updateMatrixWorld(true); cam.fov = fov; cam.aspect = w / H; cam.position.set(ex, ey, ez); cam.lookAt(tx, ty, tz); cam.updateProjectionMatrix(); re.setViewport(i * w, 0, w, H); re.setScissor(i * w, 0, w, H); re.render(s, cam); });
@@ -36,9 +36,13 @@ function stage() {   // runs in the page
   })();
 }
 
-function table({ Actor, chair, D }) {   // the shots. act(t, dt) directs, view(t) -> one or more [eye x y z, look x y z, fov]
+function table({ Actor, chair, clips, D }) {   // the shots. act(t, dt) directs, view(t) -> one or more [eye x y z, look x y z, fov]
   const at = (list) => { let i = 0; return (t) => { while (i < list.length && t >= list[i][0]) list[i++][1](); }; }, mix = (a, b, k) => a + (b - a) * k, ease = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
   return {
+    clip(name) {   // any one clip, side on and three-quarter
+      const c = clips.list[name], a = new Actor(1); if (c.speed) { a.speed = a.want = c.speed; a.sneak = name === "sneak"; for (let i = 0; i < 60; i++) a.tick(1 / 60); } else { a.play(name, { hold: true }); a.g.fresh = true; }
+      return { all: [a], dur: c.dur * (c.loop && c.dur < 2 ? 2 : 1), act() {}, label: () => name, view: () => [90, 32].map((q) => [a.x + Math.sin(q * D) * 6, 1.2, a.z + Math.cos(q * D) * 6, a.x, 0.9, a.z, 21]) };
+    },
     ramp() {   // standing still to flat out and back, one take
       const a = new Actor(1); let end = false; const go = at([[1.3, () => a.play("start", { then: () => { a.want = 1.35; } })], [4.4, () => { a.want = 2.0; }], [6.4, () => { a.want = 2.9; }], [8.6, () => { a.want = 5.0; }], [11.0, () => { a.want = 7.4; }], [13.6, () => { a.want = 1.35; }]]);
       return { all: [a], dur: 18.6, act(t) { go(t); const p = a.g.phase; if (t > 16.2 && !end && !a.g.one && (p < 0.02 || Math.abs(p - 0.5) < 0.012)) { end = true; a.play("stop", { mirror: p > 0.25, then: () => { a.want = 0; } }); a.want = 0; } }, label: (t) => (a.g.one ? a.g.one.name === "start" ? "Starts" : "Stops" : a.speed < 0.05 ? "Stands" : a.speed < 1.75 ? "Walks" : a.speed < 2.3 ? "Brisk walk" : a.speed < 3.4 ? "Jogs" : a.speed < 6.2 ? "Runs" : "Sprints") + (a.g.one ? "" : `   ${a.speed.toFixed(1)} m/s`), view: (t) => { const r = mix(5.4, 7.2, ease((a.speed - 1.5) / 5)), q = (62 + 26 * Math.sin(t * 0.33)) * D; return [[a.x + Math.sin(q) * r, 1.35, a.z + Math.cos(q) * r + a.speed * 0.05, a.x, 0.93, a.z + 0.12]]; } };
