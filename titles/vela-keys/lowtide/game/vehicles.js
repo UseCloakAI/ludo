@@ -928,7 +928,7 @@ export class Vehicles {
     this.signals(c,input,dt);
     // keys are all-or-nothing; a controller's triggers squeeze (R2 throttle, L2 brake / reverse), its stick steers
     const pad = input.pad && input.pad.on ? input.pad : null, ctl = this.ctl;
-    const aW = Math.max(input.down("KeyW", "ArrowUp") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS", "ArrowDown") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
+    const aW = Math.max(input.down("KeyW") ? 1 : 0, pad ? pedal(pad.r2) : 0), aS = Math.max(input.down("KeyS") ? 1 : 0, pad ? brakePedal(pad.l2) : 0);
     const W = aW > 0.04, S = aS > 0.04;
     // throttle and brakes; S at a stop is reverse, W while reversing brakes
     // the throttle is a key, but the foot isn't: it squeezes in over a fifth of a second and comes off quicker
@@ -944,7 +944,7 @@ export class Vehicles {
     if (ctl.thr < 0.02 && !thr) ctl.thr = 0;
     ctl.hand = input.down("Space"); c.brake = ctl.brk > 0.05 || (ctl.hand && Math.abs(u) > 1);
     // steering: tight lock at low speed, smoothly tapering as speed builds so turn radius varies with speed
-    let want = (input.down("KeyA", "ArrowLeft") ? 1 : 0) - (input.down("KeyD", "ArrowRight") ? 1 : 0);
+    let want = (input.down("KeyA") ? 1 : 0) - (input.down("KeyD") ? 1 : 0);
     if (pad && Math.abs(pad.lx) > 0.01) want = -Math.sign(pad.lx) * Math.pow(Math.abs(pad.lx), 1.35);   // a little finer round the centre
     ctl.want = want;
     const v = Math.abs(u), maxLock = 0.78;

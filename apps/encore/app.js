@@ -7,7 +7,7 @@
 
 import { loader } from './loader.js';
 import { played } from './intro.js';
-import { searchSongs, splitSong, fetchLyrics, loadLibrary, saveLibrary, preferVersion } from './api.js';
+import { searchSongs, fetchLyrics, loadLibrary, saveLibrary, preferVersion } from './api.js';
 import { LyricsView, timeLyrics, syncedMatches } from './lyrics.js';
 import { fetchSongArtwork, loadCorsImage } from './artwork.js';
 import { VisualizerBackground } from './visualizer-bg.js';
@@ -22,15 +22,19 @@ import {
   resolveActivePalette,
 } from './visualizer-store.js';
 import { EncorePlayer } from './player.js';
+import { brainStems, forgetStems, isOpen, openStems, stemKey, stemsOf } from './stem-store.js';
+import { StemsView } from './stems-view.js';
+import { Waveform } from './waveform.js';
 import { SiriCaret } from './caret.js';
 import { onLite, isLite, isAuto, reportSlow } from './quality.js';
+import { rejected, studio } from './dj/catalog.js';
 import { SETS, setItems } from './dj/sets.js';
 import { Collections } from './collections.js';
 import { similarSongs, songKey, seedSig } from './similar.js';
 import { Covers, coverKey } from './covers.js';
 import { makeSortable } from './sortable.js';
 import { Spring } from './spring.js';
-import { enter, flip, pressFeedback } from './motion.js';
+import { animate, enter, flip, presence, pressFeedback } from './motion.js';
 
 const STATUS_MIN_HOLD_MS = 650;
 
@@ -168,16 +172,12 @@ const el = {
   timeCurrent: $('#timeCurrent'),
   timeTotal: $('#timeTotal'),
   masterScrubber: $('#masterScrubber'),
-  masterCanvas: $('#masterCanvas'),
+  masterBars: $('#masterBars'),
   scrubberHover: $('#scrubberHover'),
   scrubberTip: $('#scrubberTip'),
-  masterPlayhead: $('#masterPlayhead'),
   stemsList: $('#stemsList'),
   stemsSection: $('#stemsSection'),
-  separateCta: $('#separateCta'),
-  separateBtn: $('#separateBtn'),
-  separateLabel: $('#separateLabel'),
-  separateStatus: $('#separateStatus'),
+  stemsNote: $('#stemsNote'),
   lyricsBtn: $('#lyricsBtn'),
   stemsBtn: $('#stemsBtn'),
   viewSwitch: $('#viewSwitch'),
@@ -348,7 +348,6 @@ let lastSearchQuery = '';
 let rateIndex = 1; // 1.0x
 let rafId = null;
 let isScrubbing = false;
-let stemRows = new Map(); // channel -> { row, dot, statusEl, muteBtn, soloBtn, slider, lane, canvas, playhead }
 
 const caret = new SiriCaret(el.searchInput, el.siriCaret, el.searchMirror, el.searchPlaceholder);
 const pullStatus = new PullStatusDisplay(el.pullStatusText);
@@ -364,10 +363,16 @@ const tp = {
   duration() { return liveMix()?.duration() || player.getDuration(); },
   seek(sec) {
     const m = liveMix();
-    if (m) { m.seek(sec); updatePlayheadsAndCanvases(); if (lyricsOn) lyrics.update(tp.time(), { instant: true }); }
+    if (m) { m.seek(sec); updatePlayheads(); if (lyricsOn) lyrics.update(tp.time(), { instant: true }); }
     else player.seek(sec);
   },
-  toggle() { const m = liveMix(); if (m) m.toggle(); else player.togglePlay(); },
+  toggle() {
+    const m = liveMix();
+    if (m) return m.toggle();
+    const start = !mix && !player.playing && queueMode !== 'off' && recording(entryById(activeEntryId));
+    player.togglePlay();
+    if (start) startMix(null, null, false);
+  },
 };
 
 const player = new EncorePlayer({
@@ -377,35 +382,22 @@ const player = new EncorePlayer({
     if (ended && !mix) setTimeout(playNextFromQueue, 0);   // Up next: the next song starts when this one ends
     if (!tp.playing) {
       stopFrameLoop();
-      updatePlayheadsAndCanvases();
+      updatePlayheads();
       if (lyricsOn) lyrics.update(tp.time());
     }
   },
   onTrackLoaded({ duration }) {
     el.timeTotal.textContent = formatTime(duration);
-    resizeAndDrawAllCanvases();
+    paintWaves();
+    updatePlayheads();
   },
-  onStemStatus(stemId, status) {
-    const ui = stemRows.get(stemId);
-    if (!ui) return;
-    if (status === 'loading') ui.statusEl.textContent = 'Loading…';
-    else if (status === 'splitting') ui.statusEl.textContent = 'Getting ready…';
-    else if (status === 'ready') ui.statusEl.textContent = ui.readyLabel;
-    else if (status === 'error') ui.statusEl.textContent = 'Unavailable';
-    else if (status === 'fallback') ui.statusEl.textContent = 'Synth';
+  onStemStatus(stemId) { paintLane(stemId); },
+  onStems(state) {
+    if (state === 'ready') { paintWaves(); followInMix(); } else stemsFailed();
   },
-  onStemReady(stemId) {
-    const ui = stemRows.get(stemId);
-    if (ui) drawStemCanvas(ui);
-    el.timeTotal.textContent = formatTime(player.getDuration());
-    drawMasterCanvas();
-  },
-  onMixChange() {
-    syncStemMixerUI();
-    drawMasterCanvas();
-  },
+  onMixChange() { syncMixer(); },
   onSeek() {
-    updatePlayheadsAndCanvases();
+    updatePlayheads();
     if (lyricsOn) lyrics.update(tp.time(), { instant: !tp.playing });
   },
 });
@@ -419,8 +411,6 @@ let lyricsOn = false;
 let lyricsFor = null;          // entry id whose lyrics are showing (or loading)
 const lyricsCache = new Map(); // entry id -> timed lyrics (null = none found)
 const artCache = new Map();    // entry id -> artInfo | null
-const splitAhead = new Map();  // song sha -> server split result fetched for lyric timing (makes Separate instant)
-let separating = null;         // entry id being separated
 let activeArt = null;          // artInfo for currently selected entry
 let activeVizConfig = null;
 let vizRafId = null;
@@ -583,7 +573,7 @@ const npSpring = new Spring({
     npUnder?.classList.remove('np-under');
     npUnder = null;
     syncNowBar();
-    if (p === 1 && !el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+    if (p === 1 && !el.stagePlayer.hidden) fitWaves();
   },
 });
 
@@ -594,7 +584,7 @@ function hasNowPlaying() {
 // The song the bar and the queue call "now": what's audible, or the first song of a mix that's still loading.
 function nowPlayingEntry() {
   if (mix && !mix.started && !player.playing) return mix.current()?.entry || null;
-  return liveMix()?.current()?.entry || entryById(activeEntryId);
+  return liveMix()?.landing().item?.entry || entryById(activeEntryId);
 }
 
 function syncNowBar() {
@@ -718,6 +708,7 @@ function addNowToLibrary() {
   if (!entry?.id || inLibrary(entry)) return;
   library = [Object.assign(entry, { addedAt: Date.now(), activeIndex: 0 }), ...library];
   guests.delete(entry.id);
+  syncAddButtons(entry);
   saveLibrary(library);
   renderLibrary(entry.id);
   renderUpNext();
@@ -1127,7 +1118,7 @@ function leavePullView() {
   if (mix) return setUpNextOpen(true);
   if (activeEntryId && entryById(activeEntryId)) {
     setStageView('player');
-    resizeAndDrawAllCanvases();
+    fitWaves();
   } else if (pulls.length) {
     showPull(pulls[0]);
     return;
@@ -1245,7 +1236,7 @@ function renderPullSteps(p) {
   if (p.frac != null && p.frac > 0) bits.push(`${Math.round(p.frac * 100)}%`);
   bits.push(pullClock(now - p.startedAt));
   const quiet = now - p.lastEventAt;
-  if (quiet > 45_000) bits.push(`waiting on Cloak Brain ${pullClock(quiet)}`);
+  if (quiet > 45_000) bits.push(`waiting for the recording ${pullClock(quiet)}`);
   box.querySelector('.pull-step-line').textContent = bits.join(' · ');
 }
 
@@ -1344,7 +1335,7 @@ async function runPull(p) {
     p.abortCtl = null;
     p.state = 'error';
     setPullDone(p, 0, 0);
-    if (stalled) setPullStatus(p, 'Cloak Brain stopped answering, so this one was stopped. Try again in a minute.', { problem: true });
+    if (stalled) setPullStatus(p, 'The music service stopped answering, so this one was stopped. Try again in a minute.', { problem: true });
     else if (timedOut) setPullStatus(p, 'This song is taking too long to get ready. Try again in a moment.', { problem: true });
     else setPullStatus(p, err.message || 'Something went wrong finding that song.', { problem: true });
     renderPullActions(p);
@@ -1488,7 +1479,7 @@ function renderLibrary(newlyAddedId = null) {
     if (isConfirming) row.classList.add('is-confirming');
     if (item.id === newlyAddedId) row.classList.add('is-entering');
 
-    const stemCount = active.stems?.length || 0;
+    const stemCount = isSeparated(active) ? stemsOf(active).length || active.stems?.length || 0 : 0;
     const durSec = active.audio?.durationSec || active.midi?.durationSec || 0;
     const subParts = [];
     if (active.artist) subParts.push(active.artist);
@@ -1536,7 +1527,7 @@ function renderLibrary(newlyAddedId = null) {
       }
       if (item.id === activeEntryId && stageView !== 'player' && tp.ready) {
         setStageView('player');
-        resizeAndDrawAllCanvases();
+        fitWaves();
         renderLibrary();
         return;
       }
@@ -1705,16 +1696,25 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
     el.stagePlayer.classList.add('is-revealing');
   }
 
-  const separated = dressPlayer(entry);
+  const stems = dressPlayer(entry);
 
   try {
     if (song.mashup) {
       // Mashups are recipes: mix them on this device the first time they play this session.
-      if (!(await ensureMashupAudio(entry))) return false;
+      player.unload();
+      player.cb.onStateChange({ loading: true, playing: false });
+      const mixed = await ensureMashupAudio(entry);
       if (activeEntryId !== entry.id) return false;
+      if (!mixed) {
+        player.cb.onStateChange({ loading: false, playing: false });
+        for (const id of lanes.lanes.keys()) lanes.status(id, 'error');
+        return false;
+      }
     }
-    await player.load(song, { separated });
-    return activeEntryId === entry.id;
+    await player.load(song, { stems });
+    if (activeEntryId !== entry.id) return false;
+    askAgain(entry);
+    return true;
   } catch (err) {
     if (activeEntryId !== entry.id) return false;
     if (stay && (!el.stagePlaylist.hidden || upNextOpen())) {
@@ -1731,25 +1731,22 @@ async function selectLibraryEntry(entryId, { reveal = false, stay = false } = {}
   }
 }
 
-// Put a song on the now playing page: header, art, lanes, lyrics. Returns whether it plays as separate stems.
+// Put a song on the now playing page: header, art, lanes, lyrics. Returns the stems it plays as, or null for whole.
 function dressPlayer(entry) {
   const song = entry.active;
-  const separated = isSeparated(song);
   if (song.mashup && !artCache.has(entry.id)) artCache.set(entry.id, entry.artwork || null);
   renderTrackHeader(entry, song);
   renderVersionSelector(entry);
-  buildStemRows(separated || !song.audio?.url ? song : fullSongView(song));
-  renderSeparateCta(song);
+  showLanes(song);
   syncArtworkAndVisualizer(entry, song);
 
   el.timeCurrent.textContent = '0:00';
   el.timeTotal.textContent = formatTime(song.audio?.durationSec || song.midi?.durationSec || 0);
-  el.resetMixBtn.hidden = true;
   const canLyrics = lyricsAllowed(song);
   el.viewSwitch.hidden = !canLyrics;
   if (!canLyrics && lyricsOn) setLyricsOn(false);
   else if (lyricsOn) showLyricsFor(entry);
-  return separated;
+  return song.audio?.url && isSeparated(song) ? stemsOf(song) : null;
 }
 
 /* Smart Mix moved on to another song: the now playing page follows it. The player loads the song too, silent, for
@@ -1758,12 +1755,14 @@ let mixLoad = null;   // that silent load, done or not
 async function showMixSong(entry) {
   if (!entryById(entry.id)) guests.set(entry.id, entry);
   activeEntryId = entry.id;
-  const loaded = mixLoad = player.load(entry.active, { separated: dressPlayer(entry) }).catch(() => null);
+  const loaded = mixLoad = player.load(entry.active, { stems: dressPlayer(entry) }).catch(() => null);
   if (liveMix()) player._mediaKeepAlive(!mix.paused);   // loading let go of it (iPhone)
   renderLibrary();
   syncTransport();
   await loaded;
-  return activeEntryId === entry.id && player.ready;
+  if (activeEntryId !== entry.id || !player.ready) return false;
+  askAgain(entry);
+  return true;
 }
 
 function showHeaderArtwork(artInfo, songTitle) {
@@ -1859,12 +1858,8 @@ function renderTrackHeader(entry, song) {
   const bpm = song.midi?.bpm || entry.target?.bpm;
   if (bpm) meta.push(`${bpm} BPM`);
   if (entry.target?.key) meta.push(entry.target.key);
-  const count = song.stems?.length || 0;
   if (isSeparated(song)) {
-    meta.push(`${count} stem${count === 1 ? '' : 's'}`);
-    if (song.split === 'source') meta.push('Isolated MP3 stems');
-    else if (song.split === 'brain') meta.push('Neural MP3 stems');
-    else if (song.split === 'server' || song.split === 'client') meta.push('Split MP3 stems');
+    meta.push(plural(stemsOf(song).length || song.stems?.length || 0, song.split === 'source' ? 'studio stem' : 'stem'));
   } else {
     meta.push('Full song');
   }
@@ -1976,13 +1971,14 @@ function renderVersionSelector(entry) {
     btn.setAttribute('aria-selected', String(i === activeIdx));
 
     const dur = formatTime(v.audio?.durationSec || v.midi?.durationSec || 0);
-    const stems = v.stems?.length || 0;
-    const reason = v.reason ? v.reason : `${stems} stems · ${dur}`;
+    const stems = isSeparated(v) ? stemsOf(v).length || v.stems?.length || 0 : 0;
+    const facts = stems ? `${plural(stems, 'stem')} · ${dur}` : dur;
+    const reason = v.reason || v.name || (v.artist ? `${v.title} · ${v.artist}` : v.title) || '';
 
     btn.innerHTML = `
       <span class="version-opt-top">
         <span>Version ${i + 1}</span>
-        <span>${stems} stems · ${dur}</span>
+        <span>${facts}</span>
       </span>
       <span class="version-opt-meta">${escapeHtml(reason)}</span>
     `;
@@ -2008,72 +2004,165 @@ function closeVersionMenu() {
   el.versionBtn.setAttribute('aria-expanded', 'false');
 }
 
-/* ---------- Separate on demand ---------- */
+/* ---------- Stems ----------
+   Stems come from Cloak Brain (or with the song: a studio pack, a mashup) and are remembered per recording
+   (stem-store.js): a song that was separated once shows its lanes every time it plays. The full song plays while its
+   stems load and changes over to them in time (player.js), and with Smart Mix on the lanes work the deck that's heard
+   (queue-mix.js), so the controls always do something. */
 
-// A song is separated once the player's button was pressed (older library entries and MIDI songs count as not / n/a).
+const lanes = new StemsView(el.stemsList, {
+  onMute: (id) => player.toggleMute(id),
+  onSolo: (id) => player.toggleSolo(id),
+  onVolume: (id, v) => player.setStemVolume(id, v),
+  onSeparate: () => separate(entryById(activeEntryId)),
+  onReach: () => { if (mix?.started && player.stemsReady && !isLite()) mix.reach(player.song, player.stemLevels()); },
+  bindScrub: (field) => attachScrubHandlers(field, false),
+});
+const masterWave = new Waveform(el.masterBars, { gap: 2.4, pitch: 5.4, pad: 10 });
+
+const splits = new Map();     // recording → { state: 'busy' | 'error', text, part }: Brain working on it, or what went wrong
+const retried = new Set();    // recordings whose stem files were asked for a second time
+
+// Does this song play as separate lanes? (An old saved MIDI song always does.)
 function isSeparated(song) {
-  return Boolean(song?.separated) || (!song?.audio && Boolean(song?.midi));
+  if (!song?.audio && song?.midi) return true;
+  return isOpen(song) && stemsOf(song).length > 0 && !splits.has(stemKey(song));
 }
 
-// While not separated, the stem list shows one lane: the full song.
-function fullSongView(song) {
-  return { ...song, stems: [{ id: 'mix', role: 'mix', label: 'Full song' }] };
+function laneRows(song) {
+  if (!isSeparated(song)) return [{ id: 'mix', label: 'Full song', color: FAMILY_COLORS.mix, full: true }];
+  return (song.audio || !song.midi ? stemsOf(song) : song.stems || [])
+    .map((s) => ({ id: s.id || s.role || `ch${s.channel}`, label: s.label || s.role, color: stemColor(s) }));
 }
 
-function renderSeparateCta(song) {
-  const show = !isSeparated(song) && song.mode !== 'midi' && Boolean(song.audio || song.stems?.length);
-  el.separateCta.hidden = !show;
-  el.stemsList.hidden = show && !song.audio?.url; // stem-pack songs play their stems summed until revealed
-  el.separateBtn.disabled = separating === activeEntryId;
-  el.separateLabel.textContent = separating === activeEntryId ? 'Separating…' : 'Separate stems';
-  if (separating !== activeEntryId) el.separateStatus.textContent = 'Vocals, drums, bass and the rest, each on its own lane.';
+function showLanes(song, { split = false } = {}) {
+  lanes.show(laneRows(song), { split });
+  syncAsk();
+  if (player.song === song) paintWaves();
+  else for (const id of lanes.lanes.keys()) lanes.status(id, 'loading');
 }
 
-async function separateActive() {
-  const entry = entryById(activeEntryId);
-  if (!entry || separating || !player.ready) return;
-  const song = entry.active;
-  separating = entry.id;
-  renderSeparateCta(song);
-  const say = (text) => { if (activeEntryId === entry.id) el.separateStatus.textContent = text; };
-  say('Pulling the stems apart. The song keeps playing.');
-  try {
-    let next = { ...song, separated: true };
-    const needsSplit = song.audio?.url && !(song.stems || []).some((s) => s.url);
-    if (needsSplit && song.audio.sha256) {
-      let res = splitAhead.get(song.audio.sha256);
-      if (!res) {
-        res = await splitSong(song.audio.sha256, { onStatus: (ev) => say(friendlyStatus(ev)) }).catch(() => null);
-      }
-      if (res?.stems?.length) next = { ...next, mode: res.mode, split: res.split, stems: res.stems };
-    }
-    if (next.mode === 'mp3-split-client' || next.split === 'client') say('Separating on this device. This can take a few seconds.');
-    const map = await player.buildSeparated(next);
-    if (!map || activeEntryId !== entry.id) return;
-    const idx = entry.activeIndex || 0;
-    if (entry.versions?.[idx] === song) entry.versions[idx] = next;
-    entry.active = next;
-    saveLibrary(library);
-    buildStemRows(next);
-    player.adopt(next, map);
-    for (const [id, st] of map) player.cb.onStemStatus?.(id, st.status);
-    renderTrackHeader(entry, next);
-    renderSeparateCta(next);
-    el.stemsList.hidden = false;
-    el.stemsList.classList.remove('is-revealing');
-    void el.stemsList.offsetWidth;
-    el.stemsList.classList.add('is-revealing');
-    resizeAndDrawAllCanvases();
-    syncStemMixerUI();
-  } catch {
-    say('Couldn’t separate this one. Try again in a moment.');
-  } finally {
-    if (separating === entry.id) separating = null;
-    if (activeEntryId === entry.id && !isSeparated(entry.active)) {
-      el.separateBtn.disabled = false;
-      el.separateLabel.textContent = 'Separate stems';
-    }
+function paintLane(id) {
+  const st = player.stems.get(id);
+  const own = id === 'mix' ? player.songPeaks() : player.lanePeaks(id);
+  // Until a stem is here its lane holds the song's own shape, faint.
+  lanes.shape(id, own || player.songPeaks(), { faint: !own });
+  lanes.status(id, st?.status === 'error' ? 'error' : own ? 'ready' : 'loading');
+}
+
+function paintWaves() {
+  for (const id of lanes.lanes.keys()) paintLane(id);
+  paintMaster();
+}
+
+// The scrubber's waveform is what's heard: muted lanes aren't in it, and a solo shows its own shape.
+function paintMaster() {
+  if (!player.ready || player.bed) return masterWave.set(player.ready ? player.songPeaks() : null);
+  const heard = [...player.stems.keys()].filter((id) => player.isStemAudible(id) && player.lanePeaks(id));
+  if (!heard.length) return masterWave.set(null);
+  const sum = new Float32Array(player.lanePeaks(heard[0]).length);
+  let loudest = 0;
+  for (const id of heard) {
+    const peaks = player.lanePeaks(id), { volume } = player.stems.get(id);
+    loudest = Math.max(loudest, volume);
+    for (let i = 0; i < sum.length; i++) sum[i] += peaks[i] * volume;
   }
+  const top = Math.max(...sum) || 1;
+  masterWave.set(sum, { level: Math.min(1, loudest) / top });
+}
+
+function syncMixer() {
+  lanes.mix(new Map([...player.stems].map(([id, st]) => [id, { muted: st.muted, solo: st.solo, volume: st.volume, audible: player.isStemAudible(id) }])));
+  const custom = player.hasCustomMix();
+  if (custom !== el.resetMixBtn.classList.contains('is-on')) {
+    el.resetMixBtn.classList.toggle('is-on', custom);
+    presence(el.resetMixBtn, custom, { origin: 'left center', y: 0 });
+  }
+  paintMaster();
+  followInMix();
+}
+
+/* With Smart Mix on, the levels go to the deck that's heard. A studio pack with several lanes for one part can't play
+   on a deck: then the song carries on in the player, where every lane works. */
+function followInMix() {
+  if (!mix || mixLeaving || !player.separated || !player.song) return syncStemsNote();
+  if (mix.listen(player.song, player.stemLevels(), player.hasCustomMix()) === 'no') {
+    selectMode('off');
+    showToast('Smart Mix is off so you can mix this song by hand');
+  }
+  syncStemsNote();
+}
+
+function syncStemsNote() {
+  const text = liveMix()?.handWaits ? 'Bringing your levels in' : '';
+  if (el.stemsNote.textContent === text) return;
+  el.stemsNote.textContent = text;
+  if (text) animate(el.stemsNote, [{ opacity: 0 }, { opacity: 1 }], { duration: 200, delay: 500, easing: 'ease-out' });   // usually it's there before this is
+}
+
+function syncAsk() {
+  const song = entryById(activeEntryId)?.active;
+  if (!song || isSeparated(song)) return;
+  const now = splits.get(stemKey(song));
+  if (now?.state === 'busy') lanes.ask({ state: 'busy', button: 'Separating', text: now.text, part: now.part });
+  else if (now) lanes.ask({ state: 'error', button: 'Try again', text: now.text });
+  else if (stemsOf(song).length) lanes.ask({ state: 'idle', button: 'Show stems', text: 'Every part on its own lane' });
+  else if (song.audio?.sha256) lanes.ask({ state: 'idle', button: 'Separate stems', text: 'Vocals, drums, bass and the rest' });
+  else lanes.ask({ state: 'none' });
+}
+
+// Get a song's stems from Brain (or the ones it came with) and open its lanes. quiet: nobody pressed anything, so a miss says nothing.
+async function separate(entry, { quiet = false } = {}) {
+  const song = entry?.active, key = stemKey(song);
+  if (!key || splits.get(key)?.state === 'busy') return;
+  const say = (text, part = null) => {
+    splits.set(key, { state: 'busy', text, part });
+    if (stemKey(entryById(activeEntryId)?.active) === key) syncAsk();
+  };
+  try {
+    if (!stemsOf(song).length) {
+      say('Sending it to Cloak Brain');
+      await brainStems(song, { onStatus: (ev) => say(friendlyStatus(ev), typeof ev.pct === 'number' ? Math.min(1, ev.pct > 1 ? ev.pct / 100 : ev.pct) : null) });
+    }
+    splits.delete(key);
+    openStems(song);
+  } catch (err) {
+    if (quiet) splits.delete(key);
+    else splits.set(key, { state: 'error', text: err.message });
+    if (stemKey(entryById(activeEntryId)?.active) === key) syncAsk();
+    return;
+  }
+  renderLibrary();
+  const on = () => { const e = entryById(activeEntryId); return stemKey(e?.active) === key ? e : null; };
+  if (!on()) return;
+  await waitReady(on());
+  const now = on();
+  if (!now || !isSeparated(now.active) || player.separated && now.active.audio?.url) return;
+  showLanes(now.active, { split: true });
+  if (now.active.audio?.url) player.showStems(stemsOf(now.active));
+  else paintWaves();
+  renderTrackHeader(now, now.active);
+  renderVersionSelector(now);
+}
+
+// A song that was opened before, but whose stems aren't known here any more: ask Brain on our own.
+function askAgain(entry) {
+  const song = entry.active;
+  if (isOpen(song) && song.audio?.sha256 && !stemsOf(song).length) separate(entry, { quiet: true });
+}
+
+// The stem files didn't load. The full song plays on; Brain gets asked once more by itself, after that it's a button.
+function stemsFailed() {
+  const entry = entryById(activeEntryId), song = entry?.active, key = stemKey(song);
+  if (!song || stemKey(player.song) !== key) return;
+  const again = !retried.has(key) && navigator.onLine !== false && !(song.stems || []).some((s) => s.url);
+  retried.add(key);
+  forgetStems(song);
+  splits.set(key, { state: 'error', text: navigator.onLine === false ? 'You’re offline.' : 'The stems didn’t load.' });
+  player.showFull();
+  showLanes(song);
+  renderTrackHeader(entry, song);
+  if (again) separate(entry);
 }
 
 /* ---------- Lyrics ---------- */
@@ -2138,7 +2227,7 @@ function setLyricsOn(on) {
     vizControls.setOpen(false);
     vizControls.setFullscreen(false);
     if (!npArtActive()) stopVizLoop();
-    resizeAndDrawAllCanvases();
+    fitWaves();
   }
 }
 
@@ -2252,10 +2341,9 @@ async function showLyricsFor(entry) {
     lyrics.update(tp.time(), { instant: true });
     // Unsynced: pull the real vocals in the background and re-time on them (stems stay hidden).
     if (!syncedMatches(data, player.getDuration()) && !player.vocalsBuffer() && song.audio?.sha256) {
-      const res = await splitSong(song.audio.sha256).catch(() => null);
-      const v = res?.stems?.find((s) => s.role === 'vocals' && s.url);
+      const v = (await brainStems(song).catch(() => [])).find((s) => s.role === 'vocals');
       if (!v) return;
-      splitAhead.set(song.audio.sha256, res);
+      syncAsk();
       const buf = await player._decodeAudioUrl(v.url).catch(() => null);
       if (!buf || !still()) return;
       timed = await timeLyrics(data, { duration: player.getDuration(), vocals: buf });
@@ -2277,302 +2365,12 @@ function waitReady(entry) {
   });
 }
 
-/* ---------- Stem Rows & Mixer Controls ---------- */
+/* ---------- Waveforms & playheads (waveform.js) ---------- */
 
-function buildStemRows(song) {
-  el.stemsList.innerHTML = '';
-  stemRows.clear();
-
-  const isAudioSong = Boolean(song.audio) || song.mode === 'mp3-stems' || song.mode === 'mp3-split-client' || song.mode === 'mashup';
-
-  for (const s of (song.stems || [])) {
-    const stemId = s.id || s.role || `ch${s.channel}`;
-    const color = stemColor(s);
-    const row = document.createElement('div');
-    row.className = 'stem-row';
-    row.style.setProperty('--stem-color', color);
-    row.dataset.stemId = String(stemId);
-
-    const readyLabel = s.role === 'mix' ? 'Full song' : song.mode === 'mashup' ? 'Mashup lane' : isAudioSong
-      ? (s.url && s.bitrateKbps ? `${s.bitrateKbps} kbps` : (song.split === 'source' ? 'MP3 stem' : 'Split stem'))
-      : `${s.notes || 0} notes`;
-
-    row.innerHTML = `
-      <div class="stem-controls">
-        <div class="stem-top">
-          <div class="stem-id">
-            <span class="stem-dot" aria-hidden="true"></span>
-            <span class="stem-name" title="${escapeHtml(s.label)}">${escapeHtml(s.label)}</span>
-          </div>
-          <span class="stem-status">${escapeHtml(isAudioSong ? 'Loading…' : readyLabel)}</span>
-        </div>
-        <div class="stem-bottom">
-          <div class="stem-ms">
-            <button type="button" class="ms-btn btn-mute" title="Mute ${escapeHtml(s.label)}" aria-label="Mute ${escapeHtml(s.label)}" aria-pressed="false">M</button>
-            <button type="button" class="ms-btn btn-solo" title="Solo ${escapeHtml(s.label)}" aria-label="Solo ${escapeHtml(s.label)}" aria-pressed="false">S</button>
-          </div>
-          <input type="range" class="range-slider stem-vol" min="0" max="125" value="100" title="Volume (double-click to reset)" aria-label="${escapeHtml(s.label)} volume">
-        </div>
-      </div>
-      <div class="stem-lane" title="Click or drag to scrub">
-        <canvas class="stem-canvas"></canvas>
-        <div class="stem-playhead" aria-hidden="true"></div>
-      </div>
-    `;
-
-    const dot = row.querySelector('.stem-dot');
-    const statusEl = row.querySelector('.stem-status');
-    const muteBtn = row.querySelector('.btn-mute');
-    const soloBtn = row.querySelector('.btn-solo');
-    const slider = row.querySelector('.stem-vol');
-    const lane = row.querySelector('.stem-lane');
-    const canvas = row.querySelector('.stem-canvas');
-    const playhead = row.querySelector('.stem-playhead');
-
-    updateSliderFill(slider);
-
-    muteBtn.addEventListener('click', () => player.toggleMute(stemId));
-    soloBtn.addEventListener('click', () => player.toggleSolo(stemId));
-
-    slider.addEventListener('input', () => {
-      updateSliderFill(slider);
-      player.setStemVolume(stemId, Number(slider.value) / 100);
-    });
-    slider.addEventListener('dblclick', () => {
-      slider.value = '100';
-      updateSliderFill(slider);
-      player.setStemVolume(stemId, 1.0);
-    });
-
-    attachScrubHandlers(lane, false);
-
-    stemRows.set(stemId, {
-      id: stemId,
-      channel: s.channel,
-      color,
-      readyLabel,
-      row,
-      dot,
-      statusEl,
-      muteBtn,
-      soloBtn,
-      slider,
-      lane,
-      canvas,
-      playhead,
-    });
-
-    el.stemsList.appendChild(row);
-  }
-}
-
-function syncStemMixerUI() {
-  for (const [id, ui] of stemRows) {
-    const st = player.stems.get(id);
-    if (!st) continue;
-    const audible = player.isStemAudible(id);
-    ui.row.classList.toggle('is-silenced', !audible);
-    ui.muteBtn.classList.toggle('is-mute-on', st.muted);
-    ui.muteBtn.setAttribute('aria-pressed', String(st.muted));
-    ui.soloBtn.classList.toggle('is-solo-on', st.solo);
-    ui.soloBtn.setAttribute('aria-pressed', String(st.solo));
-
-    const pct = Math.round(st.volume * 100);
-    if (Number(ui.slider.value) !== pct) {
-      ui.slider.value = String(pct);
-      updateSliderFill(ui.slider);
-    }
-  }
-  el.resetMixBtn.hidden = !player.hasCustomMix();
-}
-
-/* ---------- High-DPI Canvas Rendering (Master Waveform + Per-Stem Waveforms) ---------- */
-
-function resizeCanvas(canvas) {
-  const rect = canvas.getBoundingClientRect();
-  if (rect.width < 2 || rect.height < 2) return null;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const w = Math.round(rect.width * dpr);
-  const h = Math.round(rect.height * dpr);
-  if (canvas.width !== w || canvas.height !== h) {
-    canvas.width = w;
-    canvas.height = h;
-  }
-  const ctx = canvas.getContext('2d');
-  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  return { ctx, width: rect.width, height: rect.height };
-}
-
-function drawBarsWaveform(ctx, width, height, bins, peak, progress, playedStyle, unplayedStyle, maxPadding = 10) {
-  const binsCount = bins.length;
-  const barGap = 2.4;
-  const targetBars = Math.max(40, Math.min(binsCount, Math.floor(width / 5.4)));
-  const step = binsCount / targetBars;
-  const barW = Math.max(2, (width - barGap * (targetBars - 1)) / targetBars);
-  const midY = height / 2;
-  const maxBarH = Math.max(8, height - maxPadding);
-
-  for (let i = 0; i < targetBars; i++) {
-    const b0 = Math.floor(i * step);
-    const b1 = Math.max(b0 + 1, Math.floor((i + 1) * step));
-    let sum = 0;
-    for (let b = b0; b < b1; b++) sum += bins[b] || 0;
-    const norm = peak > 0 ? (sum / (b1 - b0)) / peak : 0;
-    const barH = Math.max(2.5, Math.pow(norm, 0.85) * maxBarH);
-
-    const x = i * (barW + barGap);
-    const frac = (x + barW * 0.5) / width;
-    ctx.fillStyle = frac <= progress ? playedStyle : unplayedStyle;
-
-    const y = midY - barH / 2;
-    const r = Math.min(barW / 2, barH / 2, 2);
-    ctx.beginPath();
-    ctx.roundRect(x, y, barW, barH, r);
-    ctx.fill();
-  }
-}
-
-function drawMasterCanvas() {
-  const info = resizeCanvas(el.masterCanvas);
-  if (!info) return;
-  const { ctx, width, height } = info;
-  ctx.clearRect(0, 0, width, height);
-
-  const progress = playedPart();
-
-  if (!player.ready) {
-    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
-    ctx.fillRect(0, height / 2 - 1, width, 2);
-    return;
-  }
-
-  let binsCount = 0;
-  let combined = null;
-  let peak = 0;
-
-  if (player.kind === 'audio') {
-    for (const [id, st] of player.stems) {
-      if (!st.peaks || !player.isStemAudible(id)) continue;
-      if (!combined) {
-        binsCount = st.peaks.length;
-        combined = new Float32Array(binsCount);
-      }
-      const weight = st.volume;
-      for (let i = 0; i < binsCount; i++) {
-        const v = combined[i] + st.peaks[i] * weight;
-        combined[i] = v;
-        if (v > peak) peak = v;
-      }
-    }
-  } else if (player.midi) {
-    binsCount = player.midi.binsCount;
-    combined = new Float32Array(binsCount);
-    for (const [id, st] of player.stems) {
-      const chData = player.midi.byChannel.get(st.channel);
-      if (!chData || !player.isStemAudible(id)) continue;
-      for (let i = 0; i < binsCount; i++) {
-        const v = combined[i] + chData.bins[i] * st.volume;
-        combined[i] = v;
-        if (v > peak) peak = v;
-      }
-    }
-  }
-
-  if (!combined) {
-    ctx.fillStyle = 'rgba(237, 232, 223, 0.10)';
-    ctx.fillRect(0, height / 2 - 1, width, 2);
-    return;
-  }
-
-  drawBarsWaveform(
-    ctx, width, height, combined, peak, progress,
-    'rgba(237, 232, 223, 0.88)',
-    'rgba(237, 232, 223, 0.19)',
-    10,
-  );
-}
-
-function drawStemCanvas(ui) {
-  const info = resizeCanvas(ui.canvas);
-  if (!info) return;
-  const { ctx, width, height } = info;
-  ctx.clearRect(0, 0, width, height);
-
-  const progress = playedPart();
-
-  // Subtle horizontal center guide
-  ctx.fillStyle = 'rgba(255, 249, 238, 0.04)';
-  ctx.fillRect(0, Math.round(height / 2), width, 1);
-
-  if (player.kind === 'audio') {
-    const st = player.stems.get(ui.id);
-    if (!st?.peaks) return;
-    let peak = 0;
-    for (let i = 0; i < st.peaks.length; i++) if (st.peaks[i] > peak) peak = st.peaks[i];
-    if (peak <= 0) return;
-
-    const barGap = 2.2;
-    const targetBars = Math.max(48, Math.min(st.peaks.length, Math.floor(width / 5.2)));
-    const step = st.peaks.length / targetBars;
-    const barW = Math.max(2, (width - barGap * (targetBars - 1)) / targetBars);
-    const midY = height / 2;
-    const maxBarH = Math.max(10, height - 16);
-
-    ctx.fillStyle = ui.color;
-    for (let i = 0; i < targetBars; i++) {
-      const b0 = Math.floor(i * step);
-      const b1 = Math.max(b0 + 1, Math.floor((i + 1) * step));
-      let sum = 0;
-      for (let b = b0; b < b1; b++) sum += st.peaks[b] || 0;
-      const norm = (sum / (b1 - b0)) / peak;
-      const barH = Math.max(2.5, Math.pow(norm, 0.88) * maxBarH);
-      const x = i * (barW + barGap);
-      const passed = (x + barW * 0.5) / width <= progress;
-
-      ctx.globalAlpha = passed ? 0.86 : 0.30;
-      const y = midY - barH / 2;
-      const r = Math.min(barW / 2, barH / 2, 1.8);
-      ctx.beginPath();
-      ctx.roundRect(x, y, barW, barH, r);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
-    return;
-  }
-
-  // Legacy MIDI piano-roll rendering
-  const midi = player.midi;
-  if (!midi) return;
-  const chData = midi.byChannel.get(ui.channel);
-  if (!chData || !chData.notes.length) return;
-
-  const dur = player.getDuration();
-  const playX = progress * width;
-  const padY = 9;
-  const spanY = Math.max(12, height - padY * 2);
-  const pitchSpan = Math.max(6, chData.hi - chData.lo);
-  const noteH = Math.max(3, Math.min(5, spanY / Math.min(14, pitchSpan + 2)));
-
-  ctx.fillStyle = ui.color;
-  for (const n of chData.notes) {
-    const x = (n.start / dur) * width;
-    const w = Math.max(2.5, (n.duration / dur) * width);
-    const normPitch = chData.hi === chData.lo ? 0.5 : (n.note - chData.lo) / pitchSpan;
-    const y = padY + (1 - normPitch) * (spanY - noteH);
-
-    const passed = x <= playX;
-    ctx.globalAlpha = passed ? (0.58 + n.velocity * 0.40) : (0.28 + n.velocity * 0.28);
-    ctx.beginPath();
-    ctx.roundRect(x, y, w, noteH, Math.min(noteH / 2, w / 2, 1.8));
-    ctx.fill();
-  }
-  ctx.globalAlpha = 1;
-}
-
-function resizeAndDrawAllCanvases() {
-  drawMasterCanvas();
-  for (const ui of stemRows.values()) drawStemCanvas(ui);
-  updatePlayheadPositions();
+function fitWaves() {
+  masterWave.resize();
+  lanes.resize();
+  updatePlayheads();
 }
 
 // Where the playhead is, 0 to 1: under the finger while scrubbing a mix (it moves when you let go), else the song.
@@ -2582,44 +2380,20 @@ function playedPart() {
   return dur > 0 ? Math.max(0, Math.min(1, (scrubTo ?? tp.time()) / dur)) : 0;
 }
 
-function updatePlayheadPositions() {
-  const frac = playedPart();
-  const cur = frac * tp.duration();
+const loudAt = (id) => (tp.playing ? player.loudness(id, tp.time()) : 0);
 
-  el.timeCurrent.textContent = formatTime(cur);
+// Every frame while something plays: transforms and the clock, no drawing.
+function updatePlayheads() {
+  const frac = playedPart();
+  put(el.timeCurrent, formatTime(frac * tp.duration()));
   el.masterScrubber.setAttribute('aria-valuenow', String(Math.round(frac * 100)));
   if (!el.npBar.hidden) setBarProgress();
-
-  const mW = el.masterScrubber.clientWidth;
-  el.masterPlayhead.style.transform = `translate3d(${(frac * mW).toFixed(2)}px, 0, 0)`;
-
-  for (const ui of stemRows.values()) {
-    const lW = ui.lane.clientWidth;
-    ui.playhead.style.transform = `translate3d(${(frac * lW).toFixed(2)}px, 0, 0)`;
-
-    const act = player.getStemActivity(ui.id);
-    if (act > 0.02) {
-      ui.dot.style.opacity = String((0.72 + act * 0.28).toFixed(2));
-      ui.dot.style.transform = `scale(${(1 + act * 0.32).toFixed(2)})`;
-      ui.dot.style.boxShadow = `0 0 ${(act * 10).toFixed(1)}px ${ui.color}`;
-    } else {
-      ui.dot.style.opacity = '';
-      ui.dot.style.transform = '';
-      ui.dot.style.boxShadow = '';
-    }
-  }
+  if (el.stagePlayer.hidden) return;
+  masterWave.progress(frac);
+  if (!lyricsOn) lanes.frame(frac, loudAt);
 }
 
-let lastCanvasPaint = 0;
 let lastLitePaint = 0;
-function updatePlayheadsAndCanvases(forceCanvases = true) {
-  updatePlayheadPositions();
-  if (forceCanvases) {
-    drawMasterCanvas();
-    for (const ui of stemRows.values()) drawStemCanvas(ui);
-  }
-}
-
 function startFrameLoop() {
   if (rafId !== null) return;
   const step = (ts) => {
@@ -2629,14 +2403,8 @@ function startFrameLoop() {
     }
     if (isLite() && ts - lastLitePaint < 31) { rafId = requestAnimationFrame(step); return; } // light mode: ~30 fps
     lastLitePaint = ts;
-    updatePlayheadPositions();
+    updatePlayheads();
     if (lyricsOn) lyrics.update(tp.time());
-    // Repaint played/unplayed fill on canvases at ~18fps (super light on Chromebooks; playhead stays 60fps!)
-    if (ts - lastCanvasPaint >= 55) {
-      lastCanvasPaint = ts;
-      drawMasterCanvas();
-      for (const ui of stemRows.values()) drawStemCanvas(ui);
-    }
     rafId = requestAnimationFrame(step);
   };
   rafId = requestAnimationFrame(step);
@@ -2664,7 +2432,7 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
     targetEl.setPointerCapture(e.pointerId);
     const { sec } = timeFromEvent(e);
     if (liveMix()) scrubTo = sec; else player.seek(sec);
-    updatePlayheadsAndCanvases(true);
+    updatePlayheads();
   });
 
   targetEl.addEventListener('pointermove', (e) => {
@@ -2677,7 +2445,7 @@ function attachScrubHandlers(targetEl, showHoverTooltip) {
     }
     if (isScrubbing && targetEl.hasPointerCapture(e.pointerId)) {
       if (scrubTo !== null) scrubTo = sec; else player.seek(sec);
-      updatePlayheadsAndCanvases(true);
+      updatePlayheads();
     }
   });
 
@@ -2716,7 +2484,8 @@ const similarStatus = new PullStatusDisplay(el.similarStatus);
 
 // Songs Smart Mix found that aren't in the library (yet): playable and shown like any other until the page closes.
 const guests = new Map();
-const inLibrary = (e) => !!e && library.some((x) => x.id === e.id);
+const inLibrary = (e) => !!e && library.some((x) => x.id === e.id ||
+  (e.active?.audio?.sha256 && x.active?.audio?.sha256 === e.active.audio.sha256));
 const entryById = (id) => library.find((x) => x.id === id) || guests.get(id) || null;
 const entryTitle = (e) => e?.active?.title || e?.target?.title || e?.query || 'Song';
 const entryArtist = (e) => e?.active?.artist || e?.target?.artist || '';
@@ -2840,14 +2609,16 @@ function paintCover(box, url) {
   const img = document.createElement('img');
   img.alt = '';
   if (seenArt.has(url)) img.className = 'is-instant';
+  const current = () => img.parentNode === box && box.querySelector('img:last-of-type') === img;
   img.addEventListener('load', () => {
+    if (!current()) return;
     seenArt.add(url);
     img.classList.add('is-in');
     box.classList.remove('is-loading', 'is-none');
     box.classList.add('is-loaded');
     setTimeout(() => { while (img.previousElementSibling?.tagName === 'IMG') img.previousElementSibling.remove(); }, 400);
   }, { once: true });
-  img.addEventListener('error', () => { img.remove(); if (!box.querySelector('img')) noCover(box); }, { once: true });
+  img.addEventListener('error', () => { if (!current()) return; img.remove(); if (!box.querySelector('img')) noCover(box); }, { once: true });
   img.src = url;
   box.append(img);
 }
@@ -2858,7 +2629,10 @@ async function playEntry(id, { context = null } = {}) {
   const stay = !el.stagePlaylist.hidden || upNextOpen();
   playContext = context;
   const ok = await selectLibraryEntry(id, { reveal: !stay, stay });
-  if (ok && activeEntryId === id && player.ready && !player.playing) await player.play();
+  if (ok && activeEntryId === id && player.ready && !player.playing) {
+    await player.play();
+    if (!mix && queueMode !== 'off' && activeEntryId === id) startMix();
+  }
   syncPlaylistPlaying();
   renderUpNext();
 }
@@ -2998,7 +2772,7 @@ function setUpNextOpen(open) {
 function queueSearch(query, song = null) {
   const q = query.trim();
   if (q.length < 2) return;
-  const saved = library.find((e) => [entryTitle(e), entryTitle(e) + ' ' + entryArtist(e)].some((v) => v.toLowerCase() === q.toLowerCase()));
+  const saved = library.find((e) => !rejected(e.active) && [entryTitle(e), entryTitle(e) + ' ' + entryArtist(e)].some((v) => v.toLowerCase() === q.toLowerCase()));
   if (saved) {
     collections.addToQueue(saved.id);
     showToast('Added “' + entryTitle(saved) + '” to the queue');
@@ -3022,7 +2796,7 @@ let passed = [];                           // refreshed away: not offered again 
 let picksFor = null;                       // the song the cards were picked for
 let picksAsk = null, picksTimer = 0;
 const keyOf = (s) => songKey(s.title, s.artist);
-const upcomingItems = () => (mix ? mix.order.slice(mix.pos + (nowPlayingEntry() === mix.current()?.entry ? 1 : 0)).map((i) => mix.items[i]) : []);
+const upcomingItems = () => (mix ? mix.order.slice(mix.pos + (mix.started ? (mix.landing().deck === mix.deck ? 1 : 2) : nowPlayingEntry() === mix.current()?.entry ? 1 : 0)).map((i) => mix.items[i]) : []);
 
 function stopSuggesting() {
   picksAsk?.abort();
@@ -3139,29 +2913,49 @@ function endMix() {
   if (old.running) old.stop();
   syncTransport();
   syncNowBar();
-  updatePlayheadsAndCanvases();
+  updatePlayheads();
 }
 
 /* Smart Mix off: the song that's playing stays, at the same spot. The player already has it loaded (showMixSong),
    so it picks up where the deck is and the mix fades out under it. */
-async function leaveMix() {
+// Off leaves the remaining set dormant. Only resume it for this recording,
+// and retain descriptors rather than deck nodes, requests or timers.
+let leaving, suspendedSet;
+function leaveMix() {
+  if (mixLeaving) return leaving;
+  return leaving = transferToPlayer();
+}
+async function transferToPlayer() {
   const session = mix;
   if (!session || mixLeaving) return;
   if (!session.started) return endMix();   // it hasn't taken over yet: whatever was playing still is
-  const { item, deck } = session.landing();
   mixLeaving = true;
+  session.transferring = true;
+  session.dropTransition();
+  const { item, deck } = session.landing();
   renderUpNext();
   try {
     if (item.queued && !item.consumed) {
       item.consumed = true;
       collections.removeFromQueue(collections.queue.indexOf(item.entry.id));
     }
-    const same = activeEntryId === item.entry.id && player.song === item.entry.active;
+    const same = activeEntryId === item.entry.id && stemKey(player.song) === stemKey(item.entry.active);
     if (!same) await showMixSong(item.entry);
     else if (!player.ready) await mixLoad;
     if (session !== mix) return;
     const playing = !session.paused;
+    if (!player.ready) {
+      rememberMode(session.mode);
+      showToast('Keeping the mix playing until the player is ready.');
+      return;
+    }
     if (player.ready) {
+      const remaining = session.order.slice(session.pos + 1).map(i => session.items[i])
+        .filter(it => !it.queued && !it.discovered)
+        .map(({ entry, resolve, curated }) => ({ entry, resolve, curated }));
+      suspendedSet = remaining.length ? {
+        remaining, entry: item.entry, genre: session.genre, name: session.name, curated: item.curated,
+      } : null;
       if (playing) await player._wake();
       if (session !== mix) return;
       player.seek(deck.posAt(session.engine.ctx.currentTime + 0.025));
@@ -3169,39 +2963,74 @@ async function leaveMix() {
     }
     endMix();
   } finally {
+    session.transferring = false;
     mixLeaving = false;
     renderUpNext();
   }
 }
 
-async function startMix(set = null, playlist = null) {
+const MODES = { off: 'Off', mix: 'Smart Mix', dj: 'Smart DJ' };
+let queueMode = 'off', selection = 0;
+try {
+  const saved = localStorage.getItem('encore_queue_mode');
+  if (Object.hasOwn(MODES, saved)) queueMode = saved;
+} catch {}
+const automatic = () => queueMode === 'dj' ? 'dj' : 'mix';
+function rememberMode(mode) {
+  queueMode = mode;
+  try { localStorage.setItem('encore_queue_mode', mode); } catch {}
+  for (const radio of document.querySelectorAll('[name=queueMode]')) radio.checked = mode === radio.value;
+  put($('#setHeading'), 'Play with ' + MODES[automatic()]);
+  put(el.plMixBtn, MODES[automatic()]);
+}
+async function selectMode(mode) {
+  selection++;
+  rememberMode(mode);
+  renderUpNext();
+  if (mode === 'off') { mixRun++; return leaveMix(); }
+  if (mix && !mixLeaving) return mix.setMode(mode);
+  if (mixLeaving) { await leaving; if (mode !== queueMode) return; }
+  if (recording(entryById(activeEntryId)) || queuedEntries().length) return startMix(null, null, true);
+}
+
+async function startMix(set = null, playlist = null, preservePause = false) {
   player.unlock();
+  const ticket = ++selection;
+  rememberMode(automatic());
+  if (mixLeaving) await leaving;
+  if (ticket !== selection) return;
   await leaveMix();   // a mix that's on hands its song to the player, which plays until the new one takes over
+  if (ticket !== selection) return;
   endMix();
-  setUpNextOpen(true);
+  if (set || playlist) setUpNextOpen(true);
   const run = mixRun;
   const queued = queuedEntries().map((entry) => ({ entry, queued: true }));
   const current = entryById(activeEntryId);
+  const resume = !set && !playlist && current && current === suspendedSet?.entry ? suspendedSet : null;
+  suspendedSet = null;
   let items;
   if (set) items = setItems(set, library);
   else if (playlist) items = playlist.songs.map(entryById).filter(recording).map((entry) => ({ entry }));
   else {
     items = queued;
     // The song that's on, playing or paused part-way, stays on.
-    if (recording(current) && (player.playing || player.getCurrentTime() > 0 || !items.length)) {
-      items = [{ entry: current }, ...items.filter((it) => it.entry !== current)];
+    if (recording(current) && (resume || player.playing || player.getCurrentTime() > 0 || !items.length || preservePause)) {
+      items = [{ entry: current, curated: resume?.curated }, ...items.filter(it => it.entry !== current)];
+    }
+    if (resume) {
+      items.push(...resume.remaining.filter(it => !it.entry.id || !items.some(i => i.entry.id === it.entry.id)));
     }
   }
   if (!items.length) return showToast('Search for a song or choose a mix below.');
   try {
     const { QueueMix } = await import('./queue-mix.js');
-    if (run !== mixRun) return;
+    if (run !== mixRun || ticket !== selection) return;
     playContext = null;
-    const session = mix = new QueueMix(player, items, set?.genre, (id) => {
+    const session = mix = new QueueMix(player, items, set?.genre || resume?.genre, (id) => {
       const index = collections.queue.indexOf(id);
       if (index >= 0) collections.removeFromQueue(index);
-    });
-    session.name = set?.name || playlist?.name || 'Smart Mix';
+    }, queueMode, preservePause && !player.playing && items[0].entry === current);
+    session.name = set?.name || playlist?.name || resume?.name;
     session.addEventListener('change', () => {
       if (session !== mix) return;
       if (!session.running) {
@@ -3209,17 +3038,20 @@ async function startMix(set = null, playlist = null) {
         endMix();
         return;
       }
-      const now = session.started && !session.engine.transition && !mixLeaving && session.current().entry;
-      if (now && (now.id !== activeEntryId || player.song !== now.active)) showMixSong(now);
+      const now = session.started && !mixLeaving && session.landing().item?.entry;
+      if (now && (now.id !== activeEntryId || stemKey(player.song) !== stemKey(now.active))) showMixSong(now);
+      if (session.handFailed) followInMix(); else syncStemsNote();
       syncTransport();
       syncNowBar();
     });
+    // Levels already set by hand carry into the mix. A studio pack's can't, so the mix starts from the whole song.
+    if (player.separated && player.hasCustomMix() && session.listen(player.song, player.stemLevels(), true) === 'no') player.resetMix();
     const started = session.start();
     session.findAll();
     await started;
     if (session === mix && (set || playlist)) session.updateQueue(queuedEntries());
   } catch (err) {
-    if (run === mixRun) { endMix(); showToast(err.message || 'Couldn’t start Smart Mix.'); }
+    if (run === mixRun) { endMix(); showToast(err.message || 'Couldn’t start ' + MODES[queueMode] + '.'); }
   }
 }
 
@@ -3246,11 +3078,13 @@ function queueRows() {
   const lined = upcomingItems();
   for (const it of lined) {
     if (it.queued) continue;
-    rows.push({ id: `m:${it.i}`, kind: it.state === 'missing' ? 'mix is-missing' : 'mix', cover: it.entry, title: entryTitle(it.entry), sub: entryArtist(it.entry), tag: MIX_TAG[it.state] || 'Smart Mix' });
+    const removable = it !== mix.current() && (!mix.engine.transition || it !== mix.upcoming());
+    rows.push({ id: `m:${it.i}`, x: removable && 'Remove ' + entryTitle(it.entry),
+      drop: () => mix?.removeFuture(it), kind: it.state === 'missing' ? 'mix is-missing' : 'mix', cover: it.entry, title: entryTitle(it.entry), sub: entryArtist(it.entry), tag: MIX_TAG[it.state] || MODES[queueMode] });
   }
   if (!lined.length && mix.started) {
     const looking = !!mix.next || mix.retryAt != null || !!mix.engine.transition;
-    rows.push({ id: 'm:next', kind: 'mix', cover: null, still: !looking, title: looking ? 'Finding the next song' : 'Nothing lined up', sub: looking ? 'Something that mixes well with this one' : 'Search above to add a song', tag: 'Smart Mix' });
+    rows.push({ id: 'm:next', kind: 'mix', cover: null, still: !looking, title: looking ? 'Finding the next song' : 'Nothing lined up', sub: looking ? 'Something that mixes well with this one' : 'Search above to add a song', tag: MODES[queueMode] });
   }
   return rows;
 }
@@ -3289,6 +3123,7 @@ function drawQueueRow(row, item) {
   put(row.querySelector('.upnext-song-title'), item.title);
   put(row.querySelector('.upnext-song-sub'), item.sub);
   put(row.querySelector('.upnext-kicker'), item.tag || '');
+  row.querySelector('.upnext-x').hidden = !item.x;
   if (item.x) row.querySelector('.upnext-x').setAttribute('aria-label', item.x);
   const cover = row.querySelector('.cover');
   if (item.still && !item.cover) { if (!cover.firstChild) setCover(cover, null); noCover(cover); }
@@ -3310,13 +3145,12 @@ function renderUpNext() {
   const settle = [flip(list, '.upnext-row'), flip(page, 'section[data-id]')];
 
   el.upNextClear.hidden = !ids.length;
-  const toggle = $('#smartMix');
-  put(toggle, on ? 'Stop Smart Mix' : 'Smart Mix');
-  toggle.setAttribute('aria-pressed', String(on));
-  toggle.disabled = mixLeaving;
-  put($('#mixStatus'), !on ? 'Smart Mix blends your queue and keeps it going with similar songs.'
-    : mix.engine.transition ? `Mixing into ${entryTitle(mix.upcoming()?.entry)}`
-      : mix.status || (mix.started ? `${mix.name} · Songs you add play first` : `Starting ${mix.name}`));
+  const label = MODES[queueMode];
+  const help = { off: 'Play your queue in order, then stop.', mix: 'Blend songs and continue with similar music.',
+    dj: 'Mix live with stems and loops when the songs fit.' };
+  put($('#mixStatus'), !on ? help[queueMode]
+    : mix.engine.transition ? label + ' · Mixing into ' + entryTitle(mix.upcoming()?.entry)
+      : mix.status || (mix.started ? (mix.name || label) + ' · Songs you add play first' : 'Starting ' + (mix.name || label)));
 
   const now = nowPlayingEntry(), card = $('#upNextNow');
   card.hidden = !now;
@@ -3411,7 +3245,7 @@ function closePlaylistPage() {
   if (mix) return setUpNextOpen(true);
   if (activeEntryId && entryById(activeEntryId)) {
     setStageView('player');
-    resizeAndDrawAllCanvases();
+    fitWaves();
   } else if (pulls.length) {
     showPull(pulls[0]);
   } else if (!library.length) {
@@ -3460,7 +3294,7 @@ function renderPlaylistPage() {
       // The song that's on: open its player (lyrics, stems) instead of starting it over.
       if (e.id === activeEntryId && playContext === pl.id && player.ready) {
         setStageView('player');
-        resizeAndDrawAllCanvases();
+        fitWaves();
         renderLibrary();
         return;
       }
@@ -3504,7 +3338,7 @@ function similarSeeds(pl) {
 
 function libraryMatch(s) {
   const k = songKey(s.title, s.artist);
-  return library.find((e) => songKey(entryTitle(e), entryArtist(e)) === k) || null;
+  return library.find((e) => !rejected(e.active) && songKey(entryTitle(e), entryArtist(e)) === k) || null;
 }
 
 function similarRow(s, i) {
@@ -3800,7 +3634,10 @@ function bindCollections() {
   for (const t of ['pointerup', 'pointercancel']) el.upNextList.addEventListener(t, () => requestAnimationFrame(renderUpNext));
 
   $('#queueStart').onclick = () => setUpNextOpen(true);
-  $('#smartMix').onclick = () => mix ? leaveMix() : startMix();
+  rememberMode(queueMode);
+  for (const radio of document.querySelectorAll('[name=queueMode]')) {
+    radio.addEventListener('change', () => { if (radio.checked) selectMode(radio.value); });
+  }
   $('#queueRefresh').onclick = () => queueSuggestions(true);
   $('#queueSets').innerHTML = SETS.map((set, i) => `
     <div class="dj-set-row">
@@ -3992,7 +3829,6 @@ function bindEvents() {
   });
 
   el.resetMixBtn.addEventListener('click', () => player.resetMix());
-  el.separateBtn.addEventListener('click', () => separateActive());
   bindViewSwitch();
 
   updateSliderFill(el.masterVolSlider);
@@ -4011,6 +3847,7 @@ function bindEvents() {
     if (!el.app.classList.contains('is-sidebar-moving')) onStageResize();
   });
   ro.observe(el.stagePlayer);
+  ro.observe(el.masterScrubber);   // the buttons beside it come and go with Smart Mix
   ro.observe(el.searchForm);
 
   document.addEventListener('visibilitychange', () => {
@@ -4166,6 +4003,8 @@ async function openDJ(opts = {}) {
     // only the recordings, never the planner or its generated markers.
     if (mix?.started && !opts.load && !opts.recipe) {
       const source = mix;
+      source.transferring = true;
+      source.dropTransition();
       const decks = [source.deck];
       if (source.next?.ok) decks.push(source.next.deck);
       const [a] = d.engine.decks;
@@ -4176,15 +4015,15 @@ async function openDJ(opts = {}) {
         deck.sync = false;
         await deck.load({ ...from.track, planIn: null, planOut: null });
       }));
-      if (source === mix && source.deck === decks[0]) {
-        d.engine.setXfade(0);
-        d.engine.setMaster(a.id);
-        if (source.paused) a.seek(source.deck.pos());
-        else {
-          const at = d.engine.ctx.currentTime + d.engine.lead;
-          a.play({ at, input: source.deck.posAt(at) });
-          await new Promise((resolve) => setTimeout(resolve, d.engine.lead * 1000));
-        }
+      if (source !== mix || source.deck !== decks[0]) return;
+      d.engine.setXfade(0);
+      d.engine.setMaster(a.id);
+      if (source.paused) a.seek(source.deck.pos());
+      else {
+        const at = d.engine.ctx.currentTime + d.engine.lead;
+        a.play({ at, input: source.deck.posAt(at) });
+        await new Promise(resolve => d.engine.at(at, resolve));
+        if (source !== mix) { a.stop(); return; }
       }
     }
     endMix();
@@ -4194,6 +4033,7 @@ async function openDJ(opts = {}) {
     showToast('DJ mode couldn’t start in this browser.');
     console.error(err);
   } finally {
+    if (mix) mix.transferring = false;
     el.djBtn.disabled = false;
   }
 }
@@ -4231,6 +4071,8 @@ function ensureMashupAudio(entry) {
       const { loadTrack } = await import('./dj/loader.js');
       const { render } = await import('./dj/mashup.js');
       const [beat, vocals] = await Promise.all([loadTrack(player, beatE, { needStems: true }), loadTrack(player, vocE, { needStems: true })]);
+      const missing = beat.stemError || vocals.stemError;
+      if (missing) { say(''); showToast(`${missing} A mashup needs the stems of both songs.`); return false; }
       const out = await render(r, { beat, vocals }, { onProgress: (p) => say(`Mixing this mashup on your device · ${Math.round(p * 100)}%`) });
       player.audioBufferCache.set(urls[0], out.beat);
       player.audioBufferCache.set(urls[1], out.vocals);
@@ -4252,7 +4094,7 @@ function ensureMashupAudio(entry) {
 /* ---------- Boot Sequence (respects intro.js + loader.js contract) ---------- */
 
 function onStageResize() {
-  if (!el.stagePlayer.hidden) resizeAndDrawAllCanvases();
+  if (!el.stagePlayer.hidden) fitWaves();
   if (lyricsOn || npArtActive()) vizBg.resize();
   if (lyricsOn) lyrics.relayout();
   caret.sync(true);
@@ -4412,6 +4254,29 @@ async function boot() {
   await fetch('/api/health').catch(() => {});
   library = loadLibrary();
   collections.prune(new Set(library.map((x) => x.id)));
+  // A stale finder result may still be in the persisted queue. Keep its
+  // place and its original library save while resolving the studio record.
+  const stale = collections.queue.filter(id => rejected(entryById(id)?.active));
+  if (stale.length) {
+    const saved = library.find(e => e.active?.audio?.sha256 === studio);
+    const pending = 'encore-studio-' + studio;
+    const replace = id => collections.setQueue(collections.queue.map(k => stale.includes(k) ? id : k));
+    if (saved) replace(saved.id);
+    else {
+      const slot = setItems({ tracks: [{ artist: 'Katy Perry', title: 'Firework', bpm: 124 }] }, [])[0];
+      guests.set(pending, { ...slot.entry, id: pending });
+      replace(pending);
+      slot.resolve(new AbortController().signal).then(entry => {
+        if (!collections.queue.includes(pending)) return;
+        guests.set(entry.id, entry);
+        collections.setQueue(collections.queue.map(k => k === pending ? entry.id : k));
+      }).catch(() => {
+        if (!collections.queue.includes(pending)) return;
+        collections.removeFromQueue(collections.queue.indexOf(pending));
+        showToast('The studio recording of Firework is unavailable.');
+      }).finally(() => guests.delete(pending));
+    }
+  }
   renderPlaylistList();
   renderUpNext();
 
@@ -4419,7 +4284,7 @@ async function boot() {
     el.app.dataset.mode = 'workspace';
     caret.setOnboardingMode(false);
     renderLibrary();
-    const first = library.find((x) => !x.active?.mashup) || library[0];
+    const first = library.find((x) => !x.active?.mashup && !rejected(x.active)) || library[0];
     activeEntryId = first.id;
     selectLibraryEntry(first.id, { reveal: false });
   } else {
@@ -4436,7 +4301,7 @@ async function boot() {
       el.searchInput.focus();
       caret.sync(true);
     } else {
-      resizeAndDrawAllCanvases();
+      fitWaves();
       caret.sync(true);
     }
   });

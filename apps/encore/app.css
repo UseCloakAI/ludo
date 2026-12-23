@@ -1547,32 +1547,6 @@ button, input {
   box-shadow: 0 0 0 2px rgba(237, 232, 223, 0.28);
 }
 
-.scrubber-canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-  border-radius: inherit;
-}
-
-/* Optical glowing playhead echoing the Siri caret language */
-.scrubber-head {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 0;
-  width: 2px;
-  border-radius: 2px;
-  background: linear-gradient(180deg, #FFF7EA 0%, #FFFFFF 50%, #FFE7C6 100%);
-  box-shadow:
-    0 0 6px 1px rgba(255, 245, 228, 0.75),
-    0 0 14px 2px rgba(255, 212, 152, 0.34);
-  pointer-events: none;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
-}
-
 .scrubber-hover {
   position: absolute;
   top: 4px;
@@ -1604,219 +1578,6 @@ button, input {
   color: var(--ink);
   white-space: nowrap;
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
-}
-
-/* ==========================================================================
-   Per-Stem Mixer & Synchronized Note Lanes
-   ========================================================================== */
-.stems-section {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.stems-head {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 4px;
-}
-
-/* Reset mix lives in the stems header. The row keeps the button's height reserved, so it appears and
-   disappears without moving anything. */
-.stems-head { min-height: 26px; }
-.stems-head-l { display: inline-flex; align-items: center; gap: 10px; }
-.stems-head .stems-hint { min-width: 0; margin-left: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.stems-head-l { flex: 0 0 auto; }
-.subtle-pill.reset-mix-btn { height: 24px; padding: 0 10px; font-size: var(--t-caption); }
-@media (pointer: coarse) {
-  .stems-head { min-height: 30px; }
-  .subtle-pill.reset-mix-btn { height: 30px; }
-}
-
-.stems-heading {
-  font-size: var(--t-caption);
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--ink-4);
-}
-
-.stems-hint {
-  font-size: var(--t-caption);
-  color: var(--ink-4);
-}
-
-.stems-list {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-  padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(255, 249, 238, 0.12) transparent;
-}
-
-.stem-row {
-  flex: 0 0 auto;
-  display: grid;
-  grid-template-columns: 256px minmax(0, 1fr);
-  align-items: stretch;
-  height: 70px;
-  border-radius: var(--r-md);
-  background: rgba(19, 18, 16, 0.78);
-  border: 1px solid var(--line);
-  overflow: hidden;
-  transition:
-    opacity var(--dur-fade) var(--ease-out),
-    border-color var(--dur-fade) var(--ease-out),
-    background var(--dur-fade) var(--ease-out);
-}
-
-.stem-row:hover {
-  border-color: rgba(255, 249, 238, 0.115);
-  background: rgba(23, 22, 20, 0.86);
-}
-
-.stem-row.is-silenced {
-  opacity: 0.44;
-}
-
-.stem-controls {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 7px;
-  padding: 0 14px;
-  height: 100%;
-  border-right: 1px solid rgba(255, 249, 238, 0.055);
-  min-width: 0;
-}
-
-.stem-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-width: 0;
-}
-
-.stem-id {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.stem-dot {
-  flex: 0 0 auto;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--stem-color, #EDE8DF);
-  opacity: 0.78;
-  transition: transform var(--dur-press) var(--ease-out), opacity var(--dur-press) var(--ease-out), box-shadow var(--dur-press) var(--ease-out);
-}
-
-.stem-name {
-  font-size: var(--t-body);
-  font-weight: 500;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.stem-status {
-  flex: 0 0 auto;
-  font-size: var(--t-micro);
-  color: var(--ink-4);
-  font-variant-numeric: tabular-nums;
-}
-
-.stem-bottom {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.stem-ms {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 0 0 auto;
-}
-
-.ms-btn {
-  width: 24px;
-  height: 22px;
-  padding: 0;
-  border-radius: var(--r-sm);
-  border: 1px solid rgba(255, 249, 238, 0.09);
-  background: rgba(255, 250, 242, 0.03);
-  color: var(--ink-3);
-  font-size: var(--t-micro);
-  font-weight: 600;
-  cursor: pointer;
-  transition: background var(--dur-hover) var(--ease-out), color var(--dur-hover) var(--ease-out), border-color var(--dur-hover) var(--ease-out);
-}
-
-.ms-btn:hover {
-  background: rgba(255, 250, 242, 0.08);
-  color: var(--ink);
-}
-
-.ms-btn.is-mute-on {
-  background: rgba(214, 96, 90, 0.22);
-  border-color: rgba(230, 126, 120, 0.36);
-  color: #F4B0AA;
-}
-
-.ms-btn.is-solo-on {
-  background: rgba(235, 198, 134, 0.22);
-  border-color: rgba(240, 206, 148, 0.38);
-  color: #F5DEC0;
-}
-
-.stem-vol {
-  flex: 1;
-  min-width: 0;
-}
-
-.stem-lane {
-  position: relative;
-  height: 100%;
-  min-width: 0;
-  overflow: hidden;
-  cursor: pointer;
-  touch-action: none;
-  background: rgba(11, 10, 9, 0.35);
-}
-
-.stem-canvas {
-  position: absolute;
-  inset: 0;
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.stem-playhead {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 1.5px;
-  background: rgba(255, 246, 232, 0.78);
-  box-shadow: 0 0 8px rgba(255, 220, 168, 0.35);
-  pointer-events: none;
-  transform: translate3d(0, 0, 0);
-  will-change: transform;
 }
 
 /* ==========================================================================
@@ -1904,22 +1665,6 @@ button, input {
     flex-wrap: wrap;
     gap: 12px;
   }
-
-  .stem-row {
-    grid-template-columns: 1fr;
-    height: auto;
-  }
-
-  .stem-controls {
-    height: auto;
-    padding: 10px 14px;
-    border-right: 0;
-    border-bottom: 1px solid rgba(255, 249, 238, 0.055);
-  }
-
-  .stem-lane {
-    height: 46px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1969,11 +1714,7 @@ button, input {
   .encore[data-mode="workspace"] .stage-player { padding-left: 28px; }
 }
 
-/* the mouse/touch wording in the stems hint */
-.hint-touch { display: none; }
 @media (hover: none) and (pointer: coarse) {
-  .hint-mouse { display: none; }
-  .hint-touch { display: inline; }
   /* no keyboard shortcut to show on a phone */
   .search-kbd { display: none; }
   /* delete stays reachable without hover */
@@ -2001,8 +1742,6 @@ button, input {
     gap: 16px;
   }
   .encore[data-mode="workspace"] .stage-player { padding-left: calc(16px + var(--sl)); }
-  .stems-section { flex: 0 0 auto; }
-  .stems-list { overflow: visible; padding-right: 0; }
 
   .track-header { align-items: flex-start; gap: 12px; }
   .track-tools { width: 100%; justify-content: space-between; }
@@ -2034,7 +1773,6 @@ button, input {
   .song-select { min-height: 48px; }
   .transport-btn { width: 44px; height: 44px; }
   .play-btn { width: 52px; height: 52px; }
-  .ms-btn { width: 40px; height: 34px; font-size: var(--t-small); }
   .version-btn, .ghost-btn { height: 40px; }
   .ghost-btn.choice-btn { height: auto; min-height: 40px; }
   .subtle-pill, .master-vol { height: 36px; }
@@ -2043,14 +1781,13 @@ button, input {
   .range-slider { height: 28px; }
   .master-vol .range-slider { width: 96px; }
   /* vertical swipes scroll the page; sideways drags still scrub */
-  .stem-lane, .scrubber-wrap { touch-action: pan-y; }
-  .stem-lane { height: 52px; }
+  .scrubber-wrap { touch-action: pan-y; }
   button, .song-select { -webkit-tap-highlight-color: transparent; }
 }
 
 /* ---------- Separate on demand + Lyrics ---------- */
 
-.stems-section[hidden], .stems-list[hidden], .separate-cta[hidden], .lyrics-view[hidden] { display: none; }
+.stems-section[hidden], .lyrics-view[hidden] { display: none; }
 
 .lyrics-pill { display: inline-flex; align-items: center; gap: 6px; }
 .lyrics-pill.is-on { background: var(--ink); border-color: var(--ink); color: #14120F; }
@@ -2129,45 +1866,6 @@ button, input {
 html.lite .view-switch { -webkit-backdrop-filter: none; backdrop-filter: none; background: rgba(18, 17, 15, 0.94); }
 html.lite .view-switch-thumb { transition-duration: 200ms; }
 html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(calc(var(--pos, 1) * 100%)); }
-
-.separate-cta {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
-  background: var(--surface-row);
-}
-.separate-btn {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 36px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 0;
-  background: var(--ink);
-  color: #14120F;
-  font: 600 0.84rem var(--fb);
-  cursor: pointer;
-  transition: transform var(--dur-hover) var(--ease-out-expo), opacity var(--dur-hover) var(--ease-out);
-}
-.separate-btn:hover { transform: translateY(-1px); }
-.separate-btn:active { transform: scale(0.97); }
-.separate-btn:disabled { opacity: 0.6; cursor: progress; transform: none; }
-.separate-btn:disabled svg { animation: sep-pulse 1.2s ease-in-out infinite; }
-@keyframes sep-pulse { 50% { opacity: 0.35; } }
-.separate-status { font-size: var(--t-small); color: var(--ink-3); line-height: 1.35; }
-
-.stems-list.is-revealing .stem-row { animation: stem-in 520ms var(--ease-out-expo) both; }
-.stems-list.is-revealing .stem-row:nth-child(2) { animation-delay: 60ms; }
-.stems-list.is-revealing .stem-row:nth-child(3) { animation-delay: 120ms; }
-.stems-list.is-revealing .stem-row:nth-child(4) { animation-delay: 180ms; }
-.stems-list.is-revealing .stem-row:nth-child(n+5) { animation-delay: 240ms; }
-@keyframes stem-in { from { opacity: 0; transform: translateY(10px); } }
 
 /* ==========================================================================
    Lyrics Visualizer Stage, Multi-Layout Typography & Transitions
@@ -3385,8 +3083,6 @@ html.lite .view-switch.is-dragging .view-switch-thumb { transform: translateX(ca
 
 @media (max-width: 860px) {
   .track-art { width: 44px; height: 44px; border-radius: var(--r-sm); }
-  .separate-cta { flex-direction: column; align-items: stretch; text-align: center; }
-  .separate-btn { justify-content: center; height: 44px; }
   .lyrics-view { min-height: max(56vh, 390px); }
   .lyr-line { font-size: calc(clamp(1.4rem, 6.5vw, 2rem) * var(--lyr-scale, 1)); max-width: calc(100% / max(1, var(--lyr-stretch, 1))); }
   .lyr-track { padding: 12vh 18px 34vh; }
@@ -4177,8 +3873,6 @@ html.lite .np-bar { backdrop-filter: none; -webkit-backdrop-filter: none; backgr
 .pl-cover, .sim-art { background: rgba(255, 250, 242, 0.045); }
 .pl-head .pl-cover { border-radius: var(--r-art-lg); box-shadow: var(--elev-art), var(--hairline); }
 
-/* The playhead is the one lit thing: Limelight, no glow. */
-.scrubber-head { background: var(--accent); box-shadow: 0 0 0 1px rgba(11, 10, 9, 0.35); }
 .eq-bars i { background: var(--accent); }
 
 /* Floating things: one material, two-layer shadow, spring in, quicker ease out. */
@@ -4298,7 +3992,7 @@ html:not(.kbd-nav) :focus-visible { outline: none; }
 
 .np-bar {
   --npb-r: 18px;
-  --npb-inset: 8px;   /* the same space above, below and left of the cover */
+  --npb-inset: 0px;
   height: 72px;
   padding: 0 8px 0 0;
   gap: 0;
@@ -4351,7 +4045,7 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-open { gap: 14px; padding-left: var(--npb-inset); scale: 1 !important; }   /* the cover stays put on a press */
 .np-bar-open:active .np-bar-text { opacity: 0.7; }
 .np-bar-open:disabled { cursor: default; }
-.np-bar .np-bar-art { width: calc(72px - 2 * var(--npb-inset)); height: calc(72px - 2 * var(--npb-inset)); border-radius: calc(var(--npb-r) - var(--npb-inset)); background: rgba(255, 250, 242, 0.08); }
+.np-bar .np-bar-art { width: calc(72px - 2 * var(--npb-inset)); height: calc(72px - 2 * var(--npb-inset)); border-radius: var(--npb-r) 0 0 var(--npb-r); background: rgba(255, 250, 242, 0.08); }
 .np-bar-text { padding-bottom: 22px; }
 .np-bar-text { gap: 1px; }
 .np-bar-title { font-size: 15px; font-weight: 600; letter-spacing: -0.012em; color: #FFFFFF; }
@@ -4364,9 +4058,9 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .encore:has(.stage.has-np-bar) .queue-toast { bottom: calc(100px + var(--sb, 0px)); }   /* above the bar, not over its title */
 .np-bar-seek {
   position: absolute;
-  left: 68px;
+  left: 76px;
   right: 8px;
-  bottom: 3px;
+  bottom: 5px;
   height: 24px;
   display: flex;
   align-items: center;
@@ -4382,16 +4076,16 @@ html.lite .np-bar::before, html.lite .np-bar::after { animation: none; }
 .np-bar-knob b { position: absolute; left: -6px; top: 50%; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #FFFFFF; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); transform: scale(0); transition: transform var(--spring-snappy-dur) var(--spring-snappy); }
 .np-bar-seek:not([aria-disabled="true"]):is(:hover, .is-held, :focus-visible) .np-bar-knob b { transform: none; }
 .np-bar-seek.is-held .np-bar-knob b { transform: scale(1.2); }
-@media (pointer: coarse) { .np-bar-knob b { transform: none; } .np-bar-seek { bottom: 0; height: 30px; } }
+@media (pointer: coarse) { .np-bar-knob b { transform: none; } .np-bar-seek { bottom: 2px; height: 30px; } }
 
 /* + becomes a tick once the song is in the library (bar and player) */
 .add-btn svg { width: 19px; height: 19px; }
 .np-bar-btn.add-btn.is-in:disabled { opacity: 0.62; }
 .transport-btn.add-btn.is-in:disabled { opacity: 0.55; cursor: default; }
 
-/* Smart Mix on the now playing page: the mix sets speed, version and stem levels, so those controls step aside */
-.is-mixing :is(#loopBtn, #rateBtn, #wrongVersionBtn, #versionWrap, #separateCta, #versionAsk) { display: none; }
-.is-mixing :is(#resetMixBtn, .stem-bottom) { visibility: hidden; }
+/* Smart Mix on the now playing page: the mix sets speed and version, so those controls step aside. The stem lanes
+   keep working: their levels go to the deck that's playing (queue-mix.js). */
+.is-mixing :is(#loopBtn, #rateBtn, #wrongVersionBtn, #versionWrap, #versionAsk) { display: none; }
 
 /* ---------- Covers (app.js setCover) ----------
    While a cover is looked up its square shows a record with the status line's light (loader.css) passing over it. */
@@ -4444,7 +4138,14 @@ html.lite .is-loading > .cover-icon, html.lite .is-loading::before { animation: 
 .queue-page .similar-head { margin-bottom: 10px; }
 .queue-caption { margin: -6px 0 0; min-height: 1.5em; color: var(--ink-3); font-size: var(--t-small); line-height: 1.5; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 @media (max-width: 860px) { .queue-caption { min-height: 3em; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } }
-#smartMix { min-width: 132px; justify-content: center; }
+.queue-head { flex-wrap: wrap; }
+.queue-modes { display: flex; padding: 3px; border-radius: var(--r-pill); background: rgba(255,250,242,.07); }
+.queue-modes label { position: relative; flex: auto; }
+.queue-modes input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.queue-modes span { display: grid; place-items: center; border-radius: var(--r-pill); min-height: 36px; padding: 0 var(--s-3); font-weight: 600; font-size: var(--t-small); color: var(--ink-2); }
+.queue-modes input:checked + span { color: #181510; background: var(--ink); }
+.queue-modes input:focus-visible + span { outline: 2px solid var(--ink); outline-offset: 3px; }
+@media (max-width: 560px) { .queue-modes { width: 100%; } }
 .queue-page .upnext-row, .queue-page .upnext-empty { min-height: 56px; }
 .queue-page .upnext-empty { display: flex; align-items: center; }
 .queue-page .upnext-row { background: transparent; gap: 4px; animation: none; }
@@ -4459,7 +4160,7 @@ html.lite .is-loading > .cover-icon, html.lite .is-loading::before { animation: 
 .upnext-row > .upnext-kicker { flex: 0 0 auto; min-width: 72px; padding-right: 10px; text-align: right; }
 .upnext-row > .upnext-kicker:empty { display: none; }
 .upnext-row:not(.is-queued) > .upnext-grip { visibility: hidden; }
-.upnext-row:is(.is-mix) > .upnext-x { display: none; }
+.upnext-row > .upnext-x[hidden] { display: none; }
 .upnext-row.is-problem .upnext-song-sub { color: var(--amber-problem); }
 .upnext-row.is-missing :is(.upnext-main, .upnext-kicker) { opacity: 0.5; }
 .queue-page .upnext-kicker, .upnext-btn[aria-pressed=true] { color: var(--accent-ink); }

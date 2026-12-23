@@ -1,0 +1,5 @@
+// node tools/motion-bench.mjs : what one person's animation costs per tick, mixing and writing to bones (µs)
+import { readFileSync } from "node:fs"; import { performance } from "node:perf_hooks"; import { Clips, Graph, Body } from "../../../lge/pulse/graph.js";
+const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin", import.meta.url)), clips = new Clips(raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length));
+const quat = () => ({ x: 0.1, y: 0, z: 0, w: 0.99, set(x, y, z, w) { this.x = x; this.y = y; this.z = z; this.w = w; } }), bone = () => ({ quaternion: quat(), position: { x: 0, y: 0.94, z: 0, set() {} } });
+for (const [n, set] of [["standing", (g) => 0], ["walking", (g) => 1.6], ["running, styled, talking", (g) => { g.carry({ old: 0.5 }, 0.7); g.layer("talk"); return 4; }]]) { const g = new Graph(clips), b = new Body(clips, bone), s = set(g); for (let i = 0; i < 2e4; i++) b.write(g.update(1 / 60, s)); const t = performance.now(), N = 1e5; for (let i = 0; i < N; i++) b.write(g.update(1 / 60, s)); console.log(n.padEnd(26), ((performance.now() - t) / N * 1000).toFixed(2), "µs"); }

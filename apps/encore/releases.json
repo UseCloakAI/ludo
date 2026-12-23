@@ -5,6 +5,38 @@
   },
   "releases": [
     {
+      "version": "0.10.0-alpha",
+      "date": "2026-12-23",
+      "title": "Stems that stay",
+      "notes": [
+        "Songs you’ve separated once always open with their stems. No more pressing Separate again after a reload, a new search or the next song in a mix.",
+        "Mute, solo and volume work during Smart Mix and Smart DJ, even while two songs blend. The controls stay where they are.",
+        "All stems now come from Cloak Brain. The rougher ones made on your device are gone. If Brain is offline, Encore says so, keeps the song playing and lets you try again.",
+        "A song starts playing right away and changes over to its stems, in time, once they’re all in.",
+        "New stem lanes: the stems slide out of the full song and take their own shape, and a waveform sinks or flattens as you turn it down or mute it. Easier to use on a phone, and lighter on a Chromebook."
+      ]
+    },
+    {
+      "version": "0.9.1-alpha",
+      "date": "2026-12-22",
+      "title": "Cleaner transitions",
+      "notes": [
+        "Smart Mix, Smart DJ and the manual decks leave a little more room for loud drum hits to prevent clipping.",
+        "Smart DJ adjusts the vocal handoff from We Found Love into Firework when both songs have matching stems."
+      ]
+    },
+    {
+      "version": "0.9.0-alpha",
+      "date": "2026-12-22",
+      "title": "Smart DJ in Queue",
+      "notes": [
+        "Switch between Off, Smart Mix and Smart DJ while your song keeps playing. Your requests play first.",
+        "Smart DJ can bring in drums, loop a phrase and trade basslines when both songs have clean stems. If stems are late, Encore mixes the full songs.",
+        "The eight sets have updated recordings, artwork and transitions, including Katy Perry’s studio recording of Firework.",
+        "Save the song you hear from either player or take over on the manual decks."
+      ]
+    },
+    {
       "version": "0.8.2-alpha",
       "date": "2026-12-22",
       "title": "A steadier queue",

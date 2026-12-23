@@ -190,6 +190,12 @@ export function createDJ(host) {
     try {
       const track = await loadTrack(host.player, entry, { needStems, signal: ac.signal, onStatus: (t) => say(t) });
       if (ac.signal.aborted) return null;
+      if (track.stemError && place) {
+        // No stems from Brain just now: the song on the deck carries on untouched.
+        say('');
+        host.toast(`${track.stemError} Try again in a moment.`);
+        return null;
+      }
       say('Getting it ready');
       await d.load(track);
       if (ac.signal.aborted) return null;
@@ -279,7 +285,7 @@ export function createDJ(host) {
     if (user) return { recorded: user, type: 'yours', reason: '' };
     const stems = out.hasStems() && inn.hasStems();
     const type = presetId(prefs.preset);
-    return checkPlan({ type, beats: prefs.beats }, { stems }) ||
+    return checkPlan({ type, beats: type === 'exchange' ? 32 : prefs.beats }, { stems }) ||
       checkPlan({ type: 'blend', beats: prefs.beats, reason: 'Choose a full-song transition or separate both songs into stems.' });
   }
 
@@ -551,7 +557,7 @@ export function createDJ(host) {
       await Promise.all([loadInto(A, beatEntry, { needStems: true }), loadInto(B, vocalEntry, { needStems: true })]);
     } catch { root.dataset.mashup = ''; return; }
     if (!A.track || !B.track) { root.dataset.mashup = ''; return; }
-    if (!A.hasStems() || !B.hasStems()) { say('One of these songs couldn’t be split into stems, so a mashup won’t work with it.'); root.dataset.mashup = ''; return; }
+    if (!A.hasStems() || !B.hasStems()) { say(`${A.track.stemError || B.track.stemError || 'One of these songs has no stems.'} A mashup needs the stems of both songs.`); root.dataset.mashup = ''; return; }
     mash = recipe ? Mash.applyRecipe(engine, recipe, A, B) : Mash.defaultState(engine, A, B);
     mash.name = recipe?.name || '';
     Mash.applyStems(mash);

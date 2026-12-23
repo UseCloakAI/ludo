@@ -382,3 +382,252 @@ test('finder: the plain release beats a duet, a mix or another edition nobody ty
   list = [['Ferrari (Extended Version)', 'James Hype', 300], ['Ferrari', 'James Hype & Miggy Dela Rosa', 186]];
   assert.equal(await pick('James Hype - Ferrari', 'James Hype', 'Ferrari'), 'James Hype & Miggy Dela Rosa: Ferrari');
 });
+
+const { studio, acoustic, rejected, studioMatch } = await import('../../apps/encore/dj/catalog.js');
+const { recordingFor, cuesFor } = await import('../../apps/encore/dj/recordings.js');
+const { inspectStems } = await import('../../apps/encore/dj/separation.js');
+const { validRoutine } = await import('../../apps/encore/dj/routines.js');
+const { measuredScore, bridges } = await import('../../apps/encore/dj/discovery.js');
+const { handleEncore } = await import('../../worker/encore/index.js');
+const { readFile } = await import('node:fs/promises');
+
+const acousticTake = {
+  id: acoustic.slice(0, 16), title: 'Firework', artist: 'Katy Perry & Kacey Musgraves',
+  name: 'Firework (Made Famous by Katy Perry) (Acoustic Version)',
+  audio: { sha256: acoustic, durationSec: 228, url: '/acoustic' },
+};
+const correctTake = { ...song('Firework', 'Katy Perry'), id: studio.slice(0, 16),
+  name: 'Katy Perry - Firework (Audio)', audio: { sha256: studio, url: '/studio', durationSec: 228.4 } };
+
+test('Firework rejects either stale identifier and a plausible 228 second uploader', () => {
+  assert.equal(studioMatch(correctTake), true);
+  assert.equal(studioMatch(acousticTake), false);
+  assert.equal(studioMatch({ ...correctTake, id: acousticTake.id }), false);
+  assert.equal(rejected({ ...acousticTake, id: 'new' }), true);
+  assert.equal(studioMatch({ ...correctTake, audio: { durationSec: 228, url: '/unverified' } }), false);
+  assert.equal(studioMatch({ ...acousticTake, artist: 'Uploader', id: 'x', audio: { durationSec: 228 } }), false);
+});
+
+test('worker bypasses a poisoned Firework query without changing preferences', async () => {
+  const url = new URL('https://example.org/api/encore/search');
+  const req = new Request(url, { method: 'POST', headers: { origin: url.origin },
+    body: JSON.stringify({ q: 'Katy Perry - Firework', skipStems: true }) });
+  const env = { KV: { put: assert.fail, get: async key => {
+    if (key.startsWith('encore:q:')) return { results: [acousticTake] };
+    if (key === 'encore:song:' + correctTake.id) return { ...correctTake, target: { artist: 'Katy Perry' } };
+    return null;
+  } } };
+  const result = await (await handleEncore(req, env, { waitUntil: assert.fail }, url)).json();
+  assert.deepEqual(result.results, [correctTake]);
+});
+
+test('an expired hint retries with exclusions and leaves a saved acoustic take untouched', async t => {
+  const calls = [];
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.includes('/song/')) return Response.json(acousticTake);
+    const body = JSON.parse(options.body);
+    calls.push(body);
+    return Response.json({ results: [calls.length === 1 ? acousticTake : correctTake] });
+  });
+  const saved = { id: 'existing', active: acousticTake };
+  const item = setItems(SETS[3], [saved])[4];
+  const entry = await item.resolve(new AbortController().signal);
+  assert.deepEqual(calls[1].exclude, [acousticTake.id, acoustic]);
+  assert.equal(entry.active.audio.sha256, studio);
+  assert.equal(saved.active, acousticTake);
+  assert.equal(entry.target.bpm, 124);
+  assert.equal(entry.target.genre, 'Dance pop');
+});
+
+test('all 48 set slots, artwork and recording hashes match the reviewed manifest', async () => {
+  const recordings = JSON.parse(await readFile(new URL('recordings.json', import.meta.url)));
+  assert.equal(new Set(Object.values(recordings).map(r => r.sha256)).size, 48);
+  for (const [i, set] of SETS.entries()) for (const [j, pick] of set.tracks.entries()) {
+    const row = recordings[(i + 1) + '.' + (j + 1)];
+    const hint = recordingFor(pick);
+    assert.deepEqual(row.request, pick);
+    assert.equal(row.art, hint.thumbUrl);
+    assert.equal(row.sha256, hint.hash);
+    assert.equal(row.id, hint.hash.slice(0, 16));
+    assert.ok(row.artDecoded && row.duration > 60 && row.available);
+    assert.match(row.art, /^https:\/\/[^/]+\.mzstatic\.com\//);
+  }
+  assert.equal(cuesFor(studio).exit, 223.24);
+  assert.equal(cuesFor(acoustic).exit, undefined);
+  assert.equal(cuesFor(studio.slice(0, 16)).exit, undefined);
+});
+
+test('separation detects shared encoder delay and rejects missing, silent, doubled and offset lanes', () => {
+  let v = 42;
+  const seq = () => ((v = (Math.imul(v, 1664525) + 1013904223) >>> 0) / 2 ** 32 - 0.5) * 0.25;
+  const n = 16000;
+  const buffer = data => ({ length: n, numberOfChannels: 1, sampleRate: 1000, getChannelData: () => data });
+  const parts = Array.from({ length: 4 }, () => Float32Array.from({ length: n }, seq));
+  const ref = buffer(Float32Array.from({ length: n }, (_, i) => parts.reduce((s, p) => s + p[i], 0)));
+  const lanes = parts.map(p => buffer(Float32Array.from({ length: n }, (_, i) => p[i - 9] || 0)));
+  const result = inspectStems(ref, lanes);
+  assert.ok(result.ok && result.offset === 9);
+  assert.equal(inspectStems(ref, lanes.slice(1)).ok, false);
+  for (const wrong of [lanes[0], buffer(new Float32Array(n)), buffer(parts[3])]) {
+    assert.equal(inspectStems(ref, [...lanes.slice(0, 3), wrong]).ok, false);
+  }
+});
+
+test('automatic exchange swaps bass on beat 16, protects vocals and rejects stale or unsafe actions', () => {
+  assert.equal(checkPlan({ type: 'exchange', beats: 16 }), null);
+  assert.equal(checkPlan({ type: 'exchange', beats: 32 }, { stems: false }), null);
+  const loop = { start: 4, end: 12, beats: 16 };
+  const plan = { ...checkPlan({ type: 'exchange', beats: 32 }), rate: 1, recordings: ['a', 'b'], loop };
+  const d = songKey => ({ track: { songKey, stemQuality: { ok: true }, analysis: { loops: [{ ...loop, confidence: 0.81 }] } },
+    beatIndex: t => 2 * t, duration: () => 120, period: () => 0.5 });
+  const a = d('a'), b = d('b');
+  assert.equal(validRoutine(plan, a, b, 80, 4), true);
+  assert.deepEqual(plan.moves.filter(m => m.target === 'bass').map(m => m.at + m.over / 2), [16, 16]);
+  assert.equal(plan.moves.find(m => m.target === 'vocals' && m.deck === 'in').at, 16);
+  for (const change of [{ rate: 1.4 }, { loop: { ...loop, end: 13 } }, { recordings: ['b', 'a'] }]) {
+    assert.equal(validRoutine({ ...plan, ...change }, a, b, 80, 4), false);
+  }
+  assert.equal(validRoutine(plan, a, b, 113, 4), false);
+  assert.equal(validRoutine(plan, a, b, 80, -1), false);
+  delete b.track.stemQuality;
+  assert.equal(validRoutine(plan, a, b, 80, 4), false);
+});
+
+test('measured energy and vocal clash penalize a repeated artist without changing the queue', () => {
+  const source = { ...deck, track: { analysis: { mixOut: 180, sections: [{ t: 170, level: 0.8, bass: 0.7, vocal: 1 }] } } };
+  const candidate = (artist, vocal, bpm = 120) => ({ duration: 180, artist, key: deck.key(),
+    analysis: { mixIn: 0, bpm, sections: [{ t: 0, level: 0.8, bass: 0.7, vocal }] } });
+  const score = (...args) => measuredScore(source, candidate(...args), [seed]);
+  assert.ok(score('Fresh', 0) > score('Fresh', 1));
+  assert.ok(score('Fresh', 1) > score('Artist', 1));
+  assert.equal(score('Fresh', 0, 90), -Infinity);
+});
+
+test('a catalogue bridge stays in style and excludes the played set', async t => {
+  const played = SETS[0].tracks.map(active => ({ active }));
+  t.mock.method(globalThis, 'fetch', async url => {
+    const id = url.split('/').at(-1);
+    const pick = SETS.flatMap(s => s.tracks).find(p => recordingFor(p).hash.startsWith(id));
+    return Response.json({ ...pick, id, audio: { sha256: recordingFor(pick).hash, url } });
+  });
+  const list = [];
+  for await (const e of bridges(deck, played, new AbortController().signal, 'House')) list.push(e.active.title);
+  assert.equal(list.length, 2);
+  assert.ok(list.every(title => !played.some(e => e.active.title === title)));
+});
+
+test('removing or preempting generated picks aborts their pending work', () => {
+  const dj = new AutoDJ({}, [{ entry: seed }, { entry: { id: 'found' }, discovered: true }]);
+  const controller = new AbortController(), ahead = new AbortController();
+  Object.assign(dj, { pos: 0, running: true, started: true, next: { controller }, ahead: { controller: ahead },
+    preload() {}, excluded: new Set(), removals: new Set() });
+  QueueMix.prototype.updateQueue.call(dj, [{ id: 'requested' }]);
+  assert.ok(controller.signal.aborted && ahead.signal.aborted);
+  assert.equal(dj.upcoming().entry.id, 'requested');
+  assert.equal(dj.order.length, 2);
+});
+
+test('a late load holds a buffered phrase and releases it once the next recording is ready', () => {
+  let loop;
+  const d = { ...deck, duration: () => 120, period: () => 0.5, posAt: () => 110, pos: () => 110,
+    rate: () => 1, barPos: b => b / 2, barBeat: t => t * 2, mixOutPos: () => 115,
+    track: { analysis: { sections: [] } }, setLoop: (...p) => { loop = p; }, exitLoop: () => { loop = null; } };
+  const dj = new AutoDJ({ ctx: { currentTime: 0 }, lead: 0.1 }, [{ entry: seed }], { mode: 'mix' });
+  Object.assign(dj, { running: true, started: true, deck: d, pos: 0, next: { ok: false }, events: [],
+    releaseHold: QueueMix.prototype.releaseHold });
+  QueueMix.prototype.tick.call(dj);
+  assert.deepEqual(loop, [110, 118]);
+  assert.equal(dj.events[0].kind, 'waiting');
+  dj.next = { ok: true, deck: {} };
+  QueueMix.prototype.tick.call(dj);
+  assert.equal(loop, null);
+});
+
+test('a frozen output timestamp cannot advance the playhead during an interruption', async () => {
+  const { DJEngine } = await import('../../apps/encore/dj/engine.js');
+  const stamp = { contextTime: 41, performanceTime: 1 };
+  const ctx = { state: 'suspended', currentTime: 41.01, getOutputTimestamp: () => stamp };
+  const read = () => DJEngine.prototype.audibleTime.call({ ctx });
+  assert.equal(read(), 41);
+  ctx.state = 'interrupted';
+  assert.equal(read(), 41);
+  ctx.state = 'running';
+  assert.ok(read() >= 41 && read() <= ctx.currentTime);
+  delete ctx.getOutputTimestamp;
+  ctx.outputLatency = 0.01;
+  assert.equal(read(), 41);
+});
+
+test('a busy recording cache passes Retry-After to the bounded queue finder', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, {
+    status: 429, headers: { 'Retry-After': '45' },
+  }));
+  const [item] = setItems(SETS[0], []);
+  await assert.rejects(item.resolve(new AbortController().signal), { status: 429, retryMs: 45000 });
+});
+
+test('each adjacent pair has one final decision per mode on the current recordings', async () => {
+  const { rows } = JSON.parse(await readFile(new URL('auditions.json', import.meta.url)));
+  const accepted = rows.filter(r => r.final);
+  const slots = new Set();
+  assert.equal(new Set(rows.map(r => r.file)).size, rows.length);
+  for (const r of rows) {
+    assert.match(r.sha256, /^[a-f0-9]{64}$/);
+    assert.match(r.observation, /^\d+:\d\d/);
+    assert.equal(r.final, r.verdict === 'accepted');
+    if (!r.final) {
+      assert.ok(accepted.some(a => a.file === r.retest && a.pair === r.pair && a.mode === r.mode));
+      continue;
+    }
+    const [i, j] = r.pair.split('.').map(Number);
+    const { tracks } = SETS[i - 1];
+    assert.ok(['mix', 'dj'].includes(r.mode));
+    assert.deepEqual(r.recordings, [tracks[j - 1], tracks[j]].map(p => recordingFor(p).hash));
+    assert.ok(r.start * r.bpm[0] / 60 >= 32);
+    assert.ok(r.entry >= r.start && r.end >= r.entry);
+    assert.ok((r.duration - r.end) * r.bpm[1] / 60 >= 32);
+    assert.equal(r.stems, r.mode === 'dj' && !r.fallback);
+    if (r.loop) assert.ok(r.stems && r.loop.beats === 16 && r.technique === 'exchange');
+    slots.add(r.pair + '-' + r.mode);
+  }
+  assert.equal(slots.size, accepted.length);
+  assert.equal(slots.size, SETS.reduce((n, s) => n + 2 * (s.tracks.length - 1), 0));
+  assert.ok(accepted.some(r => r.loop));
+  assert.ok(accepted.some(r => r.fallback));
+});
+
+test('master auditions cover every current pair with bounded output and verified stem sources', async () => {
+  const { rows } = JSON.parse(await readFile(new URL('master-auditions.json', import.meta.url)));
+  const library = JSON.parse(await readFile(new URL('recordings.json', import.meta.url)));
+  const slots = new Map(rows.map(r => [r.pair + '-' + r.mode, r]));
+  assert.equal(slots.size, rows.length);
+  assert.equal(slots.size, SETS.reduce((n, s) => n + 2 * (s.tracks.length - 1), 0));
+  for (const [i, set] of SETS.entries()) {
+    for (let j = 1; j < set.tracks.length; j++) {
+      const pair = (i + 1) + '.' + j;
+      const sources = [library[pair], library[(i + 1) + '.' + (j + 1)]];
+      for (const mode of ['mix', 'dj']) {
+        const row = slots.get(pair + '-' + mode);
+        assert.ok(row, pair + '-' + mode);
+        assert.match(row.sha256, /^[a-f0-9]{64}$/);
+        assert.match(row.observation, /^\d+:\d\d /);
+        assert.deepEqual(row.recordings, sources.map(s => s.sha256));
+        assert.ok(row.peak > row.rms && row.rms > 0 && row.peak <= 0.9375);
+        assert.ok(row.decodedPeak > 0 && row.decodedPeak < 1);
+        assert.ok(row.start * row.bpm[0] / 60 >= 32);
+        assert.ok((row.duration - row.end) * row.bpm[1] / 60 >= 32);
+        const separated = mode === 'dj' && sources.every(s => s.stems);
+        assert.equal(row.quality.length, 2);
+        assert.equal(Boolean(row.fallback), mode === 'dj' && !separated);
+        if (separated) {
+          assert.deepEqual(row.stemHashes, sources.map(s => s.stems));
+          assert.ok(row.quality.every(q => q.ok && q.residual ** 2 < 0.12));
+          assert.ok(['exchange', 'vocals', 'drums'].includes(row.technique));
+        } else assert.deepEqual(row.quality, [null, null]);
+        const cues = cuesFor(sources[0].sha256);
+        const exit = (separated && cues.stemExit) || cues.exit;
+        if (exit != null) assert.ok(Math.abs(row.exitSeconds - exit) < 0.01, row.file);
+      }
+    }
+  }
+});

@@ -4,11 +4,23 @@
     "notes": [
       "People on the street feel more alive. They breathe harder after running or when scared or hurt, shift their weight, glance around and fidget while they wait.",
       "Hits that don't knock someone down still land. The body twists and rocks the way the hit came from, a shot leg buckles and a bump makes them sway.",
+      "Everyone in Vela Keys has a new body, face and clothes, and a new way of walking, running and standing. This is a first version, with more work on faces and movement to come.",
       "Hurt people hunch, favour a bad leg, hold an injured arm in and press a hand to a body wound. Scared people crouch slightly and scan around them.",
       "Settings > Ragdolls now offers LGE: Pulse or Classic. Pulse Instinct Light is gone, and anyone using it moves to LGE: Pulse."
     ]
   },
   "releases": [
+    {
+      "version": "0.18.0",
+      "date": "2026-12-22",
+      "title": "On the Line",
+      "notes": [
+        "You have a phone. Press up on the D-pad, the up arrow or the middle mouse button to take it out, without stopping what you're doing.",
+        "Move with the D-pad, arrows or scroll wheel. A, Enter or left click picks. B, Backspace or right click goes back, then puts it away.",
+        "Set a destination on the map, read and answer messages, make and take calls, check your bank and choose from three ringtones.",
+        "Controls have changed. The arrow keys no longer walk or drive, so use WASD. On a controller, hold up on the D-pad for the flashlight."
+      ]
+    },
     {
       "version": "0.17.2",
       "date": "2026-12-22",

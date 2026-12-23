@@ -340,6 +340,51 @@ tests['inputs: the same menu action works with mouse, keyboard and pad'] = [{ pr
   is(await at(p), 'm2', 'controller skips disabled row'); await p.press(B.a); await check();
 }];
 
+/* ---------- sound (src/sfx.js) ---------- */
+// what's really started, by name: the file's one buffer, so where a sound starts in it says which it is
+const listen = (p) => p.evaluate(async () => {
+  const { CLIPS } = await import('/src/sounds/map.js'), m = await import('/src/sfx.js'); await m.loaded(); m.initAudio();
+  const name = (at) => Object.keys(CLIPS).find((k) => CLIPS[k].some(([s]) => Math.abs(s - at) < 1e-4)), start = AudioBufferSourceNode.prototype.start; window.heard = [];
+  AudioBufferSourceNode.prototype.start = function (when, at, len) { if (this.buffer && at != null) heard.push(name(at)); return start.call(this, when, at, len); };
+});
+const heard = async (p, f, ms = 60) => { await p.waitForTimeout(110); await p.evaluate(() => { heard.length = 0; }); await f(); await p.waitForTimeout(ms); return p.evaluate(() => [...heard]); };
+tests['sound: a move, a press, tabs, panels and switches each have their own'] = [{ ...TV }, async (p) => {
+  await home(p); await p.evaluate(() => __pad.on()); await p.press(B.right); await until(p, async () => (await st(p)).shell === 'console', 'Console'); await listen(p);
+  await p.evaluate(() => import('/src/core/focus.js').then((f) => f.set('t:vela-keys', { quiet: true })));
+  is([...new Set(await heard(p, () => p.press(B.right)))], ['move'], 'a move'); is(await heard(p, () => p.press(B.rb)), ['tabNext'], 'the next section'); is(await heard(p, () => p.press(B.lb)), ['tabPrev'], 'and back');
+  await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('settings', 'interface'))); await p.waitForTimeout(150);
+  await p.evaluate(() => import('/src/core/focus.js').then((f) => f.set('o:interface/motion', { quiet: true })));
+  is(await heard(p, () => p.press(B.a)), ['toggleOn'], 'a switch on'); is(await heard(p, () => p.press(B.a)), ['toggleOff'], 'and off'); is(await heard(p, () => p.press(B.b)), ['back'], 'back');
+  await p.evaluate(() => import('/src/core/state.js').then((s) => s.go('home'))); await p.waitForTimeout(200); await p.evaluate(() => import('/src/core/focus.js').then((f) => f.set('t:vela-keys', { quiet: true })));
+  is(await heard(p, () => p.press(B.x)), ['open'], 'options'); is(await heard(p, () => p.press(B.b)), ['close'], 'and closed');
+}];
+tests['sound: one press is one sound, and Menu sounds off is quiet'] = [{}, async (p) => {
+  await home(p); await listen(p);
+  const play = (s) => heard(p, () => p.evaluate((s) => import('/src/sfx.js').then(({ sfx }) => new Function('sfx', s)(sfx)), s));
+  is(await play('sfx.back(); sfx.select(); sfx.tap()'), ['back'], 'the first of two alike, and nothing smaller');
+  is((await play('sfx.select(); sfx.error()')).pop(), 'error', 'the bigger one takes over');
+  is(await p.evaluate(async () => { const { sfx } = await import('/src/sfx.js'), { prefs } = await import('/src/core/prefs.js'); prefs.uiSounds = false; heard.length = 0; sfx.select(); sfx.move('up'); const quiet = heard.length; await new Promise((r) => setTimeout(r, 120)); sfx.error(); return [quiet, heard.join()]; }), [0, 'error'], 'only what matters');
+}];
+for (const [shell, o] of [['desktop', {}], ['console', { ...TV, prefs: { shell: 'console' } }], ['mobile', PHONE]]) tests[`sound: everything that can be pressed is heard (${shell})`] = [o, async (p) => {
+  await home(p); await until(p, async () => (await st(p)).shell === shell, shell);
+  const silent = await p.evaluate(async (PAGES) => {
+    const s = await import('/src/core/state.js'), { sfx } = await import('/src/sfx.js'), w = (t) => new Promise((r) => setTimeout(r, t)), out = [], done = new Set(); let tried = 0;
+    const skip = /^(play|restart|download|get|full|voltap|opt:update|opt:rumble|progress|updateludo|quit|fbtn|pair)/;      // leaves the page, or needs a server
+    for (const [n, a] of PAGES) {
+      const open = async () => { for (const l of [...s.S.layers]) s.closeLayer(l); s.go(n, a || ''); s.redrawNow(); await w(30); };
+      await open();
+      const acts = [...document.querySelectorAll('#app [data-act]')].filter((x) => !x.closest('[data-ghost]') && !x.disabled && x.getClientRects().length).map((x) => x.dataset.act);
+      for (const act of new Set(acts)) {
+        const kind = act.split(/[:/]/).slice(0, 2).join(':'); if (skip.test(act) || done.has(kind)) continue; done.add(kind);
+        const el = [...document.querySelectorAll('#app [data-act]')].find((x) => x.dataset.act === act && !x.closest('[data-ghost]') && !x.disabled); if (!el) continue;
+        const c = sfx.calls; el.click(); tried++; if (sfx.calls === c) out.push(`${n}: ${act}`); await open();
+      }
+    }
+    return { out, tried };
+  }, PAGES);
+  is(silent.out, [], 'silent presses'); ok(silent.tried > 15, `only ${silent.tried} things to press`);
+}];
+
 /* ---------- running them ---------- */
 (async () => {
   const want = process.argv.slice(2), names = Object.keys(tests).filter((n) => !want.length || want.some((w) => n.includes(w)));

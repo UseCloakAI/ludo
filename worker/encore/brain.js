@@ -5,9 +5,10 @@
    Streams NDJSON progress lines in real time and transfers individual MP3 stems sequentially
    as raw binary bytes so Worker RAM stays under ~12 MB. */
 
-import { parseMp3, DEFAULT_SPLIT_STEMS } from './mp3.js';
+import { parseMp3 } from './mp3.js';
 import { blobs } from './store.js';
 import { LENGTH_SLACK } from './official.js';
+import { err } from '../http.js';
 
 // KV holds values up to 25 MB; 10 MB dropped long or high-bitrate songs after Brain had pulled and split them
 const MAX_BYTES = 24 * 1024 * 1024;
@@ -162,7 +163,7 @@ export async function brainPullAndSplit(env, { rawQuery, target, split = true },
         });
       }
     }
-    const stemsOk = storedStems.length >= 2 && !wrongLength(target, Math.max(...storedStems.map((s) => s.durationSec)), emit);
+    const stemsOk = storedStems.length === finalObj.stems.length && !wrongLength(target, Math.max(...storedStems.map((s) => s.durationSec)), emit);
     // Encore plays the full song until Separate is pressed: keep the source too, and park the stems in the split
     // cache so the button gets them at once. Without a source file, return the stems (the player sums them).
     source = !split && stemsOk ? await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null) : null;
@@ -196,14 +197,14 @@ export async function brainPullAndSplit(env, { rawQuery, target, split = true },
     }
   }
 
-  // Case 2: Brain PC pulled the exact YouTube MP3, Demucs still installing → return verified MP3 for instant browser split!
+  // Case 2: the full song. Its stems come later, when the player asks (POST /api/encore/split).
   const sourceSaved = source || await pullBrainFileToStore(env, brainSha, 'source.mp3').catch(() => null);
   if (!sourceSaved || wrongLength(target, sourceSaved.durationSec, emit)) return null;
 
   return {
     id: sourceSaved.sha256.slice(0, 16),
-    mode: 'mp3-split-client',
-    split: 'client',
+    mode: 'mp3',
+    split: null,
     ...labelOf(target, video, rawQuery),
     name: video.title || target.title,
     score: 0.92,
@@ -211,52 +212,38 @@ export async function brainPullAndSplit(env, { rawQuery, target, split = true },
     rankedBy: 'brain',
     source: { site: 'youtube', page: video.url || null, url: video.url || null },
     audio: sourceSaved,
-    stems: DEFAULT_SPLIT_STEMS.map((s) => ({
-      ...s,
-      url: null,
-      sha256: null,
-      bytes: sourceSaved.bytes,
-      durationSec: sourceSaved.durationSec,
-      bitrateKbps: sourceSaved.bitrateKbps,
-    })),
+    stems: [],
   };
 }
 
 /**
- * Sends a cached MP3 buffer to Cloak Brain PC for neural Demucs stem splitting.
+ * Sends a stored MP3 to the Cloak Brain PC for Demucs. Resolves its four stems, saved to the blob store, or throws:
+ * `brain_offline` when Brain can't be reached, `split_failed` when it answered but couldn't separate the song.
  */
 export async function brainSplitBuffer(env, mp3Buf, emit = () => {}) {
-  if (!env.BLINKS || !mp3Buf) return null;
-  let res;
-  try {
-    res = await env.BLINKS.fetch('https://ludo.internal/service/encore/split', {
-      method: 'POST',
-      headers: { 'content-type': 'audio/mpeg' },
-      body: mp3Buf,
-      signal: AbortSignal.timeout(250_000),
-    });
-  } catch {
-    return null;
-  }
-  if (!res || !res.ok || !res.body) return null;
+  const offline = () => err(503, 'brain_offline', 'Cloak Brain is offline right now.');
+  const failed = () => err(502, 'split_failed', 'Cloak Brain couldn’t separate this one.');
+  if (!env.BLINKS) throw offline();
+  const res = await env.BLINKS.fetch('https://ludo.internal/service/encore/split', {
+    method: 'POST',
+    headers: { 'content-type': 'audio/mpeg' },
+    body: mp3Buf,
+    signal: AbortSignal.timeout(250_000),
+  }).catch(() => null);
+  if (!res?.ok || !res.body) throw offline();
 
   const finalObj = await readNdjsonStream(res, (ev) => {
     if (ev.text) emit(ev.stage || 'split', ev.text, { problem: ev.problem, pct: ev.pct });
-  });
-  if (!finalObj || !finalObj.ok || !finalObj.sha256 || !Array.isArray(finalObj.stems)) return null;
+  }).catch(() => null);
+  if (!finalObj?.ok || !finalObj.sha256 || !Array.isArray(finalObj.stems)) throw failed();
 
   const stored = [];
   for (const s of finalObj.stems) {
     const saved = await pullBrainFileToStore(env, finalObj.sha256, s.file).catch(() => null);
-    if (saved) {
-      stored.push({
-        id: s.id || s.role,
-        role: s.role,
-        label: s.label,
-        family: s.family || s.role,
-        ...saved,
-      });
-    }
+    // a missing lane would be missing from the music too: all of them, or none
+    if (!saved) throw failed();
+    stored.push({ id: s.id || s.role, role: s.role, label: s.label, family: s.family || s.role, ...saved });
   }
-  return stored.length >= 2 ? stored : null;
+  if (stored.length < 4) throw failed();
+  return stored;
 }

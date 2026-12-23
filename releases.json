@@ -5,6 +5,28 @@
   },
   "releases": [
     {
+      "version": "0.8.3-alpha",
+      "date": "2026-12-23",
+      "title": "New menu sounds",
+      "notes": [
+        "New menu sounds that feel like wood, glass and real buttons instead of beeps. They stay in tune with each other and with the start-up sound.",
+        "Sounds come from where you press: left, right, or sliding in with a panel.",
+        "Almost everything you press now makes a sound, including tabs, filters, switches, the camera, downloads, deleting, replies and controllers connecting or disconnecting.",
+        "Announcement tunes haven’t changed. Turn menu sounds off any time in Settings > Sound."
+      ]
+    },
+    {
+      "version": "0.8.2-alpha",
+      "date": "2026-12-22",
+      "title": "Hotfix — system sounds and announcement cues",
+      "notes": [
+        "Heads up, Announcement, Status update and Critical notices each have a distinct sound so you can hear how urgent a message is.",
+        "Opening game details and launching a game now have a deeper bass hit. Side menus have a lighter sweep as they slide in and out.",
+        "Moving between tiles, changing tabs and reaching the end of a row each have a distinct sound.",
+        "Listen for softer two-note chimes when you confirm a choice, connect a controller or get a notification. The volume slider changes pitch as you adjust it."
+      ]
+    },
+    {
       "version": "0.8.1-alpha",
       "date": "2026-12-22",
       "title": "The classic selector is back",

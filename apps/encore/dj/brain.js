@@ -98,10 +98,17 @@ export class Brain extends EventTarget {
     super();
     this.engine = engine;
     this.enabled = true;
+    this.tasks = new Set();
     this.mem = new Map();          // pairKey → plan (checked) | 'failed'
     this.inflight = new Map();
     this.recent = [];              // types of the last few transitions
     this.waitUntil = 0;            // after a rate limit
+  }
+
+  cancel() {
+    for (const ctl of this.tasks) ctl.abort();
+    this.tasks.clear();
+    this.inflight.clear();
   }
 
   pairKey(out, inn) { return `${PLAN_V}:${ANALYSIS_VERSION}:${out.track.songKey}>${inn.track.songKey}`; }
@@ -148,11 +155,12 @@ export class Brain extends EventTarget {
       this.dispatchEvent(new CustomEvent('plan', { detail: { key: k, ok: Boolean(ok), why: ok ? null : 'checks' } }));
       return ok || null;
     }).catch((e) => {
+      if (e?.name === 'AbortError') return null;
       if (e?.code === 'rate_limited') this.waitUntil = Date.now() + 60_000;
       else if (e?.code !== 'offline') this.mem.set(k, 'failed');
       this.dispatchEvent(new CustomEvent('plan', { detail: { key: k, ok: false, why: e?.code || 'error' } }));
       return null;
-    }).finally(() => this.inflight.delete(k));
+    }).finally(() => { if (this.inflight.get(k) === job) this.inflight.delete(k); });
     this.inflight.set(k, job);
     return job;
   }
@@ -174,12 +182,13 @@ export class Brain extends EventTarget {
     };
     const system = SYSTEM.replace('${cap}', String(eng.keyCap));
     const ctl = new AbortController();
+    this.tasks.add(ctl);
     const timer = setTimeout(() => ctl.abort(), 40_000);
     try {
       const { json } = await chat({ app: 'encore', model: 'smart', system, json: true, maxTokens: 1400, effort: 'medium', signal: ctl.signal,
         messages: [{ role: 'user', content: `Plan the transition.\n${JSON.stringify(input)}` }] });
       return json;
-    } finally { clearTimeout(timer); }
+    } finally { clearTimeout(timer); this.tasks.delete(ctl); }
   }
 
   // Model JSON → plan fields (snake_case to ours). Anything off is left for checkPlan to refuse.

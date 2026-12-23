@@ -16,17 +16,17 @@ import * as game from '../core/game.js';
 let signIn = async () => {};
 export const setSignIn = (f) => { signIn = f; };
 
-export async function download(g, { auto } = {}) {       // auto: a background update, which fails quietly and tries again later
+export async function download(g, { auto, hush } = {}) { // auto: a background update, which fails quietly and tries again later. hush: something else just said it's coming
   const n = nameOf(g.id);
   if (!disk.online()) { sfx.error(); return toast('You’re offline. Connect to the internet to download.'); }
   if (lic.gated(g.id) && !lic.owns(g.id)) return getGame(g);
   const upd = !!disk.installed(g.id);
-  if (!auto) toast(`${upd ? 'Updating' : 'Downloading'} ${n}`);
+  if (!auto) { if (!hush) sfx.drop(); toast(`${upd ? 'Updating' : 'Downloading'} ${n}`); }
   redraw();
   try {
     await disk.install(g.id); game.forget(g.id);
     if (upd && disk.installed(g.id)?.release) announce(g.id);          // the update notice, with its release notes
-    else { announce(g.id, { silent: true }); sfx.notify(); toast(`${n} is ${upd ? 'up to date' : 'ready to play'}`); }
+    else { announce(g.id, { silent: true }); if (!auto) sfx.ready(); toast(`${n} is ${upd ? 'up to date' : 'ready to play'}`); }
   } catch (e) {
     if (e.message === 'cancelled') toast(`${upd ? 'Update' : 'Download'} cancelled`);
     else if (auto) console.warn(`Ludo: automatic update of ${g.id}`, e);
@@ -52,11 +52,11 @@ export async function getGame(g) {
   try { await lic.get(g.id); }
   catch (e) { sfx.error(); getting = false; return dialog({ title: `Couldn’t get ${n}`, text: e.message }); }
   getting = false;
-  sfx.notify(); toast(`${n} is in your library`);
+  sfx.ready(); toast(`${n} is in your library`);
   await disk.check(g.id);
-  if (!disk.installed(g.id)) download(g); else redraw();
+  if (!disk.installed(g.id)) download(g, { hush: true }); else redraw();
 }
-export async function remove(g) { game.forget(g.id); await disk.remove(g.id); toast(`${nameOf(g.id)} deleted`); redraw(); }
+export async function remove(g) { game.forget(g.id); await disk.remove(g.id); sfx.remove(); toast(`${nameOf(g.id)} deleted`); redraw(); }
 export async function updateLudo() {
   try { await disk.install('ludo'); }
   catch (e) {
@@ -64,7 +64,7 @@ export async function updateLudo() {
     console.warn(e); const d = disk.describe('ludo', e);
     return dialog({ title: d.title, text: d.text, buttons: [{ label: 'Try Again', run: updateLudo }, { label: 'OK' }] });
   }
-  dialog({ title: 'Update installed', text: 'Restart Ludo to finish.', buttons: [{ label: 'Restart Now', run: restart }, { label: 'Later' }] });
+  sfx.ready(); dialog({ title: 'Update installed', text: 'Restart Ludo to finish.', buttons: [{ label: 'Restart Now', run: restart }, { label: 'Later' }] });
 }
 export function restart() { sfx.powerOff(); const f = document.getElementById('fade'); f.style.background = '#0b0b0d'; f.classList.add('on'); setTimeout(() => location.reload(), 1400); }
 
@@ -84,7 +84,7 @@ export const titleMenu = (id) => {
   ] };
 };
 async function checkOne(g) {
-  const r = await disk.check(g.id);
+  const r = await disk.check(g.id); if (!r) sfx.error();
   toast(!r ? 'Couldn’t reach the update server' : disk.hasUpdate(g.id) ? `Version ${r.version} is available` : `${nameOf(g.id)} is up to date`);
 }
 export const askRemove = (g) => dialog({ title: `Delete ${nameOf(g.id)}?`, text: 'You can download it again from the Store. Your saves stay.', buttons: [{ label: 'Delete', danger: true, run: () => remove(g) }, { label: 'Cancel' }] });

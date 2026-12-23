@@ -24,6 +24,8 @@ export {
   HAIR_STYLES, HAT_STYLES, heightMeters, formatFeetInches
 };
 
+import { Person, loadPeople } from "./people/person.js?v=dev";   // the people everyone sees; what's below is the fallback, and the horror set
+
 const BASE = new URL("../assets/human/", import.meta.url);
 const url = (p) => new URL(p, BASE).href;
 let DATA = null, DATA_P = null;
@@ -109,7 +111,8 @@ export function loadHumanData() {
       const r = await fetch(url("motion.json?v=dev"));
       if (r.ok) motion = await r.json();
     } catch (e) { /* offline / test mode uses clean procedural clips */ }
-    DATA = { meta: buildMeta(), motion };
+    const people = await loadPeople().catch((e) => { console.warn("Vela Keys: the people pack didn't load, using the old ones", e); return null; });
+    DATA = { meta: buildMeta(), motion, people };
     return DATA;
   })();
   return DATA_P;
@@ -304,6 +307,7 @@ export function randomPerson(R = Math.random) {
 /* ---------------- the PS1 Human class ---------------- */
 export class Human {
   constructor(D, params, opts = {}) {
+    if (D && D.people) return new Person(D, params || HOLLIS, opts);
     this.D = D || { meta: buildMeta(), motion: null };
     this.lite = !!opts.lod;
     this.p = JSON.parse(JSON.stringify(params || HOLLIS));

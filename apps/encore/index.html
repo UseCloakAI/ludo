@@ -12,6 +12,7 @@
 <link rel="stylesheet" href="loader.css">
 <link rel="stylesheet" href="system.css">
 <link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="stems.css">
 </head>
 <body>
 <!-- Loading screen (loader.css / loader.js). The app lives in #app and is shown when loader.ready() has been called
@@ -131,7 +132,11 @@
     <section class="stage-playlist queue-page" id="upNextPanel" aria-label="Queue" hidden>
       <div class="pl-page">
         <div class="queue-head"><h1>Queue</h1>
-          <button class="ghost-btn is-primary" type="button" id="smartMix" aria-pressed="false">Smart Mix</button>
+          <div class="queue-modes" role="radiogroup" aria-label="Queue playback" aria-describedby="mixStatus">
+            <label><input type="radio" name="queueMode" value="off" checked><span>Off</span></label>
+            <label><input type="radio" name="queueMode" value="mix"><span>Smart Mix</span></label>
+            <label><input type="radio" name="queueMode" value="dj"><span>Smart DJ</span></label>
+          </div>
         </div>
         <p class="queue-caption" id="mixStatus" role="status"></p>
         <section data-id="next">
@@ -151,7 +156,7 @@
           <div class="similar-list" id="queueSuggestions" role="list"></div>
         </section>
         <section class="similar" data-id="sets">
-          <h2 class="similar-title">Start a mix</h2>
+          <h2 class="similar-title" id="setHeading">Play with Smart Mix</h2>
           <div id="queueSets"></div>
         </section>
       </div>
@@ -254,17 +259,16 @@
         <div class="scrubber-col">
           <span class="timecode" id="timeCurrent">0:00</span>
           <div class="scrubber-wrap" id="masterScrubber" role="slider" tabindex="0" aria-label="Seek timeline" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <canvas class="scrubber-canvas" id="masterCanvas"></canvas>
+            <div class="scrubber-bars" id="masterBars"></div>
             <div class="scrubber-hover" id="scrubberHover" aria-hidden="true">
               <span class="scrubber-tip" id="scrubberTip">0:00</span>
             </div>
-            <div class="scrubber-head" id="masterPlayhead" aria-hidden="true"></div>
           </div>
           <span class="timecode timecode-total" id="timeTotal">0:00</span>
         </div>
       </div>
 
-      <!-- Per-Stem Viewer & Mixer -->
+      <!-- Stem lanes (stems-view.js, stems.css) -->
       <div class="stems-section" id="stemsSection">
         <div class="stems-head">
           <!-- Reset mix sits here, beside the heading, so showing it never pushes the player or lanes down -->
@@ -272,14 +276,7 @@
             <span class="stems-heading">Stems</span>
             <button type="button" class="subtle-pill reset-mix-btn" id="resetMixBtn" hidden>Reset mix</button>
           </span>
-          <span class="stems-hint"><span class="hint-mouse">Click or drag any lane to scrub</span><span class="hint-touch">Tap or drag any lane to scrub</span></span>
-        </div>
-        <div class="separate-cta" id="separateCta" hidden>
-          <button type="button" class="separate-btn" id="separateBtn">
-            <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M3 6h14M3 10h14M3 14h14" opacity=".9"/><path d="M6 4v4M12 8v4M9 12v4"/></svg>
-            <span id="separateLabel">Separate stems</span>
-          </button>
-          <span class="separate-status" id="separateStatus">Vocals, drums, bass and the rest, each on its own lane.</span>
+          <span class="stems-note" id="stemsNote" role="status"></span>
         </div>
         <div class="stems-list" id="stemsList"></div>
       </div>

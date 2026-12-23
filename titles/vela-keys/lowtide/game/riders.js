@@ -37,7 +37,7 @@ export function seated(seats, w, h) {
   _inv.makeTranslation(-m.seat[0], -m.seat[1], -m.seat[2]);
   const near = [];
   g.traverse((o) => { if (o.isMesh && !Array.isArray(o.material) && shown(o, g)) { if (o.isSkinnedMesh) o.skeleton.update(); near.push({ name: o.name, geometry: still(o, _inv), material: o.material.clone() }); } });
-  const far = still(h.body, _inv, walkingMesh(h.p, h.parts.outfit?.mesh.material.color, h.parts.shoes?.mesh.material.color));
+  const far = still(h.body, _inv, h.far ? h.far() : walkingMesh(h.p, h.parts.outfit?.mesh.material.color, h.parts.shoes?.mesh.material.color));
   w.body.reset(); g.position.copy(at); g.quaternion.copy(turn); g.updateMatrixWorld(true);
   return { near, far };
 }

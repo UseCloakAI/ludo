@@ -3,8 +3,9 @@
    POST /api/encore/search                     AI search → Pass 1: Real studio multitracks / MP3 stems (Archive.org + web),
                                                            Pass 2: Cloak Brain PC YouTube MP3 + Demucs neural split,
                                                            Pass 3: Strictly verified web MP3 fallback
-   POST /api/encore/split                      Split a cached MP3 by sha256 into stems (only when the player's Separate button
-                                               asks; searches return the full song). { stream: true } streams status like search
+   POST /api/encore/split                      A stored MP3's stems by sha256, from Cloak Brain (only when the player's Separate
+                                               button asks; searches return the full song). 503 brain_offline / 502 split_failed
+                                               when Brain can't. { stream: true } streams status like search
    POST /api/encore/lyrics                     Lyrics for a song, synced where a source has timings (lyrics.js)
    GET  /api/encore/song/:id                   One stored result
    GET  /api/encore/audio/:sha.mp3             Verified MP3 bytes with Range support (immutable)
@@ -12,6 +13,7 @@
    GET  /api/encore/midi/:sha.mid              Legacy MIDI bytes (immutable)
    GET  /api/encore/sf/:bank/:inst.json        Legacy SoundFont notes (immutable) */
 
+import { firework, studio, studioMatch } from '../../apps/encore/dj/catalog.js';
 import { plan, rank } from './ai.js';
 import {
   findStemPacks, prepareVerifiedStemPack,
@@ -21,7 +23,7 @@ import { brainPullAndSplit } from './brain.js';
 import { officialTrack, LENGTH_SLACK } from './official.js';
 import { splitMp3Stems } from './split.js';
 import { findLyrics } from './lyrics.js';
-import { DEFAULT_SPLIT_STEMS, parseMp3 } from './mp3.js';
+import { parseMp3 } from './mp3.js';
 import { soundfont } from './soundfont.js';
 import { blobs } from './store.js';
 import { preferredVersion, withPreferred, handlePrefer } from './prefs.js';
@@ -106,11 +108,12 @@ function shapeStemPack(c, r, target) {
   };
 }
 
-function shapeSplitTrack(c, r, target, splitInfo) {
+// The full song. Its stems come later, when the player asks (POST /split).
+function shapeFullSong(c, r, target) {
   return {
     id: c.id,
-    mode: splitInfo.mode,
-    split: splitInfo.split,
+    mode: 'mp3',
+    split: null,
     title: target.title,
     artist: target.artist || c.audio.artist || null,
     name: c.name,
@@ -127,22 +130,7 @@ function shapeSplitTrack(c, r, target, splitInfo) {
       sampleRate: c.audio.sampleRate,
       channels: c.audio.channels,
     },
-    stems: splitInfo.stems,
-  };
-}
-
-function defaultClientSplitInfo(audio) {
-  return {
-    mode: 'mp3-split-client',
-    split: 'client',
-    stems: DEFAULT_SPLIT_STEMS.map((s) => ({
-      ...s,
-      url: null,
-      sha256: null,
-      bytes: audio.bytes,
-      durationSec: audio.durationSec,
-      bitrateKbps: audio.bitrateKbps,
-    })),
+    stems: [],
   };
 }
 
@@ -152,13 +140,14 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   // exclude: result ids and audio hashes the player marked "Not correct version". Such a retry looks again from
   // scratch, skips them, and is never cached under the query (the usual search for it stays as it was).
   const retry = exclude.length > 0;
-  const excluded = (r) => Boolean(r) && (exclude.includes(r.id) || (r.audio?.sha256 && exclude.includes(r.audio.sha256)));
+  const original = firework(nq);
+  const excluded = (r) => Boolean(r) && ((original && !studioMatch(r)) || exclude.includes(r.id) || (r.audio?.sha256 && exclude.includes(r.audio.sha256)));
   const usable = (pick) => pick && !(skipStems && pick.split === 'source') && !excluded(pick);
 
   // skipStems: the player chose the original audio over studio stem recordings (Pass 1 is skipped)
   const key = `encore:q:v${VERSION}:${skipStems ? 'audio:' : ''}${await hash(nq)}`;
   const cached = retry ? null : await env.KV.get(key, 'json');
-  if (cached) {
+  if (cached && (!original || cached.results?.length && cached.results.every(usable))) {
     // the version players agreed on for this song (prefs.js) goes first
     const pick = await preferredVersion(env, cached.target).catch(() => null);
     const results = usable(pick) ? withPreferred(cached.results, pick) : cached.results;
@@ -167,6 +156,15 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
     }
     emit('done', 'Found it');
     return { ...cached, results: results.slice(0, limit), cached: true };
+  }
+
+  if (original && !retry) {
+    const song = await env.KV.get('encore:song:' + studio.slice(0, 16), 'json');
+    if (usable(song) && song.audio?.url) {
+      const { target, ...result } = song;
+      emit('done', 'Found it');
+      return { version: VERSION, query: q, target, results: [result], cached: true };
+    }
   }
 
   if (env.CLOAK_RL_LOW) {
@@ -192,7 +190,10 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   }
 
   // The original release (iTunes, then MusicBrainz): exact artist, title and length steer every source below.
-  const official = await officialTrack(target, q, env);
+  // Apple Music US 716192625. A web result also pairs the song with a live duet.
+  const official = original
+    ? { artist: 'Katy Perry', title: 'Firework', album: 'Teenage Dream', durationSec: 227.893, via: 'itunes' }
+    : await officialTrack(target, q, env);
   if (official?.choices) {
     // several releases fit what they typed about equally: let the player pick instead of guessing (not cached)
     emit('done', 'Which one do you mean?', { choices: true });
@@ -219,7 +220,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
 
   /* ---------- Pass 1: Real Pre-Separated Studio Multitracks & Stems (Archive.org + Web) ---------- */
   emit('search', 'Looking for original multitrack stems');
-  const rawPacks = skipStems ? [] : await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
+  const rawPacks = skipStems || original ? [] : await findStemPacks(env, target, (msg) => emit('search', msg)).catch(() => []);
   const verifiedPacks = [];
 
   if (rawPacks.length) {
@@ -271,7 +272,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
   const brainTried = Boolean(env.BLINKS);
   if (env.BLINKS) {
     emit('retry', 'Pulling the song');
-    let brainResult = await brainPullAndSplit(env, { rawQuery: q, target, split: false }, emit).catch(() => null);
+    let brainResult = await brainPullAndSplit(env, { rawQuery: original ? 'Katy Perry Firework' : q, target, split: false }, emit).catch(() => null);
     // a retry that got the same upload back goes on to the other sources below
     if (excluded(brainResult)) brainResult = null;
     if (brainResult) {
@@ -358,10 +359,7 @@ async function search(req, env, ctx, origin, q, limit, emit = () => {}, { skipSt
 
   const results = [];
   for (let i = 0; i < kept.length; i++) {
-    const r = kept[i];
-    const cand = byId.get(r.id);
-    // the full song only: stems are split later, when the player's Separate button asks (POST /split)
-    results.push(shapeSplitTrack(cand, r, target, defaultClientSplitInfo(cand.audio)));
+    results.push(shapeFullSong(byId.get(kept[i].id), kept[i], target));
   }
 
   emit('finish', 'Adding finishing touches');
@@ -489,12 +487,7 @@ export async function handleEncore(req, env, ctx, url) {
     const b = await req.json().catch(() => ({}));
     const sha = String(b.sha256 || '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(sha)) throw err(400, 'bad_sha', 'valid sha256 required');
-    const run = async (emit = () => {}) => {
-      const obj = await blobs(env).get(`audio/${sha}.mp3`);
-      if (!obj) throw err(404, 'not_found', 'that song is no longer cached');
-      const meta = parseMp3(typeof obj.arrayBuffer === 'function' ? await obj.arrayBuffer() : obj.body);
-      return splitMp3Stems(env, url.origin, { url: `/api/encore/audio/${sha}.mp3`, sha256: sha, ...meta }, emit);
-    };
+    const run = (emit) => splitMp3Stems(env, sha, emit);
     if (b.stream || (req.headers.get('accept') || '').includes('text/event-stream')) {
       const { readable, done } = stream(run);
       ctx.waitUntil(done);

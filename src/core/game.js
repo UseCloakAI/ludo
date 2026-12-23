@@ -159,7 +159,7 @@ export function openQuick() {
   if (quickOpen() || S.launching || !(inGame() || S.phase === 'home')) return;
   clearTimeout(closing);
   document.body.classList.add('quick'); S.quick = { from: S.mod };
-  pad.latchQuick(); pad.wake(); pad.pulse(true); sfx.open();
+  pad.latchQuick(); pad.wake(); pad.pulse(true); sfx.open(null, -1);
   if (inGame()) {
     toGame('pause'); muzzle();
     try { gframe.contentDocument.exitPointerLock(); } catch (e) {}
@@ -182,7 +182,7 @@ function released(fn) {
 }
 export function closeQuick() {
   if (!quickOpen()) return;
-  pad.pulse(false); sfx.close(); hooks.quick(false);
+  pad.pulse(false); sfx.close(null, -1); hooks.quick(false);
   if (!inGame()) { hide(); return redrawNow(); }
   released(() => {
     if (!quickOpen()) return;
@@ -199,7 +199,7 @@ export function closeGame() {
   playtime.stop();
   if (quickOpen()) { pad.pulse(false); hooks.quick(false); hide(); }
   if (document.fullscreenElement === gframe) goFullscreen();
-  leaveGameFullscreen(); sfx.close(); fade(true, '#000', true);
+  leaveGameFullscreen(); sfx.detailsOut(); fade(true, '#000', true);
   setTimeout(() => {
     if (gframe) { gframe.remove(); gframe = null; frameFor = null; }
     document.body.classList.remove('ingame');
