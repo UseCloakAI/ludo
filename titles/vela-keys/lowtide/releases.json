@@ -5,6 +5,15 @@
   },
   "releases": [
     {
+      "version": "0.20.0",
+      "date": "2026-12-23",
+      "title": "Brace for Impact",
+      "notes": [
+        "Hollis and pedestrians now brace, twist and react to impacts with ARSA. Choose Pulse + ARSA or Classic under Ragdolls.",
+        "Hands, clothing and shoes stay closer to the ground surface during falls and recovery."
+      ]
+    },
+    {
       "version": "0.19.0",
       "date": "2026-12-23",
       "title": "Hollow Stars",

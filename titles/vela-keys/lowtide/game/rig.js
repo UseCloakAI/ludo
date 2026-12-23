@@ -5,6 +5,8 @@
    bone-targeted bullet impacts, blast launches, and live pain-writhing for
    incapacitated characters. */
 import * as THREE from "three";
+import { arsaHit, arsaStep } from "./arsa.js?v=dev";
+import { groundPose } from "./groundpose.js?v=dev";
 
 const skipCar = o => !!o.car;
 const MH = { hips: "root", spine: "spine04", chest: "spine02", neck: "neck01", head: "head",
@@ -195,6 +197,7 @@ export class Ragdoll {
   // a hit at point along dir: bone-targeted if zone is provided, plus localized falloff
   impulse(point, dir, force, zone) {
     if (!point || !dir) return;
+    arsaHit(this, zone, force);
     this.sleep = 0;
     const zNodes = zone && ZONE_NODES[zone];
     if (zNodes) {
@@ -424,7 +427,7 @@ export class Ragdoll {
       }
       if (Ragdoll.water) Ragdoll.water(this);   // floats (LGE: Pulse)
       if (this.beh) this.muscle();
-      if (this.ctl && this.ctl.on) this.ctl.sub();   // LGE: Pulse muscles, balance and reflexes
+      if (this.ctl?.on) { this.ctl.sub(); arsaStep(this, H); }
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
       const NI = Ragdoll.iter || this.iter;
@@ -543,10 +546,38 @@ export class Ragdoll {
     point(B.neck, B.head, d("neck", "top"));
     if (headless) B.head.scale.setScalar(0.001);
     for (const b of this.cutBones) b.scale.setScalar(0.001);
-    point(B.armL[0], B.armL[1], d("shL", "elL")); point(B.armL[1], B.armL[2], d("elL", "haL"));
-    point(B.armR[0], B.armR[1], d("shR", "elR")); point(B.armR[1], B.armR[2], d("elR", "haR"));
-    point(B.legL[0], B.legL[1], d("thL", "knL")); point(B.legL[1], B.legL[2], d("knL", "anL")); point(B.legL[2], B.legL[3], d("anL", "toL"));
-    point(B.legR[0], B.legR[1], d("thR", "knR")); point(B.legR[1], B.legR[2], d("knR", "anR")); point(B.legR[2], B.legR[3], d("anR", "toR"));
+    this.poseLimb(B.armL, I.shL, true);
+    this.poseLimb(B.armR, I.shR, true);
+    this.poseLimb(B.legL, I.thL, false);
+    this.poseLimb(B.legR, I.thR, false);
+    groundPose(B, this.w);
+  }
+  poseLimb(chain, index, arm) {
+    // Retarget from each actual joint. The rendered shoulder and hip can
+    // differ from the solver anchors after the spine has twisted.
+    for (let j = 0; j < 3; j++) {
+      const a = chain[j], b = chain[j + 1];
+      const base = wpos(a, _C), tip = wpos(b, _D);
+      const len = base.distanceTo(tip);
+      if (len < 1e-5) continue;
+      const fingers = arm && j === 2;
+      const target = fingers ? tip : this.p[index + j + 1];
+      const dir = _T.subVectors(target, base);
+      if (dir.lengthSq() < 1e-8) continue;
+      dir.normalize();
+      // The hand extends beyond the wrist particle. Flatten the palm
+      // near contact and leave room for the distal finger segments.
+      const reach = fingers ? Math.max(.19, len) : len;
+      const floor = this.w.heightAt(target.x, target.z);
+      const clearance = fingers ? .05 : this.rad[index + j + 1];
+      const minY = Math.min(.99, (floor + clearance - base.y) / reach);
+      if (dir.y < minY) {
+        dir.y = 0;
+        if (dir.lengthSq() < 1e-8) dir.copy(this.fwd);
+        dir.setLength(Math.sqrt(1 - minY * minY)).y = minY;
+      }
+      point(a, b, dir);
+    }
   }
 }
 const _m1 = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _x = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3();

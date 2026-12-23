@@ -1,0 +1,17 @@
+[package]
+name = "vela_arsa"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+arsa-core = { git = "https://github.com/thecapibara/ARSA.git", rev = "f93b0d864304123d0ca2f792dc8d5a20e5de368a" }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

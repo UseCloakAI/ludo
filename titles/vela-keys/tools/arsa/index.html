@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Vela Keys ARSA checks</title>
+<script type="importmap">
+{"imports":{"three":"../../lowtide/vendor/three/three.module.min.js","three/addons/":"../../lowtide/vendor/three/addons/"}}
+</script>
+<pre id="result">Loading ARSA…</pre>
+<script type="module">
+import { arsaStats } from "../../lowtide/game/arsa.js?v=dev";
+const result = document.querySelector("#result");
+try {
+  for (let n = 0; n < 500 && !arsaStats.ready && !arsaStats.failures; n++)
+    await new Promise(resolve => setTimeout(resolve, 20));
+  if (!arsaStats.ready) throw Error("ARSA failed to load");
+  if (location.search === "?bench") {
+    result.textContent = "Running benchmark. See console for frame timings.";
+    await import("../ragdoll-bench.mjs");
+  } else {
+    await (await import("./impact.mjs")).run();
+  }
+  if (arsaStats.failures || !arsaStats.ticks) throw Error("Motor failure");
+  result.textContent = "PASS " + JSON.stringify(arsaStats);
+} catch (error) {
+  result.textContent = "FAIL " + error.stack;
+  throw error;
+}
+</script>

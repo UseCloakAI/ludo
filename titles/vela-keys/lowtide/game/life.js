@@ -134,6 +134,8 @@ export class Life {
     P.resetLanding?.();
     this.knock = Math.max(this.knock, secs);
     this.knockCause = hit.cause;
+    if (hit.cause === "taser") this.rag.arsaShock = true;
+    if (hit.cause === "fall") this.rag.arsaSeverity = 0;
     this.recoveryWait = 0;
     P.vel.set(0, 0, 0);
     P.speed = P.lean = 0;

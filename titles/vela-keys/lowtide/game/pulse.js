@@ -5,6 +5,8 @@
    the get-up handback (blend from the ragdoll pose into the walk clips) and the "Ragdolls" setting.
    peds.js calls these; nothing here walks the peds list. Off (setting "Classic") everything falls back to the
    plain ragdolls and the old get-up snap, exactly as before. */
+import { arsaHit, arsaStats } from "./arsa.js?v=dev";
+import { groundPose } from "./groundpose.js?v=dev";
 import { debugOverlay } from "../lge/runtime.js?v=dev";
 import { Ragdoll, roofAt, findBones } from "./rig.js?v=dev";
 import { Pulse as Core, Active, Injuries, buoy, snapshot, blendIn, boneList, pointsOf, shove } from "../lge/pulse/ragdoll.js?v=dev";
@@ -28,7 +30,7 @@ export const Pulse = {
   get on() { return setting(); },
   // quality tier from main.js: 0 high, 1 low, 2 very low
   setTier(t) { Core.setTier(t); animTier = Math.max(0, Math.min(2, t | 0)); },
-  stats() { return { ...Core.stats(), anim: animN, animMs: +animMs.toFixed(3) }; },
+  stats() { return { ...Core.stats(), arsa: { ...arsaStats }, anim: animN, animMs: +animMs.toFixed(3) }; },
   // once per peds update: budget governor, where the camera is, and everyone's injuries running on (bleeding, pain fading)
   frame(dt, ear, peds) {
     enabled = setting();
@@ -66,6 +68,7 @@ export const Pulse = {
   shove(pd, hit, zone) {
     const r = pd.rag; if (!r || !hit || !hit.point || !hit.dir) return;
     const f = hit.force || 3.8, J = hit.melee ? (hit.blade ? 1.6 : 3.2) * f : 1.3 * f;
+    arsaHit(r, zone || hit.zone, f);
     shove(r, hit.point, hit.dir, J, zone || hit.zone);
   },
   // a hit that the body takes standing: no throw, just the momentum, then the muscles react
@@ -132,7 +135,7 @@ export const Pulse = {
     const S = snapshot(boneList(pd.B));
     g.position.set(h.x, ground, h.z); g.rotation.y = yaw;
     const low = Math.max(0, Math.min(1, 1 - (h.y - ground) / 0.95));
-    pd.blend = { S, t: 0, dur: standing ? 0.3 : 0.35 + low * 0.5 };
+    pd.blend = { S, B: pd.B, world: r.w, t: 0, dur: standing ? 0.3 : 0.35 + low * 0.5 };
     if (c) c.release();
     pd.downT = 0; pd.anim?.reset();
   },
@@ -140,7 +143,7 @@ export const Pulse = {
   settle(pd, g, dt) {
     const b = pd.blend; if (!b) return;
     b.t += dt;
-    if (pd.mixed !== false) { g.updateMatrixWorld(true); blendIn(b.S, b.t / b.dur); }
+    if (pd.mixed !== false) { g.updateMatrixWorld(true); blendIn(b.S, b.t / b.dur); if (b.B) groundPose(b.B, b.world); }
     if (b.t >= b.dur) pd.blend = null;
   },
   // walking hurt: how hard the limp is (0..1) on the injured side, from the injuries (null when unhurt)
