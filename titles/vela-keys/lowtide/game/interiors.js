@@ -9,11 +9,12 @@ import { BRANDS } from "./city/brands.js?v=dev";
    and 2-officer MKPD breach squads). */
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { points, faces } from "./city/tea.js?v=dev";
 import { startle } from "./reactions.js?v=dev";
 import { Nav, Routines } from "./routines.js?v=dev";
 import { Body, ss, SIT_DOWN, STAND_UP } from "./body.js?v=dev";
-import { shotgunModel, pistolModel } from "./weapons.js?v=dev";
+import { shotgunModel, carriedPistol } from "./weapons.js?v=dev";
 import { difficulty } from "./dispatch.js?v=dev";
 import { AttackTokens } from "../lge/ai.js?v=dev";
 
@@ -325,6 +326,52 @@ function board(lines, o = {}) {
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.anisotropy = 4;
   t.userData.fit = (aspect) => { delete t.userData.fit; const w = h * Math.max(0.125, Math.min(10, aspect)); draw(w, Math.min(2, 384 / w)); };   // at most 384 px wide
   return t;
+}
+
+/* A room's small printed textures go on shared sheets, so its signs take two draws (lit and glowing) instead of one each,
+   and its stock two instead of one per kind of packet. A layer whose UVs tile past 0..1 keeps its own texture. */
+const PRINTED = ["pack", "chips", "cereal", "can", "jug", "candy", "bottle", "case", "lotto", "troffer"];
+let PRODUCTS = null;
+// canvases in rows on one, each with a gutter of its own edge pixels so filtering never pulls in a neighbour
+function sheet(images, W, g) {
+  const at = []; let x = 0, y = 0, row = 0;
+  for (const k of [...images.keys()].sort((a, b) => images[b].height - images[a].height)) {
+    const { width: w, height: h } = images[k];
+    if (x + w + g * 2 > W) { x = 0; y += row; row = 0; }
+    at[k] = [x + g, y + g]; x += w + g * 2; row = Math.max(row, h + g * 2);
+  }
+  const c = document.createElement("canvas"); c.width = W; c.height = THREE.MathUtils.ceilPowerOfTwo(y + row); const q = c.getContext("2d");
+  images.forEach((im, k) => {
+    const [px, py] = at[k], w = im.width, h = im.height;
+    for (const [sx, sw, dx, dw] of [[0, 1, px - g, g], [0, w, px, w], [w - 1, 1, px + w, g]])
+      for (const [sy, sh, dy, dh] of [[0, 1, py - g, g], [0, h, py, h], [h - 1, 1, py + h, g]]) q.drawImage(im, sx, sy, sw, sh, dx, dy, dw, dh);
+  });
+  return { c, at };
+}
+// move one layer's triangles into a sheet's layer, its UVs squeezed into its own patch
+function patch(into, L2, im, [px, py], S) {
+  for (let k = 0; k < L2.p.length; k++) { into.p.push(L2.p[k]); into.c.push(L2.c[k]); }
+  for (let k = 0; k < L2.u.length; k += 2) into.u.push((px + L2.u[k] * im.width) / S.width, (S.height - py - im.height + L2.u[k + 1] * im.height) / S.height);
+}
+function toSheets(layers) {
+  const fits = (L2) => L2.u.every((t) => t > -0.001 && t < 1.001);
+  const onto = (key, map, glow) => { const k = key + (glow ? "g" : ""); if (!layers.has(k)) layers.set(k, { p: [], c: [], u: [], map, glow, key }); return layers.get(k); };
+  if (!PRODUCTS) {   // drawn once, shared by every room
+    const S = sheet(PRINTED.map((n) => tex(n).image), 256, 16), t = new THREE.CanvasTexture(S.c);
+    t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; PRODUCTS = { t, at: S.at };
+  }
+  for (const [k, L2] of [...layers]) {
+    const i = PRINTED.indexOf(L2.key); if (i < 0 || L2.map !== TEX[L2.key] || !fits(L2)) continue;
+    layers.delete(k); patch(onto("products", PRODUCTS.t, L2.glow), L2, L2.map.image, PRODUCTS.at[i], PRODUCTS.t.image);
+  }
+  const signs = [...layers].filter(([, L2]) => L2.key.startsWith("board") && L2.map?.image?.getContext && fits(L2));
+  if (signs.length < 2) return;
+  const imgs = signs.map(([, L2]) => L2.map.image);
+  let W = THREE.MathUtils.ceilPowerOfTwo(Math.max(256, ...imgs.map((i) => i.width + 8)));
+  if (imgs.reduce((a, i) => a + (i.width + 8) * (i.height + 8), 0) > W * W) W *= 2;
+  const S = sheet(imgs, W, 4), t = new THREE.CanvasTexture(S.c), like = signs[0][1].map;
+  t.colorSpace = like.colorSpace; t.magFilter = like.magFilter; t.minFilter = like.minFilter;
+  signs.forEach(([k, L2], i) => { layers.delete(k); patch(onto("boardSheet", t, L2.glow), L2, imgs[i], S.at[i], S.c); });
 }
 
 export class Interiors {
@@ -643,24 +690,27 @@ export class Interiors {
           [doorX, H - 0.14, 0.85],
           ...(d > 7 ? [[w * 0.5, H - 0.14, d * 0.62]] : [])
         ];
+    // every base and dome in one mesh and every halo in another: each beacon strobes by its own run of vertex colours
+    const shells = [], glows = [];
+    const paint = (geo, hex) => { const n = geo.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(hex); for (let k = 0; k < n; k++) c.toArray(a, k * 3); geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); return geo; };
+    let at = 0, ht = 0;
     for (let i = 0; i < positions.length; i++) {
-      const [bx, by, bz] = positions[i];
-      const bg = new THREE.Group();
-      bg.position.set(ox + bx, by, oz + bz);
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8), new THREE.MeshBasicMaterial({ color: 0x222428, ...flat() }));
-      const domeMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0x440808 : 0x441808, toneMapped: false });
-      const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8), domeMat);
-      dome.position.y = -0.1;
-      const haloMat = new THREE.MeshBasicMaterial({ color: isHosp ? 0xff1a12 : 0xff5a18, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
-      const halo = new THREE.Mesh(new THREE.SphereGeometry(isHosp ? 0.72 : 0.42, 8, 6), haloMat);
-      halo.position.y = -0.12;
-      bg.add(base, dome, halo);
-      g.add(bg);
-      beacons.push({ domeMat, haloMat, phase: i * 1.1 });
+      const [bx, by, bz] = positions[i], x = ox + bx, z = oz + bz;
+      const base = paint(new THREE.CylinderGeometry(0.14, 0.16, 0.08, 8).translate(x, by, z), 0x222428);
+      const dome = paint(new THREE.CylinderGeometry(0.11, 0.12, 0.14, 8).translate(x, by - 0.1, z), isHosp ? 0x440808 : 0x441808);
+      const halo = paint(new THREE.SphereGeometry(isHosp ? 0.72 : 0.42, 8, 6).translate(x, by - 0.12, z), 0x000000);
+      at += base.attributes.position.count;
+      beacons.push({ at, n: dome.attributes.position.count, ht, hn: halo.attributes.position.count, phase: i * 1.1 });
+      at += dome.attributes.position.count; ht += halo.attributes.position.count;
+      shells.push(base, dome); glows.push(halo);
     }
+    const merged = (list, mat) => { const geo = mergeGeometries(list); for (const q of list) q.dispose(); const m = new THREE.Mesh(geo, mat); g.add(m); return m; };
+    const shell = merged(shells, new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false, ...flat() }));
+    const halos = merged(glows, new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    halos.visible = false;   // dark until the alarm goes
     // Note: no dynamic THREE.PointLights here — adding/removing PointLights forces a full WebGL shader recompile on exit!
     // Visual emergency strobe is driven by beacon domes/halos + I.light.col + blit uMoodTint with zero recompile cost.
-    I.beacons = beacons;
+    I.beacons = { list: beacons, shell: shell.geometry.attributes.color, halos, halo: new THREE.Color(isHosp ? 0xff1a12 : 0xff5a18) };
   }
 
   tickAlarmVisualsAndPa(dt) {
@@ -675,13 +725,15 @@ export class Interiors {
     const wave = 0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2));
     const pulse = Math.pow(wave, isHosp ? 2.1 : 3.0);
     I.alarmFlash = isHosp ? (0.24 + pulse * 0.76) : (pulse * 0.48);
-    if (I.beacons) {
-      for (const b of I.beacons) {
-        const bp = Math.pow(0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2) + (isHosp ? 0 : b.phase)), 2.0);
-        if (isHosp) b.domeMat.color.setRGB(0.26 + bp * 0.74, 0.03 + bp * 0.06, 0.02 + bp * 0.04);
-        else b.domeMat.color.setRGB(0.28 + bp * 0.72, 0.08 + bp * 0.26, 0.02);
-        b.haloMat.opacity = bp * (isHosp ? 0.68 : 0.42);
+    const B = I.beacons;
+    if (B) {
+      const lamp = B.shell, glow = B.halos.geometry.attributes.color, h = B.halo;
+      for (const b of B.list) {
+        const bp = Math.pow(0.5 + 0.5 * Math.sin(I.alarmT * (isHosp ? 5.8 : 8.2) + (isHosp ? 0 : b.phase)), 2.0), o = bp * (isHosp ? 0.68 : 0.42);
+        for (let k = b.at; k < b.at + b.n; k++) isHosp ? lamp.setXYZ(k, 0.26 + bp * 0.74, 0.03 + bp * 0.06, 0.02 + bp * 0.04) : lamp.setXYZ(k, 0.28 + bp * 0.72, 0.08 + bp * 0.26, 0.02);
+        for (let k = b.ht; k < b.ht + b.hn; k++) glow.setXYZ(k, h.r * o, h.g * o, h.b * o);
       }
+      lamp.needsUpdate = glow.needsUpdate = true; B.halos.visible = true;
     }
     if (I.light && I.baseLightCol) {
       I.light.col.copy(I.baseLightCol).lerp(isHosp ? _RED_LIGHT : _AMBER_LIGHT, isHosp ? (0.32 + pulse * 0.56) : (pulse * 0.28));
@@ -923,7 +975,7 @@ export class Interiors {
     if (pd.copGun || !this.group) return pd.copGun;
     let gun = this._copGuns.find((g) => !g.visible);
     if (!gun) {
-      gun = pistolModel();
+      gun = carriedPistol();
       gun.scale.setScalar(1.05);
       gun.traverse((m) => { m.userData.shared = true; });
       this._copGuns.push(gun);
@@ -1897,9 +1949,11 @@ export class Interiors {
       if (T.snow > 0) T.snow = Math.max(0, T.snow - dt);
       const frame = T.v.readyState >= 2 && T.v.videoWidth > 0 && !T.v.seeking && T.snow <= 0;
       if (!frame) {
-        if (T.snow > 0 || T.mat.map !== T.tex) {
-          const x = T.sc.getContext("2d"), im = x.createImageData(64, 48);
-          for (let k = 0; k < im.data.length; k += 4) { const c = (Math.random() * 255) | 0; im.data[k] = im.data[k + 1] = im.data[k + 2] = c; im.data[k + 3] = 255; }
+        if ((T.snow > 0 || T.mat.map !== T.tex) && ((T.hiss = (T.hiss || 0) - dt) <= 0 || T.mat.map !== T.st)) {
+          // new snow about 14 times a second, into the same pixels: every frame was more work and more garbage for no more snow
+          T.hiss = 1 / 14;
+          const x = T.sc.getContext("2d"), im = T.im || (T.im = x.createImageData(64, 48)), px = T.px || (T.px = new Uint32Array(im.data.buffer));
+          for (let k = 0; k < px.length; k++) px[k] = 0xff000000 | ((Math.random() * 256) | 0) * 0x010101;
           x.putImageData(im, 0, 0); T.st.needsUpdate = true; if (T.mat.map !== T.st) { T.mat.map = T.st; T.mat.needsUpdate = true; }
         }
       } else { T.tex.needsUpdate = true; if (T.mat.map !== T.tex) { T.mat.map = T.tex; T.mat.needsUpdate = true; } }
@@ -2089,14 +2143,27 @@ export class Interiors {
        that would overlap an earlier one in the same plane, seen from the same side, is stood off by ZF_IN:
        boxes grow by it, loose quads (decals, rugs, plaques, labels) move off the surface they sit on.
        Faces seen from opposite sides (a box back against a wall, a crate on a crate) are hidden contacts. */
-    const ZF_IN = 0.003, zfPlanes = [[], [], []];
+    const ZF_IN = 0.003, zfPlanes = [new Map(), new Map(), new Map()]; let zfN = 0;
     const zfAxis = (P) => { for (let ax = 0; ax < 3; ax++) if (Math.abs(P[0][ax] - P[1][ax]) < 1e-6 && Math.abs(P[0][ax] - P[2][ax]) < 1e-6 && Math.abs(P[0][ax] - P[3][ax]) < 1e-6) return ax; return -1; };
     const zfRect = (P, ax) => { const i = ax === 0 ? 1 : 0, j = ax === 2 ? 1 : 2; return [Math.min(...P.map((q) => q[i])), Math.max(...P.map((q) => q[i])), Math.min(...P.map((q) => q[j])), Math.max(...P.map((q) => q[j]))]; };
+    // faces are filed by their plane (to the nearest ZF_IN) and the half metres they span along it, so a new face is only
+    // tried against its neighbours (a stocked store has thousands). The earliest one laid is still the one returned
     const zfHit = (ax, c, r, side) => {
-      for (const f of zfPlanes[ax]) if (Math.abs(f.c - c) < ZF_IN * 0.66 && f.side * side >= 0 && f.r[0] < r[1] - 1e-4 && f.r[1] > r[0] + 1e-4 && f.r[2] < r[3] - 1e-4 && f.r[3] > r[2] + 1e-4) return f;
-      return null;
+      const M = zfPlanes[ax], u = ax ? 0 : 2, k = Math.round(c / ZF_IN), i0 = Math.floor(r[u] * 2), i1 = Math.floor(r[u + 1] * 2);
+      let best = null;
+      for (let p = k - 1; p <= k + 1; p++) for (let i = i0; i <= i1; i++) {
+        const L2 = M.get(p * 4096 + i); if (!L2) continue;
+        for (const f of L2) {
+          if (best && f.n >= best.n) break;
+          if (Math.abs(f.c - c) < ZF_IN * 0.66 && f.side * side >= 0 && f.r[0] < r[1] - 1e-4 && f.r[1] > r[0] + 1e-4 && f.r[2] < r[3] - 1e-4 && f.r[3] > r[2] + 1e-4) { best = f; break; }
+        }
+      }
+      return best;
     };
-    const zfAdd = (ax, c, r, side) => zfPlanes[ax].push({ c, r, side });
+    const zfAdd = (ax, c, r, side) => {
+      const f = { c, r, side, n: zfN++ }, M = zfPlanes[ax], u = ax ? 0 : 2, k = Math.round(c / ZF_IN) * 4096;
+      for (let i = Math.floor(r[u] * 2), i1 = Math.floor(r[u + 1] * 2); i <= i1; i++) { const L2 = M.get(k + i); if (L2) L2.push(f); else M.set(k + i, [f]); }
+    };
     const zfQuad = (P, o) => {   // returns the (possibly moved) corners of a loose quad
       const ax = zfAxis(P); if (ax < 0 || o.zf === false) return P;
       const r = zfRect(P, ax), lim = ax === 0 ? w : ax === 1 ? H : d;
@@ -2112,14 +2179,13 @@ export class Interiors {
       [a, b, c, e] = zfQuad([a, b, c, e], o);
       const L2 = layer(o.tex || "flat", o.tex ? (o.map || tex(o.tex)) : null, o.glow);
       const uv = o.uv || [[0, 0], [1, 0], [1, 1], [0, 1]], sh = o.shade || 1;
-      const emitV = (v, t) => {
-        L2.p.push(ox + v[0], v[1], oz + v[2]); L2.u.push(t[0], t[1]);
-        if (o.glow) L2.c.push(col.r, col.g, col.b);
-        else {
-          sampleLight(v[0], v[1], v[2], _lc);
-          L2.c.push(col.r * _lc.r * sh, col.g * _lc.g * sh, col.b * _lc.b * sh);
-        }
+      // each corner is lit once, however many triangles meet on it
+      const vert = (v, t) => {
+        if (o.glow) return [v, t, col.r, col.g, col.b];
+        sampleLight(v[0], v[1], v[2], _lc);
+        return [v, t, col.r * _lc.r * sh, col.g * _lc.g * sh, col.b * _lc.b * sh];
       };
+      const emit = (q) => { const v = q[0]; L2.p.push(ox + v[0], v[1], oz + v[2]); L2.u.push(q[1][0], q[1][1]); L2.c.push(q[2], q[3], q[4]); };
       const sub = o.sub || 0;
       if (sub > 0) {
         const lenU = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -2135,20 +2201,18 @@ export class Interiors {
           (u0[0] * (1 - u) + u1[0] * u) * (1 - v) + (u3[0] * (1 - u) + u2[0] * u) * v,
           (u0[1] * (1 - u) + u1[1] * u) * (1 - v) + (u3[1] * (1 - u) + u2[1] * u) * v
         ];
-        for (let j = 0; j < nv; j++) {
-          const v0 = j / nv, v1 = (j + 1) / nv;
-          for (let i = 0; i < nu; i++) {
-            const u0 = i / nu, u1 = (i + 1) / nu;
-            const p00 = lerp3(a, b, c, e, u0, v0), p10 = lerp3(a, b, c, e, u1, v0), p11 = lerp3(a, b, c, e, u1, v1), p01 = lerp3(a, b, c, e, u0, v1);
-            const t00 = lerp2(uv[0], uv[1], uv[2], uv[3], u0, v0), t10 = lerp2(uv[0], uv[1], uv[2], uv[3], u1, v0), t11 = lerp2(uv[0], uv[1], uv[2], uv[3], u1, v1), t01 = lerp2(uv[0], uv[1], uv[2], uv[3], u0, v1);
-            emitV(p00, t00); emitV(p10, t10); emitV(p11, t11);
-            emitV(p00, t00); emitV(p11, t11); emitV(p01, t01);
-          }
+        const grid = [];
+        for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) grid.push(vert(lerp3(a, b, c, e, i / nu, j / nv), lerp2(uv[0], uv[1], uv[2], uv[3], i / nu, j / nv)));
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+          const k = j * (nu + 1) + i, k2 = k + nu + 1;
+          emit(grid[k]); emit(grid[k + 1]); emit(grid[k2 + 1]);
+          emit(grid[k]); emit(grid[k2 + 1]); emit(grid[k2]);
         }
         return;
       }
-      emitV(a, uv[0]); emitV(b, uv[1]); emitV(c, uv[2]);
-      if (c !== e) { emitV(a, uv[0]); emitV(c, uv[2]); emitV(e, uv[3]); }
+      const A = vert(a, uv[0]), B = vert(b, uv[1]), Cv = vert(c, uv[2]);
+      emit(A); emit(B); emit(Cv);
+      if (c !== e) { emit(A); emit(Cv); emit(vert(e, uv[3])); }
     };
 
     const solid = (x0, x1, z0, z1, h = 2) => { this.solid.push(this.world.grid.box(ox + x0, oz + z0, ox + x1, oz + z1, h)); };
@@ -2366,6 +2430,7 @@ export class Interiors {
     for (const a of screens) this.addTV(a, ox, oz, g, R);
     if (this.life && I.kind === "home" && I.w >= 11 && I.d >= 9) this.life.dress(I, g);
 
+    toSheets(layers);
     for (const L2 of layers.values()) {
       const geo = new THREE.BufferGeometry();
       geo.setAttribute("position", new THREE.Float32BufferAttribute(L2.p, 3));
@@ -2421,13 +2486,15 @@ export class Interiors {
       const part = (sx, sy, sz, px, py, pz, hex) => {
         const geo = new THREE.BoxGeometry(sx, sy, sz).translate(px, py, pz), c = C(hex), n = geo.attributes.position.count, a = new Float32Array(n * 3);
         for (let i = 0; i < n; i++) { const k = 0.8 + 0.2 * (geo.attributes.normal.getY(i) > 0.5 ? 1 : 0); a[i * 3] = c.r * _lc.r * k; a[i * 3 + 1] = c.g * _lc.g * k; a[i * 3 + 2] = c.b * _lc.b * k; }
-        geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); dg.add(new THREE.Mesh(geo, m));
+        geo.setAttribute("color", new THREE.BufferAttribute(a, 3)); parts.push(geo);
       };
+      const parts = [];
       part(0.38, 0.07, 0.38, 0, 0.042, -0.01, "#2a2a2e");                 // tray
       part(0.42, 0.09, 0.02, 0, 0.046, 0.2, "#3a3a42");                   // front plate
       part(0.08, 0.012, 0.03, 0, 0.06, 0.212, "#9a9aa0");                // pull
       for (let k = 0; k < 5; k++) part(0.062, 0.014, 0.15, -0.14 + k * 0.07, 0.083, -0.07, ["#7aa86a", "#6a9a5a", "#86b476", "#6a9a5a", "#5a8a4a"][k]);   // bill stacks
       for (let k = 0; k < 4; k++) part(0.07, 0.01, 0.07, -0.12 + k * 0.08, 0.08, 0.1, "#b8b4a0");   // coin cups
+      dg.add(new THREE.Mesh(mergeGeometries(parts), m)); for (const q of parts) q.dispose();   // the drawer slides as one piece
       dg.position.set(ox + tx, ty, oz + tz); g.add(dg);
       I.till = { g: dg, x: ox + tx, y: ty, z: oz + tz, open: 0, target: 0, empty: false };
     }
@@ -2518,7 +2585,12 @@ function keepDoorClear(rec, spots, w, d, DX) {
   });
   const n = bb.length, par = bb.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
   const flatThing = (b) => b.y1 < 0.06;
-  for (let i = 0; i < n; i++) { const A = bb[i]; if (flatThing(A)) continue; for (let j = i + 1; j < n; j++) { const B = bb[j]; if (flatThing(B)) continue; if (A.x0 <= B.x1 + 0.03 && B.x0 <= A.x1 + 0.03 && A.z0 <= B.z1 + 0.03 && B.z0 <= A.z1 + 0.03 && A.y0 <= B.y1 + 0.03 && B.y0 <= A.y1 + 0.03) par[find(i)] = find(j); } }
+  // neighbours only: in order along x, each box is tried against those that start before it ends
+  const across = [...bb.keys()].filter((i) => !flatThing(bb[i])).sort((i, j) => bb[i].x0 - bb[j].x0);
+  for (let s = 0; s < across.length; s++) {
+    const i = across[s], A = bb[i], end = A.x1 + 0.03;
+    for (let t = s + 1; t < across.length; t++) { const j = across[t], B = bb[j]; if (B.x0 > end) break; if (A.x0 <= B.x1 + 0.03 && A.z0 <= B.z1 + 0.03 && B.z0 <= A.z1 + 0.03 && A.y0 <= B.y1 + 0.03 && B.y0 <= A.y1 + 0.03) par[find(i)] = find(j); }
+  }
   const G = new Map(); for (let i = 0; i < n; i++) { const r = find(i); if (!G.has(r)) G.set(r, { ids: [], b: { ...bb[i] } }); const g = G.get(r); g.ids.push(i); const b = bb[i]; g.b.x0 = Math.min(g.b.x0, b.x0); g.b.x1 = Math.max(g.b.x1, b.x1); g.b.y0 = Math.min(g.b.y0, b.y0); g.b.y1 = Math.max(g.b.y1, b.y1); g.b.z0 = Math.min(g.b.z0, b.z0); g.b.z1 = Math.max(g.b.z1, b.z1); }
   const groups = [...G.values()];
   const blocks = (b) => b.y1 > 0.06 && b.y0 < 1.9 && b.x1 > CX0 && b.x0 < CX1 && b.z0 < CZ;
