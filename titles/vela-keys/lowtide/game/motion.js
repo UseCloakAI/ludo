@@ -73,7 +73,11 @@ export function gait(actions, speed, runWeight, height, rate = 1) {
   walk.going = speed * rate;   // for people/moves.js, which goes by the speed itself
   const dw = walk.getClip().duration, dr = run.getClip().duration;
   const stride = (1.45*dw + (4.8*dr - 1.45*dw)*runWeight) * height/1.78;
-  const cycles = clamp(speed / stride, .48, 1.65 + .65*runWeight) * rate;
+  syncStride(actions, clamp(speed / stride, .48, 1.65 + .65*runWeight) * rate);
+}
+
+export function syncStride({walk, run}, cycles) {
+  const dw = walk.getClip().duration, dr = run.getClip().duration;
   run.time = walk.time * dr / dw;
   walk.timeScale = dw * cycles;
   run.timeScale = dr * cycles;
@@ -99,7 +103,7 @@ export class Motion {
     this.clipRoot.copy(this.b.root.position);
     for (let i=0;i<this.clipBones.length;i++) this.clipQ[i].copy(this.clipBones[i].quaternion);
   }
-  pose(p, dt) {
+  pose(p, dt, phase = 0) {
     const b=this.b, vy=p.vel.y;
     this.air += ((!p.ground && !p.swim ? 1 : 0)-this.air)*(1-Math.exp(-dt*18));
     const impact = p.compression || 0, approach = p.brace || 0;
@@ -110,11 +114,35 @@ export class Motion {
     this.turn+=((p.lean||0)-this.turn)*response;
     this.load+=(clamp((p.speed-this.pace)*.09,-.1,.14)-this.load)*response;
     this.pace+=(p.speed-this.pace)*(1-Math.exp(-dt*4));
-    b.spine03.rotateX(this.load*planted);
-    b.spine03.rotateY(-this.turn*.7*planted);
-    b.spine03.rotateZ(this.turn*.42*planted);
-    b.upperarm01_L.rotateX(this.load*planted*.62);
-    b.upperarm01_R.rotateX(this.load*planted*.62);
+    // Weight peaks over the supporting leg after heel strike. Let the
+    // chest and wrists trail the hips, with less sway at running pace.
+    const run = p.wt?.[2] ?? 0, moving = (1-(p.wt?.[0] ?? 1))*planted;
+    const beat = tau*(phase - (.23 + .08*run));
+    const support = Math.cos(beat - 1.16 + .36*run)*moving;
+    const sprint = THREE.MathUtils.smoothstep(p.speed,5,7.4)*moving;
+    const lead = (p.turnLead || 0)*planted;
+    const cut = (p.pivot || 0)*planted;
+    const brake = (p.brake || 0)*planted;
+    const uphill = (p.climb || 0)*moving;
+    const tired = 1-THREE.MathUtils.smoothstep(p.stamina ?? 1,0,.35);
+    const pitch = this.load*planted + .095*sprint + .17*cut + .075*brake + .16*uphill + .065*tired*planted;
+    // Sink over the support leg on a cut, open the outside arm for balance.
+    b.root.position.y -= this.height*(.048*cut + .016*uphill + .025*brake);
+    const balance = this.turn*planted*(p.aimYaw == null ? 1 : 0);
+    b.upperarm01_L.rotateZ(1.4*Math.max(0,balance) + .21*cut + .095*brake);
+    b.upperarm01_R.rotateZ(1.4*Math.min(0,balance) - .21*cut - .095*brake);
+    b.root.position.x += (.019-.012*run)*support + .038*cut*(p.support || 0);
+    b.root.position.y -= this.height*(.026*Math.abs(this.load) + .018*Math.abs(this.turn))*planted;
+    b.spine03.rotateX(pitch);
+    b.spine03.rotateY(.32*lead - this.turn*.32*planted - .046*support);
+    b.spine03.rotateZ(this.turn*.32*planted + .021*support);
+    b.neck01.rotateY(.21*lead + .032*support);
+    b.head.rotateX(-pitch*.55);
+    const swing = Math.cos(beat-.3)*(.038*moving+.13*sprint);
+    b.upperarm01_L.rotateX(this.load*planted*.62 + swing);
+    b.upperarm01_R.rotateX(this.load*planted*.62 - swing);
+    b.lowerarm01_L.rotateX(-.18*sprint - .035*support);
+    b.lowerarm01_R.rotateX(-.18*sprint + .035*support);
     if(p.reachDoor) {
       b.spine03.rotateY(.19*p.reachDoor);
       b.upperarm01_R.rotateX(-.93*p.reachDoor);

@@ -102,7 +102,6 @@ CLIPS.punch = { ...keyed({ dur: 0.82, base: { ...CLIPS.guard.pose(0), go: { k: 0
   [0.315, { hips: { yaw: 22, y: -0.087, z: 0.09 }, spine: { twist: 22, flex: 10, side: 5 }, footR: { pitch: 39, yaw: -4 }, armR: { hand: [0.02, 0.052, 0.612], elbowOut: 62, pron: 90, push: 20, shrug: 9 } }],
   [0.42, { hips: { yaw: 8, z: 0.06 }, spine: { twist: 14 }, armR: { hand: [-0.04, 0.03, 0.40], elbowOut: 44, pron: 50, push: 12 }, armL: { hand: [0.09, 0.03, 0.26] } }], [0.58, { hips: { yaw: -22, y: -0.075, z: 0.015 }, spine: { twist: 3 }, armR: { hand: [-0.105, -0.02, 0.215], elbowOut: 27, pron: 15, push: 4, shrug: 5 }, footR: { pitch: 20, yaw: -36 }, head: { pitch: 6, yaw: -2, roll: -2 } }], [0.82, CLIPS.guard.pose(0)]] }), marks: { hit: 0.29 }, upper: true };
 { const p = CLIPS.punch.pose; CLIPS.punch.pose = (t) => { const o = p(t); delete o.go; return o; }; }
-for (const c of Object.values(CLIPS)) c.move ||= () => ({ x: 0, z: 0, yaw: 0 });
 
 /* how someone carries themselves, added on top of whatever they are doing. Upper body only, so feet stay planted */
 const carry = (o) => { const s = structuredClone({ ...STAND, handL: "relaxed", handR: "relaxed" }); for (const g in o) Object.assign(s[g], o[g]); return s; };
@@ -113,3 +112,34 @@ export const STYLES = {
   sad: carry({ spine: { flex: 10 }, head: { pitch: 22 }, armL: { abd: 3, flex: 5, shrug: -4 }, armR: { abd: 3, flex: 3, shrug: -4 } }),
   poised: carry({ spine: { flex: -4 }, head: { pitch: -2 }, armL: { abd: 4, elbow: 20, rot: 2 }, armR: { abd: 4, elbow: 18, rot: 2 } })
 };
+
+// Shared upper-body idles. The phone is fixed to the wrist in the reading
+// grip. Reverse the draw to pocket it without waiting for the legs.
+const read = { hand: [-.09,-.13,.32], elbowOut: 30, pron: -40, bendW: 5 };
+const grip = { f: [[14,26,15],[16,30,19],[20,38,23],[29,50,30]], t: [11,22,20] };
+CLIPS.phone_draw = keyed({ dur: 1, base: STAND, keys: [
+  [0, { armR: HANG.armR, handR: "relaxed" }],
+  [.23, { armR: { hand: [-.235,-.43,.012], elbowOut: 24, pron: 5 }, spine: { twist: 4 }, head: { pitch: 6, yaw: -7 } }],
+  [.39, { armR: { hand: [-.205,-.395,.056], elbowOut: 28, pron: -4 }, handR: grip }],
+  [.61, { armR: { hand: [-.185,-.29,.219], elbowOut: 32, pron: -22 }, head: { pitch: 19, yaw: -10 } }],
+  [1, { armR: read, handR: grip, head: { pitch: 30, yaw: -5 }, spine: { twist: 1, flex: 5 } }]
+] });
+CLIPS.phone_read = keyed({ dur: 4.8, loop: true, base: STAND, keys: [
+  [0, { armR: read, handR: grip, head: { pitch: 30, yaw: -5 }, spine: { twist: 1, flex: 5 } }],
+  [1.6, { armR: { hand: [-.084,-.12,.313] }, head: { pitch: 27, yaw: -4, roll: -3 } }],
+  [3.7, { armR: { hand: [-.099,-.14,.328] }, head: { pitch: 32, yaw: -6, roll: 1 } }],
+  ...[.6, 1.95, 3.5].flatMap(t => [
+    [t, { handR: grip, armR: { bendW: 5 } }],
+    [t+.16, { handR: { ...grip, t: [30,32,24] }, armR: { bendW: 8 } }],
+    [t+.41, { handR: { ...grip, t: [2,12,14] }, armR: { bendW: 3 } }],
+    [t+.62, { handR: grip, armR: { bendW: 5 } }]
+  ])
+] });
+CLIPS.loosen = keyed({ dur: 3.6, base: STAND, lag: { armR: .13, head: .08 }, keys: [
+  [0, STAND],
+  [.75, { armL: ARM({ shrug: 9, flex: 11 }), armR: ARM({ shrug: 8, flex: 7 }), head: { pitch: 7, roll: 12 }, spine: { flex: 4 }, handL: "loose", handR: "loose" }],
+  [1.35, { armL: ARM({ shrug: 5, flex: -10 }), armR: ARM({ shrug: 6, flex: -9 }), spine: { flex: -6 }, head: { pitch: -5, roll: 6 } }],
+  [2.15, { armL: ARM({ flex: -4 }), armR: ARM({ flex: -3 }), handL: "open", handR: "open", head: { roll: -13, pitch: 1 } }],
+  [3.6, STAND]
+] });
+for (const c of Object.values(CLIPS)) c.move ||= () => ({ x: 0, z: 0, yaw: 0 });

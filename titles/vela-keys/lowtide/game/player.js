@@ -2,8 +2,9 @@
    that keeps out of walls, and the character: a rigged model (Michelle, from
    Mixamo) blending idle, walk and run by speed. If the model can't load, a
    stand-in figure with a procedural walk cycle takes her place. */
+import { PlayerIdle } from "./people/idle.js?v=dev";
 import { Footing } from "./footing.js?v=dev";
-import { Motion, gait } from "./motion.js?v=dev";
+import { Motion, syncStride } from "./motion.js?v=dev";
 import * as THREE from "three";
 
 /* ---------- input ---------- */
@@ -72,6 +73,8 @@ const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL
 // swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
 export const FLOAT = 1.3, SWIM_DEPTH = FLOAT + 0.15;
 const SWIM = 1.6, SWIM_FAST = 2.8, WADE = 0.45;
+// Remaining area under the cubic braking curve, stable near the final frame.
+const stopArea = u => (1-u)**3 * (.5 + .5*u);
 const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------- controller ---------- */
@@ -82,15 +85,39 @@ export class Player {
     this.pos = new THREE.Vector3(world.spawn.x, world.heightAt(world.spawn.x, world.spawn.z), world.spawn.z);
     this.vel = new THREE.Vector3(); this.yaw = world.spawn.yaw; this.ground = true; this.phase = 0; this.lean = 0;
     this.speed = 0; this.sprinting = false; this.onStep = null; this.surface = "stone";
+    this.conditioning = 28;
+    this.rest();
     this.resetLanding();
     this.aimYaw = null; this.afterPose = null;   // set by the weapons while aiming; afterPose runs IK after the clips
   }
+  rest() {
+    this.stamina = 1;
+    this.exhausted = false;
+    this.recoveryDelay = 0;
+  }
+  endurance(dt, effort, held) {
+    if (effort > 0) {
+      // Fresh characters get ten seconds at full effort, trained ones eighteen.
+      this.stamina = Math.max(0, this.stamina - dt*effort/(10 + (this.conditioning-28)/9));
+      this.recoveryDelay = .85;
+      if (!this.stamina) this.exhausted = true;
+    } else {
+      this.recoveryDelay = Math.max(0, this.recoveryDelay-dt);
+      if (!this.recoveryDelay) this.stamina = Math.min(1, this.stamina + dt*(this.speed > WALK+.1 ? .085 : .17));
+      if (this.stamina === 1 || (!held && this.stamina >= .3)) this.exhausted = false;
+    }
+  }
   resetLanding() {
+    this.drive = this.burst = this.pivot = this.climb = 0;
+    this.heading = this.lastIntent = null;
+    this.releaseAge = 1;
+    this.stopDuration = this.brake = this.bend = 0;
+    this.support = 0;
+    this.ax = this.az = this.turnLead = 0;
     this.impactSpeed = this.compression = this.brace = this._fallV = 0;
     this.landingAge = 1;
     this._queuedJump = this._grace = 0;
-    this.footing?.left.reset();
-    this.footing?.right.reset();
+    this.footing?.reset();
   }
   update(dt, input, camYaw) {
     let f = (input.down("KeyW") ? 1 : 0) - (input.down("KeyS") ? 1 : 0);
@@ -102,7 +129,8 @@ export class Player {
     let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
     if (wl > 0) { wx /= wl; wz /= wl; }
     const aiming = this.aimYaw !== null;
-    this.sprinting = wl > 0 && !aiming && !this.burden && !this.bag && input.down("ShiftLeft", "ShiftRight");   // the heist bag: no running with it
+    const held = input.down("ShiftLeft", "ShiftRight");
+    const push = wl > 0 && held && !aiming && !this.burden && !this.bag && !this.exhausted;
     // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
     const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
     // water here: the sea, the marina, a pool (null on dry land)
@@ -110,21 +138,137 @@ export class Player {
     const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
     this.swim = !!wt && deep > SWIM_DEPTH && this.pos.y <= wt.y - FLOAT + 0.35 && !this.burden;
     this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
-    if (this.swim) this.sprinting = wl > 0 && input.down("ShiftLeft", "ShiftRight");
-    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : this.sprinting ? SPRINT : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
+    if (this.swim) this.sprinting = wl > 0 && held;
+    const sprintPace = stick > .02 ? THREE.MathUtils.lerp(pace, SPRINT, THREE.MathUtils.smoothstep(stick,.5,.95)) : SPRINT;
+    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : push ? sprintPace : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
     if (this.swim) target = wl ? (this.sprinting ? SWIM_FAST : SWIM * Math.max(0.5, stick || 1)) : 0;
     else if (this.wade > 0) target *= 1 - this.wade * 0.6;   // wading: the water drags at your legs
-    const acc = this.swim ? 3.2 : this.ground ? (target > this.speed ? 22 : 30) : 4;
-    const k = 1 - Math.exp(-acc * dt * 0.35);
-    this.vel.x += (wx * target - this.vel.x) * k; this.vel.z += (wz * target - this.vel.z) * k;
+    const requestedYaw = Math.atan2(wx,wz);
+    const smooth = THREE.MathUtils.smoothstep;
+    this.pivot *= Math.exp(-10*dt);
+    const free = this.ground && !this.swim && !aiming && !this.bag && !this.burden && !this.reachDoor;
+    // Finish the running stride before handing off to the short settling step.
+    // Save only the duration. Velocity stays live so a wall can cancel it.
+    if (wl || !free) {
+      this.stopDuration = 0;
+      if (this.graph?.one && this.graph.one === this.graph.clips.list.stop) this.graph.stop();
+    } else if (!this.releaseAge && this.speed > .35) {
+      this.stopDuration = .16 + .16*smooth(this.speed, 1, SPRINT);
+    }
+    const stopTime = this.releaseAge;
+    this.releaseAge = wl ? 0 : this.releaseAge + dt;
+    const corner = free && wl;
+    let severity = 0;
+    if (corner) {
+      // Start with a short jogging stride. A walk or a blocked path can't
+      // pre-charge the next launch. Sample both ramps at the frame midpoint.
+      if (!this.vel.x && !this.vel.z) this.drive = this.burst = 0;
+      const jog = smooth(this.drive + dt*.5, .1, .74);
+      const accelerating = target > RUN && this.speed > 4.4;
+      const burst = accelerating ? smooth(this.burst + dt*.5, 0, .68) : 0;
+      target = Math.min(target, 2.85 + (RUN-2.85)*jog + (SPRINT-RUN)*burst);
+      this.drive = Math.min(.75, this.drive+dt);
+      this.burst = accelerating ? Math.min(.7,this.burst+dt) : 0;
+      if (target > WALK) target *= 1 - .26*this.climb;
+
+      // Blend a sweeping arc into a braking pivot. Apply the cut once per
+      // change of intent, so a held direction behaves the same at every Hz.
+      const change = ang(requestedYaw - (this.lastIntent ?? requestedYaw));
+      const cut = smooth(Math.abs(change), 2, 2.89) * smooth(this.speed, 1.5, 3);
+      if (cut > this.pivot) {
+        this.support = this.footing?.supportSide(this.lastPh, this.wt[2]) || 0;
+        this.pivot = cut;
+      }
+      this.lastIntent = requestedYaw;
+      // Shorten the arc for small stick inputs. Scale a new command once,
+      // leaving the remaining arc independent of the render rate.
+      const walking = this.speed <= WALK && target <= WALK;
+      const response = walking ? (change ? smooth(this.speed,.35,1.65) : 1) : smooth(this.speed,1,2.4);
+      const lag = ang(requestedYaw - (this.heading ?? requestedYaw)) * (1-cut) * response;
+      const limit = (10 - 3.5*smooth(this.speed,2,SPRINT))*dt;
+      const step = THREE.MathUtils.clamp(lag,-limit,limit);
+      this.heading = requestedYaw - (lag-step);
+      if (lag && limit) {
+        const mid = this.heading - step*.5*Math.min(1,Math.abs(lag)/limit);
+        wx = Math.sin(mid); wz = Math.cos(mid);
+      }
+      severity = smooth(Math.abs(lag-step*.5), .12, 1.5) * (walking ? .45 : 1);
+      if (target <= WALK) this.drive = this.burst = 0;
+    } else if (wl || !free || (this.releaseAge > .085 && this.speed < 2.85)) {
+      this.heading = this.lastIntent = null;
+      if (this.ground || this.swim) this.drive = this.burst = 0;
+    }
+    // Load the outside leg quickly, then regain pace over the exit stride.
+    this.bend += (severity-this.bend)*(1-Math.exp(-dt*(severity > this.bend ? 28 : 10)));
+    if (corner) target *= 1 - .34*this.bend;
+    // Integrate a critically damped velocity response and its displacement.
+    // Keep momentum through a bend, but brake faster on release or a reversal.
+    let travelX, travelZ;
+    let pressure = 0;
+    if (this.stopDuration && stopTime < this.stopDuration) {
+      // Integrate 1-smoothstep exactly across this frame, including the
+      // partial frame at rest. Both ends have zero braking acceleration.
+      const a = stopTime/this.stopDuration, b = Math.min(1,this.releaseAge/this.stopDuration);
+      const from = (1-a)*(1-a)*(1+2*a), to = (1-b)*(1-b)*(1+2*b);
+      const span = this.stopDuration*(stopArea(a)-stopArea(b))/from;
+      travelX = this.vel.x*span;
+      travelZ = this.vel.z*span;
+      this.vel.x *= to/from;
+      this.vel.z *= to/from;
+      this.ax = this.az = 0;
+      pressure = 4*b*(1-b)*this.stopDuration/.32;
+      if (this.graph && !this.graph.one && this.speed > .35 && this.speed <= 3.9) {
+        this.graph.play("stop", { mirror: this.footing.rightLeads(this.yaw), rate: 2.6 });
+      }
+    } else if (this.ground && !this.swim) {
+      // Vehicle exits and scripted poses can zero velocity between updates.
+      if (!this.vel.x && !this.vel.z) this.ax = this.az = 0;
+      const dot = (this.vel.x*wx + this.vel.z*wz) / Math.max(.01, this.speed);
+      const reverse = THREE.MathUtils.smoothstep(-dot, .15, .95);
+      // Feathering the stick down to a walk also needs a deceleration stride.
+      const easing = free && wl && target <= WALK && this.speed > target && dot > .5;
+      const omega = !wl ? 40 : easing ? 16 : 28 + 9*reverse + (aiming ? 5 : 0);
+      const decay = Math.exp(-omega*dt);
+      const integral = (1-decay)/omega, moment = (integral-dt*decay)/omega;
+      const x = this.vel.x - wx*target, z = this.vel.z - wz*target;
+      const bx = this.ax + omega*x, bz = this.az + omega*z;
+      travelX = wx*target*dt + x*integral + bx*moment;
+      travelZ = wz*target*dt + z*integral + bz*moment;
+      this.vel.x = wx*target + (x + bx*dt)*decay;
+      this.vel.z = wz*target + (z + bz*dt)*decay;
+      this.ax = (this.ax - omega*bx*dt)*decay;
+      this.az = (this.az - omega*bz*dt)*decay;
+    } else {
+      this.ax = this.az = 0;
+      const k = 1 - Math.exp(-(this.swim ? 1.12 : 1.4)*dt);
+      this.vel.x += (wx*target - this.vel.x)*k;
+      this.vel.z += (wz*target - this.vel.z)*k;
+    }
     this.speed = Math.hypot(this.vel.x, this.vel.z);
 
-    if (aiming) { this.yaw += ang(this.aimYaw - this.yaw) * Math.min(1, dt * 16); this.lean *= 1 - Math.min(1, dt * 8); }
-    else if (this.speed > 0.3) {   // turn to face where we're going; lean into the turn
-      const want = Math.atan2(this.vel.x, this.vel.z), d = ang(want - this.yaw);
-      this.yaw += d * Math.min(1, dt * (this.ground ? 11 : 4));
-      this.lean += (THREE.MathUtils.clamp(-d * 0.6, -0.25, 0.25) * (this.speed / SPRINT) - this.lean) * Math.min(1, dt * 8);
-    } else this.lean *= 1 - Math.min(1, dt * 8);
+    this.brake += (pressure-this.brake)*(1-Math.exp(-dt*18));
+    // Eyes and shoulders anticipate the input while the hips finish the arc.
+    let lead = 0, bank = 0;
+    if (aiming) this.yaw += ang(this.aimYaw-this.yaw)*(1-Math.exp(-20*dt));
+    else if (wl || this.speed > .3) {
+      const steer = this.ground && !this.swim && wl;
+      const travel = Math.atan2(this.vel.x,this.vel.z);
+      const ahead = steer ? ang(requestedYaw-travel) : 0;
+      // Hips stay over the travelling feet. Only the gaze gets the full
+      // command immediately. A planted reversal needs its own rotation.
+      const follow = corner ? smooth(this.speed,.45,1.65)*(1-smooth(this.pivot,.15,.7)) : 0;
+      const want = travel + ahead - follow*(ahead-THREE.MathUtils.clamp(ahead,-.35,.35));
+      let d = ang(want-this.yaw);
+      // With a straight reversal either direction is valid. Turn over the support leg.
+      if (this.support && this.pivot > .5 && Math.abs(d) > Math.PI-.01) d = this.support*Math.abs(d);
+      const rate = steer ? 16 : this.ground ? 11 : 4;
+      const limit = (steer ? 17 - 6*smooth(this.speed,3,SPRINT) : 10)*dt;
+      this.yaw += THREE.MathUtils.clamp(d*(1-Math.exp(-rate*dt)), -limit, limit);
+      lead = THREE.MathUtils.clamp(steer ? ang(requestedYaw-this.yaw) : d, -.85, .85);
+      bank = -.32*Math.sin(steer ? ahead : d)*Math.min(1,this.speed/RUN);
+    }
+    this.turnLead += (lead-this.turnLead)*(1-Math.exp(-22*dt));
+    this.lean += (bank-this.lean)*(1-Math.exp(-12*dt));
 
     const jumpNow = input.down("Space") && !this._jumpHeld;
     this._grace=this.ground ? .085 : Math.max(0,(this._grace||0)-dt);
@@ -154,16 +298,27 @@ export class Player {
     // Midpoint integration keeps jump height and touchdown energy consistent
     // at 30, 60 and 120 Hz, including steps that end below the floor.
     const vertical = this.swim ? this.vel.y : (startVy + this.vel.y)*.5;
-    const sx=p.x, sz=p.z, steps=Math.max(1,Math.ceil(this.speed*dt/(R*.84)));
+    if (travelX === undefined) {
+      travelX = this.vel.x*dt;
+      travelZ = this.vel.z*dt;
+    }
+    const sx=p.x, sz=p.z, steps=Math.max(1,Math.ceil(Math.hypot(travelX,travelZ)/(R*.84)));
     for(let i=0;i<steps;i++) {
-      p.x+=this.vel.x*dt/steps;p.z+=this.vel.z*dt/steps;p.y+=vertical*dt/steps;
+      p.x+=travelX/steps; p.z+=travelZ/steps; p.y+=vertical*dt/steps;
       this.w.grid.resolve(p,R,p.y+.35,TALL);
     }
     if(dt>.0001 && this.ground) {
-      const dx=(p.x-sx)/dt,dz=(p.z-sz)/dt;
-      if(Math.hypot(dx,dz)<this.speed-.08) {
-        this.vel.x=dx;this.vel.z=dz;
-        this.speed=Math.hypot(dx,dz);
+      // Cancel only the blocked component, preserving acceleration along walls.
+      const dx = p.x-sx-travelX, dz = p.z-sz-travelZ;
+      const correction = Math.hypot(dx,dz);
+      if(correction > .00001) {
+        this.heading = this.lastIntent = null;  // allow immediate steering away from a wall
+        const nx = dx/correction, nz = dz/correction;
+        const inward = Math.min(0,this.vel.x*nx + this.vel.z*nz);
+        const push = Math.min(0,this.ax*nx + this.az*nz);
+        this.vel.x -= inward*nx; this.vel.z -= inward*nz;
+        this.ax -= push*nx; this.az -= push*nz;
+        this.speed=Math.hypot(this.vel.x,this.vel.z);
       }
     }
     const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
@@ -192,6 +347,18 @@ export class Player {
       const loss = THREE.MathUtils.clamp((contact - 6)*.065, 0, .48);
       this.vel.x *= 1-loss; this.vel.z *= 1-loss; this.speed *= 1-loss;
     }
+    const rise = this.ground && !contact && !this.swim ? p.y-startY : 0;
+    const ascent = rise > 0 && rise <= .4 ? rise/Math.max(.001,dt*2.5) : 0;
+    this.climb = Math.min(1, this.climb + (ascent-this.climb)*(1-Math.exp(-dt*9)));
+    if (!this.swim) this.sprinting = push && this.speed > RUN+.1;
+    const effort = this.ground && !this.swim && push ? smooth(this.speed,RUN,SPRINT) : 0;
+    this.endurance(dt,effort,held);
+    if (this.idles) {
+      if (!free || this.busyHands || !this.ground || this.wade || this.blend || this.exhausted) {
+        if (this.idles.active) this.idles.cancel();
+        this.idles.wait = Math.max(6,this.idles.wait);
+      } else this.idles.tick(dt,wl>0,this.speed);
+    }
     this.animate(dt);
     // Hand the posed body to the active ragdoll at the actual contact point.
     if (contact) this.onLand?.(contact, this.surface);
@@ -214,6 +381,10 @@ export class Player {
     return false;
   }
   rig(scene, { scene: obj, clips, human }) {
+    this.graph = human?.moves?.graph;
+    if (this.graph?.clips.has("phone_draw")) {
+      this.idles = human.moves.idles = new PlayerIdle(human.moves);
+    }
     this.motion = human ? new Motion(human) : null;
     this.footing = this.motion ? new Footing(this.motion) : null;
     this.model = obj;
@@ -225,14 +396,24 @@ export class Player {
   }
   // blend idle -> walk -> run by speed, keep the cycles in step, fire footsteps on contacts
   animateRig(dt) {
-    const v = this.speed, A = this.act, want = v < 0.15 ? [1, 0, 0] : v < WALK ? [1 - v / WALK, v / WALK, 0]
-      : v < RUN ? [0, 1 - (v - WALK) / (RUN - WALK), (v - WALK) / (RUN - WALK)] : [0, 0, 1];
-    const k = 1 - Math.exp(-dt * 10);
-    for (let i = 0; i < 3; i++) this.wt[i] += (want[i] - this.wt[i]) * k;
+    const v = this.speed, A = this.act;
+    const move = THREE.MathUtils.smoothstep(v, .04, 1.42);
+    const run = THREE.MathUtils.smoothstep(v, WALK, RUN);
+    const k = 1 - Math.exp(-dt * (move < 1-this.wt[0] ? 15 : 21));
+    this.wt[0] += (1-move-this.wt[0])*k;
+    this.wt[2] += (run-this.wt[2])*k;
+    this.wt[1] = Math.max(0, 1-this.wt[0]-this.wt[2]);
     A.idle.setEffectiveWeight(this.wt[0]); A.walk.setEffectiveWeight(this.wt[1]); A.run.setEffectiveWeight(this.wt[2]);
     const air = this.ground ? 1 : 0.18;
-    if (this.motion) {
-      gait(A, v, this.wt[2], this.motion.height, air);
+    if (this.graph) {
+      // The new pack has measured stride lengths for each of its six gaits.
+      A.walk.going = v*air/(1-.15*this.climb);
+    } else if (this.motion) {
+      // Match the blended stride length in metres. Hold phase at rest.
+      const stride = (1.5 + 1.24*this.wt[2] + .48*THREE.MathUtils.smoothstep(v,RUN,SPRINT))
+        * this.motion.height/1.78 * (1-.18*this.climb);
+      const cycles = THREE.MathUtils.clamp(v/stride, .72, 1.42 + .91*this.wt[2]);
+      syncStride(A, air*cycles*THREE.MathUtils.smoothstep(v,0,.45));
     } else {
       A.walk.timeScale = THREE.MathUtils.clamp(v / 1.45, 0.7, 1.5) * air;
       A.run.timeScale = THREE.MathUtils.clamp(v / 4.8, 0.8, 1.45) * air;
@@ -242,18 +423,19 @@ export class Player {
     this.motion?.restoreClip();
     this.mixer.update(dt);
     this.motion?.saveClip();
-    this.motion?.pose(this, dt);
     const loco = this.wt[2] > this.wt[1] ? A.run : A.walk, ph = (loco.time / loco.getClip().duration) % 1;
+    const phase = this.graph ? (this.graph.phase + .23 + .08*this.wt[2]) % 1 : ph;
+    this.motion?.pose(this, dt, phase);
     const crossed = (a, b, x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
     const contact = this.motion ? .23 + .08*this.wt[2] : .02;
-    if (v > 0.4 && this.ground && this.landingAge > .11 && (crossed(this.lastPh, ph, contact) || crossed(this.lastPh, ph, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
-    this.lastPh = ph;
+    if (v > 0.4 && this.ground && this.landingAge > .11 && (crossed(this.lastPh, phase, contact) || crossed(this.lastPh, phase, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
+    this.lastPh = phase;
     if(this.reachDoor && Number.isFinite(this.doorFacing))this.yaw+=ang(this.doorFacing-this.yaw)*(1-Math.exp(-dt*14));
     this.model.position.copy(this.pos);
     // in the water: lie forward into a stroke when moving, upright and treading when still
     if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
     this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
-    this.footing?.apply(this, dt, ph, this.wt[2]);
+    this.footing?.apply(this, dt, phase, this.wt[2]);
     if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
   }
   animate(dt) {

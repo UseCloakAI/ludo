@@ -373,7 +373,7 @@ export async function start(o) {
   vehicles.onChange = (c) => homeLife.changeAt(c);
   hud.home = interiors.home || null; hud.blips = () => police.blips().concat(drones.blips()); travel.police = police; interiors.police = police; customs.police = police; travel.interiors = interiors; arsenal.targets = () => police.targets().concat(drones.targets(), heist.targets());
   arsenal.xBlocked = () => !!police.xNear;   // X is surrender while the police are on you, not a grab
-  life.onRespawn = (jail) => { if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
+  life.onRespawn = (jail) => { player.rest(); if (interiors.inside) interiors.forceLeave(); if (bulletcam.cancel) bulletcam.cancel(); police.reset(); if (jail) stats.busted++; };
   police.onLevel = (n) => { stats.maxWanted = Math.max(stats.maxWanted, n); if (n > 0) hud.tipOnce("wanted", TIPS.wanted); };
   police.onLead = (k) => { if (police.wanted && TIPS["lead:" + k]) hud.tipOnce("lead:" + k, TIPS["lead:" + k]); };
   { const enter0 = vehicles.enter.bind(vehicles); vehicles.enter = (c) => { if (c.cop) { police.crime("copcar", c); police.loseCruiser(c); } else if (c.ai) police.crime("carjack", c); return enter0(c); }; }
@@ -819,6 +819,7 @@ export async function start(o) {
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     fpsTick(now); const w0 = performance.now();
     phone.update(dt);
+    player.conditioning = Math.min(100, Math.round(28 + stats.foot/35 + stats.played/45));
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
     if (bulletcam.active) {
       if (life.dead || life.busted) { bulletcam.cancel(); input.take(); }
@@ -881,6 +882,12 @@ export async function start(o) {
       arsenal.suspend(vehicles.driving || vehicles.busy || homeLife.active || interiors.watching || menuNow);
     }
     if (inCar) { player.aimYaw = null; rig.aim = 0; arsenal.tickFx(dt); }
+    if (inCar) player.endurance(dw,0,false);
+    player.busyHands = !input.locked || inCar || life.down || vehicles.busy || vehicles.reach ||
+      hands || talking || menuNow || fading || homeLife.active || interiors.watching || interiors.grabbing ||
+      interiors.doorAction || phone.open || phone.ringing || arsenal.weapon || arsenal.atk ||
+      arsenal.grabbing || arsenal.guardT > 0 || police.wanted || bulletcam.active;
+    if (player.busyHands && player.idles?.active) player.idles.cancel();
     rig.car = vehicles.car;
     if (homeLife.active) { player.animate(dw); homeLife.pose(dt); }
     else if (interiors.watching) { interiors.watchStep(dt); player.animate(dw); interiors.poseWatcher(dt); }
@@ -960,7 +967,7 @@ export async function start(o) {
       // XP & Level derived genuinely from session + saved lifetime XP
       const { level, rem, need } = levelInfo();
       const ms = mental.getState();
-      const stamina = Math.min(100, Math.round(28 + Math.min(72, stats.foot / 35 + stats.played / 45)));
+      const stamina = player.conditioning;
       const marksman = Math.min(100, Math.round(20 + Math.min(80, stats.headshots * 6 + stats.shots * 0.4)));
       const driving = Math.min(100, Math.round(24 + Math.min(76, stats.drive / 60 + stats.hijacks * 4)));
       const brawling = Math.min(100, Math.round(22 + Math.min(78, stats.disables * 10 + stats.dismembers * 6 + stats.downed * 2)));
