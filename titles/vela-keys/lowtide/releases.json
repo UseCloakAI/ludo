@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.21.0",
+      "date": "2026-12-23",
+      "title": "In Stride",
+      "notes": [
+        "At rest, your character shifts weight from one leg to the other, relaxes their shoulders and looks around. After a while they may check the time, stretch or scroll on their phone. Start walking and they put it away.",
+        "Jump from a standstill for a two-foot hop. Run into a jump and your character pushes off the supporting foot, drives the opposite knee forward and lands back in stride.",
+        "Ease from a jog into a sprint, lean into corners and slow down over a final step. On a controller, ease off the stick to walk even while holding sprint.",
+        "The gold bar under the radar shows your remaining sprint stamina. Catch your breath by slowing down. Higher Conditioning lets you sprint longer."
+      ]
+    },
+    {
       "version": "0.20.0",
       "date": "2026-12-23",
       "title": "Brace for Impact",
