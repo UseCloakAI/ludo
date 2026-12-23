@@ -2055,7 +2055,7 @@ export class Interiors {
     }
 
     if (night) {   // dim red pools: the way in, the alarm panel end of the back hall
-      for (const [x, z] of [[DX, 1.6], [w * 0.55, d - 1.4], [w * 0.75, 13.6]]) lights.push({ x, y: 2.8, z: Math.min(d - 1, z), col: C("#ff2a14"), pow: 0.42 });
+      for (const [x, z] of [[DX, 1.6], [w * 0.55, d - 1.4], [w * 0.75, 13.6]]) lights.push({ x, y: 2.8, z: Math.min(d - 1, z), col: C("#ff2a14"), pow: 0.75 });
     }
 
     const _lc = new THREE.Color();
@@ -2313,7 +2313,7 @@ export class Interiors {
     const spots = { worker: null, extra: [], till: null };
     const F = FURNISH[kind] || (isStore ? FURNISH.store : FURNISH.store), rec = [];
     const act = (type, x, z, opt = {}) => { const y = opt.y ?? 0.4; rec.push(["s", [x - 0.02, x + 0.02, y, y + 0.04, z - 0.02, z + 0.02, { type, ...opt }]]); };
-    F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand });
+    F({ w, d, R, door: DX, box: (...a) => rec.push(["b", a]), quad: (...a) => rec.push(["q", a]), tv: (...a) => rec.push(["t", a]), act, plaque, board, C, H, kind, fan, spots, brand, night });
     keepDoorClear(rec, spots, w, d, DX);
     // Build folded leaves on the final pot location, in the existing flat batch.
     for (const [type, a] of rec) if (type === "b" && a[7]?.planter) {
@@ -2445,7 +2445,7 @@ export class Interiors {
     const home = kind === "apartment" || kind === "house" || kind === "motel" || kind === "home";
     const CROWD = {
       diner: [["sitter", 4]], cafe: [["sitter", 3]], bar: [["sitter", 2], ["pool", 1]],
-      club: [["sitter", 3], ["shopper", 2]], gunshop: [["shopper", 1]], precinct: [["sitter", 2]],
+      club: [["sitter", 3], ["shopper", 2]], gunshop: [["shopper", 1]], precinct: [["sitter", 3]],
       hospital: [["sitter", 2]], baitshop: [["shopper", 1]],
       laundry: [["sitter", 1], ["shopper", 1]], barber: [["sitter", 2]], hotel: [["sitter", 2]],
       office: [["sitter", 1]], theatre: [["sitter", 4]], hall: [["sitter", 3]],
@@ -2937,8 +2937,8 @@ const FURNISH = {
     for (const x of [3.4, 7.6, 11.8, 15.4].filter((x) => x < gate0 - 0.8)) {
       tellers.push(x);
       B(x - 0.22, x + 0.22, 1.05, 1.13, cz1 - 0.36, cz1 - 0.06, "#2a2a2e", nb);   // the cash drawer's till plate
-      B(x - 0.18, x + 0.18, 1.13, 1.38, cz1 - 0.3, cz1 - 0.24, "#1a1a1e", nb); B(x - 0.15, x + 0.15, 1.16, 1.35, cz1 - 0.31, cz1 - 0.305, "#4ab0c8", { glow: true, solid: false });
-      o.plaque("f", x, 0.42, 0.12, 2.3, o.board(["TELLER " + tellers.length], { bg: "#14243e", fg: "#e8dec8", big: 9 }), true);
+      B(x - 0.18, x + 0.18, 1.13, 1.38, cz1 - 0.3, cz1 - 0.24, "#1a1a1e", nb); B(x - 0.15, x + 0.15, 1.16, 1.35, cz1 - 0.31, cz1 - 0.305, o.night ? "#16323c" : "#4ab0c8", { glow: true, solid: false });
+      o.plaque("f", x, 0.56, 0.14, 2.3, o.board(["TELLER " + tellers.length], { bg: "#14243e", fg: "#e8dec8", big: 22 }), !o.night);
     }
     // the staff wall behind the tellers: solid but for one locked door (a live mesh in heist.js, snap-gunned open)
     const hz0 = cz1 + 2.6, hz1 = hz0 + 0.3, hb = Math.min(d - 7.5, hz1 + 2.8), hb1 = hb + 0.3;
@@ -2965,9 +2965,14 @@ const FURNISH = {
       for (const [lx, lz] of [[-0.4, -0.27], [0.36, -0.27], [-0.4, 0.23], [0.36, 0.23]]) B(x + lx, x + lx + 0.04, 0, 0.12, z + lz, z + lz + 0.04, "#2a2a2e", nb);
     }
     // the security office: its own doorway off the hallway, the monitor desk and the footage PC on the back wall
-    B(sx0, og0, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });   // the gap from the vault to the office stays open: the way to the staff exit B(og1, w - 0.02, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });
+    B(sx0, og0, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });   // the gap from the vault to the office stays open: the way to the staff exit
+    B(og1, w - 0.02, 0, H, hb, hb1, "#b8b0a2", { tex: "concrete" });
     B(og0, og1, 2.3, H, hb, hb1, "#b8b0a2", { tex: "concrete", solid: false });
     B(sx0, sx0 + 0.25, 0, H, hb1, d - 0.02, "#b8b0a2", { tex: "concrete" });
+    // behind the staff wall it's bare block: face over the lobby's wallpaper and chair rail (hallway, vault, office)
+    const face = (x0, z0, x1, z1, col) => { const L = Math.hypot(x1 - x0, z1 - z0); o.quad([x0, 0, z0], [x1, 0, z1], [x1, H, z1], [x0, H, z0], o.C(col), { tex: "concrete", sub: 1.5, shade: 0.9, uv: [[0, 0], [L, 0], [L, H], [0, H]] }); };
+    face(0.026, hz1, 0.026, d, "#8c8c90"); face(w - 0.026, hz1, w - 0.026, d, "#b8b0a2");
+    face(0, d - 0.026, vx1, d - 0.026, "#8c8c90"); face(vx1, d - 0.026, w, d - 0.026, "#b8b0a2");
     signQuad(o, og0 + 0.05, og1 - 0.05, 2.36, 2.62, hb - 0.01, ["SECURITY"], { bg: "#14243e", fg: "#e8dec8", big: 9 });
     B(sx0 + 0.8, w - 0.4, 0, 0.76, d - 1.0, d - 0.3, "#3a3a40", { tex: "steel" });
     for (let k = 0; k < 4; k++) { const mx = sx0 + 1.0 + k * ((w - 1.0 - sx0 - 1.0) / 4); B(mx, mx + 0.62, 0.95, 1.4, d - 0.5, d - 0.36, "#18181c", nb); B(mx + 0.04, mx + 0.58, 0.99, 1.36, d - 0.505, d - 0.5, "#5ad0a0", { glow: true, solid: false }); }
@@ -2976,22 +2981,27 @@ const FURNISH = {
     chair4(o, pcx, d - 1.5, Math.PI, "#2a2a30", "wait");
     // the staff exit between the vault and the office, the alarm panel beside it
     const bx = (vx1 + sx0) / 2;
-    o.quad([bx + 0.6, 0, d - 0.03], [bx - 0.6, 0, d - 0.03], [bx - 0.6, 2.2, d - 0.03], [bx + 0.6, 2.2, d - 0.03], o.C("#6a6e74"), { tex: "steel" });
+    o.quad([bx + 0.6, 0, d - 0.036], [bx - 0.6, 0, d - 0.036], [bx - 0.6, 2.2, d - 0.036], [bx + 0.6, 2.2, d - 0.036], o.C("#6a6e74"), { tex: "steel" });
     B(bx - 0.4, bx + 0.4, 1.0, 1.06, d - 0.12, d - 0.05, "#b8b8bc", { tex: "steel", solid: false });
     B(bx + 0.9, bx + 1.2, 1.25, 1.6, d - 0.08, d - 0.02, "#e8e4da", nb); B(bx + 0.94, bx + 1.16, 1.42, 1.54, d - 0.085, d - 0.08, "#40e070", { glow: true, solid: false });
-    o.plaque("b", bx, 0.9, 0.24, 2.34, o.board(["STAFF EXIT"], { bg: "#3a1414", fg: "#ff8a70", big: 9 }), true);
+    o.plaque("b", bx, 1.15, 0.3, 2.32, o.board(["STAFF EXIT"], { bg: "#3a1414", fg: "#ff8a70", big: 21 }), true);
     B(bx - 2.4, bx - 1.9, 0, 1.1, d - 0.6, d - 0.1, "#dfe8f0", nb); B(bx - 2.35, bx - 1.95, 1.1, 1.45, d - 0.55, d - 0.15, "#8ac0e0", { solid: false });   // water cooler
     // the manager's desk (front left) and the lobby: benches, a deposit-slip stand, the brand on the back wall
     const mx = 2.6, mz = Math.min(4.6, cz0 - 3.4);
     table4(o, mx - 1.0, mx + 1.0, mz - 0.4, mz + 0.4, 0.78, "#5a4632", "#2a2018", "wooddark");
     B(mx - 0.3, mx + 0.3, 0.78, 0.82, mz - 0.1, mz + 0.2, "#e8e4da", nb);
-    o.plaque("l", mz, 1.4, 0.3, 1.5, o.board(["BRANCH MANAGER"], { bg: "#e8e4da", fg: "#1a1a1e", big: 8 }));
+    o.plaque("l", mz, 1.8, 0.4, 1.55, o.board(["BRANCH MANAGER"], { bg: "#e8e4da", fg: "#1a1a1e", border: "#8a742e", big: 19 }));
     for (const z of [3.2, 5.6].filter((z) => z < cz0 - 1.4)) { B(w - 3.4, w - 1.0, 0, 0.44, z - 0.25, z + 0.25, "#4a3a2a", { tex: "wooddark" }); }
     B(dx + 2.8, dx + 3.6, 0, 1.0, cz0 - 2.4, cz0 - 1.9, "#5a4632", { tex: "wooddark" });
     for (const x of [dx - 3.2, dx + 3.2]) if (x > 4.2 && x < w - 4.2) { B(x - 0.32, x + 0.32, 0, H, cz0 - 4.6, cz0 - 3.96, "#d8d0c0", { tex: "concrete" }); }
     plant(o, 0.7, 1.2); plant(o, w - 0.7, 1.2);
-    o.plaque("f", dx, 1.8, 0.24, 2.55, o.board(["KEYS FEDERAL"], { bg: "#265848", fg: "#e8dec8", big: 11 }), true);
-    o.plaque("b", Math.max(3, Math.min(w - 3, w / 2)), 2.2, 0.5, 2.6, o.board(["KEYS FEDERAL", "SAVINGS · LOANS · SINCE 1931"], { bg: "#265848", fg: "#e8dec8", big: 11 }), true);
+    o.plaque("f", dx, 1.8, 0.24, 2.55, o.board(["KEYS FEDERAL"], { bg: "#265848", fg: "#e8dec8", big: 22 }), !o.night);
+    // the brand on the staff wall, facing the lobby over the teller line (clear of the staff door), and a clock by it
+    const bw = Math.min(5, w - hd1 - 1.4), bc = Math.max(w / 2, hd1 + 0.7 + bw / 2), sz = hz0 - 0.012;
+    o.quad([bc + bw / 2, 2.7, sz], [bc - bw / 2, 2.7, sz], [bc - bw / 2, 3.55, sz], [bc + bw / 2, 3.55, sz], o.C("#ffffff"), { tex: "board" + Math.random(), glow: !o.night, uv: [[0, 0], [1, 0], [1, 1], [0, 1]],
+      map: o.board(["KEYS FEDERAL", "SAVINGS · LOANS · SINCE 1931"], { bg: "#265848", fg: "#e8dec8", border: "#b8a46a", big: 15, small: 9 }) });
+    B(bc - 0.28, bc + 0.28, 3.68, 4.24, hz0 - 0.04, hz0, "#e8e4da", nb); B(bc - 0.015, bc + 0.015, 3.96, 4.18, hz0 - 0.05, hz0 - 0.04, "#1a1a1e", nb); B(bc - 0.18, bc - 0.015, 3.945, 3.975, hz0 - 0.05, hz0 - 0.04, "#1a1a1e", nb);
+    rug(o, dx - 0.9, dx + 0.9, 1.5, cz0 - 0.7, "#6a2a26");
     o.spots.worker = [tellers[0], cz1 + 0.55, Math.PI];
     o.spots.bank = {
       counterZ: cz1, gate: [gate0, gate1], tellers: tellers.map((x) => [x, cz1 + 0.55, Math.PI]),
@@ -3213,43 +3223,69 @@ const FURNISH = {
 
   // NEW: Vela Keys PD Precinct — booking desk, evidence boards, officer desks, holding cells
   precinct(o) {
-    const { w, d, H } = o, dx = o.door ?? w / 2;
+    const { w, d, H } = o, dx = o.door ?? w / 2, B = (...a) => o.box(...a), nb = { solid: false };
     // Front-center booking & dispatch desk
-    const cw = Math.min(5.0, w * 0.45), cx0 = Math.max(1.2, dx - cw / 2);
+    const cw = Math.min(5.0, w * 0.45), cx0 = Math.max(1.2, dx - cw / 2), mid = cx0 + cw / 2;
     counter(o, cx0, cx0 + cw, 4.2, 5.0, "#243044", "#364458");
-    o.box(cx0 + 0.4, cx0 + 1.1, 1.05, 1.45, 4.4, 4.75, "#1a1e24", { solid: false });
-    o.box(cx0 + 0.45, cx0 + 1.05, 1.12, 1.4, 4.38, 4.4, "#58c896", { glow: true, solid: false });
-    // Officer desks on the left
-    for (let z = 6.6; z < d - 3.6; z += 2.6) {
-      table4(o, 0.8, 2.6, z, z + 1.1, 0.76, "#787c82", "#343840", "steel");
-      chair4(o, 1.7, z + 1.45, Math.PI, "#263246", "wait");
-    }
-    // Twin steel-barred holding cells at the back
-    if (d > 8) {
-      const cz = d - 2.8;
-      o.box(0.2, 2.0, 0, H, cz, cz + 0.16, "#787c82", { tex: "concrete", solid: true });
-      o.box(w - 2.0, w - 0.2, 0, H, cz, cz + 0.16, "#787c82", { tex: "concrete", solid: true });
-      o.box(2.0, w - 2.0, H - 0.4, H, cz, cz + 0.16, "#787c82", { tex: "concrete", solid: false });
-      // Steel vertical jail bars across the middle, with the cell door standing open at the centre
-      const g0 = w / 2 - 0.6, g1 = w / 2 + 0.6;
-      for (let bx = 2.0; bx < w - 2.0; bx += 0.24) {
-        if (bx + 0.05 > g0 && bx < g1) continue;
-        o.box(bx, bx + 0.05, 0, H - 0.4, cz + 0.04, cz + 0.12, "#383e46", { tex: "steel", solid: false });
+    B(cx0 + 0.4, cx0 + 1.1, 1.05, 1.45, 4.4, 4.75, "#1a1e24", nb);
+    B(cx0 + 0.45, cx0 + 1.05, 1.12, 1.4, 4.38, 4.4, "#58c896", { glow: true, solid: false });
+    // the station's name hangs over the desk on two rods, readable from both sides
+    const sw = Math.min(3.8, cw);
+    signQuad(o, mid - sw / 2, mid + sw / 2, 2.55, 3.15, 4.6, ["VELA KEYS POLICE DEPT", "SERVING THE KEYS SINCE 1962"], { bg: "#14243e", fg: "#72b4ff", border: "#72b4ff", big: 13, small: 8 }, true);
+    for (const x of [mid - sw / 2 + 0.1, mid + sw / 2 - 0.14]) B(x, x + 0.04, 3.15, H, 4.586, 4.626, "#383e46", nb);
+    // Officer desks down both walls, each with a screen and a case file
+    for (let z = 6.6; z < d - 5.3; z += 2.6) {
+      for (const x of w > 8 ? [0.8, w - 2.6] : [0.8]) {
+        table4(o, x, x + 1.8, z, z + 1.1, 0.76, "#787c82", "#343840", "steel");
+        chair4(o, x + 0.9, z + 1.45, Math.PI, "#263246", "wait");
+        B(x + 0.65, x + 1.15, 0.76, 1.12, z + 0.25, z + 0.3, "#1a1e24", nb); B(x + 0.69, x + 1.11, 0.8, 1.08, z + 0.3, z + 0.305, "#4a86c8", { glow: true, solid: false });
+        B(x + 0.2, x + 0.55, 0.76, 0.79, z + 0.5, z + 0.95, "#d8c89a", nb);
       }
-      o.box(2.0, g0, 0, H - 0.4, cz + 0.04, cz + 0.12, "#000", { skip: true });
-      o.box(g1, w - 2.0, 0, H - 0.4, cz + 0.04, cz + 0.12, "#000", { skip: true });
-      o.box(g0 - 0.05, g0 + 0.02, 0, H - 0.4, cz + 0.12, cz + 1.25, "#383e46", { tex: "steel", solid: false });
-      o.box(2.0, w - 2.0, H - 0.46, H - 0.4, cz + 0.04, cz + 0.12, "#383e46", { tex: "steel", solid: false });
-      // Cell benches
-      o.box(1.0, 3.2, 0, 0.45, d - 0.8, d - 0.2, "#787c82", { tex: "steel" });
-      o.box(w - 3.2, w - 1.0, 0, 0.45, d - 0.8, d - 0.2, "#787c82", { tex: "steel" });
     }
-    // Waiting bench + precinct TV
-    sofa(o, w - 3.2, 2.2, 2.4, "#24364e", true, "watch");
-    tvSet(o, w - 0.14, w - 0.02, 1.9, 2.55, 3.5, 4.6, "-x", true);
-    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.6, 2.55, o.board(["VELA KEYS POLICE DEPT", "SERVING THE KEYS SINCE 1962"], { bg: "#14243e", fg: "#72b4ff", big: 11 }), true);
-    o.plaque("l", 4.5, 1.6, 1.0, 1.35, o.board(["MOST WANTED", "OTTOLINE INQUIRY · PORT SALT"], { bg: "#b48a58", fg: "#1a1410", border: "#4a321e" }));
-    o.spots.worker = [cx0 + cw / 2, 5.55, Math.PI];
+    // Twin holding cells at the back: a block wall between them, a barred front each with its door standing open
+    if (d > 8) {
+      const cz = d - 2.8, off = Math.min(1.3, (w - 4) / 4), gap = Math.min(0.6, off - 0.1), doors = [w / 2 - off, w / 2 + off];
+      for (const [x0, x1] of [[0.2, 2.0], [w - 2.0, w - 0.2]]) B(x0, x1, 0, H, cz, cz + 0.16, "#787c82", { tex: "concrete" });
+      B(2.0, w - 2.0, H - 0.4, H, cz, cz + 0.16, "#787c82", { tex: "concrete", solid: false });
+      B(w / 2 - 0.09, w / 2 + 0.09, 0, H, cz + 0.16, d - 0.02, "#787c82", { tex: "concrete" });
+      for (let bx = 2.0; bx < w - 2.0; bx += 0.24) {
+        if (doors.some((c) => bx + 0.05 > c - gap && bx < c + gap) || Math.abs(bx - w / 2) < 0.12) continue;
+        B(bx, bx + 0.05, 0, H - 0.4, cz + 0.04, cz + 0.12, "#383e46", { tex: "steel", solid: false });
+      }
+      for (const [x0, x1] of [[2.0, doors[0] - gap], [doors[0] + gap, doors[1] - gap], [doors[1] + gap, w - 2.0]]) B(x0, x1, 0, H - 0.4, cz + 0.04, cz + 0.12, "#000", { skip: true });
+      for (const c of doors) B(c - gap - 0.05, c - gap + 0.02, 0, H - 0.4, cz + 0.12, cz + 1.25, "#383e46", { tex: "steel", solid: false });
+      B(2.0, w - 2.0, H - 0.46, H - 0.4, cz + 0.04, cz + 0.12, "#383e46", { tex: "steel", solid: false });
+      // bare block inside, and the benches
+      const face = (x0, z0, x1, z1) => { const L = Math.hypot(x1 - x0, z1 - z0); o.quad([x0, 0, z0], [x1, 0, z1], [x1, H, z1], [x0, H, z0], o.C("#9a9c9e"), { tex: "concrete", sub: 1.5, shade: 0.9, uv: [[0, 0], [L, 0], [L, H], [0, H]] }); };
+      face(0, d - 0.026, w, d - 0.026); face(0.026, cz + 0.16, 0.026, d); face(w - 0.026, cz + 0.16, w - 0.026, d);
+      B(1.0, 3.2, 0, 0.45, d - 0.8, d - 0.2, "#787c82", { tex: "steel" });
+      B(w - 3.2, w - 1.0, 0, 0.45, d - 0.8, d - 0.2, "#787c82", { tex: "steel" });
+      // filing cabinets and evidence lockers against the cell-block front
+      for (let x = 0.25; x < 1.8; x += 0.58) for (const [x0, col, tall] of [[x, "#8a9098", 1.35], [w - x - 0.55, "#4a5a6a", 1.9]]) {
+        B(x0, x0 + 0.55, 0, tall, cz - 0.55, cz - 0.02, col, { tex: "steel" });
+        for (let y = 0.35; y < tall - 0.1; y += 0.42) B(x0 + 0.18, x0 + 0.37, y, y + 0.04, cz - 0.575, cz - 0.55, "#1a1e24", nb);
+      }
+    }
+    // the lobby: waiting benches either side of the aisle, the department seal on the floor, water cooler and flag
+    const seal = (r, y, col) => o.quad([w / 2 - r, y, 7.4], [w / 2, y, 7.4 - r], [w / 2 + r, y, 7.4], [w / 2, y, 7.4 + r], o.C(col));
+    if (w > 10 && d > 12) { seal(1.5, 0.015, "#243a5c"); seal(1.0, 0.022, "#b89a4a"); seal(0.72, 0.029, "#243a5c"); }
+    if (w > 16) for (let z = 9.4; z < Math.min(d - 6, 13); z += 2.6) for (const x of [w / 2 - 4.4, w / 2 + 1.4]) sofa(o, x, z, 3, "#364458", true, "wait");
+    B(0.25, 0.75, 0, 1.0, 1.9, 2.4, "#dfe8f0"); B(0.3, 0.7, 1.0, 1.42, 1.95, 2.35, "#8ac0e0", nb);
+    B(cx0 - 0.55, cx0 - 0.2, 0, 0.06, 4.45, 4.8, "#c9a14a", nb); B(cx0 - 0.39, cx0 - 0.36, 0.06, 2.3, 4.6, 4.63, "#c9a14a", nb);
+    B(cx0 - 0.86, cx0 - 0.39, 1.65, 2.25, 4.6, 4.63, "#2a4a8a", nb); B(cx0 - 0.86, cx0 - 0.39, 1.83, 1.95, 4.59, 4.6, "#e8e4da", nb);
+    // Waiting sofa, facing the screen hung in front of it
+    sofa(o, w - 3.2, 4.6, 2.4, "#24364e", true, "watch");
+    tvSet(o, w - 2.55, w - 1.45, 1.96, 2.6, 1.3, 1.42, "+z", true);
+    B(w - 2.02, w - 1.98, 2.6, H, 1.34, 1.38, "#383e46", nb);
+    // the wanted board on the left wall: cork, mug shots, the case it's all about
+    B(0.002, 0.024, 1.12, 2.55, 3.2, 5.8, "#8a6a44", nb);
+    o.plaque("l", 4.5, 2.3, 0.42, 2.08, o.board(["MOST WANTED", "OTTOLINE INQUIRY · PORT SALT"], { bg: "#b48a58", fg: "#1a1410", border: "#4a321e", big: 15, small: 9 }));
+    for (let k = 0; k < 4; k++) {
+      const z = 3.38 + k * 0.6, y = 1.28 + (k % 2) * 0.08;
+      B(0.024, 0.034, y, y + 0.66, z, z + 0.46, "#e8e2d0", nb);
+      B(0.034, 0.038, y + 0.34, y + 0.56, z + 0.15, z + 0.31, "#5a4a40", nb); B(0.034, 0.038, y + 0.18, y + 0.33, z + 0.07, z + 0.39, "#3a3a44", nb);
+    }
+    o.spots.worker = [mid, 5.55, Math.PI];
   },
 
   // Multi-Room Marlowe General Hospital: ER Lobby + Triage + Double-Door ER Hallways + Nurses Station + Exam Rooms + Pharmacy + Trauma Bay + ICU Ward
@@ -3259,7 +3295,7 @@ const FURNISH = {
     const nb = { solid: false };
 
     // Fallback for any small clinic footprint (< 16m x 14m)
-    if (w < 16 || d < 14) {
+    if (w < 16 || d < 18) {
       const zc0 = d - 2.4, zc1 = d - 1.65;
       counter(o, Math.max(1.2, dx - 2.4), Math.min(w - 1.2, dx + 2.4), zc0, zc1, "#dce6e8", "#5a8890");
       register(o, dx, (zc0 + zc1) / 2);
@@ -3347,7 +3383,7 @@ const FURNISH = {
     const xRight = w - xLeft;
     const zHallS = zLobby + 3.0;
     const zMid = zHallS + (d - zHallS) * 0.5;
-    const zICU = Math.max(zHallS + 4.4, d - 6.6);
+    const zICU = zMid;   // one wall line across the back: the ward doors and the ICU front meet
 
     /* ==================== 1. ER LOBBY & WAITING ROOM (z = 0..zLobby) ==================== */
     // Central Triage & Admissions Desk facing the entrance
@@ -3375,13 +3411,13 @@ const FURNISH = {
     B(w - 1.1, w - 0.2, 0, 2.05, zLobby - 1.2, zLobby - 0.3, "#2c4654");
     B(w - 1.12, w - 1.08, 0.55, 1.75, zLobby - 1.1, zLobby - 0.4, "#88e6f4", { glow: true, solid: false });
 
-    // Lobby wall signage
-    o.plaque("b", w / 2, Math.min(4.2, w - 1.2), 0.62, 2.75, o.board(["MARLOWE GENERAL HOSPITAL", "EMERGENCY · TRIAGE & TRAUMA"], { bg: "#e8ecee", fg: "#b82424", big: 12 }), true);
-
     /* ==================== 2. LOBBY → ER CORRIDOR PARTITION WALL (z = zLobby) ==================== */
     const dL0 = Math.max(2.6, xLeft - 2.6), dL1 = dL0 + 2.2;
     const dR1 = Math.min(w - 2.6, xRight + 2.6), dR0 = dR1 - 2.2;
     wallX(0, w, zLobby, [[dL0, dL1], [dR0, dR1]], true);
+    // the hospital's name over the triage desk, on the lobby side of this wall
+    const hw = Math.min(5.0, dR0 - dL1 - 0.6) / 2;
+    signQuad(o, w / 2 - hw, w / 2 + hw, 2.52, 3.3, zLobby - tW / 2 - 0.012, ["MARLOWE GENERAL HOSPITAL", "EMERGENCY · TRIAGE & TRAUMA"], { bg: "#e8ecee", fg: "#b82424", border: "#b82424", big: 15, small: 9 });
     // Glowing red ER transom signs above BOTH swinging double-door entries
     B(dL0 + 0.15, dL1 - 0.15, 2.54, 2.86, zLobby - 0.18, zLobby - 0.12, "#b82222", { glow: true, solid: false });
     B(dR0 + 0.15, dR1 - 0.15, 2.54, 2.86, zLobby - 0.18, zLobby - 0.12, "#b82222", { glow: true, solid: false });
@@ -3395,7 +3431,9 @@ const FURNISH = {
     counter(o, nsX0, nsX1, nsZ0, nsZ1, "#dce6e8", "#2d6470");
     B(w / 2 - 1.3, w / 2 - 0.85, 1.0, 1.36, nsZ0 + 0.25, nsZ0 + 0.35, "#222830", nb);
     B(w / 2 - 1.26, w / 2 - 0.89, 1.05, 1.32, nsZ0 + 0.23, nsZ0 + 0.25, "#46f092", { glow: true, solid: false });
-    // Rolling red crash cart in the corridor
+    // Rolling red crash cart in the corridor, on casters
+    const casters = (x0, x1, z0, z1) => { for (const x of [x0 + 0.03, x1 - 0.11]) for (const z of [z0 + 0.03, z1 - 0.11]) B(x, x + 0.08, 0, 0.1, z, z + 0.08, "#1c1c20", nb); };
+    casters(xLeft + 0.3, xLeft + 1.1, zHallS + 0.2, zHallS + 0.9);
     B(xLeft + 0.3, xLeft + 1.1, 0.1, 0.95, zHallS + 0.2, zHallS + 0.9, "#c4302a");
     B(xLeft + 0.35, xLeft + 1.05, 0.95, 1.18, zHallS + 0.28, zHallS + 0.82, "#e8ecee", nb);
 
@@ -3415,8 +3453,10 @@ const FURNISH = {
     // Patient Ward / Exam Room 2 (x = 0..xLeft, z = zMid..d)
     medBed(2.6, zMid + 2.8, true);
     chair4(o, 5.4, zMid + 2.8, -Math.PI / 2, "#3a7a84", "wait");
-    // Privacy curtain rail inside Patient Ward
+    // Privacy curtain inside Patient Ward, on a track hung from the ceiling
     B(0.2, 4.4, 0.45, 2.35, zMid + 1.2, zMid + 1.26, "#a8ccd0", { tex: "fabric", solid: false });
+    B(0.02, 4.45, 2.35, 2.4, zMid + 1.21, zMid + 1.25, "#9ea6ac", nb);
+    for (const x of [0.5, 2.3, 4.38]) B(x, x + 0.03, 2.4, H, zMid + 1.215, zMid + 1.245, "#9ea6ac", nb);
     counter(o, 0.2, 2.8, d - 0.95, d - 0.2, "#dce6e8", "#5a8890");
 
     /* ==================== 5. EAST WING: PHARMACY & TRAUMA BAY ==================== */
@@ -3439,6 +3479,7 @@ const FURNISH = {
     B(tbX - 0.08, tbX + 0.08, 2.45, H, tbZ - 0.08, tbZ + 0.08, "#8c969c", nb);
     B(tbX - 0.72, tbX + 0.72, 2.38, 2.48, tbZ - 0.72, tbZ + 0.72, "#f0fcff", { glow: true, solid: false });
     // Red trauma crash cart & scrub sink
+    casters(w - 1.15, w - 0.3, zMid + 0.5, zMid + 1.3);
     B(w - 1.15, w - 0.3, 0.1, 0.95, zMid + 0.5, zMid + 1.3, "#c4302a");
     counter(o, xRight + 1.2, w - 1.2, d - 0.95, d - 0.2, "#cfd8dc", "#4e6870");
 
@@ -3446,10 +3487,13 @@ const FURNISH = {
     wallX(xLeft, xRight, zICU, [[w / 2 - 1.4, w / 2 + 1.4]], true);
     B(w / 2 - 1.2, w / 2 + 1.2, 2.54, 2.86, zICU - 0.18, zICU - 0.12, "#2e9a72", { glow: true, solid: false });
     // Two curtained ICU beds flanking the rear ward
-    medBed(xLeft + 2.2, zICU + 3.2, false);
-    medBed(xRight - 2.2, zICU + 3.2, false);
-    // Privacy curtain divider between ICU beds
+    const icuZ = Math.min(zICU + 3.2, d - 1.2);
+    medBed(xLeft + 2.2, icuZ, false);
+    medBed(xRight - 2.2, icuZ, false);
+    // Privacy curtain divider between ICU beds, and its ceiling track
     B(w / 2 - 0.04, w / 2 + 0.04, 0.45, 2.35, zICU + 1.6, d - 0.4, "#a8ccd0", { tex: "fabric", solid: false });
+    B(w / 2 - 0.02, w / 2 + 0.02, 2.35, 2.4, zICU + 1.5, d - 0.02, "#9ea6ac", nb);
+    for (const z of [zICU + 1.65, (zICU + d) / 2 + 0.6, d - 0.45]) B(w / 2 - 0.015, w / 2 + 0.015, 2.4, H, z, z + 0.03, "#9ea6ac", nb);
 
     /* ==================== 7. STAFF ASSIGNMENTS ACROSS ROOMS ==================== */
     // Primary Triage Receptionist behind Lobby desk (triggers ER Treatment shop menu + gunpoint hold-up)
@@ -3829,40 +3873,71 @@ const FURNISH = {
   },
 
   hall(o) {
-    const { w, d } = o, dx = o.door ?? w / 2;
-    o.box(w / 2 - 2.4, w / 2 + 2.4, 0, 0.45, d - 2.4, d - 0.4, "#5a3c28", { tex: "wooddark" });
-    o.box(w / 2 - 0.38, w / 2 + 0.38, 0.45, 1.48, d - 2.1, d - 1.5, "#6a4a32", { tex: "wooddark", solid: false });
+    const { w, d, H } = o, dx = o.door ?? w / 2, B = (...a) => o.box(...a), nb = { solid: false };
+    B(w / 2 - 2.4, w / 2 + 2.4, 0, 0.45, d - 2.4, d - 0.4, "#5a3c28", { tex: "wooddark" });
+    B(w / 2 - 2.45, w / 2 + 2.45, 0.39, 0.46, d - 2.45, d - 2.4, "#c9a14a", nb);
+    B(w / 2 - 0.38, w / 2 + 0.38, 0.45, 1.48, d - 2.1, d - 1.5, "#6a4a32", { tex: "wooddark", solid: false });
     // FIXED: grounded benches with real legs on both sides of center aisle
     for (let z = 3.2; z < d - 3.6; z += 1.9) {
       for (const [bx0, bx1] of [[0.6, Math.max(1.8, dx - 1.3)], [Math.min(w - 1.8, dx + 1.3), w - 0.6]]) {
         if (bx1 - bx0 < 1.2) continue;
         table4(o, bx0, bx1, z, z + 0.48, 0.48, "#6a4a32", "#3a2414", "wooddark");
-        o.act("sit", (bx0 + bx1) / 2, z + 0.24, { y: 0.32, seat: 0.48, face: 0, does: "wait" });
+        B(bx0, bx1, 0.66, 0.96, z - 0.05, z, "#6a4a32", { tex: "wooddark", solid: false });   // the backrest, on two uprights
+        for (const x of [bx0 + 0.06, bx1 - 0.11]) B(x, x + 0.05, 0.48, 0.66, z - 0.045, z - 0.005, "#3a2414", nb);
+        const n = Math.max(1, Math.min(3, Math.floor((bx1 - bx0) / 1.2)));
+        for (let k = 0; k < n; k++) o.act("sit", bx0 + (k + 0.5) * (bx1 - bx0) / n, z + 0.24, { y: 0.42, seat: 0.48, face: 0, does: "wait" });
       }
     }
-    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.65, 2.6, o.board(["LONGSHORE HALL", "LOCAL 412 · VELA KEYS"], { bg: "#202834", fg: "#e8c458", big: 12 }));
-    o.spots.worker = [w / 2, d - 1.1, Math.PI];
+    // the local's colours: banners down the side walls and either side of the stage, a flag, a mic for the floor
+    for (let z = 3.5, k = 0; z < d - 3; z += 3.8, k++) for (const x of [0.026, w - 0.046]) { B(x, x + 0.02, 1.55, 3.05, z, z + 0.9, k % 2 ? "#1e3a5a" : "#8a2a22", nb); B(x - 0.006, x + 0.026, 3.05, 3.12, z - 0.05, z + 0.95, "#c9a14a", nb); }
+    for (const x of [w / 2 - 3.6, w / 2 + 2.6]) { B(x, x + 1.0, 1.2, 3.0, d - 0.05, d - 0.03, "#8a2a22", nb); B(x + 0.3, x + 0.7, 1.9, 2.3, d - 0.056, d - 0.05, "#e8c458", nb); }
+    B(w / 2 + 1.9, w / 2 + 1.94, 0.45, 2.5, d - 1.0, d - 0.96, "#c9a14a", nb); B(w / 2 + 1.35, w / 2 + 1.9, 1.85, 2.45, d - 0.99, d - 0.97, "#2a4a8a", nb);
+    const zs = d - 2.95;   // whoever has the floor stands in front of the stage
+    B(w / 2 + 0.42, w / 2 + 0.45, 0, 1.45, zs - 0.015, zs + 0.015, "#2a2a2e", nb); B(w / 2 + 0.34, w / 2 + 0.45, 1.45, 1.53, zs - 0.03, zs + 0.03, "#1a1a1e", nb);
+    o.plaque("b", w / 2, Math.min(3.4, w - 1.2), 0.65, 2.6, o.board(["LONGSHORE HALL", "LOCAL 412 · VELA KEYS"], { bg: "#202834", fg: "#e8c458", border: "#c9a14a", big: 15, small: 9 }));
+    o.spots.worker = [w / 2, zs, Math.PI];
   },
 
   theatre(o) {
-    const { w, d, H } = o, dx = o.door ?? w / 2;
-    // Cinema screen on back wall
-    o.box(1.1, w - 1.1, 0.85, Math.min(H - 0.4, 3.7), d - 0.16, d - 0.04, "#141418");
-    o.tv(1.3, w - 1.3, 1.0, Math.min(H - 0.55, 3.55), d - 0.18, d - 0.16, "-z", "cinema");
-    // Concession stand at front-left
-    if (dx > 2.8) counter(o, 0.5, Math.min(2.3, dx - 1.1), 1.8, 2.55, "#8a2224", "#4a1c1e");
-    // Raked cinema seating rows on tiered dark risers!
+    const { w, d, H } = o, dx = o.door ?? w / 2, B = (...a) => o.box(...a), nb = { solid: false };
+    // Cinema screen on back wall: 16:9, as tall as the house allows
+    const sy0 = 0.95, sy1 = Math.min(H - 0.4, 4.4), sw = Math.min(w - 2.6, (sy1 - sy0) * 16 / 9), s0 = w / 2 - sw / 2, s1 = w / 2 + sw / 2;
+    B(s0 - 0.18, s1 + 0.18, sy0 - 0.15, sy1 + 0.1, d - 0.16, d - 0.04, "#141418");
+    o.tv(s0, s1, sy0, sy1, d - 0.18, d - 0.16, "-z", "cinema");
+    // pleated drapes from the screen to the side walls, a pelmet across the top
+    for (const [x0, x1] of [[0.03, s0 - 0.2], [s1 + 0.2, w - 0.03]]) {
+      const n = Math.ceil((x1 - x0) / 0.5), p = (x1 - x0) / n;
+      for (let i = 0; i < n; i++) B(x0 + i * p, x0 + (i + 1) * p, 0.02, H - 0.34, d - (i % 2 ? 0.2 : 0.11), d - 0.05, "#8a1e24", { solid: false, shade: i % 2 ? 1.1 : 0.7, tex: "fabric" });
+    }
+    B(0.02, w - 0.02, H - 0.34, H - 0.02, d - 0.26, d - 0.04, "#5a1218", { tex: "fabric", solid: false });
+    // Concession stand at front-left, with the popper on it
+    if (dx > 2.8) {
+      const x1 = Math.min(2.3, dx - 1.1);
+      counter(o, 0.5, x1, 1.8, 2.55, "#8a2224", "#4a1c1e");
+      B(0.65, 1.15, 1.05, 1.2, 1.95, 2.4, "#b82a24", nb); B(0.68, 1.12, 1.2, 1.55, 1.98, 2.37, "#ffd060", { glow: true, solid: false }); B(0.63, 1.17, 1.55, 1.66, 1.93, 2.42, "#b82a24", nb);
+      for (let x = 1.3; x < x1 - 0.2; x += 0.24) B(x, x + 0.14, 1.05, 1.27, 2.0, 2.14, "#e8e2d6", nb);
+    }
+    // one-sheets down the side walls
+    for (let z = 4.8, k = 0; z < d - 4; z += 4.2, k++) for (const x of [0.026, w - 0.046]) {
+      B(x, x + 0.02, 1.5, 2.9, z, z + 1.0, "#c9a14a", nb);
+      B(x - 0.006, x + 0.026, 1.58, 2.82, z + 0.08, z + 0.92, ["#2f5d8c", "#c25a2a", "#3f7a5a", "#7a2a5a"][(k + (x > 1 ? 2 : 0)) % 4], nb);
+      B(x - 0.012, x + 0.032, 1.68, 1.9, z + 0.14, z + 0.86, "#f4e9d2", nb);
+    }
+    // Raked cinema seating rows on tiered dark risers! Rows far enough apart to walk along between
     let rowIdx = 0;
-    for (let z = 4.4; z < d - 3.4; z += 1.35, rowIdx++) {
+    for (let z = 4.4; z < d - 3.4; z += 1.6, rowIdx++) {
       const rise = Math.max(0, (5 - rowIdx) * 0.08);
       for (const [rx0, rx1] of [[1.2, Math.max(2.6, dx - 0.9)], [Math.min(w - 2.6, dx + 0.9), w - 1.2]]) {
         if (rx1 - rx0 < 1.1) continue;
-        if (rise > 0.01) o.box(rx0 - 0.1, rx1 + 0.1, 0, rise, z - 0.08, z + 0.5, "#26181c", { solid: false });
-        o.box(rx0, rx1, rise, rise + 0.46, z, z + 0.48, "#781c22", { tex: "fabric" });
-        o.box(rx0, rx1, rise + 0.46, rise + 0.98, z - 0.04, z + 0.12, "#8a2228", { tex: "fabric", solid: false });
-        o.act("sit", (rx0 + rx1) / 2, z + 0.25, { y: rise + 0.34, seat: rise + 0.48, face: 0, does: "watch" });
+        if (rise > 0.01) B(rx0 - 0.1, rx1 + 0.1, 0, rise, z - 0.08, z + 0.5, "#26181c", nb);
+        B(rx0, rx1, rise, rise + 0.46, z, z + 0.48, "#781c22", { tex: "fabric" });
+        const n = Math.max(1, Math.round((rx1 - rx0) / 0.9)), p = (rx1 - rx0) / n;
+        for (let i = 0; i < n; i++) B(rx0 + i * p + 0.04, rx0 + (i + 1) * p - 0.04, rise + 0.46, rise + 0.98, z - 0.04, z + 0.12, "#8a2228", { tex: "fabric", solid: false });   // a back per seat
+        B(rx0 < dx ? rx1 + 0.004 : rx0 - 0.03, rx0 < dx ? rx1 + 0.03 : rx0 - 0.004, rise + 0.06, rise + 0.12, z + 0.18, z + 0.3, "#ffc870", { glow: true, solid: false });   // aisle light
+        const m = Math.max(1, Math.min(4, Math.floor((rx1 - rx0) / 1.8)));
+        for (let i = 0; i < m; i++) o.act("sit", rx0 + (i + 0.5) * (rx1 - rx0) / m, z + 0.25, { y: rise + 0.42, seat: rise + 0.48, rise, face: 0, does: "watch" });
       }
     }
-    o.spots.worker = [dx > 2.8 ? 1.4 : w - 1.2, 2.9, Math.PI];
+    o.spots.worker = [dx > 2.8 ? 1.4 : w - 1.2, 3.1, Math.PI];
   }
 };
