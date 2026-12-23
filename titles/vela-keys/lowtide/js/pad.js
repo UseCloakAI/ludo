@@ -140,6 +140,26 @@
       11: ["KeyQ"], 12: ["KeyL"], 13: ["KeyG"], 14: aiming ? ["KeyZ"] : ["KeyV"], 15: aiming ? ["KeyC"] : []
     };
   }
+  // the phone (game/phone.js). D-pad up: a tap takes it out, holding it is still the flashlight. While it's out the
+  // d-pad, A and B are the phone's, with the menus' key repeat; a button it used does nothing else until it's let go
+  var upT = 0, phRep = {};
+  function phoneBtn(i, ph, out, inp, t) {
+    if (!ph || !(i < 2 || (i >= 12 && i <= 15))) return false;
+    var down = pad.b[i] > 0.5;
+    if (out) {
+      if (down && !held[i]) { held[i] = []; phRep[i] = t + 380; ph.pad(i); }
+      else if (down && i >= 12 && phRep[i] && t > phRep[i]) { phRep[i] = t + 95; ph.pad(i); }
+      else if (!down) { held[i] && held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); }); delete held[i]; phRep[i] = 0; }
+      return true;
+    }
+    phRep[i] = 0;
+    if (i !== 12 || (ctx !== "foot" && ctx !== "car")) return false;
+    if (down && !held[12] && !ph.ready()) return false;
+    if (down && !held[12]) { held[12] = []; upT = t; }
+    else if (down && upT && t - upT > 300) { upT = 0; held[12] = ["KeyL"]; inp.keys.add("KeyL"); }
+    else if (!down && held[12]) { var tap_ = !!upT; upT = 0; held[12].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); }); delete held[12]; if (tap_) ph.takeOut(); }
+    return true;
+  }
   function release() {
     var G = window.__offshore, inp = G && G.input;
     for (var i in held) if (inp) held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); });
@@ -170,7 +190,9 @@
     var B = binds();
     // the fire trigger only fires once it's pulled through the trigger's resistance (when there is any to pull through)
     var stiff = !!hid.dev && opt("padTriggers", true) && ctx === "foot", fire = stiff ? fireAt : 0.3;
+    var ph = inp.phone, out = !!(ph && ph.open);
     for (var i = 0; i < 18; i++) {
+      if (phoneBtn(i, ph, out, inp, t)) continue;
       var down = pad.b[i] > (i === 7 ? (held[7] ? fire - 0.08 : fire) : i === 6 ? 0.3 : 0.5);
       if (down && !held[i]) { held[i] = (B[i] || []).slice(); held[i].forEach(function (c) { inp.keys.add(c); }); }
       else if (!down && held[i]) { held[i].forEach(function (c) { inp.keys.delete(c); inp.pressed.delete(c); }); delete held[i]; }
@@ -179,7 +201,7 @@
     if (ctx === "foot") { if (edge(10)) sprint = !sprint; if (Math.hypot(pad.lx, pad.ly) < 0.2) sprint = false; } else sprint = false;
     if (sprint !== sprintHeld) { sprintHeld = sprint; if (sprint) inp.keys.add("ShiftLeft"); else { inp.keys.delete("ShiftLeft"); inp.pressed.delete("ShiftLeft"); } }
     // d-pad left/right cycles weapons when you're not aiming
-    if (ctx === "foot" && pad.l2 <= 0.3) { if (edge(14)) inp.wheel -= 1; if (edge(15)) inp.wheel += 1; }
+    if (ctx === "foot" && pad.l2 <= 0.3 && !out) { if (edge(14)) inp.wheel -= 1; if (edge(15)) inp.wheel += 1; }
     // Options pauses; the touchpad (and Create/View outside Ludo) opens the map (the pause screen listens for keys)
     if (edge(9)) key("Escape");
     if (edge(8) || edge(17)) key("m");
@@ -546,8 +568,8 @@
       LS: "ls", RS: "rs", L2: "l2", R2: "r2", L1: "l1", R1: "r1" },
     ui: { Enter: 0, E: 3, Space: 2, Esc: 1, Backspace: 1, W: "du", S: "dd", A: "dl", D: "dr", "↑": "du", "↓": "dd" },
     dead: { Enter: 0, Space: 2 },
-    car: { H: "l3", J: "dr", W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "du", Esc: "start", M: "select" },
-    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: "l3", Space: 0, E: 3, V: "dl", F: 1, Tab: "l1", R: "r1", Q: "r3", X: 2, L: "du", G: "dd",
+    car: { H: "l3", J: "dr", W: "r2", S: "l2", A: "ls", D: "ls", Space: 2, E: 3, L: "hold du", "\u2191": "du", Backspace: 1, Enter: 0, Esc: "start", M: "select" },
+    foot: { W: "ls", A: "ls", S: "ls", D: "ls", Shift: "l3", Space: 0, E: 3, V: "dl", F: 1, Tab: "l1", R: "r1", Q: "r3", X: 2, L: "hold du", "↑": "du", Backspace: 1, G: "dd",
       Z: "dl", C: "dr", 1: "dlr", 2: "dlr", 3: "dlr", 4: "dlr", 5: "dlr", Esc: "start", M: "select", Enter: 0, Click: "r2" }
   };
   var LABEL = {
@@ -588,6 +610,7 @@
   function glyphHTML(b) {
     var fam = family();
     if (typeof b === "number") return svgFace(fam, b);
+    if (b.slice(0, 5) === "hold ") return '<span class="pg-pill">HOLD</span> ' + glyphHTML(b.slice(5));
     if (b === "ls" || b === "rs") return svgStick(b === "rs" ? "R" : "L");
     if (b[0] === "d") return svgPad({ du: "u", dd: "d", dl: "l", dr: "r", dud: "ud", dlr: "lr" }[b]);
     // inside Ludo, Create / View is Ludo's: the map is the touchpad on PlayStation pads, else Options (it opens on the map)

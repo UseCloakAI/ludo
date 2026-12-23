@@ -31,9 +31,10 @@ export class Input {
   // playing: the mouse is captured, or a controller is in hand
   get locked() { return this.mouseLock || (this.padLive && this.active); }
   lock() { const p = this.el.requestPointerLock && this.el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }
-  down(...codes) { return codes.some((c) => this.keys.has(c)); }
+  // mask: keys the phone has taken while it's out (game/phone.js); nothing else sees them
+  down(...codes) { return codes.some((c) => this.keys.has(c) && !(this.mask && this.mask.has(c))); }
   // true once per press
-  hit(code) { const d = this.keys.has(code); if (d && !this.pressed.has(code)) { this.pressed.add(code); return true; } if (!d) this.pressed.delete(code); return false; }
+  hit(code) { const d = this.down(code); if (d && !this.pressed.has(code)) { this.pressed.add(code); return true; } if (!d) this.pressed.delete(code); return false; }
   take() { const d = [this.dx, this.dy]; this.dx = this.dy = 0; return d; }
 }
 
@@ -92,8 +93,8 @@ export class Player {
     this.footing?.right.reset();
   }
   update(dt, input, camYaw) {
-    let f = (input.down("KeyW", "ArrowUp") ? 1 : 0) - (input.down("KeyS", "ArrowDown") ? 1 : 0);
-    let s = (input.down("KeyD", "ArrowRight") ? 1 : 0) - (input.down("KeyA", "ArrowLeft") ? 1 : 0);
+    let f = (input.down("KeyW") ? 1 : 0) - (input.down("KeyS") ? 1 : 0);
+    let s = (input.down("KeyD") ? 1 : 0) - (input.down("KeyA") ? 1 : 0);
     // a stick: direction from the stick, and how far it's pushed sets the pace (a nudge walks, all the way runs)
     const pad = input.pad, stick = pad && pad.on ? Math.min(1, Math.hypot(pad.lx, pad.ly)) : 0;
     if (stick > 0.02) { f = -pad.ly; s = pad.lx; }
