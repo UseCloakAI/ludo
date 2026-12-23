@@ -1938,7 +1938,7 @@ export class Interiors {
     let T = null, bs = -1; for (const t of this.tvs) { const dx = t.pos.x - sx, dz = t.pos.z - sz, d = Math.hypot(dx, dz) || 1, sc = (dx * fx + dz * fz) / d / (1 + d * 0.05); if (sc > bs) { bs = sc; T = t; } }
     if (!T) return;
     if (I.rout) I.rout.busy.add(a);
-    const off = a.seat > 0.7 ? 0.2 : 0.47, stand = new THREE.Vector3(sx + fx * off, 0, sz + fz * off);
+    const off = I.rout ? I.rout.stand(a)[2] : 0.47, stand = new THREE.Vector3(sx + fx * off, 0, sz + fz * off);   // the same footing as everyone else (raked rows, tables)
     const P = this.player; P.vel.set(0, 0, 0);
     this.watch = { a, T, k: 0, out: false, look: new THREE.Vector3(), phase: P.pos.distanceTo(stand) > 0.12 ? "walk" : "turn", st: 0, stand, off, face: a.face || 0, tSeat: 0 };
     this.tvWake(T);
