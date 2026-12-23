@@ -2071,14 +2071,27 @@ export class Interiors {
        that would overlap an earlier one in the same plane, seen from the same side, is stood off by ZF_IN:
        boxes grow by it, loose quads (decals, rugs, plaques, labels) move off the surface they sit on.
        Faces seen from opposite sides (a box back against a wall, a crate on a crate) are hidden contacts. */
-    const ZF_IN = 0.003, zfPlanes = [[], [], []];
+    const ZF_IN = 0.003, zfPlanes = [new Map(), new Map(), new Map()]; let zfN = 0;
     const zfAxis = (P) => { for (let ax = 0; ax < 3; ax++) if (Math.abs(P[0][ax] - P[1][ax]) < 1e-6 && Math.abs(P[0][ax] - P[2][ax]) < 1e-6 && Math.abs(P[0][ax] - P[3][ax]) < 1e-6) return ax; return -1; };
     const zfRect = (P, ax) => { const i = ax === 0 ? 1 : 0, j = ax === 2 ? 1 : 2; return [Math.min(...P.map((q) => q[i])), Math.max(...P.map((q) => q[i])), Math.min(...P.map((q) => q[j])), Math.max(...P.map((q) => q[j]))]; };
+    // faces are filed by their plane (to the nearest ZF_IN) and the half metres they span along it, so a new face is only
+    // tried against its neighbours (a stocked store has thousands). The earliest one laid is still the one returned
     const zfHit = (ax, c, r, side) => {
-      for (const f of zfPlanes[ax]) if (Math.abs(f.c - c) < ZF_IN * 0.66 && f.side * side >= 0 && f.r[0] < r[1] - 1e-4 && f.r[1] > r[0] + 1e-4 && f.r[2] < r[3] - 1e-4 && f.r[3] > r[2] + 1e-4) return f;
-      return null;
+      const M = zfPlanes[ax], u = ax ? 0 : 2, k = Math.round(c / ZF_IN), i0 = Math.floor(r[u] * 2), i1 = Math.floor(r[u + 1] * 2);
+      let best = null;
+      for (let p = k - 1; p <= k + 1; p++) for (let i = i0; i <= i1; i++) {
+        const L2 = M.get(p * 4096 + i); if (!L2) continue;
+        for (const f of L2) {
+          if (best && f.n >= best.n) break;
+          if (Math.abs(f.c - c) < ZF_IN * 0.66 && f.side * side >= 0 && f.r[0] < r[1] - 1e-4 && f.r[1] > r[0] + 1e-4 && f.r[2] < r[3] - 1e-4 && f.r[3] > r[2] + 1e-4) { best = f; break; }
+        }
+      }
+      return best;
     };
-    const zfAdd = (ax, c, r, side) => zfPlanes[ax].push({ c, r, side });
+    const zfAdd = (ax, c, r, side) => {
+      const f = { c, r, side, n: zfN++ }, M = zfPlanes[ax], u = ax ? 0 : 2, k = Math.round(c / ZF_IN) * 4096;
+      for (let i = Math.floor(r[u] * 2), i1 = Math.floor(r[u + 1] * 2); i <= i1; i++) { const L2 = M.get(k + i); if (L2) L2.push(f); else M.set(k + i, [f]); }
+    };
     const zfQuad = (P, o) => {   // returns the (possibly moved) corners of a loose quad
       const ax = zfAxis(P); if (ax < 0 || o.zf === false) return P;
       const r = zfRect(P, ax), lim = ax === 0 ? w : ax === 1 ? H : d;
@@ -2094,14 +2107,13 @@ export class Interiors {
       [a, b, c, e] = zfQuad([a, b, c, e], o);
       const L2 = layer(o.tex || "flat", o.tex ? (o.map || tex(o.tex)) : null, o.glow);
       const uv = o.uv || [[0, 0], [1, 0], [1, 1], [0, 1]], sh = o.shade || 1;
-      const emitV = (v, t) => {
-        L2.p.push(ox + v[0], v[1], oz + v[2]); L2.u.push(t[0], t[1]);
-        if (o.glow) L2.c.push(col.r, col.g, col.b);
-        else {
-          sampleLight(v[0], v[1], v[2], _lc);
-          L2.c.push(col.r * _lc.r * sh, col.g * _lc.g * sh, col.b * _lc.b * sh);
-        }
+      // each corner is lit once, however many triangles meet on it
+      const vert = (v, t) => {
+        if (o.glow) return [v, t, col.r, col.g, col.b];
+        sampleLight(v[0], v[1], v[2], _lc);
+        return [v, t, col.r * _lc.r * sh, col.g * _lc.g * sh, col.b * _lc.b * sh];
       };
+      const emit = (q) => { const v = q[0]; L2.p.push(ox + v[0], v[1], oz + v[2]); L2.u.push(q[1][0], q[1][1]); L2.c.push(q[2], q[3], q[4]); };
       const sub = o.sub || 0;
       if (sub > 0) {
         const lenU = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
@@ -2117,20 +2129,18 @@ export class Interiors {
           (u0[0] * (1 - u) + u1[0] * u) * (1 - v) + (u3[0] * (1 - u) + u2[0] * u) * v,
           (u0[1] * (1 - u) + u1[1] * u) * (1 - v) + (u3[1] * (1 - u) + u2[1] * u) * v
         ];
-        for (let j = 0; j < nv; j++) {
-          const v0 = j / nv, v1 = (j + 1) / nv;
-          for (let i = 0; i < nu; i++) {
-            const u0 = i / nu, u1 = (i + 1) / nu;
-            const p00 = lerp3(a, b, c, e, u0, v0), p10 = lerp3(a, b, c, e, u1, v0), p11 = lerp3(a, b, c, e, u1, v1), p01 = lerp3(a, b, c, e, u0, v1);
-            const t00 = lerp2(uv[0], uv[1], uv[2], uv[3], u0, v0), t10 = lerp2(uv[0], uv[1], uv[2], uv[3], u1, v0), t11 = lerp2(uv[0], uv[1], uv[2], uv[3], u1, v1), t01 = lerp2(uv[0], uv[1], uv[2], uv[3], u0, v1);
-            emitV(p00, t00); emitV(p10, t10); emitV(p11, t11);
-            emitV(p00, t00); emitV(p11, t11); emitV(p01, t01);
-          }
+        const grid = [];
+        for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) grid.push(vert(lerp3(a, b, c, e, i / nu, j / nv), lerp2(uv[0], uv[1], uv[2], uv[3], i / nu, j / nv)));
+        for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) {
+          const k = j * (nu + 1) + i, k2 = k + nu + 1;
+          emit(grid[k]); emit(grid[k + 1]); emit(grid[k2 + 1]);
+          emit(grid[k]); emit(grid[k2 + 1]); emit(grid[k2]);
         }
         return;
       }
-      emitV(a, uv[0]); emitV(b, uv[1]); emitV(c, uv[2]);
-      if (c !== e) { emitV(a, uv[0]); emitV(c, uv[2]); emitV(e, uv[3]); }
+      const A = vert(a, uv[0]), B = vert(b, uv[1]), Cv = vert(c, uv[2]);
+      emit(A); emit(B); emit(Cv);
+      if (c !== e) { emit(A); emit(Cv); emit(vert(e, uv[3])); }
     };
 
     const solid = (x0, x1, z0, z1, h = 2) => { this.solid.push(this.world.grid.box(ox + x0, oz + z0, ox + x1, oz + z1, h)); };
@@ -2474,7 +2484,12 @@ function keepDoorClear(rec, spots, w, d, DX) {
   });
   const n = bb.length, par = bb.map((_, i) => i), find = (i) => (par[i] === i ? i : (par[i] = find(par[i])));
   const flatThing = (b) => b.y1 < 0.06;
-  for (let i = 0; i < n; i++) { const A = bb[i]; if (flatThing(A)) continue; for (let j = i + 1; j < n; j++) { const B = bb[j]; if (flatThing(B)) continue; if (A.x0 <= B.x1 + 0.03 && B.x0 <= A.x1 + 0.03 && A.z0 <= B.z1 + 0.03 && B.z0 <= A.z1 + 0.03 && A.y0 <= B.y1 + 0.03 && B.y0 <= A.y1 + 0.03) par[find(i)] = find(j); } }
+  // neighbours only: in order along x, each box is tried against those that start before it ends
+  const across = [...bb.keys()].filter((i) => !flatThing(bb[i])).sort((i, j) => bb[i].x0 - bb[j].x0);
+  for (let s = 0; s < across.length; s++) {
+    const i = across[s], A = bb[i], end = A.x1 + 0.03;
+    for (let t = s + 1; t < across.length; t++) { const j = across[t], B = bb[j]; if (B.x0 > end) break; if (A.x0 <= B.x1 + 0.03 && A.z0 <= B.z1 + 0.03 && B.z0 <= A.z1 + 0.03 && A.y0 <= B.y1 + 0.03 && B.y0 <= A.y1 + 0.03) par[find(i)] = find(j); }
+  }
   const G = new Map(); for (let i = 0; i < n; i++) { const r = find(i); if (!G.has(r)) G.set(r, { ids: [], b: { ...bb[i] } }); const g = G.get(r); g.ids.push(i); const b = bb[i]; g.b.x0 = Math.min(g.b.x0, b.x0); g.b.x1 = Math.max(g.b.x1, b.x1); g.b.y0 = Math.min(g.b.y0, b.y0); g.b.y1 = Math.max(g.b.y1, b.y1); g.b.z0 = Math.min(g.b.z0, b.z0); g.b.z1 = Math.max(g.b.z1, b.z1); }
   const groups = [...G.values()];
   const blocks = (b) => b.y1 > 0.06 && b.y0 < 1.9 && b.x1 > CX0 && b.x0 < CX1 && b.z0 < CZ;
