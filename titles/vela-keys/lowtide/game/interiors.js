@@ -2042,7 +2042,7 @@ export class Interiors {
     }));
     // Venue accent pools (e.g., fridge cyan glow, bar neon, hospital monitors, gunshop counter spots)
     if (kind === "store" || kind === "liquor" || kind === "pharmacy") lights.push({ x: w - 0.8, y: 1.4, z: Math.min(d - 3, 4.5), col: C("#74d0f0"), pow: 0.42 });
-    if (kind === "bar") lights.push({ x: DX > 2.15 ? 1.0 : w - 0.75, y: 1.3, z: 1.6, col: C("#ff58a4"), pow: 0.48 }, { x: w / 2, y: 2.2, z: d - 1.9, col: C("#54d8e8"), pow: 0.44 });
+    if (kind === "bar") lights.push({ x: 1.0, y: 1.3, z: 1.6, col: C("#ff58a4"), pow: 0.48 }, { x: w / 2, y: 2.2, z: d - 1.9, col: C("#54d8e8"), pow: 0.44 });
     if (kind === "club") lights.push({ x: w / 2, y: 1.6, z: d - 2.0, col: C("#30f0ff"), pow: 0.85 }, { x: w / 2, y: 0.5, z: d * 0.5, col: C("#ff2090"), pow: 0.75 });
     if (kind === "gunshop") lights.push({ x: w / 2, y: 2.2, z: d - 2.0, col: C("#ffaa50"), pow: 0.55 });
     if (kind === "baitshop") lights.push({ x: 1.2, y: 1.3, z: d * 0.5, col: C("#40c8e8"), pow: 0.5 });
@@ -2267,8 +2267,8 @@ export class Interiors {
       const detail = {solid:false,zf:false};
       box(DX-.78,DX+.78,.004,.012,.14,.24,"#ada799",detail);
       box(DX-.74,DX+.74,.004,.013,.31,1.14,trim,detail);
-      box(DX-.69,DX+.69,.013,.016,.36,1.09,matColor,detail);
-      for (let i=0;i<8;i++) box(DX-.62,DX+.62,.016,.019,.42+i*.085,.435+i*.085,trim,detail);
+      box(DX-.69,DX+.69,.013,.02,.36,1.09,matColor,detail);
+      for (let i=0;i<8;i++) box(DX-.62,DX+.62,.02,.027,.42+i*.085,.435+i*.085,trim,detail);
     }
     if (!woodDoor) plaque("f", DX, 0.52, 0.22, 2.42, board(["EXIT"], { bg: "#142218", fg: "#4eff88", big: 12 }), true);
 
