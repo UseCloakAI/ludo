@@ -1,6 +1,6 @@
 /* Salt Line Customs: a drive-in. You can't walk in (interiors.js turns you away at the door); you drive at the bay, its
    door tilts up and out (garagedoor.js) over a black void, and a short cutscene takes over: the camera up over the door
-   watching your car roll in, a dip to dark, then the shop's bay (a room of its own under the street), the camera
+   watching your car roll in, a dip to dark, then the shop's bay (a room of its own far under the street), the camera
    coming round the car and the mechanic's greeting, picked by how beaten up the car is. Any key skips it. There you
    change it part by part, each part tried on the car as you browse (A/D) and paid for with E, with the camera going
    round the car (the mouse turns it, and it swings to whatever part you're on). Esc, or "Drive out", puts back
@@ -26,7 +26,7 @@ const VIEW = { paint: [0.7, 1.5], wheel: [1.45, 0.9], kit: [2.6, 1.9], front: [0
 // where the bay camera rests (and the intro ends): round from the car's nose (negative: away from the mechanic's
 // side), height, distance. Rear three-quarter on the left: the mechanic stands past the car, not in front of it
 const REST = [-2.0, 1.5, 5.2];
-const DEEP = 40;   // the bay sits this far under the street, out of everything's way
+const DEEP = 3000;   // the bay is this far under the street: past the far plane, so the town overhead is never drawn
 const BW = 10.5, BD = 13, BH = 4.8;   // the room: across, deep, high
 // what the mechanic says when you pull in: a wreck, a few dings, or a clean car
 const LINES = {
@@ -168,9 +168,10 @@ export class Customs {
   room() {
     if (this.scene) return this.scene;
     // one merged mesh: floor, walls, ceiling, the shut roller door, benches and racks (lit by the room's light),
-    // and one of light strips, all in the bay's own frame (+z into the room, the door at z = 0)
+    // one of light strips, and the sign, all in the bay's own frame (+z into the room, the door at z = 0)
     const solid = [], glow = [], C = (h) => new THREE.Color(h);
-    const box = (L, x0, x1, y0, y1, z0, z1, col) => { const g = new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2).toNonIndexed(); const c = C(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); L.push(g); };
+    const add = (L, geo, col) => { const g = geo.index ? geo.toNonIndexed() : geo; const c = C(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.deleteAttribute("uv"); L.push(g); if (g !== geo) geo.dispose(); };
+    const box = (L, x0, x1, y0, y1, z0, z1, col) => add(L, new THREE.BoxGeometry(x1 - x0, y1 - y0, z1 - z0).translate((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), col);
     const hw = BW / 2;
     box(solid, -hw - 0.3, hw + 0.3, -0.3, 0, -0.3, BD + 0.3, "#5c5a56");   // floor
     box(solid, -hw - 0.3, hw + 0.3, BH, BH + 0.3, -0.3, BD + 0.3, "#3c3e42");   // ceiling
@@ -184,14 +185,22 @@ export class Customs {
     box(solid, -hw + 0.02, -hw + 0.6, 0, 0.95, 2.5, 6.5, "#a62e22"); box(solid, -hw + 0.02, -hw + 0.62, 0.95, 1.0, 2.5, 6.5, "#2a2c30");   // tool chests, left
     box(solid, -hw + 0.04, -hw + 0.07, 1.25, 2.4, 2.5, 6.5, "#b89a6a");   // pegboard
     for (let z = 2.7; z < 6.4; z += 0.42) box(solid, -hw + 0.07, -hw + 0.1, 1.5, 2.05, z, z + 0.06, (z * 10 | 0) % 2 ? "#c03a2e" : "#2a2c30");
-    for (let k = 0; k < 3; k++) for (let j = 0; j < 4; j++) box(solid, hw - 0.9, hw - 0.3, 0.05 + j * 0.24, 0.27 + j * 0.24, 2.6 + k * 0.75, 3.2 + k * 0.75, "#17171a");   // stacked tyres, right
+    for (let k = 0; k < 3; k++) for (let j = 0; j < 4; j++) add(solid, new THREE.TorusGeometry(0.2, 0.105, 6, 12).rotateX(Math.PI / 2).translate(hw - 0.6, 0.11 + j * 0.212, 2.9 + k * 0.75), "#222327");   // stacked tyres, right
     box(solid, hw - 1.4, hw - 0.05, 0, 0.9, BD - 1.6, BD - 0.05, "#787c82"); box(solid, hw - 1.4, hw - 0.05, 0.9, 0.95, BD - 1.6, BD - 0.05, "#343840");   // bench at the back
-    box(solid, -hw + 0.4, -hw + 1.0, 0, 0.9, BD - 1.2, BD - 0.6, "#2f5d8c"); box(solid, -hw + 1.2, -hw + 1.8, 0, 0.9, BD - 1.2, BD - 0.6, "#c4a038");   // drums
+    for (const [x, col] of [[-hw + 0.7, "#2f5d8c"], [-hw + 1.5, "#c4a038"]]) {   // drums, with their rolling hoops
+      add(solid, new THREE.CylinderGeometry(0.3, 0.3, 0.9, 12).translate(x, 0.45, BD - 0.9), col);
+      for (const y of [0.28, 0.62, 0.89]) add(solid, new THREE.CylinderGeometry(0.315, 0.315, 0.03, 12, 1, true).translate(x, y, BD - 0.9), "#5a5e66");
+    }
     for (const z of [3, 6.5, 10]) { box(glow, -1.6, 1.6, BH - 0.12, BH - 0.06, z - 0.1, z + 0.1, "#fff4de"); box(solid, -1.7, 1.7, BH - 0.06, BH - 0.01, z - 0.16, z + 0.16, "#2a2c30"); }
-    box(glow, -1.8, 1.8, 3.3, 3.9, BD - 0.02, BD - 0.01, "#e0b040");   // the shop's sign on the back wall
+    // the shop's sign on the back wall, lit like the strips
+    const cv = document.createElement("canvas"); cv.width = 512; cv.height = 88; const g2 = cv.getContext("2d");
+    g2.fillStyle = "#15171b"; g2.fillRect(0, 0, 512, 88); g2.strokeStyle = "#e0b040"; g2.lineWidth = 6; g2.strokeRect(5, 5, 502, 78);
+    g2.fillStyle = "#f2c44c"; g2.textAlign = "center"; g2.textBaseline = "middle"; g2.font = "bold 46px Arial Narrow, Arial, sans-serif"; g2.fillText("SALT LINE CUSTOMS", 256, 47, 470);
+    const map = new THREE.CanvasTexture(cv); map.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.62).rotateY(Math.PI).translate(0, 3.6, BD - 0.02), new THREE.MeshBasicMaterial({ map, toneMapped: false }));
     const merge = (L) => { let n = 0; for (const g of L) n += g.attributes.position.count; const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0; for (const g of L) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; g.dispose(); } const out = new THREE.BufferGeometry(); out.setAttribute("position", new THREE.BufferAttribute(P, 3)); out.setAttribute("normal", new THREE.BufferAttribute(N, 3)); out.setAttribute("color", new THREE.BufferAttribute(Cc, 3)); return out; };
     const grp = new THREE.Group();
-    grp.add(new THREE.Mesh(merge(solid), new THREE.MeshLambertMaterial({ vertexColors: true })), new THREE.Mesh(merge(glow), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })));
+    grp.add(new THREE.Mesh(merge(solid), new THREE.MeshLambertMaterial({ vertexColors: true })), new THREE.Mesh(merge(glow), new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false })), sign);
     for (const o of grp.children) o.frustumCulled = false;
     grp.visible = false; this.vehicles.fleet.scene.add(grp);
     return (this.scene = grp);
