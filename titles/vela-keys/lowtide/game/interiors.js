@@ -1852,7 +1852,7 @@ export class Interiors {
   addTV(a, ox, oz, g, R) {
     const [x0, x1, y0, y1, z0, z1, face, kind] = a, ax = face[1] === "x", sg = face[0] === "+" ? 1 : -1;
     const wv = ax ? z1 - z0 : x1 - x0, hv = y1 - y0;
-    const cx = ox + (ax ? (sg > 0 ? x1 : x0) + sg * 0.004 : (x0 + x1) / 2), cz = oz + (ax ? (z0 + z1) / 2 : (sg > 0 ? z1 : z0) + sg * 0.004);
+    const cx = ox + (ax ? (sg > 0 ? x1 : x0) + sg * 0.008 : (x0 + x1) / 2), cz = oz + (ax ? (z0 + z1) / 2 : (sg > 0 ? z1 : z0) + sg * 0.008);
     const v = document.createElement("video"); v.playsInline = true; v.preload = "auto"; v.setAttribute("playsinline", "");
     this.tvMount(v);
     const tvTex = new THREE.VideoTexture(v); tvTex.colorSpace = THREE.SRGBColorSpace; tvTex.minFilter = tvTex.magFilter = THREE.LinearFilter; tvTex.generateMipmaps = false;
@@ -4478,8 +4478,8 @@ const FURNISH = {
     // one-sheets down the side walls
     for (let z = 4.8, k = 0; z < d - 4; z += 4.2, k++) for (const x of [0.026, w - 0.046]) {
       B(x, x + 0.02, 1.5, 2.9, z, z + 1.0, "#c9a14a", nb);
-      B(x - 0.006, x + 0.026, 1.58, 2.82, z + 0.08, z + 0.92, ["#2f5d8c", "#c25a2a", "#3f7a5a", "#7a2a5a"][(k + (x > 1 ? 2 : 0)) % 4], nb);
-      B(x - 0.012, x + 0.032, 1.68, 1.9, z + 0.14, z + 0.86, "#f4e9d2", nb);
+      B(x - 0.012, x + 0.032, 1.58, 2.82, z + 0.08, z + 0.92, ["#2f5d8c", "#c25a2a", "#3f7a5a", "#7a2a5a"][(k + (x > 1 ? 2 : 0)) % 4], nb);
+      B(x - 0.024, x + 0.044, 1.68, 1.9, z + 0.14, z + 0.86, "#f4e9d2", nb);
     }
     // Raked cinema seating rows on tiered dark risers! Rows far enough apart to walk along between
     let rowIdx = 0;
