@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as T from "three";
 import { SurfaceView } from "../lowtide/game/city/batches.js";
-import { DrawTimer, FrameBudget, PropView, renderSize } from "../lowtide/game/graphics.js";
+import { DrawTimer, FrameBudget, HighScale, PropView, renderSize } from "../lowtide/game/graphics.js";
 import { DriverSurface, steerToward } from "../lowtide/game/handling.js";
 import { MODELS, distantBody, distantWheel } from "../lowtide/game/carmodels.js";
 import { Player } from "../lowtide/game/player.js";
@@ -337,4 +337,14 @@ test("a car's crew are the game's own characters: full up close, light further o
   f.render([car(50, [id])], cam, 1/60); assert.deepEqual([r.near[0].im.count, r.far.im.count], [0, 1]);
   f.render([car(12, null)], cam, 1/60); assert.deepEqual([r.near[0].im.count, r.far.im.count], [0, 0]);
   f.render(Array.from({ length: 11 }, () => car(50, [id])), cam, 1/60); assert.equal(r.far.im.count, 11, "a batch grows when it runs out of room");
+});
+
+test("High gives up pixels when frames run late, and takes them back when there is room",()=>{
+  const s=new HighScale(), run=(ms,n,gpu)=>{for(let i=0;i<n;i++)s.sample(ms,gpu)};
+  run(16.7,900); assert.equal(s.scale,1);
+  run(400,200); assert.equal(s.scale,1);
+  run(25,45); assert.equal(s.scale,.88); run(25,45*9); assert.equal(s.scale,.61);
+  run(16.7,45*8,14); assert.equal(s.scale,.61);
+  run(16.7,45,6); assert.equal(s.scale,.69);
+  run(25,45); assert.equal(s.scale,.61); run(16.7,45*8,6); assert.equal(s.scale,.61); run(16.7,45*8,6); assert.equal(s.scale,.69);
 });

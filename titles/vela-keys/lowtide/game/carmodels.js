@@ -656,7 +656,10 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   }
   const hx0 = S.sx(c.belt - 0.12);
   if (near) D.box(0.026, 0.028, 0.15, hx0 + 0.012, c.belt - 0.12, zDoor + 0.18, police ? TRIM : CHROME);   // handle
-  D.box(0.16, 0.085, 0.07, hw + 0.07, c.belt + 0.055, c.zf - 0.09, police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";
+  if (GFX.hd && near) {   // a rounded shell, blunt at the glass
+    const g = new THREE.SphereGeometry(1, 14, 10), p = g.attributes.position; for (let i = 0; i < p.count; i++) { const q = (v) => Math.sign(v) * Math.abs(v) ** .55; p.setXYZ(i, q(p.getX(i)) * .088, q(p.getY(i)) * .056, p.getZ(i) < 0 ? p.getZ(i) * .012 : p.getZ(i) * .078); }
+    D.add(g.toNonIndexed().translate(hw + 0.075, c.belt + 0.06, c.zf - 0.1), police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";
+  } else D.box(0.16, 0.085, 0.07, hw + 0.07, c.belt + 0.055, c.zf - 0.09, police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";
   D.box(hw - hb + 0.012, 0.04, 0.045, (hw + hb - 0.012) / 2, c.belt + 0.04, c.zf - 0.09, TRIM).userData.tag = "mirror";   // its arm, off the rim
   // bumpers: bands round each end, the coupe's in its paint
   const bumpC = police ? TRIM : m.kind === "coupe" ? BODY : TRIM, bumpP = m.kind === "coupe" && !police ? PAINT : 0, BO = m.cargo || m.bed ? 0.05 : 0.035;

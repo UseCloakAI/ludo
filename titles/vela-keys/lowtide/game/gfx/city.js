@@ -237,7 +237,7 @@ const facade = (style) => `
       float far=smoothstep(.16,.6,px);
       room=mix(room,vec3(.05,.052,.055)+vec3(.62,.47,.31)*coastNight*${style === 6 ? ".5" : style === 3 ? ".22" : ".17"}*(.35+1.3*step(.6,key)*(1.-far*.6)),far*.85);
       // old panes never sit quite flat
-      vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".022" : ".035"}*(1.-far);
+      vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".007" : ".035"}*(1.-far);
       vec3 ray=reflect(V,normalize(wob));
       float bld=floor(vBld+.5);
       sheen=windowLight(ray,vWP,hN,bld,warmth)*${style === 3 ? "1.55" : "1.1"}*(1.-.35*shaded);

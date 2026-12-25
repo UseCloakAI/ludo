@@ -4,3 +4,29 @@
 - **Branch.** `overhaul/v1` as asked, not the session's default branch.
 - **Interiors.** Another agent's unmerged branch (`claude/focused-faraday-b5tvsv`) rewrites `interiors.js` and the rooms. This overhaul leaves those files alone so the two merge.
 - **No GPU here.** All rendering runs on SwiftShader. Costs are compared before/after on it; device claims (Mac 60 fps, Chromebook 30 fps) are left to people with the devices.
+
+## Two looks, chosen at launch
+High and Low are separate material families, picked once (`GFX.hd`). Mixing them live would mean compiling every shader twice and carrying both texture sets. Moving between High and Low in Settings changes everything else at once; the materials follow at the next start, and Settings says so.
+
+## Staying on WebGL2
+Same city geometry (401 batches, 338k triangles), same standard material, same half-float 4x MSAA target, `lowtide/tools/bench/run.mjs`, software adapters on this machine:
+
+| | WebGL2 | WebGPU (three r180) |
+|---|---|---|
+| CPU to submit, 401 draws | 1.9 ms | 3.2 ms |
+| CPU to submit, 1,901 draws | 5.1 ms | 7.1 ms |
+| Whole frame, 401 draws | 31 ms | 208 ms |
+
+The game draws about 180 batches, so submission isn't the bottleneck, and three's WebGPU path costs more CPU, not less. WebGPU would also mean rewriting every shader chunk (lights, windows, streets) in TSL while Low still needs WebGL. The software frame time says little about a real GPU: open `tools/bench/?api=webgpu` and `?api=webgl` on the Mac before revisiting this. LGE has no renderer of its own to replace: three stays, and what was upgraded is the lighting, materials and post on top.
+
+## The simulation core is not driving the live game yet
+`lge/sim.js` is the shape the brief asks for and is tested. The live game's rules are about 60 files that reach into three objects, the page and `Math.random`. Swapping them in one go would have put saves, missions and online at risk in the same change as the renderer. What the live game got now: time lost to slow frames is stepped instead of dropped, so it no longer runs in slow motion between 8 and 20 fps. Moving traffic, then police, onto the core is the next piece of work, and online shared traffic should wait for it.
+
+## No map streaming
+The whole city is about 340k triangles in 20 batches and stays in memory; instances and detail are chosen by distance. High's textures are three arrays loaded once behind the loading screen, so there is nothing to hitch on. Streaming pays off when districts get their own texture sets.
+
+## High drops pixels, never content
+Late frames lower High's render scale in steps (100, 88, 78, 69, 61%) and headroom raises it again.
+
+## Dressing has no collision
+Planters, cafe sets, crates and bags sit against walls and are seeded, but aren't in the collision grid: the grid is shared by online players on different versions.

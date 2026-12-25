@@ -13,7 +13,7 @@ import { Market } from "./market.js?v=dev";
 import { Boulevard } from "./city/boulevard.js?v=dev";
 import { Fountain } from "./fountain.js?v=dev";
 import { FramePacer } from "./framepacer.js?v=dev";
-import { DrawTimer, FrameBudget, PropView, renderSize } from "./graphics.js?v=dev";
+import { DrawTimer, FrameBudget, HighScale, PropView, renderSize } from "./graphics.js?v=dev";
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES, promenade, waterline, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
@@ -527,7 +527,7 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0, frame: 0 };
-  const timer = TIMING ? new DrawTimer(gl0) : null;
+  const timer = TIMING || GFX.hd ? new DrawTimer(gl0) : null, highScale = new HighScale();
   const lightDir=new THREE.Vector3();
   const localSun = new LocalSun(), hdSun = GFX.hd ? new SunShadows() : null, hdPost = GFX.hd ? new PostHD() : null;
   const _sunView = new THREE.Vector3(), _sunCol = new THREE.Color();
@@ -543,7 +543,9 @@ export async function start(o) {
     props.update(world.surfaces.frustum,cam.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
   };
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
+  let catchUp = false;   // stepping without drawing
   const draw = (cam = camera) => {
+    if (catchUp) return;
     refreshView(cam);
     if (!D) peds?.sight.note(cam);   // who can be seen: nobody comes or goes on screen (sight.js)
     updateMouths(performance.now());
@@ -650,7 +652,8 @@ export async function start(o) {
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
     const asp = innerWidth / Math.max(1, innerHeight);
-    const {w,h} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
+    let {w,h} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
+    if (!D && GFX.hd && !tier) { w = Math.round(w * highScale.scale); h = Math.round(h * highScale.scale); }
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
@@ -845,12 +848,18 @@ export async function start(o) {
     if (!pacer.due(now, manual || fpsCap)) return;
     const elapsed = last ? now-last : 0;
     const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
+    // below 20 fps the game used to run in slow motion: step the missing time first, undrawn (down to 8 fps)
+    if (!manual && !fpsCap && elapsed > 60 && elapsed < 400) {
+      const owed = Math.min(2, Math.ceil(elapsed / 50) - 1), part = Math.min(.05, elapsed / 1000 / (owed + 1)); t -= dt; catchUp = true;
+      try { for (let k = 0; k < owed; k++) { t += part; tick(now, part, elapsed, manual); } } finally { catchUp = false; }
+      t += part; tick(now, part, elapsed, manual); return;
+    }
     tick(now, dt, elapsed, manual);
   }
   // one frame of the game: Director Mode calls this itself with a fixed step
   function tick(now, dt, elapsed, manual) {
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
-    fpsTick(now); const w0 = performance.now();
+    if (!catchUp) fpsTick(now); const w0 = performance.now();
     phone.update(dt);
     player.conditioning = Math.min(100, Math.round(28 + stats.foot/35 + stats.played/45));
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -957,7 +966,8 @@ export async function start(o) {
     const workTime = performance.now() - w0; work.ms += workTime; work.n++;
     if (D) return;   // Director Mode holds its quality fixed
     if (!manual) adapt(dt);
-    if (!["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
+    if (!catchUp && !D && GFX.hd && !tier && !manual && !fpsCap && highScale.sample(elapsed, timer?.ms ?? null)) applyRes();
+    if (!catchUp && !["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
       applyRes();
       visualBudget();
     }
@@ -1024,7 +1034,7 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
+    info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, scale: highScale.scale, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
     __gfx: { renderer, scene, camera, THREE, crowdView, GFX, hdSun, hdPost },   // for tests and map shots

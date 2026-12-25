@@ -10,6 +10,7 @@
   var S = {}, subs = [];
   Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; });
   try { var saved = JSON.parse(localStorage.getItem(KEY) || "{}"); Object.keys(DEF).forEach(function (k) { if (saved[k] !== undefined) S[k] = saved[k]; }); } catch (e) { /* defaults */ }
+  S.ps1 = false;   // the retro filter is gone: saves that had it on must not bring it back
   if (!Number.isInteger(S.fpsLimit) || S.fpsLimit < 20 || S.fpsLimit > 360) S.fpsLimit = 0;
   if (S.ragdoll === "auto" || S.ragdoll === "heavy" || S.ragdoll === "light") S.ragdoll = "on";   // the old Pulse Instinct choices: Instinct is gone, LGE: Pulse takes over
   // Chromebooks: motion blur starts off. Saves made before this default existed hold motionBlur:true, so turn it off once;

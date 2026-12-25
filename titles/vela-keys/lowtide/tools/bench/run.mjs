@@ -1,0 +1,12 @@
+/* node tools/bench/run.mjs [--n 20] [--draws 0,1500] [--three <three/build dir>]   headless; numbers from a machine without a GPU only compare CPU submission. */
+import { createRequire } from "node:module"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import http from "node:http";
+const { chromium } = createRequire(import.meta.url)("playwright"), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+const argv = process.argv.slice(2), flag = (k, d) => { const i = argv.indexOf("--" + k); return i < 0 ? d : argv[i + 1]; }, three = flag("three", null);
+const TYPES = { ".js": "text/javascript", ".html": "text/html", ".json": "application/json", ".css": "text/css", ".wasm": "application/wasm" };
+const srv = await new Promise((ok) => { const s = http.createServer((q, r) => { const f = path.join(ROOT, decodeURIComponent(new URL(q.url, "http://x").pathname)).replace(/\/$/, "/index.html"); fs.readFile(f, (e, b) => { r.writeHead(e ? 404 : 200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" }); r.end(b); }); }).listen(0, "127.0.0.1", () => ok(s)); });
+const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "--enable-unsafe-webgpu", "--use-webgpu-adapter=swiftshader", ...(flag("vulkan", "0") === "1" ? ["--enable-features=Vulkan"] : [])] });
+await Promise.all(String(flag("api", "webgl,webgpu")).split(",").flatMap((api) => String(flag("draws", "0")).split(",").map(async (d) => {
+  const p = await b.newPage({ viewport: { width: 960, height: 540 } }); if (three) await p.route("https://cdn.jsdelivr.net/npm/three@0.180.0/build/**", (r) => r.fulfill({ path: path.join(three, path.basename(new URL(r.request().url()).pathname)), contentType: "text/javascript" }));
+  p.on("console", (m) => { if (m.type() === "error" || /webgpu|device/i.test(m.text())) console.log(api, m.text().slice(0, 300)); }); p.on("pageerror", (e) => console.log(api, e.message)); await p.goto(`http://localhost:${srv.address().port}/tools/bench/index.html?api=${api}&n=${flag("n", 20)}&draws=${d}${flag("q", "") ? "&" + flag("q", "") : ""}`);
+  await p.waitForFunction(() => window.BENCH, null, { timeout: 170000, polling: 500 }); console.log(api, "draws+" + d, JSON.stringify(await p.evaluate(() => window.BENCH)));
+}))); await b.close(); srv.close();

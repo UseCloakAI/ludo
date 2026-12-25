@@ -41,7 +41,7 @@ const y0 = (await st()).y; await p.keyboard.press("Space"); let top = y0; for (l
 // into the nearest parked car
 if (on("drive")) {
 const car = await p.evaluate(() => { const a = window.__lowtide, c = a.vehicles.all().filter((c) => !c.hidden && c.m && !c.driver).sort((p, q) => Math.hypot(p.x - a.player.pos.x, p.z - a.player.pos.z) - Math.hypot(q.x - a.player.pos.x, q.z - a.player.pos.z))[0]; if (!c) return null; const s = c.a + Math.PI / 2, x = c.x + Math.sin(s) * 1.7, z = c.z + Math.cos(s) * 1.7; a.player.pos.set(x, a.world.heightAt(x, z), z); return [c.x, c.z]; });
-if (car) { await p.keyboard.press("Digit1"); await p.waitForTimeout(500); await p.keyboard.press("KeyE"); for (let i = 0; i < 24 && !(await st()).driving; i++) await p.waitForTimeout(400); need((await st()).driving, "E gets into a car"); await shot("07-car");
+if (car) { await p.keyboard.press("Digit1"); await p.waitForTimeout(500); await p.keyboard.press("KeyE"); for (let i = 0; i < 60 && !(await p.evaluate(() => !!window.__lowtide.vehicles.car && !!window.__lowtide.vehicles.driving)); i++) await p.waitForTimeout(400); need((await st()).driving, "E gets into a car"); await shot("07-car");
   a = await st(); const c0 = await p.evaluate(() => { const c = window.__lowtide.vehicles.car; return c && [c.x, c.z]; }); await p.keyboard.down("KeyW");
   const far = () => p.evaluate((c0) => { const c = window.__lowtide.vehicles.car; return c ? Math.hypot(c.x - c0[0], c.z - c0[1]) : 0; }, c0);
   for (let i = 0; i < 40 && await far() < 12; i++) await p.waitForTimeout(400);   // a software renderer runs the game in slow motion: wait for distance, not time
