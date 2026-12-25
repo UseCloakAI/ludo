@@ -17,6 +17,9 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Compressed texture arrays (KTX2), meshopt props, instancing, distance culling, render scale that holds 60 fps
 - [ ] Map streaming: not needed at the current memory use (see DECISIONS)
 
+- [x] Quick taps are never lost at low frame rates (`Input.settle`), slow frames are stepped instead of dropped
+- [x] Merged main at 0.22.0 (interiors)
+
 ## Phase 2: hero district (Tideline)
 - [x] Scanned PBR streets, walls, roofs, sand; analytic windows with reveals, blinds and rooms
 - [x] Four-cascade sun shadows to 460 m, HDR sky reflections, haze, AO, bloom, filmic tone map
@@ -25,5 +28,12 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Rain, wet-road lamp streaks, neon spill
 - [ ] New car bodies (still the old silhouettes), sharper shop signs, wall decals
 
-## Phases 3 to 6
-See the final report at the bottom of this file once written.
+## Not started
+- [ ] Review gates (no phase has had one yet)
+- [ ] Phase 3 gameplay, phase 4 sound and UI, phase 5 other districts and Low's own asset pack, phase 6 online
+
+## Checks last run
+- Unit tests: 247 in `tools/`, 40 in `lge/`, 0 failures, 1 skipped
+- Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
+- Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play
+- Not measured: any frame time on a real GPU, the Mac or a Chromebook

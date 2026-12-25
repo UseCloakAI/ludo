@@ -33,10 +33,10 @@ if (flag("at")) { const [x, z, yaw] = String(flag("at")).split(",").map(Number);
 await shot("01-start"); need(await p.evaluate(() => window.__lowtide.input.locked), "pointer captured by a click");
 let a = await st(), c;
 if (on("foot")) {
-await hold("KeyW", 3000); await shot("02-walk"); c = await st(); need(Math.hypot(c.x - a.x, c.z - a.z) > 1, "W moves the player");
+await p.keyboard.down("KeyW"); for (let i = 0; i < 60; i++) { c = await st(); if (Math.hypot(c.x - a.x, c.z - a.z) > 1.5) break; await p.waitForTimeout(400); } await p.keyboard.up("KeyW"); await shot("02-walk"); need(Math.hypot(c.x - a.x, c.z - a.z) > 1, "W moves the player");
 a = c; await look(260, 0); await p.waitForTimeout(500); c = await st(); need(Math.abs(c.yaw - a.yaw) > 0.1, "mouse turns the camera"); await shot("03-look");
 await p.keyboard.down("ShiftLeft"); await p.keyboard.down("KeyW"); await p.waitForTimeout(2000); await shot("04-sprint"); await p.keyboard.up("KeyW"); await p.keyboard.up("ShiftLeft");
-const y0 = (await st()).y; await p.keyboard.press("Space"); let top = y0; for (let i = 0; i < 12; i++) { await p.waitForTimeout(70); top = Math.max(top, (await st()).y); } need(top > y0 + 0.2, "Space jumps");
+const y0 = (await st()).y; await p.keyboard.press("Space"); let top = y0; for (let i = 0; i < 40 && top <= y0 + 0.2; i++) { await p.waitForTimeout(70); top = Math.max(top, (await st()).y); } need(top > y0 + 0.2, "Space jumps");
 }
 // into the nearest parked car
 if (on("drive")) {

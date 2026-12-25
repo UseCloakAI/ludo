@@ -878,10 +878,10 @@ export async function start(o) {
     // below 20 fps the game used to run in slow motion: step the missing time first, undrawn (down to 8 fps)
     if (!manual && !fpsCap && elapsed > 60 && elapsed < 400) {
       const owed = Math.min(2, Math.ceil(elapsed / 50) - 1), part = Math.min(.05, elapsed / 1000 / (owed + 1)); t -= dt; catchUp = true;
-      try { for (let k = 0; k < owed; k++) { t += part; tick(now, part, elapsed, manual); } } finally { catchUp = false; }
-      t += part; tick(now, part, elapsed, manual); return;
+      try { for (let k = 0; k < owed; k++) { t += part; tick(now, part, elapsed, manual); input.settle(); } } finally { catchUp = false; }
+      t += part; tick(now, part, elapsed, manual); input.settle(); return;
     }
-    tick(now, dt, elapsed, manual);
+    tick(now, dt, elapsed, manual); input.settle();
   }
   // one frame of the game: Director Mode calls this itself with a fixed step
   function tick(now, dt, elapsed, manual) {
