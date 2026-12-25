@@ -33,7 +33,7 @@ export function hdBody(instanced) {
     Object.assign(sh.uniforms, u, { coastRain: daylight.coastRain, coastNight: daylight.coastNight });
     sh.vertexShader = sh.vertexShader.replace("#include <common>", "#include <common>\nattribute float aPaint; attribute float aGlow; varying float vGlow,vCoat; varying vec3 vLocal; varying float vChrome; uniform vec3 uPaint;")
       .replace("#include <color_vertex>", `#include <color_vertex>
-        vGlow = aGlow; vCoat = aPaint; vLocal = position;
+        vGlow = aGlow; vCoat = max(aPaint,(1.-step(.01,aGlow))*max(step(.5,color.r)*step(color.b,.25*color.r),step(.7,color.b))); vLocal = position;
         vChrome = (1.-aPaint)*(1.-step(.01,aGlow))*step(.36,color.g)*step(abs(color.r-color.b),.09)*step(color.g,.7);
         #ifdef USE_INSTANCING_COLOR
           vColor.xyz = color.xyz * mix(vec3(1.0), instanceColor.xyz, aPaint);
@@ -50,7 +50,7 @@ export function hdBody(instanced) {
         float film=smoothstep(.62,.16,vLocal.y+.22*cNoise(vLocal*3.1))*(.2+.6*cNoise(vLocal*vec3(6.,11.,6.)))*(1.-.6*coastRain)*(1.-step(.01,vGlow));
         diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.115,.095),film*.34);
         // lamps are lenses over a reflector, not lit cards
-        float lens=step(.5,vGlow), white=lens*step(.5,vColor.b), flute=.5+.5*sin(vLocal.x*230.);
+        float lens=step(.5,vGlow)*step(vLocal.y,1.32), white=lens*step(.5,vColor.b), flute=.5+.5*sin(vLocal.x*230.);
         vec2 bulb=vec2(fract(abs(vLocal.x)*5.2+.1)-.5,(fract(vLocal.y*6.4+.1)-.5)*.9); float hot=smoothstep(.42,.05,length(bulb));
         diffuseColor.rgb=mix(diffuseColor.rgb,mix(diffuseColor.rgb*(.5+.35*flute),vec3(.34,.36,.38)*(.55+.45*flute)+.35*hot,white),lens);`)
       .replace("#include <normal_fragment_begin>", "#include <normal_fragment_begin>" + FACE)

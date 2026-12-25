@@ -377,8 +377,25 @@ function subdivide(g, maxEdge) {
   const ng = new THREE.BufferGeometry(); ng.setAttribute("position", new THREE.Float32BufferAttribute(out, 3)); ng.userData = g.userData; return ng;
 }
 // bake a list of parts into one geometry: position, normal, uv, color (with lower-body AO), aPaint, aGlow
+/* High: the cabin is built of straight pillars and flat glass, then bent as one piece, so everything in it still meets:
+   sides that belly out, screens curved in plan and profile, a roof that rolls off at its edges */
+let BEND = null;
+function cabinBend(m, hb, hr, lod) {
+  const c = m.cab, H = c.roof - c.belt, mid = (c.zrf + c.zrr) / 2, half = (c.zrf - c.zrr) / 2, sm = (a, b, x) => { x = Math.max(0, Math.min(1, (x - a) / (b - a))); return x * x * (3 - 2 * x); };
+  const back = m.cargo || m.bed || c.flatBack ? 0 : 1, side = m.cargo ? .015 : .05;
+  return { floor: c.belt + .02, edge: lod ? .45 : .17, f: (p, i) => {
+    const y = p[i + 1]; if (y <= c.belt) return;
+    const t = Math.min(1, (y - c.belt) / H), b = 4 * t * (1 - t), z = p[i + 2], u = Math.min(1.1, Math.abs(p[i]) / hb), w = sm(0, .4, t), F = sm(mid, c.zrf, z), R = back * sm(mid, c.zrr, z);
+    p[i] *= 1 + side * b;
+    p[i + 2] += F * (.03 * b - .13 * u * u * w) - R * (.03 * b - .1 * u * u * w);
+    if (y < c.roof + .06) p[i + 1] -= sm(.75, 1, t) * (.034 * sm(hr * .7, hr, Math.abs(p[i])) + (m.cargo ? 0 : .028) * Math.min(1, Math.abs(z - mid) / half) ** 4);
+  } };
+}
 function bake(list, maxEdge) {
-  const geos = list.map((g) => { let h = g.userData.shell && maxEdge ? subdivide(g, maxEdge) : g; if (h.index) h = h.toNonIndexed(); h.userData = g.userData; return h; });
+  const geos = list.map((g) => {
+    let h = g;
+    if (BEND) { g.computeBoundingBox(); if (g.boundingBox.max.y > BEND.floor) { h = subdivide(h.index ? h.toNonIndexed() : h, BEND.edge); const p = h.attributes.position.array; for (let i = 0; i < p.length; i += 3) BEND.f(p, i); } }
+    if (g.userData.shell && maxEdge) h = subdivide(h, maxEdge); if (h.index) h = h.toNonIndexed(); h.userData = g.userData; return h; });
   let n = 0; for (const g of geos) n += g.attributes.position.count;
   const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), uv = new Float32Array(n * 2), paint = new Float32Array(n), glow = new Float32Array(n), shell = new Uint8Array(n), ranges = []; let o = 0;
   for (const g of geos) {
@@ -450,6 +467,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   const swat = m.livery === "swat", police = m.livery === "police" || swat, taxi = m.livery === "taxi";
   const BODY = swat ? [0.06, 0.065, 0.08] : police ? [0.07, 0.075, 0.09] : taxi ? [0.92, 0.72, 0.12] : [1, 1, 1], PAINT = police || taxi ? 0 : 1, DOORC = swat ? [0.09, 0.095, 0.11] : police ? [0.92, 0.92, 0.9] : BODY;
   const SHUT = [0.035, 0.035, 0.04], INNER = [0.14, 0.14, 0.15], CARD = [0.22, 0.21, 0.2];
+  BEND = GFX.hd ? cabinBend(m, S.xe, hw - c.inset, lod) : null;
   const zEnd = S.nose.z, zTail = S.tail.z, V = (x, y, z) => new THREE.Vector3(x, y, z), hr = hw - c.inset, hb = S.xe, xin = S.xe - S.rim;
   const zs = (z0, z1) => stations(m, S, z0, z1, Q), solid = { ns: Q.ns, lod }, tub = { ns: Q.ns, lod, tub: m.clear + 0.18 };
   const faceN = (x, y) => S.faceXY(x, y, true), faceT = (x, y) => S.faceXY(x, y, false);
@@ -780,7 +798,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
       panel.box(.02,.014,to-from-.036,S.sx(shoulderY)-.004,shoulderY,(from+to)/2,police?TRIM:BODY,PAINT);
       const lo=Math.max(from+.025,rearAxle+S.archR+.01), hi=Math.min(to-.025,front-S.archR-.01);
       if (hi>lo) panel.box(.023,utility ? .086 : .027,hi-lo,S.sx(skirtY)+.006,skirtY,(hi+lo)/2,utility?TRIM:BODY,utility?0:PAINT);
-      if (taxi) for (let i=0;i<10;i++) panel.box(.012,.046,.046,S.sx(c.belt-.28)+.025,c.belt-.28+(i%2?-.024:.024),from+.12+i*.054,BODY);
+      if (taxi) for (let i=0;i<10;i++) panel.box(.012,.046,.046,S.sx(c.belt-.28)+(GFX.hd?.019:.025),c.belt-.28+(i%2?-.024:.024),from+.12+i*.054,BODY);
     }
     if (utility) {
       for (const side of [-1,1]) {
@@ -873,6 +891,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
     panels.push({...left,key:"rear2",body:mirrorX(left.body),glass:mirrorX(left.glass),pivot:V(-hw,0,zDoor),angle:1.09});
   }
   const body = bake(P.list, lod ? 0 : fine), glass = bake(G.list, 0), door = bake(D.list, lod ? 0 : fine), doorGlass = bake(DG.list, 0);
+  BEND = null;
   const out = { m, panels, body, glass, door, doorGlass, door2: mirrorX(door), doorGlass2: mirrorX(doorGlass), hinge: new THREE.Vector3(hw, 0, c.zf - 0.02), hinge2: new THREE.Vector3(-hw, 0, c.zf - 0.02), zDoor,
     seat: new THREE.Vector3(sx, sy, sz), wheel: new THREE.Vector3(wx, wy, wz),
     wheels: [[m.track / 2, m.axle[0]], [-m.track / 2, m.axle[0]], [m.track / 2, m.axle[1]], [-m.track / 2, m.axle[1]]],
@@ -906,7 +925,8 @@ function details(m, P, D, V, o) {
   }
   // the fuel filler, on the passenger's rear quarter: right over the tank
   const fillerZ = Math.max(S.edgeT+.29, m.axle[1] - R - .14), fillerY = c.belt-.16;
-  P.box(.006,.136,.145,-S.sx(fillerY)-.007,fillerY,fillerZ,dim,PAINT).userData.tag="fuelcap";
+  if (GFX.hd) { const q=[]; for (let k=0;k<4;k++) { const y0=fillerY-.068+k*.034, y1=y0+.034, a=[-S.sx(y0)-.004,y0], b=[-S.sx(y1)-.004,y1], z0=fillerZ-.072, z1=fillerZ+.072; q.push(...a,z0,...a,z1,...b,z1,...a,z0,...b,z1,...b,z0); } P.pos(q,dim,PAINT).userData.tag="fuelcap"; }
+  else P.box(.019,.136,.145,-S.sx(fillerY)-.007,fillerY,fillerZ,dim,PAINT).userData.tag="fuelcap";
   const markerY = c.belt-.09;
   D.box(.02,.032,.085,S.sx(markerY)+.008,markerY,dz1-.12,AMBER,0,1);
   if (ST.chrome) sideStrip(m.clear + 0.42, 0.024, 0.014, CHROME);

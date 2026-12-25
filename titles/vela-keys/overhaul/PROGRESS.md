@@ -27,7 +27,8 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Clear-coat car paint, smoothed panels, lens lamps, tinted glass, road film
 - [x] Rain, wet-road lamp streaks, neon spill
 - [x] Review round 1 (failed the bar) and its top 5: tail lamps sit in their housings, shade is readable at midday, shop signs clear of canopies, shops stocked and staffed, alleys and lots dressed, painted bumpers and real plates
-- [ ] New car bodies (still the old silhouettes), sharper shop signs up close, wall decals
+- [x] Cars: curved cabins, screens and roofs on every model, liveries in real paint
+- [ ] Sharper shop signs up close, wall decals
 - [ ] Review round 2 (the last one for this phase)
 
 ## Not started
