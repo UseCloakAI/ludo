@@ -288,8 +288,11 @@ const STREET = {
     float ax=clamp(fwidth(vMapUv.x)*768.,.05,12.);
     Surf s=surf(hM,hdL.x,hdL.y,hdMean); vec4 old=texture(hdA,vec3(hM/6.5,LWORN)); vec4 oldN=texture(hdNR,vec3(hM/6.5,LWORN));
     float age=smoothstep(.35,.7,hdNoise(hM*.045+3.)); vec3 worn=old.rgb/MWORN;
-    diffuseColor.rgb=hdBase*mix(s.c,mix(s.c,worn,.75),age);
-    vec2 bump=mix(s.n,oldN.rg*2.-1.,age*.6); hRough=mix(s.r+.12,oldN.b,age*.6); hAO=mix(1.,s.ao,.6);
+    // the stones in the tar, one scale down, fading out before they'd shimmer
+    float near=1.-smoothstep(3.,16.,length(vViewPosition)); vec4 chip=texture(hdA,vec3(hM/(hdL.y*.37)+.17,hdL.x)); vec2 chipN=texture(hdNR,vec3(hM/(hdL.y*.37)+.17,hdL.x)).rg*2.-1.;
+    vec3 grain=pow(max(s.c,vec3(.02)),vec3(1.35))*mix(vec3(1.),pow(max(chip.rgb/hdMean,vec3(.02)),vec3(1.1)),.7*near);
+    diffuseColor.rgb=hdBase*mix(grain,mix(grain,worn*mix(vec3(1.),chip.rgb/hdMean,.5*near),.7),age);
+    vec2 bump=mix(s.n,oldN.rg*2.-1.,age*.5)*1.25+chipN*.7*near; hRough=mix(s.r+.12,oldN.b,age*.6); hAO=mix(1.,s.ao,.6);
     // tyres polish two tracks a lane and drip between them
     float track=0.; for(int i=0;i<4;i++){ float c=i==0?.17:i==1?.34:i==2?.66:.83; float d=(x/256.-c)/.045; track+=exp(-d*d); }
     float drip=exp(-pow((x/256.-.255)/.03,2.))+exp(-pow((x/256.-.745)/.03,2.));

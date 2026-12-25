@@ -8,6 +8,6 @@ Tideline Avenue by day, 960x540, SwiftShader on 4 cores (no GPU here), median of
 | Bloom, 6 levels | about 18 ms | 4% | yes | Neon, lamps and the low sun read as light |
 | Sun shadows, 4 cascades | about 48 ms | 11% | yes | The biggest single gain in the picture |
 | 4x MSAA | about 90 ms | 21% | yes | Rails, wires, fronds. First thing to try at 2x if the Mac struggles |
-| Anisotropy 8 to 4 (colour) and 2 (normals) | saves about 70 ms | 17% | reduced | No difference visible at 1:1 |
+| Anisotropy 8 on colour and normals | not known | | yes | Cutting it to 4 and 2 lost about 5% of road detail. One run said it saved 70 ms, a second said nothing, so the saving is unproven |
 | Motion blur | as before | | player's choice | Unchanged |
 | Depth of field, lens dirt, chromatic fringe | not built | | no | They cost clarity while driving |

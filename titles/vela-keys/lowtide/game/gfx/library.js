@@ -14,7 +14,7 @@ export function stack(list, colorSpace) {
   });
   const t = new THREE.CompressedArrayTexture(mips, first.image.width, first.image.height, list.length, first.format, first.type);
   t.colorSpace = colorSpace; t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = colorSpace === THREE.SRGBColorSpace ? 4 : 2;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 8;
   t.needsUpdate = true;
   for (const s of list) s.dispose();
   return t;
