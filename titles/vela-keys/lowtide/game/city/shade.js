@@ -1,5 +1,6 @@
 import { stalls } from "../market.js?v=dev";
 import * as THREE from "three";
+import { GFX } from "../gfx/mode.js?v=dev";
 
 // Local ground projection. Paint the union of roof and wall shadows once per
 // block / change of light. Occluders behind the eye still shade the street.
@@ -19,6 +20,7 @@ export class StreetShade {
     this.light=new THREE.Vector3();
     this.amount={value:0};
     this.local={value:0};
+    if (GFX.hd) return;   // High casts real shadows (gfx/sun.js)
     for(const m of new Set(floors.map(o=>o.material))) {
       const compile=m.onBeforeCompile, key=m.customProgramCacheKey();
       m.customProgramCacheKey=()=>key+"-streetshade";
@@ -43,6 +45,7 @@ export class StreetShade {
     }
   }
   update(eye,dir,rain,night) {
+    if (GFX.hd) return;
     this.amount.value=(1-.72*rain)*(1-.58*night);
     if (Math.abs(this.center.x-eye.x)<12 && Math.abs(this.center.y-eye.z)<12 && this.light.distanceToSquared(dir)<.00045) return;
     const x=Math.round(eye.x/16)*16,z=Math.round(eye.z/16)*16,g=this.g;

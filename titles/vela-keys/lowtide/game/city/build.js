@@ -3,6 +3,8 @@
 import { WindowSkyline, skylineGLSL } from "./skyline.js?v=dev";
 import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
+import { GFX } from "../gfx/mode.js?v=dev";
+import { cityMaterial, setRooms } from "../gfx/city.js?v=dev";
 import { glaze, timber, daylight, probe } from "./surfaces.js?v=dev";
 
 /* ---------- textures ---------- */
@@ -520,10 +522,12 @@ export function makeKit(R) {
   const blades = bladeAtlas(); T.blades = blades;
 
   const M = {}, skyline=new WindowSkyline();
+  if (GFX.hd) setRooms(ROOM_GLSL + SHOP_GLSL);
   for (const [k, t] of Object.entries(T)) {
     if (k === "signs" || k === "blades") continue;
     if (t.win) glaze(t,k);
     if (["wood","concrete","tile"].includes(k)) t.map.image=timber(k);
+    if (GFX.hd && (M[k] = cityMaterial(k, t, { skyline, roomsOn: ROOMS_ON, roomData: ROOMS }))) continue;
     M[k] = new THREE.MeshLambertMaterial({
       map: t.map, vertexColors: true,
       side: ["roof", "tile", "shingle", "awning", "plain", "concrete", "wood"].includes(k) ? THREE.DoubleSide : THREE.FrontSide,
@@ -531,7 +535,7 @@ export function makeKit(R) {
     });
   }
   for (const k of ["stucco", "deco", "office", "office_dark", "brick", "tenement", "concrete_wall", "club_neon", "shop", "motel", "siding"]) {
-    if (T[k].win) interiorRooms(M[k], T[k], skyline);
+    if (T[k].win && !GFX.hd) interiorRooms(M[k], T[k], skyline);
   }
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });

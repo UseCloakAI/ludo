@@ -2,6 +2,10 @@ import { breeze } from "./city/garden.js?v=dev";
 import { updateMouths } from "./speechpose.js?v=dev";
 /* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
 import { CrowdView } from "./crowdview.js?v=dev";
+import { GFX, pickRenderer } from "./gfx/mode.js?v=dev";
+import { loadSurfaces } from "./gfx/library.js?v=dev";
+import { SUN, SunShadows, install as installSun } from "./gfx/sun.js?v=dev";
+import { PostHD } from "./gfx/post.js?v=dev";
 import { LocalSun } from "./city/sunlight.js?v=dev";
 import { Market } from "./market.js?v=dev";
 import { Boulevard } from "./city/boulevard.js?v=dev";
@@ -141,6 +145,14 @@ export async function start(o) {
     renderer.setRenderTarget(null);
     if (!complete) { rt.dispose(); rt.depthTexture = null; }
   }
+  // High or Low is one choice per launch: each has its own shaders and downloads.
+  pickRenderer(initialTier === 0 && halfFloat && !!rt.depthTexture && !/[?&]classic/.test(location.search));
+  if (GFX.hd) {
+    installSun(); setRoomDetail("full");
+    try { await loadSurfaces(renderer); }
+    catch (e) { console.warn("Offshore: High surfaces didn't load, using Low", e); pickRenderer(false); }
+  }
+  if (GFX.hd) { rt.dispose(); rt.samples = 4; }
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   blit.mat.uniforms.tDepth.value = rt.depthTexture;
   const scene = new THREE.Scene();
@@ -513,7 +525,8 @@ export async function start(o) {
   const seen = { calls: 0, tris: 0, frame: 0 };
   const timer = TIMING ? new DrawTimer(gl0) : null;
   const lightDir=new THREE.Vector3();
-  const localSun = new LocalSun();
+  const localSun = new LocalSun(), hdSun = GFX.hd ? new SunShadows() : null, hdPost = GFX.hd ? new PostHD() : null;
+  const _sunView = new THREE.Vector3(), _sunCol = new THREE.Color();
   const crowdView = new CrowdView(peds?.peds || []);
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
@@ -548,7 +561,7 @@ export async function start(o) {
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
     const post=blit.mat.uniforms;
     const clearDay = Math.max(0,1-night*1.5) * (1-.84*sky.rainLevel) * Math.min(1,sky.sun.intensity*.5);
-    const local = !tier && !ps1 && !!rt.depthTexture && budget.pressure===0 &&
+    const local = !hdSun && !tier && !ps1 && !!rt.depthTexture && budget.pressure===0 &&
       !interiors.inside && !customs.inBay && !travel.active && clearDay>.03 &&
       localSun.prepare(renderer, SET.get("quality")==="ultra" ? 2048 : 1024);
     world.shade.local.value = local ? clearDay : 0;
@@ -559,6 +572,21 @@ export async function start(o) {
     }
     // All tiers use the same display transform.
     timer?.begin();
+    if (hdSun) {
+      const inside = (interiors.inside && !homeLife.outsideShot) || customs.inBay;
+      if (inside || travel.active) hdSun.off();
+      else {
+        if (!hdSun.batches) hdSun.setup(world, [street.binMesh, street.lidMesh]);
+        hdSun.prepare(renderer, SET.get("quality") === "ultra" ? 2048 : tier ? 1024 : 1536);
+        hdSun.draw(renderer, cam, lightDir, 1 - .8 * sky.rainLevel * (1 - night), { player, peds, vehicles });
+      }
+      const m = cam.projectionMatrix.elements;
+      post.uSunParams.value.set(1 / m[0], 1 / m[5], 0, 0);
+      _sunView.copy(lightDir).transformDirection(cam.matrixWorldInverse);
+      post.uSunView.value.set(_sunView.x, _sunView.y, _sunView.z, inside ? 0 : 1);
+      post.uSunCol.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * .2 * (1 - .8 * sky.cloudCov));
+      post.uHaze.value = .0016 + sky.fogDensity * .5;
+    }
     renderer.setRenderTarget(rt);
     try {
       if (peds) crowdView.begin(peds.peds,cam,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
@@ -571,8 +599,8 @@ export async function start(o) {
     seen.culledWalkers = crowdView.culled;
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     if (local) localSun.draw(renderer,cam,lightDir,post,world,player,peds,vehicles);
-    seen.sunCalls = local ? localSun.calls : 0;
-    seen.sunTris = local ? localSun.triangles : 0;
+    seen.sunCalls = hdSun ? hdSun.calls : local ? localSun.calls : 0;
+    seen.sunTris = hdSun ? hdSun.triangles : local ? localSun.triangles : 0;
     post.uClip.value.set(cam.near,cam.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
     const ssr=Math.max(0,Math.min(1,((boulevard.wet||0)-.35)/.5));
     if (post.uClip.value.z && ssr>.01) {
@@ -580,6 +608,7 @@ export async function start(o) {
       post.uUp.value.set(0,1,0).transformDirection(cam.matrixWorldInverse);
       post.uStreet.value.set(m[0],m[5],0,ssr);
     } else post.uStreet.value.w=0;
+    if (hdPost) hdPost.run(renderer, rt, cam, post);
     renderer.setRenderTarget(D?.output || null); renderer.render(blit.scene, blit.cam);   // Director Mode grades and finishes the frame after this
     timer?.end(); seen.frame++;
   };
@@ -746,7 +775,7 @@ export async function start(o) {
     streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
       veryLow || budget.pressure>1 ? 0 : ultra ? 2 : 1);
-    const exposure = indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
+    const exposure = GFX.hd ? (indoors ? .95 : .74 + sky.nightFactor*.95) : indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
     renderer.toneMappingExposure += (exposure-renderer.toneMappingExposure)*(dt ? 1-Math.exp(-3*dt) : 1);
     const baseVig = indoors ? .16 : Math.max(.13, sky.moodVig*.76);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
@@ -994,7 +1023,7 @@ export async function start(o) {
     info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
-    __gfx: { renderer, scene, camera, THREE, crowdView },   // for tests and map shots
+    __gfx: { renderer, scene, camera, THREE, crowdView, GFX, hdSun, hdPost },   // for tests and map shots
   };
   if (D) {   // Director Mode drives the frames, the clock and the post pass itself
     Object.assign(api, { heist, encounters, boulevard, customs, bulletcam, travel, homeGarage, voiceOf: voice });

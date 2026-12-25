@@ -16,6 +16,8 @@ import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly
 import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
 import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
+import { GFX } from "./gfx/mode.js?v=dev";
+import { streetMaterial } from "./gfx/city.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
 import { flat } from "./ps1.js?v=dev";
@@ -375,8 +377,8 @@ export async function buildWorld(scene, opts = {}) {
   // corner fans sit 8 mm proud of the strips they lap over at tight junctions (same mesh, so no polygonOffset)
   for (const c of roads.corners) fan(c.inner, c.outer, KERB + 0.008);
   for (const c of roads.caps) fan(c.inner, c.outer, KERB + 0.008);
-  batch(new THREE.Mesh(geometry(RB), surfaceSheen(L({ map: roadTex, vertexColors: true, ...flat() }))));
-  const walkMat = L({ map: walkTex, vertexColors: true, side: THREE.DoubleSide, ...flat() });
+  batch(new THREE.Mesh(geometry(RB), GFX.hd ? streetMaterial("road", { map: roadTex, ...flat() }) : surfaceSheen(L({ map: roadTex, vertexColors: true, ...flat() }))));
+  const walkMat = GFX.hd ? streetMaterial("walk", { map: walkTex, vertexColors: true, side: THREE.DoubleSide, ...flat() }) : L({ map: walkTex, vertexColors: true, side: THREE.DoubleSide, ...flat() });
   batch(new THREE.Mesh(geometry(WB), walkMat));
 
   const discs = [];
@@ -424,7 +426,7 @@ export async function buildWorld(scene, opts = {}) {
   reserve(48*4);
   const plainRoad=streetTile("junction");
   const discGeo = mergeGeometries(discs); { const p = discGeo.attributes.position, uv = discGeo.attributes.uv; for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / 5.6, p.getZ(k) / 5.6); }
-  batch(new THREE.Mesh(discGeo, surfaceSheen(L({ map: plainRoad, side: THREE.DoubleSide, ...flat(-1) }))));
+  batch(new THREE.Mesh(discGeo, GFX.hd ? streetMaterial("junction", { map: plainRoad, side: THREE.DoubleSide, ...flat(-1) }) : surfaceSheen(L({ map: plainRoad, side: THREE.DoubleSide, ...flat(-1) }))));
 
   const zeb = [];
   for (const z of roads.zebras) for (let k = -z.w / 2 + 0.8; k < z.w / 2 - 0.4; k += 1.2) {
@@ -1090,8 +1092,8 @@ export async function buildWorld(scene, opts = {}) {
   groundT.userData.smoothTerrain = true;
   grit.magFilter = groundT.magFilter = THREE.LinearFilter;
   grit.minFilter = groundT.minFilter = THREE.LinearMipmapLinearFilter;
-  const soil = L({ map: groundT, ...flat(2) });
-  soil.onBeforeCompile = shader => {
+  const soil = GFX.hd ? streetMaterial("soil", { map: groundT, ...flat(2) }) : L({ map: groundT, ...flat(2) });
+  if (!GFX.hd) soil.onBeforeCompile = shader => {
     shader.uniforms.detailTile = { value: grit };
     shader.fragmentShader = 'uniform sampler2D detailTile;\n' + shader.fragmentShader.replace(
       '#include <map_fragment>',
@@ -1131,7 +1133,7 @@ export async function buildWorld(scene, opts = {}) {
     for (const dx of [-.76,.76]) lotStrip(l,cu+dx-.15,cu+dx+.15,v+.8,v+4.55,worn,.045);
     lastLot = l; lastEdge = b;
   }
-  const lots = new THREE.Mesh(geometry(pavement), surfaceSheen(L({map: grit, vertexColors:true, ...flat()})));
+  const lots = new THREE.Mesh(geometry(pavement), GFX.hd ? streetMaterial("lot", { map: grit, vertexColors: true, ...flat() }) : surfaceSheen(L({map: grit, vertexColors:true, ...flat()})));
   lots.name = "Parking lots";
   batch(lots);
   await breathe();
@@ -1226,7 +1228,7 @@ export async function buildWorld(scene, opts = {}) {
     }
     beachG.computeVertexNormals();
   }
-  batch(new THREE.Mesh(beachG, surfaceSheen(L({ map: sandC, ...flat(2) }),true)), { ground: true, cellSize: 48 });
+  batch(new THREE.Mesh(beachG, GFX.hd ? streetMaterial("sand", { map: sandC, ...flat(2) }) : surfaceSheen(L({ map: sandC, ...flat(2) }),true)), { ground: true, cellSize: 48 });
 
   // No wall at the sea: the beach runs out into the water and you can swim (or drive) out into it.
   // Far out, a current turns swimmers and sinking cars back (waterAt's `far`), so nobody leaves the map.
