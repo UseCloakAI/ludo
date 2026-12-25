@@ -1,7 +1,12 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Every building on the island has been gone over inside. Houses and apartments have real kitchens, living rooms and bedrooms, and lobbies, warehouses and garages are properly furnished.",
+      "Shops look and work like shops: signs read the right way round, clerks can reach their counters, and people sit in their seats instead of inside them.",
+      "Keys Federal goes dark after closing.",
+      "Walking into a store is quicker, and rooms are much lighter to draw on Chromebooks."
+    ]
   },
   "releases": [
     {

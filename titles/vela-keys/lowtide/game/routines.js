@@ -24,8 +24,9 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
 /* ---------------- the floor plan ---------------- */
 export class Nav {
-  // boxes: [x0, x1, z0, z1] in room metres, things you can't walk through
-  constructor(w, d, boxes) {
+  // boxes: [x0, x1, z0, z1] in room metres, things you can't walk through; door: [x, z] inside the way in
+  constructor(w, d, boxes, door) {
+    this.boxes = boxes; this.door = door;
     this.w = w; this.d = d; this.nx = Math.ceil(w / CELL); this.nz = Math.ceil(d / CELL);
     const g = this.g = new Uint8Array(this.nx * this.nz);
     for (let j = 0; j < this.nz; j++) for (let i = 0; i < this.nx; i++) {
@@ -46,6 +47,27 @@ export class Nav {
     const idx = this.astar.nearestFree(x, z, 12);
     return idx >= 0 ? [idx % this.nx, (idx / this.nx) | 0] : null;
   }
+  // inside a piece of furniture itself (not just within a body's width of it)
+  solidAt(x, z) { return this.boxes.some(([x0, x1, z0, z1]) => x > x0 + 1e-3 && x < x1 - 1e-3 && z > z0 + 1e-3 && z < z1 - 1e-3); }
+  // floor you can get to from the door: a free cell can still be a pocket behind a sofa or a row of seats
+  open(i, j) {
+    if (!this.seen) {
+      const n = this.nx, seen = this.seen = new Uint8Array(n * this.nz), from = this.door && this.near(this.door[0], this.door[1]), q = from ? [from] : [];
+      if (from) seen[from[1] * n + from[0]] = 1; else for (let k = 0; k < seen.length; k++) seen[k] = this.g[k] ? 0 : 1;
+      while (q.length) { const [a, b] = q.pop(); for (const [x, z] of [[a + 1, b], [a - 1, b], [a, b + 1], [a, b - 1]]) if (this.free(x, z) && !seen[z * n + x]) { seen[z * n + x] = 1; q.push([x, z]); } }
+    }
+    return this.free(i, j) && !!this.seen[j * this.nx + i];
+  }
+  // the middle of the closest reachable cell (within 4 m) that passes ok
+  nearOpen(x, z, ok) {
+    const [a, b] = this.cell(x, z); let best = null, bd = 1e9;
+    for (let r = 0; r <= 16 && (r - 1) * CELL < bd; r++) for (let dj = -r; dj <= r; dj++) for (let di = -r; di <= r; di += Math.abs(dj) === r ? 1 : 2 * r || 1) {
+      if (!this.open(a + di, b + dj)) continue;
+      const px = (a + di + 0.5) * CELL, pz = (b + dj + 0.5) * CELL, d = Math.hypot(px - x, pz - z);
+      if (d < bd && (!ok || ok(px, pz))) { best = [px, pz]; bd = d; }
+    }
+    return best;
+  }
   // Binary-heap zero-alloc A*, 8 ways, corner-safe, string-pulled tight
   path(x0, z0, x1, z1) {
     return this.astar.findPath(x0, z0, x1, z1, { maxExpansions: 6000 });
@@ -65,12 +87,24 @@ export class Routines {
   /* o: { room: {w, d, door:[x,z]}, nav, acts, kind, R, ox, oz, say(text, pd), people: [{pd, role, act}] } */
   constructor(o) {
     Object.assign(this, o); this.busy = new Set(); this.alarm = false; this.queueBusy = null;
-    for (const p of this.people) this.start(p);
+    if (this.home && this.nav.solidAt(...this.home)) this.home = this.nav.nearOpen(...this.home) || this.home;
+    for (const p of this.people) {
+      // nobody starts inside the furniture (sitters belong to their seats: take() puts those)
+      const [x, z] = this.pos(p.pd), out = !p.act && this.nav.solidAt(x, z) && this.nav.nearOpen(x, z);
+      if (out) p.pd.h.group.position.set(this.ox + out[0], 0, this.oz + out[1]);
+      this.start(p);
+    }
   }
   pos(pd) { const g = pd.h.group.position; return [g.x - this.ox, g.z - this.oz]; }
   at(act) { return [act.x + (act.ox || 0), act.z + (act.oz || 0)]; }
-  // where you stand to sit on a seat: in front of it, by about a thigh (a stool: just off it)
-  stand(act) { const k = act.seat > 0.7 ? 0.2 : 0.47, [x, z] = this.at(act); return [x + Math.sin(act.face || 0) * k, z + Math.cos(act.face || 0) * k, k]; }
+  // where you stand to sit on a seat: in front of it, by about a thigh (a stool: just off it). With a table or a
+  // desk close in front, the feet come in to its edge rather than standing in it
+  stand(act) {
+    const k0 = act.seat - (act.rise || 0) > 0.7 ? 0.2 : 0.47, [x, z] = this.at(act), fx = Math.sin(act.face || 0), fz = Math.cos(act.face || 0);
+    let k = k0; while (k > 0.22 && this.nav.solidAt(x + fx * k, z + fz * k)) k -= 0.03;
+    if (this.nav.solidAt(x + fx * k, z + fz * k)) k = k0;
+    return [x + fx * k, z + fz * k, k];
+  }
   free(type) { const L = this.acts.filter((a) => a.type === type && !this.busy.has(a)); return L.length ? L[(this.R() * L.length) | 0] : null; }
   body(pd) { return pd.body || (pd.body = Body.of(pd.h.group, pd.h.bones)); }
   start(p) {
@@ -98,19 +132,23 @@ export class Routines {
     }
     else this.walk(p, x, z, () => this.turnTo(p, act.face ?? g.rotation.y, settle));
   }
-  // the furthest point straight out in front of a seat (up to a metre) that's still clear of everything
+  // where to walk to before the last step onto a seat: straight out in front (up to a metre) on clear floor, or,
+  // with a table or the next row in the way, the nearest floor beside it that doesn't mean crossing anything
   approach(x, z, f) {
-    let best = [x, z];
-    for (let k = 0.15; k <= 1.0; k += 0.05) { const px = x + Math.sin(f) * k, pz = z + Math.cos(f) * k, [i, j] = this.nav.cell(px, pz); if (this.nav.free(i, j)) { best = [px, pz]; if (k > 0.45) break; } else if (best[0] !== x || best[1] !== z) break; }
-    if (best[0] !== x || best[1] !== z) return best;
-    // nothing clear straight out (a table close in front): along the front of the seat to where it is clear
-    const lx = Math.cos(f), lz = -Math.sin(f);
-    for (let d = 0.25; d <= 3.5; d += 0.25) for (const s of [1, -1]) { const px = x + lx * d * s, pz = z + lz * d * s, [i, j] = this.nav.cell(px, pz); if (this.nav.free(i, j)) return [px, pz]; }
-    return best;
+    const nav = this.nav, fx = Math.sin(f), fz = Math.cos(f); let best = null;
+    for (let k = 0.15; k <= 1.0; k += 0.05) {
+      const px = x + fx * k, pz = z + fz * k; if (nav.solidAt(px, pz)) break;
+      if (nav.open(...nav.cell(px, pz))) { best = [px, pz]; if (k > 0.45) break; } else if (best) break;
+    }
+    const clear = (px, pz) => { const d = Math.hypot(px - x, pz - z); for (let t = 0.1; t < d - 0.3; t += 0.1) if (nav.solidAt(px + (x - px) * t / d, pz + (z - pz) * t / d)) return false; return true; };
+    return best || nav.nearOpen(x, z, (px, pz) => (px - x) * fx + (pz - z) * fz > -0.3 && clear(px, pz)) || nav.nearOpen(x, z) || [x, z];
   }
   walk(p, x, z, then, last) {
     const [sx, sz] = this.pos(p.pd);
-    let path = this.nav.path(sx, sz, x, z);
+    // getting up from a seat in a tight spot: step out to open floor first, then set off
+    const out = !this.nav.open(...this.nav.cell(sx, sz)) && this.approach(sx, sz, p.pd.h.group.rotation.y);
+    let path = out ? this.nav.path(out[0], out[1], x, z) : this.nav.path(sx, sz, x, z);
+    if (out && path) path = [[sx, sz], ...path];
     // Never ghost-walk through solid furniture or partitions if unreachable
     if (!path) {
       if (this.nav.clear([sx, sz], [x, z])) path = [[sx, sz], [x, z]];

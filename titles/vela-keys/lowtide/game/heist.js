@@ -27,7 +27,8 @@
    - After a job the bank stays shut for a day (shutters; the staff door still works). */
 import * as THREE from "three";
 import { findBones, wpos } from "./rig.js?v=dev";
-import { pistolModel } from "./weapons.js?v=dev";
+import { carriedPistol } from "./weapons.js?v=dev";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { Mini } from "./heistmini.js?v=dev";
 import { HFSM } from "../lge/ai.js?v=dev";
 
@@ -97,6 +98,16 @@ function makeGuardFsm(heist, pd) {
   return fsm;
 }
 
+// the parts of one thing that never move against each other, as one vertex-coloured mesh: [geometry, colour] each
+function piece(mat, parts) {
+  const list = parts.map(([geo, hex]) => {
+    const g = geo.index ? geo.toNonIndexed() : geo; if (g !== geo) geo.dispose();
+    const n = g.attributes.position.count, a = new Float32Array(n * 3), c = new THREE.Color(hex); for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+    g.deleteAttribute("uv"); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g;
+  });
+  const geo = mergeGeometries(list); for (const g of list) g.dispose(); return new THREE.Mesh(geo, mat);
+}
+const _gone = new THREE.Matrix4().makeScale(0, 0, 0);
 export class Heist {
   constructor(o) {
     Object.assign(this, o);   // interiors, police, player, hud, sfx, voice, scene, world, arsenal, life, getClock(), say(text, pd), root
@@ -127,11 +138,12 @@ export class Heist {
 
   /* ---------- the cash bag: a black duffel slung on your back, fuller the more is in it ---------- */
   makeBag() {
-    const g = new THREE.Group(), cloth = new THREE.MeshLambertMaterial({ color: 0x15171c }), trim = new THREE.MeshLambertMaterial({ color: 0x3a3e46 });
-    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8).rotateZ(Math.PI / 2), cloth); g.add(body);
-    for (const x of [-0.25, 0.25]) { const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.145, 0.145, 0.02, 8).rotateZ(Math.PI / 2), trim); cap.position.x = x * 1.02; g.add(cap); }
-    const zip = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.015, 0.03), trim); zip.position.set(0, 0.135, 0.03); g.add(zip);
-    const handle = new THREE.Mesh(new THREE.TorusGeometry(0.08, 0.012, 4, 10, Math.PI), trim); handle.position.set(0, 0.14, 0.02); g.add(handle);
+    const g = new THREE.Group(), cloth = 0x15171c, trim = 0x3a3e46;
+    g.add(piece(new THREE.MeshLambertMaterial({ vertexColors: true }), [
+      [new THREE.CylinderGeometry(0.14, 0.14, 0.5, 8).rotateZ(Math.PI / 2), cloth],
+      ...[-0.255, 0.255].map((x) => [new THREE.CylinderGeometry(0.145, 0.145, 0.02, 8).rotateZ(Math.PI / 2).translate(x, 0, 0), trim]),
+      [new THREE.BoxGeometry(0.42, 0.015, 0.03).translate(0, 0.135, 0.03), trim],
+      [new THREE.TorusGeometry(0.08, 0.012, 4, 10, Math.PI).translate(0, 0.14, 0.02), trim]]));
     const cash = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.05, 0.07), new THREE.MeshLambertMaterial({ color: 0x6a9a5a })); cash.position.set(-0.1, 0.13, 0.0); g.add(cash);
     g.userData.cash = cash;
     return g;
@@ -214,43 +226,47 @@ export class Heist {
       feedCut: false, wiped: false, panelT: 0, meshes: [], seenBy: null, shotsSeen: I.lastCrimeT || 0,
       ppl: [], tellers: [], guards: [], hallguards: [], managers: [], castN: -1
     };
-    const steel = new THREE.MeshLambertMaterial({ color: 0x8a9098 }), dark = new THREE.MeshLambertMaterial({ color: 0x3a3e44 });
+    const lit = new THREE.MeshLambertMaterial({ vertexColors: true }), steel = 0x8a9098, dark = 0x3a3e44;
     // the vault door: a live steel slab in the gap, solid until it swings
-    const vg = new THREE.Group(), gw = SB.vault.g1 - SB.vault.g0;
-    vg.add(new THREE.Mesh(new THREE.BoxGeometry(gw, 2.38, 0.34).translate(gw / 2, 1.19, 0.15), steel));
-    const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.05, 6, 12), dark); wheel.position.set(gw / 2, 1.25, -0.04); vg.add(wheel);
-    for (const y of [0.5, 2.0]) { const h = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.3, 0.12), dark); h.position.set(0.02, y, 0.15); vg.add(h); }
+    const gw = SB.vault.g1 - SB.vault.g0;
+    const vg = piece(lit, [[new THREE.BoxGeometry(gw, 2.38, 0.34).translate(gw / 2, 1.19, 0.15), steel],
+      [new THREE.TorusGeometry(0.32, 0.05, 6, 12).translate(gw / 2, 1.25, -0.04), dark],
+      ...[0.5, 2.0].map((y) => [new THREE.BoxGeometry(0.12, 0.3, 0.12).translate(0.02, y, 0.15), dark])]);
     vg.position.set(ox + SB.vault.g0, 0, oz + SB.vault.z - 0.02);
     this.scene.add(vg); R.meshes.push(vg); R.vault.g = vg;
     R.vault.solid = this.world.grid.box(ox + SB.vault.g0, oz + SB.vault.z, ox + SB.vault.g1, oz + SB.vault.z + 0.3, 2.6);
     // the staff door: a steel-faced door with a push bar on the hall side and a lock on ours, hinged on the left
-    const dg = new THREE.Group(), dw = H.door[1] - H.door[0] - 0.02, paint = new THREE.MeshLambertMaterial({ color: 0x6a6e74 });
-    dg.add(new THREE.Mesh(new THREE.BoxGeometry(dw, 2.22, 0.05).translate(dw / 2, 1.11, 0), paint));
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.14, 0.04).translate(dw - 0.14, 1.05, -0.045), dark); dg.add(lock);
-    const bar = new THREE.Mesh(new THREE.BoxGeometry(dw - 0.3, 0.06, 0.06).translate(dw / 2, 1.0, 0.06), new THREE.MeshLambertMaterial({ color: 0xb8b8bc })); dg.add(bar);
+    const dw = H.door[1] - H.door[0] - 0.02;
+    const dg = piece(lit, [[new THREE.BoxGeometry(dw, 2.22, 0.05).translate(dw / 2, 1.11, 0), 0x6a6e74],
+      [new THREE.BoxGeometry(0.08, 0.14, 0.04).translate(dw - 0.14, 1.05, -0.045), dark],
+      [new THREE.BoxGeometry(dw - 0.3, 0.06, 0.06).translate(dw / 2, 1.0, 0.06), 0xb8b8bc]]);
     dg.position.set(ox + H.door[0] + 0.01, 0, oz + (H.z0 + H.z1) / 2);
     this.scene.add(dg); R.meshes.push(dg); R.door.g = dg;
     R.door.solid = this.world.grid.box(ox + H.door[0], oz + H.z0, ox + H.door[1], oz + H.z1, 2.4);
-    // the cash: bundles on the carts and a stack in each drawer, live so a grab empties them
-    const bills = [0x5f8a52, 0x6a9a5a, 0x7aa86a].map((c) => new THREE.MeshLambertMaterial({ color: c }));
-    for (const c of R.carts) for (let k = 0; k < 3; k++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.16, 0.52), bills[k]); m.position.set(c.p.x, 0.29 + k * 0.17, c.p.z);
-      this.scene.add(m); R.meshes.push(m); c.stacks.push(m);
-    }
-    for (const dw2 of R.drawers) if (dw2.cash > 0) for (let k = 0; k < 2; k++) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.08), bills[k + 1]); m.position.set(dw2.p.x - 0.09 + k * 0.18, 1.15, dw2.p.z - 0.05);
-      this.scene.add(m); R.meshes.push(m); dw2.stacks.push(m);
-    }
-    // the cameras: a box and a lens on a short arm, a red light when they're live
-    const camMat = new THREE.MeshLambertMaterial({ color: 0xd8d8dc }), led = new THREE.MeshBasicMaterial({ color: 0xff2a2a }), off = new THREE.MeshBasicMaterial({ color: 0x302020 });
+    // the cash: bundles on the carts and a stack in each drawer, live so a grab empties them. All one instanced draw;
+    // each stack is still its own thing to the grab (a position, and a visible that shrinks it away)
+    const bills = [0x5f8a52, 0x6a9a5a, 0x7aa86a], tint = new THREE.Color();
+    const cash = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial(), R.carts.length * 3 + R.drawers.length * 2);
+    let n = 0;
+    const stack = (sx, sy, sz, x, y, z, hex) => {
+      const i = n++, m = new THREE.Matrix4().makeScale(sx, sy, sz).setPosition(x, y, z); let shown = true;
+      cash.setMatrixAt(i, m); cash.setColorAt(i, tint.set(hex));
+      return { position: new THREE.Vector3(x, y, z), get visible() { return shown; }, set visible(v) { shown = v; cash.setMatrixAt(i, v ? m : _gone); cash.instanceMatrix.needsUpdate = true; } };
+    };
+    for (const c of R.carts) for (let k = 0; k < 3; k++) c.stacks.push(stack(0.76, 0.16, 0.52, c.p.x, 0.29 + k * 0.17, c.p.z, bills[k]));
+    for (const dw2 of R.drawers) if (dw2.cash > 0) for (let k = 0; k < 2; k++) dw2.stacks.push(stack(0.16, 0.03, 0.08, dw2.p.x - 0.09 + k * 0.18, 1.15, dw2.p.z - 0.05, bills[k + 1]));
+    cash.count = n; this.scene.add(cash); R.meshes.push(cash);
+    // the cameras: a box and a lens on a short arm, a red light when they're live. Every body in one draw, every light in another
+    const bodies = new THREE.InstancedMesh(piece(lit, [[new THREE.BoxGeometry(0.16, 0.14, 0.32).translate(0, 0, 0.1), 0xd8d8dc],
+      [new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8).rotateX(Math.PI / 2).translate(0, 0, 0.28), dark]]).geometry, lit, SB.cams.length);
+    const leds = new THREE.InstancedMesh(new THREE.BoxGeometry(0.03, 0.03, 0.02).translate(0.05, 0.05, 0.27), new THREE.MeshBasicMaterial(), SB.cams.length);
+    this.scene.add(bodies, leds); R.meshes.push(bodies, leds);
+    const at = new THREE.Object3D(), place = (i) => { at.updateMatrix(); bodies.setMatrixAt(i, at.matrix); leds.setMatrixAt(i, at.matrix); bodies.instanceMatrix.needsUpdate = leds.instanceMatrix.needsUpdate = true; };
     SB.cams.forEach(([x, y, z, yaw], i) => {
-      const g = new THREE.Group();
-      g.add(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.14, 0.32).translate(0, 0, 0.1), camMat));
-      g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.06, 8).rotateX(Math.PI / 2).translate(0, 0, 0.28), dark));
-      const l = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, 0.02).translate(0.05, 0.05, 0.27), led); g.add(l);
-      g.position.set(ox + x, y, oz + z); g.rotation.set(0.42, yaw, 0, "YXZ");
-      this.scene.add(g); R.meshes.push(g);
-      R.cams.push({ g, l, off, p: g.position.clone(), yaw, alive: true, name: CAMS[i] || "CAM " + (i + 1) });
+      const aim = (tip) => { at.position.set(ox + x, y, oz + z); at.rotation.set(tip, yaw, 0, "YXZ"); place(i); };
+      const light = (hex) => { leds.setColorAt(i, tint.set(hex)); leds.instanceColor.needsUpdate = true; };
+      aim(0.42); light(0xff2a2a);
+      R.cams.push({ dark: () => light(0x302020), drop: () => aim(1.2), p: at.position.clone(), yaw, alive: true, name: CAMS[i] || "CAM " + (i + 1) });
     });
     // after hours, in by the staff exit: you start at the back, and the alarm panel's counting down
     if (this.entryBack) {
@@ -279,6 +295,7 @@ export class Heist {
     for (const m of R.meshes) {
       this.scene.remove(m);
       m.traverse((o) => {
+        if (o.isInstancedMesh) o.dispose();
         if (o.geometry && !(o.geometry.userData && o.geometry.userData.shared)) o.geometry.dispose();
         const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : [];
         for (const mt of ms) if (mt && !disposedMats.has(mt) && !(mt.userData && mt.userData.shared)) { disposedMats.add(mt); mt.dispose(); }
@@ -535,7 +552,7 @@ export class Heist {
       for (let i = 0; i < arr.length; i++) {
         const pd = arr[i];
         let G = pd.bankGun;
-        if (!G) { G = pd.bankGun = pistolModel(); G.scale.setScalar(1.3); this.scene.add(G); R.meshes.push(G); }
+        if (!G) { G = pd.bankGun = carriedPistol(); G.scale.setScalar(1.3); this.scene.add(G); R.meshes.push(G); }
         const B = pd.bankB || (pd.bankB = findBones(pd.h.group));
         G.visible = !!B && pd.h.group.visible && !pd.dead;
         if (!G.visible) continue;
@@ -992,7 +1009,7 @@ export class Heist {
   }
   wipe() {
     const R = this.room; if (!R) return;
-    R.wiped = true; R.feedCut = true; for (const c of R.cams) c.l.material = c.off;
+    R.wiped = true; R.feedCut = true; for (const c of R.cams) c.dark();
     this.startJob(); this.job.onCam = false; this.job.faceSeen = false; this.job.wiped = true;
     this.hud.tip("Footage deleted. The cameras are off.", 2500);
   }
@@ -1072,7 +1089,7 @@ export class Heist {
     let n = 0;
     for (let i = 0; i < R.cams.length; i++) {
       const c = R.cams[i]; if (!c.alive) continue;
-      if (!c._hit) c._hit = () => { c.alive = false; c.l.material = c.off; c.g.rotation.x = 1.2; };
+      if (!c._hit) c._hit = () => { c.alive = false; c.dark(); c.drop(); };
       let e = pool[n]; if (!e) e = pool[n] = { c: null, r: 0.28, hit: null };
       e.c = c.p; e.r = 0.28; e.hit = c._hit;
       out.push(e); n++;
