@@ -3,18 +3,16 @@
    size the collision grid already gives it. */
 import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { daylight } from "../city/surfaces.js?v=dev";
 import { seeded } from "../../lge/runtime.js?v=dev";
-import { stack } from "./library.js?v=dev";
+import { stack, transcoder } from "./library.js?v=dev";
 
 const DIR = new URL("../../assets/props/", import.meta.url), GEO = {}, tex = { a: { value: null }, n: { value: null } };
 export async function loadProps(renderer) {
-  const spec = await (await fetch(new URL("props.json", DIR))).json();
-  const ktx = new KTX2Loader().setTranscoderPath(new URL("../../vendor/three/addons/libs/basis/", import.meta.url).href).detectSupport(renderer);
-  const load = (k) => Promise.all(Array.from({ length: spec.layers }, (_, i) => ktx.loadAsync(new URL(i + "." + k + ".ktx2", DIR).href)));
+  const ktx = transcoder(renderer), spec = await (await fetch(new URL("props.json", DIR))).json();
+  const load = (k) => Promise.all(Array.from({ length: spec.layers }, (_, i) => ktx.load(new URL(i + "." + k + ".ktx2", DIR).href)));
   try {
     const [g, a, n] = await Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL("props.glb", DIR).href), load("a"), load("n")]);
     tex.a.value = stack(a, THREE.SRGBColorSpace); tex.n.value = stack(n, THREE.NoColorSpace); g.scene.updateMatrixWorld(true);
@@ -25,7 +23,7 @@ export async function loadProps(renderer) {
       q.setIndex(src.index.clone()); q.applyMatrix4(m.matrixWorld);
       q.setAttribute("aLayer", new THREE.BufferAttribute(new Float32Array(src.attributes.position.count).fill(p.layer), 1)); GEO[p.name] = q;
     }
-  } finally { ktx.dispose(); }
+  } finally { ktx.done(); }
 }
 export const prop = (name) => GEO[name].clone();
 export const cluster = (list) => mergeGeometries(list.map(([name, x, y, z, a = 0, s = 1, tilt = 0]) => prop(name).rotateX(tilt).rotateY(a).scale(s, s, s).translate(x, y, z)));

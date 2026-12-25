@@ -311,7 +311,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.add(swash);
 
   // 3D GPU Rain-Streak Volume (camera-centered, 1 draw call, zero CPU per-drop cost)
-  const RAIN_N = 900;
+  const RAIN_N = GFX.hd ? 5200 : 900;
   const rPos = new Float32Array(RAIN_N * 2 * 3);
   const rSeed = new Float32Array(RAIN_N * 2 * 3); // (rx, ry, rz) base offsets
   const rEnd = new Float32Array(RAIN_N * 2);      // 0 = top, 1 = bottom of streak
@@ -349,10 +349,10 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         p.y = mod(p.y - fall, 22.0) - 2.0;
         p.x = mod(p.x + uTime * uWind * 3.5 + 22.0, 44.0) - 22.0;
         // streak vector (bottom vertex lags up & slightly back in wind)
-        vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd;
+        vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd${GFX.hd ? " * (.28+.45*fract(aSeed.x*7.7))" : ""};
         vec3 w = uCenter + p + off;
         float dist = length(p.xz);
-        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd));
+        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd))${GFX.hd ? " * smoothstep(.4,3.,dist) * (.3+.5*fract(aSeed.z*5.3))" : ""};
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `

@@ -20,14 +20,19 @@ export function stack(list, colorSpace) {
   return t;
 }
 
+// One transcoder for every texture the High look loads.
+let shared = null, users = 0;
+export function transcoder(renderer) {
+  users++; shared ||= new KTX2Loader().setTranscoderPath(new URL("../../vendor/three/addons/libs/basis/", import.meta.url).href).detectSupport(renderer);
+  return { load: (url) => shared.loadAsync(url), done() { if (!--users) { shared.dispose(); shared = null; } } };
+}
 export async function loadSurfaces(renderer) {
-  const spec = await (await fetch(new URL("surfaces.json", DIR))).json();
-  const ktx = new KTX2Loader().setTranscoderPath(new URL("../../vendor/three/addons/libs/basis/", import.meta.url).href).detectSupport(renderer);
+  const ktx = transcoder(renderer), spec = await (await fetch(new URL("surfaces.json", DIR))).json();
   try {
-    const get = (kind) => Promise.all(spec.layers.map((l) => ktx.loadAsync(new URL(l.name + "." + kind + ".ktx2", DIR).href)));
+    const get = (kind) => Promise.all(spec.layers.map((l) => ktx.load(new URL(l.name + "." + kind + ".ktx2", DIR).href)));
     const [a, n] = await Promise.all([get("a"), get("n")]);
     GFX.albedo.value = stack(a, THREE.SRGBColorSpace);
     GFX.normal.value = stack(n, THREE.NoColorSpace);
     GFX.layers = Object.fromEntries(spec.layers.map((l, i) => [l.name, { ...l, i }]));
-  } finally { ktx.dispose(); }
+  } finally { ktx.done(); }
 }

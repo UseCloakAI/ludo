@@ -233,8 +233,11 @@ const facade = (style) => `
       float cur=step(.6,fract(key*5.7))*smoothstep(.0,px,abs(q.x)-wh.x*(.45+.4*fract(key*23.)));
       float fold=.7+.3*sin(q.x*38.+key*9.); room=mix(room,clothLit*fold,cur*.9*(1.-bl));`}
       ${style === 3 ? "room=mix(room,vec3(.02,.026,.032),spand); " : ""}
+      // past a few pixels a window, every pane tends to the same quiet average, or it sparkles
+      float far=smoothstep(.16,.6,px);
+      room=mix(room,vec3(.05,.052,.055)+vec3(.62,.47,.31)*coastNight*${style === 6 ? ".5" : style === 3 ? ".22" : ".17"}*(.35+1.3*step(.6,key)*(1.-far*.6)),far*.85);
       // old panes never sit quite flat
-      vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".022" : ".035"};
+      vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".022" : ".035"}*(1.-far);
       vec3 ray=reflect(V,normalize(wob));
       float bld=floor(vBld+.5);
       sheen=windowLight(ray,vWP,hN,bld,warmth)*${style === 3 ? "1.55" : "1.1"}*(1.-.35*shaded);

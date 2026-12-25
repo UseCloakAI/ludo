@@ -70,6 +70,8 @@ float sunShade(vec3 pos, vec3 n, vec3 l) {
 }
 
 const v = new THREE.Vector3(), right = new THREE.Vector3(), up = new THREE.Vector3(), eye = new THREE.Vector3(), look = new THREE.Vector3();
+// the caster is a rougher shell than the car it stands in for: keep it inside, or it stripes the bonnet
+const shrink = new THREE.Matrix4().makeScale(.94, .925, .965);
 const m4 = new THREE.Matrix4(), bias = new THREE.Matrix4();
 
 // Instances near one cascade, copied from the owner's slots so broken lamps
@@ -225,7 +227,7 @@ export class SunShadows {
         b = new THREE.InstancedMesh(fleet.byId[c.m.id].distant.geometry, this.solid, 96);
         b.instanceMatrix.setUsage(THREE.DynamicDrawUsage); b.frustumCulled = false; b.count = 0; this.cars.set(c.m.id, b);
       }
-      if (b.count < 96) b.setMatrixAt(b.count++, fleet.matrix(c, m4));
+      if (b.count < 96) b.setMatrixAt(b.count++, fleet.matrix(c, m4).multiply(shrink));
     }
     for (const b of this.cars.values()) if (b.count) { b.instanceMatrix.needsUpdate = true; this.scene.children.push(b); }
   }

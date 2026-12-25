@@ -217,6 +217,8 @@ export async function start(o) {
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
+  if (GFX.hd) NIGHT.addNeon(world.entrances.filter((e) => e.frame && !e.homeLot && e.face !== "none" && !e.roller && ["tideline", "downtown", "marina"].includes(world.districtAt(e.x, e.z)))
+    .map((e) => ({ x: e.x + Math.sin(e.yaw) * 1.3, y: world.heightAt(e.x, e.z) + 2.8, z: e.z + Math.cos(e.yaw) * 1.3, col: [[1, .16, .3], [.12, .8, 1], [1, .5, .16]][e.seed % 3] })));
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud, rig, police });   // Salt Line Customs: drive into the bay, change the car
   customs.npcs = npcs;   // the mechanic is one of the counter people, on loan while you're in the bay
@@ -681,7 +683,7 @@ export async function start(o) {
   const visualBudget=()=>{
     world.skyline.enable(world.map.buildings,!low && !ps1 && !budget.pressure);
     ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
-    NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : 16)-budget.pressure);
+    NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : GFX.hd ? 20 : 16)-budget.pressure);
   };
   const lowKit = (lv) => {
     const isLow = lv >= 1, isVLow = lv >= 2;
