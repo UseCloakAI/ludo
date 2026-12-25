@@ -150,8 +150,8 @@ export async function start(o) {
   // High or Low is one choice per launch: each has its own shaders and downloads.
   pickRenderer(initialTier === 0 && halfFloat && !!rt.depthTexture && !/[?&]classic/.test(location.search));
   if (GFX.hd) {
-    installSun(); setRoomDetail("full");
-    try { await Promise.all([loadSurfaces(renderer), loadLeaves(), loadProps(renderer)]); }
+    // shaders change only once the files are here: a Chromebook that hasn't downloaded High's pack stays on Low
+    try { await Promise.all([loadSurfaces(renderer), loadLeaves(), loadProps(renderer)]); installSun(); setRoomDetail("full"); }
     catch (e) { console.warn("Offshore: High surfaces didn't load, using Low", e); pickRenderer(false); }
   }
   if (GFX.hd) { rt.dispose(); rt.samples = 4; }

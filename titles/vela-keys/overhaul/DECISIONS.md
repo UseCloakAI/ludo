@@ -30,3 +30,6 @@ Late frames lower High's render scale in steps (100, 88, 78, 69, 61%) and headro
 
 ## Dressing has no collision
 Planters, cafe sets, crates and bags sit against walls and are seeded, but aren't in the collision grid: the grid is shared by online players on different versions.
+
+## High's files are an optional pack
+`tools/build_vela.py` marks surfaces, props and foliage (26.7 MB of 100.6 MB) as the `high` pack. Ludo's installer (`src/disk.js` `leaveOut`) skips it on Chromebooks; choosing High in the game asks for it and it downloads once the player is back in Ludo. Until then High falls back to Low's materials. Other weak computers still download it, because Ludo can't tell in advance which look they'll use. An older Ludo ignores packs and downloads everything, which also works. Test: `node tools/shelltest/packs.mjs`.

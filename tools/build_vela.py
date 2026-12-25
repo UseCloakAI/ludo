@@ -39,6 +39,7 @@ with tempfile.TemporaryDirectory(dir=private) as tmp:
     subprocess.run(['bash', source.parent / 'tools/syntax_check.sh', stage], check=True)
     subprocess.run([sys.executable, root / 'tools/manifest.py', stage, 'vela-keys', build,
                     '--releases', stage / 'releases.json',
+                    '--pack', 'high=assets/surfaces/,assets/props/,assets/foliage/',
                     *(['--channel', 'beta'] if args.beta else [])], check=True)
     dest.parent.mkdir(exist_ok=True)
     if dest.exists():

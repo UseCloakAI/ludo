@@ -18,6 +18,7 @@ const p = await b.newPage({ viewport: { width: w, height: h } }); let errors = 0
 p.on("console", (m) => { if (m.type() === "error" || (m.type() === "warning" && !/GPU stall|swiftshader/i.test(m.text()))) { errors++; say("[" + m.type() + "] " + m.text().replace(/[ \t]*\n\s*\n/g, "\n")); } });
 p.on("pageerror", (e) => { errors++; console.log("[pageerror]", e.stack?.slice(0, 700)); });
 const t0 = Date.now();
+if (flag("without", null)) await p.route(new RegExp(flag("without")), (r) => r.fulfill({ status: 404 }));   // --without assets/surfaces: what a Chromebook without High's pack sees
 await p.goto(base + `tools/shots/index.html?quality=${flag("quality", "ultra")}${flag("params", "") ? "&" + flag("params", "") : ""}`);
 await p.waitForFunction(() => window.SHOT_READY || window.SHOT_ERR, null, { timeout: 900000, polling: 500 });
 const err = await p.evaluate(() => window.SHOT_ERR); if (err) { console.log(err); process.exit(1); }

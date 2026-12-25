@@ -30,7 +30,8 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 
 ## Not started
 - [ ] Review gates (no phase has had one yet)
-- [ ] Phase 3 gameplay, phase 4 sound and UI, phase 5 other districts and Low's own asset pack, phase 6 online
+- [x] Phase 5, part: Chromebooks don't download High's 26.7 MB (optional pack in Ludo's installer)
+- [ ] Phase 3 gameplay, phase 4 sound and UI, phase 5 other districts and phase 6 online
 
 ## Checks last run
 - Unit tests: 247 in `tools/`, 40 in `lge/`, 0 failures, 1 skipped

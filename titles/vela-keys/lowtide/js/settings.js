@@ -18,6 +18,11 @@
   if (isChromeOS) { try { if (!localStorage.getItem("lowtide_mb_auto")) { S.motionBlur = false; localStorage.setItem("lowtide_mb_auto", "1"); localStorage.setItem(KEY, JSON.stringify(S)); } } catch (e) { /* private window: the default already covers it */ } }
   function syncLowUI() { if (document.body) document.body.classList.toggle("low-ui", isChromeOS || S.quality === "low" || S.quality === "verylow"); }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", syncLowUI); else syncLowUI();
+  // Ludo leaves High's textures out on Chromebooks. Choosing High asks for them: they download once the player is back in Ludo.
+  function askHigh(q) {
+    if (!isChromeOS || (q !== "high" && q !== "ultra")) return;
+    try { var p = JSON.parse(localStorage.getItem("ludo.packs") || "{}"), l = p["vela-keys"] || []; if (l.indexOf("high") < 0) { p["vela-keys"] = l.concat("high"); localStorage.setItem("ludo.packs", JSON.stringify(p)); } } catch (e) { /* not kept */ }
+  }
   function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* not kept */ } }
   function tell(k) { syncLowUI(); subs.forEach(function (f) { try { f(k, S[k], S); } catch (e) { console.warn(e); } }); }
   window.LT_SET = {
@@ -26,7 +31,7 @@
     isMacChrome: isMacChrome,
     get: function (k) { return S[k]; },
     all: function () { return S; },
-    set: function (k, v) { S[k] = v; save(); tell(k); },
+    set: function (k, v) { S[k] = v; save(); if (k === "quality") askHigh(v); tell(k); },
     reset: function () { Object.keys(DEF).forEach(function (k) { S[k] = DEF[k]; }); save(); tell(null); },
     // f(key, value, all) now and on every change
     on: function (f) { subs.push(f); try { f(null, null, S); } catch (e) { console.warn(e); } }

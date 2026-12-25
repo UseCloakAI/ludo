@@ -34,6 +34,17 @@ export const job = (id) => jobs[id] || null;
 // releases doesn't show up as an update until it ships in one.
 export const hasUpdate = (id) => !!(metas[id] && remotes[id] && remotes[id].version !== metas[id].version);
 export const online = () => navigator.onLine;
+// Packs: parts of a game only some computers need (ludo.json `packs`: { name: [path prefixes] }), such as the
+// textures for High graphics. Chromebooks leave them out; a game asks for one by adding it to `ludo.packs`
+// ({ id: [names] }), and it's fetched once the player is back in Ludo. The game has to run without them.
+const PACKS = 'ludo.packs';
+export const leaveOut = (id, m) => {
+  if (!m?.packs || !/\bCrOS\b/.test(navigator.userAgent)) return [];
+  let asked = []; try { asked = JSON.parse(localStorage.getItem(PACKS))?.[id] || []; } catch {}
+  return Object.keys(m.packs).filter((k) => !asked.includes(k));
+};
+const inPacks = (m, names) => { const pre = names.flatMap((k) => m.packs[k]); return (p) => pre.some((x) => p.startsWith(x)); };
+export const missingPack = (id) => { const m = metas[id]; if (!m?.without?.length) return false; const out = leaveOut(id, m); return m.without.some((k) => !out.includes(k)); };
 
 /* ---------- start-up ---------- */
 let ready = null;
@@ -215,7 +226,7 @@ export async function install(id, { quiet } = {}) {
   const m = remotes[id] || await check(id);
   if (!m) throw new Error('unavailable');
   if (gates[id] && !betas[id] && !m.files) throw new Error('license');
-  if (metas[id] && metas[id].version === m.version) return;
+  if (metas[id] && metas[id].version === m.version && !missingPack(id)) return;
   if (!online()) throw new Error('offline');
   const mc = await caches.open(META);
   const old = metas[id], oldCache = old && await caches.open(cacheName(id, old));
@@ -225,7 +236,8 @@ export async function install(id, { quiet } = {}) {
   if (part && part.cache !== name) await caches.delete(part.cache);
   await mc.put(partialKey(id), new Response(JSON.stringify({ cache: name }), { headers: { 'Content-Type': 'application/json' } }));
   const c = await caches.open(name);
-  const entries = Object.entries(m.files);
+  const without = leaveOut(id, m), skip = inPacks(m, without);
+  const entries = Object.entries(m.files).filter(([p]) => !skip(p));
   const ab = new AbortController();
   let last = 0;
   const jb = jobs[id] = { done: 0, total: 0, phase: 'download', retry: false, abort: () => ab.abort('cancel'), quiet,
@@ -270,16 +282,19 @@ export async function install(id, { quiet } = {}) {
     await Promise.all(Array.from({ length: PARALLEL }, worker));
     // switch: write the install record, tell the service worker, drop the old version
     jb.phase = 'finish'; emit(id);
-    await mc.put(metaKey(id), new Response(JSON.stringify({ ...m, cache: name }), { headers: { 'Content-Type': 'application/json' } }));
+    const rec = { ...m, cache: name };
+    if (without.length) { rec.without = without; rec.size = entries.reduce((n, [, f]) => n + f[0], 0); }
+    await mc.put(metaKey(id), new Response(JSON.stringify(rec), { headers: { 'Content-Type': 'application/json' } }));
     await mc.delete(partialKey(id));
-    metas[id] = { ...m, cache: name };
+    metas[id] = rec;
     navigator.serviceWorker.controller?.postMessage({ type: 'meta-changed' });
     (await navigator.serviceWorker.getRegistration())?.active?.postMessage({ type: 'meta-changed' });
     if (old && cacheName(id, old) !== name) await caches.delete(cacheName(id, old));
   } catch (e) {
     const cancelled = ab.signal.reason === 'cancel';
     ab.abort();                                    // stop the other downloads
-    if (cancelled) { await caches.delete(name); await mc.delete(partialKey(id)); e = new Error('cancelled'); }
+    if (cancelled) { if (!old || cacheName(id, old) !== name) await caches.delete(name);   // adding a pack writes into the installed version: keep that
+      await mc.delete(partialKey(id)); e = new Error('cancelled'); }
     throw e;                                       // otherwise the finished files stay, and the next try resumes
   } finally {
     delete jobs[id]; emit(id);
