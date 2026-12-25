@@ -1,0 +1,132 @@
+/* Street props on High. Scanned models (CC0, built by tools/surfaces/props.mjs)
+   share one material and two texture arrays; the rest is modelled here at the
+   size the collision grid already gives it. */
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/addons/loaders/KTX2Loader.js";
+import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+import { daylight } from "../city/surfaces.js?v=dev";
+import { seeded } from "../../lge/runtime.js?v=dev";
+import { stack } from "./library.js?v=dev";
+
+const DIR = new URL("../../assets/props/", import.meta.url), GEO = {}, tex = { a: { value: null }, n: { value: null } };
+export async function loadProps(renderer) {
+  const spec = await (await fetch(new URL("props.json", DIR))).json();
+  const ktx = new KTX2Loader().setTranscoderPath(new URL("../../vendor/three/addons/libs/basis/", import.meta.url).href).detectSupport(renderer);
+  const load = (k) => Promise.all(Array.from({ length: spec.layers }, (_, i) => ktx.loadAsync(new URL(i + "." + k + ".ktx2", DIR).href)));
+  try {
+    const [g, a, n] = await Promise.all([new GLTFLoader().setMeshoptDecoder(MeshoptDecoder).loadAsync(new URL("props.glb", DIR).href), load("a"), load("n")]);
+    tex.a.value = stack(a, THREE.SRGBColorSpace); tex.n.value = stack(n, THREE.NoColorSpace); g.scene.updateMatrixWorld(true);
+    for (const p of spec.props) {
+      const m = g.scene.getObjectByName(p.name), src = m.geometry, q = new THREE.BufferGeometry();
+      // quantized in the file; plain floats here so parts can be merged and turned
+      for (const [k, s] of [["position", 3], ["normal", 3], ["uv", 2]]) { const at = src.attributes[k], arr = new Float32Array(at.count * s); for (let i = 0; i < at.count; i++) for (let j = 0; j < s; j++) arr[i * s + j] = at.getComponent(i, j); q.setAttribute(k, new THREE.BufferAttribute(arr, s)); }
+      q.setIndex(src.index.clone()); q.applyMatrix4(m.matrixWorld);
+      q.setAttribute("aLayer", new THREE.BufferAttribute(new Float32Array(src.attributes.position.count).fill(p.layer), 1)); GEO[p.name] = q;
+    }
+  } finally { ktx.dispose(); }
+}
+export const prop = (name) => GEO[name].clone();
+export const cluster = (list) => mergeGeometries(list.map(([name, x, y, z, a = 0, s = 1, tilt = 0]) => prop(name).rotateX(tilt).rotateY(a).scale(s, s, s).translate(x, y, z)));
+
+let mat = null;
+export function propMaterial() {
+  if (mat) return mat;
+  mat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide });
+  mat.onBeforeCompile = (s) => {
+    s.uniforms.pA = tex.a; s.uniforms.pN = tex.n; s.uniforms.coastRain = daylight.coastRain;
+    s.vertexShader = "attribute float aLayer; varying vec3 vP;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP=vec3(uv,aLayer);");
+    s.fragmentShader = "varying vec3 vP; uniform highp sampler2DArray pA,pN; uniform float coastRain;\n" + s.fragmentShader
+      .replace("#include <map_fragment>", "vec4 pc=texture(pA,vP), pn=texture(pN,vP); if(pc.a<.4)discard; diffuseColor.rgb*=pc.rgb;")
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(pn.z,pn.z*.45,coastRain);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=pn.w;")
+      .replace("#include <normal_fragment_maps>", `{ vec3 dp1=dFdx(-vViewPosition),dp2=dFdy(-vViewPosition); vec2 d1=dFdx(vP.xy),d2=dFdy(vP.xy);
+        vec3 a=cross(dp2,normal),b=cross(normal,dp1); vec3 T=a*d1.x+b*d2.x,B=a*d1.y+b*d2.y; float inv=inversesqrt(max(max(dot(T,T),dot(B,B)),1e-20));
+        vec2 t=pn.xy*2.-1.; normal=normalize(T*inv*t.x+B*inv*t.y+normal*sqrt(max(.05,1.-dot(t,t)))); }`);
+  };
+  mat.customProgramCacheKey = () => "hd-prop"; return mat;
+}
+
+/* Painted metal and plastic: vertex colour, chips and streaks from world space.
+   A vertex's alpha channel isn't used; `aMetal` says how bare the metal is. */
+let paint = null;
+export function paintMaterial() {
+  if (paint) return paint;
+  paint = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .5 });
+  paint.onBeforeCompile = (s) => {
+    s.uniforms.coastRain = daylight.coastRain;
+    s.vertexShader = "attribute float aMetal; varying float vMetal; varying vec3 vLoc;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvMetal=aMetal; vLoc=position;\n#ifdef USE_INSTANCING\n vLoc+=fract(instanceMatrix[3].xyz*.37)*7.;\n#endif");
+    s.fragmentShader = `varying float vMetal; varying vec3 vLoc; uniform float coastRain;
+      float qh(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}
+      float qn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(qh(i),qh(i+vec3(1,0,0)),f.x),mix(qh(i+vec3(0,1,0)),qh(i+vec3(1,1,0)),f.x),f.y),mix(mix(qh(i+vec3(0,0,1)),qh(i+vec3(1,0,1)),f.x),mix(qh(i+vec3(0,1,1)),qh(i+vec3(1,1,1)),f.x),f.y),f.z);}
+      ` + s.fragmentShader
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float streak=qn(vLoc*vec3(9.,1.1,9.)), spot=qn(vLoc*13.)*.6+qn(vLoc*31.)*.4, chip=smoothstep(.76,.82,spot)*(1.-vMetal);
+        diffuseColor.rgb*=.78+.34*streak; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.062,.03)*(.6+.8*streak),chip*.8);`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor=mix(mix(.5+.25*streak,.34,vMetal),.18,coastRain*.6); roughnessFactor=mix(roughnessFactor,.9,chip);")
+      .replace("#include <metalnessmap_fragment>", "float metalnessFactor=vMetal*.9;");
+  };
+  paint.customProgramCacheKey = () => "hd-paint"; return paint;
+}
+const part = (g, color, metal = 0) => {
+  g = g.index ? g.toNonIndexed() : g; const n = g.attributes.position.count, c = new THREE.Color(color), a = new Float32Array(n * 3); for (let i = 0; i < n; i++) c.toArray(a, i * 3);
+  g.setAttribute("color", new THREE.BufferAttribute(a, 3)); g.setAttribute("aMetal", new THREE.BufferAttribute(new Float32Array(n).fill(metal), 1)); return g;
+};
+const box = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z), cyl = (r0, r1, h, x, y, z, n = 14) => new THREE.CylinderGeometry(r0, r1, h, n).translate(x, y, z);
+
+export function lampPost() {
+  const C = 0x23292b, curve = new THREE.CubicBezierCurve3(new THREE.Vector3(0, 6.2, 0), new THREE.Vector3(0, 6.95, .05), new THREE.Vector3(0, 7.0, .5), new THREE.Vector3(0, 6.93, 1.3));
+  const base = new THREE.LatheGeometry([[.2, 0], [.2, .1], [.165, .14], [.165, .62], [.135, .72], [.115, .76], [.095, .95], [.075, 3.6], [.062, 6.3], [0, 6.34]].map((p) => new THREE.Vector2(...p)), 16);
+  return mergeGeometries([part(base, C), part(new THREE.TubeGeometry(curve, 14, .042, 8), C), part(cyl(.1, .1, .05, 0, 3.2, 0), C), part(new THREE.SphereGeometry(.2, 16, 8, 0, 6.3, 0, 1.6).scale(.95, .6, 1.9).translate(0, 6.86, 1.5), C),
+    part(box(.012, .26, .12, .163, .4, 0), 0x3a4143)]);
+}
+export const lampLens = () => new THREE.SphereGeometry(.165, 14, 7, 0, 6.3, 1.57, 1.57).scale(.95, .32, 1.85).translate(0, 6.865, 1.5);
+
+export function dumpster() {
+  const G = 0x24503a, D = 0x1b1d1e, l = [part(box(1.86, .98, 1.06, 0, .66, 0), G), part(box(1.94, .09, 1.15, 0, 1.13, 0), G)];
+  for (let i = -3; i <= 3; i++) for (const s of [-1, 1]) l.push(part(box(.07, .86, .05, i * .28, .64, s * .55), G));
+  for (const s of [-1, 1]) { l.push(part(box(.94, .045, 1.18, s * .475, 0, 0).rotateX(.09).translate(0, 1.24, 0), D), part(box(.16, .16, .7, s * .99, .82, 0), G)); for (const t of [-1, 1]) l.push(part(cyl(.08, .08, .06, 0, 0, 0).rotateZ(Math.PI / 2).translate(s * .75, .08, t * .42), D)); }
+  return mergeGeometries(l);
+}
+export function shelter() {
+  const C = 0x31383c, l = [part(box(3.1, .07, 1.25, 0, 2.4, 0), C), part(box(3.1, .16, .04, 0, 2.38, -.62), 0x1f6f78), part(box(1.9, .05, .4, 0, .48, .28), 0x8b8f92, 1)];
+  for (const x of [-1.45, 0, 1.45]) l.push(part(box(.06, 2.4, .06, x, 1.2, .54), C)); for (const x of [-1.45, 1.45]) l.push(part(box(.06, 2.4, .06, x, 1.2, -.46), C), part(box(.05, .05, 1, x, .3, .04), C));
+  for (const y of [.25, 2.2]) l.push(part(box(2.9, .05, .04, 0, y, .54), C)); for (const x of [-.7, .7]) l.push(part(box(.05, .48, .3, x, .24, .3), C));
+  return mergeGeometries(l);
+}
+export const shelterGlass = () => mergeGeometries([box(2.85, 1.9, .012, 0, 1.22, .54), box(.012, 1.9, .94, -1.45, 1.27, .04)]);
+export function streetSign() {
+  return mergeGeometries([part(cyl(.032, .038, 2.95, 0, 1.47, 0, 10), 0x8d9396, 1), part(box(.92, .2, .018, .1, 2.78, 0), 0x0e5c3c), part(box(.94, .008, .022, .1, 2.882, 0), 0xe8ece8), part(box(.94, .008, .022, .1, 2.678, 0), 0xe8ece8), part(box(.018, .2, .8, 0, 2.99, .06), 0x0e5c3c)]);
+}
+export function signalPost(SH) {
+  const C = 0x1d2224, Y = 0x24282a, l = [part(new THREE.LatheGeometry([[.21, 0], [.21, .3], [.15, .4], [.12, .5], [.085, 5.9], [0, 5.93]].map((p) => new THREE.Vector2(...p)), 14), C),
+    part(new THREE.CylinderGeometry(.045, .08, 4.7, 10).rotateX(Math.PI / 2 - .025).translate(0, 5.76, 2.3), C), part(box(.05, .3, .05, 0, 5.6, SH.z), C), part(box(.24, 1.06, .34, 0, 4.92, SH.z), Y), part(box(.02, 1.36, .66, -.13, 4.92, SH.z), Y),
+    part(box(.3, .72, .28, -.03, 2.7, .25), 0x5c6366), part(box(.09, .16, .12, .12, 1.15, 0), 0xb99022)];
+  for (const y of SH.y) { l.push(part(new THREE.CylinderGeometry(.135, .135, .2, 18, 1, true, -.6, 4.3).rotateZ(-Math.PI / 2).rotateX(Math.PI / 2).translate(SH.x + .06, y, SH.z), Y)); l.push(part(new THREE.CircleGeometry(.125, 18).rotateY(Math.PI / 2).translate(SH.x - .035, y, SH.z), 0x101213)); }
+  return mergeGeometries(l);
+}
+export const signalLens = (SH, y) => new THREE.SphereGeometry(.112, 16, 8, 0, 6.3, 0, 1.3).rotateZ(-Math.PI / 2).scale(.45, 1, 1).translate(SH.x - .045, y, SH.z);
+export const pole = () => mergeGeometries([part(cyl(.1, .15, 10, 0, 5, 0, 12), 0x54432f), part(box(2, .11, .1, 0, 9.2, .1), 0x4b3b2a), part(cyl(.17, .17, .6, .3, 8.3, .22), 0x6c7377, .6), ...[-.85, -.45, .45, .85].map((x) => part(cyl(.035, .05, .13, x, 9.32, .1, 8), 0x9fb0b4))]);
+
+/* Small things people leave about, set against walls and off the walking line.
+   Placement is seeded and has no collision, so the map everyone shares is unchanged. */
+export function dress({ entrances, dumpsters, districtAt, heightAt, roads }) {
+  const r = seeded(7741), out = { cafe: [], planter: [], trash: [], crates: [], board: [], manhole: [], aircon: [] };
+  for (const e of entrances) {
+    if (!e.frame || e.homeLot || e.face === "none" || e.roller) continue;
+    const s = Math.sin(e.yaw), c = Math.cos(e.yaw), at = (u, v) => ({ x: e.x + u * c + v * s, z: e.z - u * s + v * c, a: e.yaw, y: heightAt(e.x + u * c + v * s, e.z - u * s + v * c) }), d = districtAt(e.x, e.z), side = e.seed % 2 ? 1 : -1;
+    out.planter.push(at(1.75 * side, .95)); if (r() < .45) out.planter.push(at(-1.75 * side, .95));
+    if (d === "tideline" && r() < .5) out.cafe.push(at(3.5 * side, 1.15)); if (r() < .3 && d !== "port") out.board.push(at(-1.5 * side, 1.7));
+    if (r() < .28) out.crates.push(at(-2.7 * side, .75));
+  }
+  for (const d of dumpsters) { const a = d.a, k = r() < .5 ? 1 : -1; out.trash.push({ x: d.x + Math.cos(a) * 1.45 * k, z: d.z - Math.sin(a) * 1.45 * k, a: r() * 6 }); if (r() < .4) out.crates.push({ x: d.x - Math.cos(a) * 1.6 * k, z: d.z + Math.sin(a) * 1.6 * k, a: r() * 6 }); }
+  for (const p of roads) out.manhole.push(p);
+  return out;
+}
+export const SETS = {
+  cafe: () => cluster([["table", 0, 0, 0], ["chair", .72, 0, .05, -1.5], ["chair", -.7, 0, -.1, 1.75]]),
+  planter: () => mergeGeometries([cluster([["planter", 0, 0, 0]]), ...[-.3, -.1, .12, .31].map((x, i) => cluster([["shrub", x, .3, (i % 2 - .5) * .1, i * 2.1, 1.35 + i % 2 * .3]]))]),
+  trash: () => cluster([["trashbag", 0, 0, 0, 0, 1.25], ["trashbag", .5, 0, .22, 2.2, 1.05], ["trashbag", .2, .42, .1, 4, .95], ["box", -.55, 0, .12, .5, 1.1]]),
+  crates: () => cluster([["crate", 0, 0, 0], ["crate", .02, .24, 0, .12], ["crate", .56, 0, .05, .3], ["box", .56, .25, .05, .8]]),
+  board: () => prop("board"), manhole: () => prop("manhole").translate(0, -.052, 0)
+};

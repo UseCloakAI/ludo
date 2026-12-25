@@ -19,6 +19,8 @@
 
    Car frame: +z forward, +y up, +x the driver's side (Vela Keys drives on the right, wheel on the left). */
 import * as THREE from "three";
+import { GFX } from "./gfx/mode.js?v=dev";
+import { creaseNormals, hdBody, hdGlass, hdWheel } from "./gfx/cars.js?v=dev";
 import { daylight, probe } from "./city/surfaces.js?v=dev";
 
 const TRIM = [0.09, 0.09, 0.1], CHROME = [0.62, 0.63, 0.66], RUBBER = [0.06, 0.06, 0.065], DASH = [0.11, 0.11, 0.12];
@@ -410,7 +412,8 @@ function bake(list, maxEdge) {
   out.setAttribute("position", new THREE.BufferAttribute(pos, 3)); out.setAttribute("color", new THREE.BufferAttribute(col, 3));
   out.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
   out.setAttribute("aPaint", new THREE.BufferAttribute(paint, 1)); out.setAttribute("aGlow", new THREE.BufferAttribute(glow, 1));
-  out.computeVertexNormals(); out.computeBoundingSphere(); out.userData.shell = shell; out.userData.ranges = ranges;
+  if (GFX.hd) creaseNormals(out); else out.computeVertexNormals();
+  out.computeBoundingSphere(); out.userData.shell = shell; out.userData.ranges = ranges;
   return out;
 }
 
@@ -420,7 +423,8 @@ function mirrorX(g) {
   for (const n of ["position", "color", "uv", "aPaint", "aGlow"]) out.setAttribute(n, g.attributes[n].clone());
   const P = out.attributes.position, A = P.array; for (let i = 0; i < P.count; i++) A[i * 3] = -A[i * 3];
   for (const n of ["position", "color", "uv", "aPaint", "aGlow"]) { const at = out.attributes[n], k = at.itemSize, a = at.array; for (let t = 0; t < at.count; t += 3) for (let j = 0; j < k; j++) { const x = a[(t + 1) * k + j]; a[(t + 1) * k + j] = a[(t + 2) * k + j]; a[(t + 2) * k + j] = x; } }
-  out.computeVertexNormals(); out.computeBoundingSphere();
+  if (GFX.hd) creaseNormals(out); else out.computeVertexNormals();
+  out.computeBoundingSphere();
   const sh = g.userData.shell, sh2 = new Uint8Array(sh.length); for (let t = 0; t < sh.length; t += 3) { sh2[t] = sh[t]; sh2[t + 1] = sh[t + 2]; sh2[t + 2] = sh[t + 1]; }
   out.userData = { shell: sh2, ranges: g.userData.ranges.map((r) => ({ ...r, ...(r.x0===undefined?{}:{x0:-r.x1,x1:-r.x0}), c: [-r.c[0], r.c[1], r.c[2]] })) };
   return out;
@@ -433,6 +437,7 @@ function mirrorX(g) {
 const CACHE = new Map();
 const LOD = [{ step: 0.22, arch: 10, ns: 5, cols: 5, liner: 8, zone: [0.2, 0.4, 0.58, 0.74, 0.87, 0.96, 1] }, { step: 0.55, arch: 5, ns: 2, cols: 2, liner: 4, zone: [0.55, 1] }];
 export function buildModel(m, fine = 0.22, lod = 0) {
+  if (GFX.hd) Object.assign(LOD[0], { arch: 16, ns: 8, cols: 8 });
   const key = m.id + ":" + fine + ":" + lod; if (CACHE.has(key)) return CACHE.get(key);
   const P = new Parts(), G = new Parts(), D = new Parts(), DG = new Parts(), c = m.cab, hw = m.W / 2, S = shellOf(m), Q = LOD[lod], near = !lod;
   const swat = m.livery === "swat", police = m.livery === "police" || swat, taxi = m.livery === "taxi";
@@ -1111,10 +1116,11 @@ export function wheelGeometry(style = "alloy") {
   const P = new Parts(), black = style === "steelBlack", steel = style === "steel" || black;
   // Rounded shoulders on the tyre, raised rim and inset brake rotor.
   const profile = [[.91,-.31],[1,-.244],[1,.244],[.91,.31]].map(([r,y])=>new THREE.Vector2(r,y));
-  P.add(new THREE.LatheGeometry(profile,18).rotateZ(Math.PI/2),[.036,.038,.042]);
-  P.add(new THREE.RingGeometry(.625,.677,18).rotateY(Math.PI/2).translate(.325,0,0),black?TRIM:CHROME);
-  P.add(new THREE.CircleGeometry(.636,18).rotateY(Math.PI/2).translate(.195,0,0),TRIM);
-  for (const s of [-1, 1]) P.add(new THREE.RingGeometry(style === "sport" ? 0.74 : 0.66, .91, 18, 1).rotateY(s * Math.PI / 2).translate(s * 0.31, 0, 0), [0.08, 0.08, 0.085]);
+  const round = GFX.hd ? 36 : 18;
+  P.add(new THREE.LatheGeometry(profile,round).rotateZ(Math.PI/2),[.036,.038,.042]);
+  P.add(new THREE.RingGeometry(.625,.677,round).rotateY(Math.PI/2).translate(.325,0,0),black?TRIM:CHROME);
+  P.add(new THREE.CircleGeometry(.636,round).rotateY(Math.PI/2).translate(.195,0,0),TRIM);
+  for (const s of [-1, 1]) P.add(new THREE.RingGeometry(style === "sport" ? 0.74 : 0.66, .91, round, 1).rotateY(s * Math.PI / 2).translate(s * 0.31, 0, 0), [0.08, 0.08, 0.085]);
   if (style === "sport") {
     for (const s of [-1, 1]) { P.add(new THREE.RingGeometry(0.66, 0.74, 14, 1).rotateY(s * Math.PI / 2).translate(s * 0.3, 0, 0), [0.82, 0.83, 0.86]); P.add(new THREE.CircleGeometry(0.66, 12).rotateY(s * Math.PI / 2).translate(s * 0.22, 0, 0), [0.1, 0.1, 0.11]); }
     for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; P.add(new THREE.BoxGeometry(0.06, 0.6, 0.05).translate(0, 0.33, 0).rotateX(a).translate(0.27, 0, 0), [0.74, 0.75, 0.78]); }
@@ -1172,6 +1178,7 @@ function carTex() {
 /* materials. The body: lambert, flat, textured with weathered PS1 grit, vertex colours times paint where aPaint is set,
    and lamps lighting themselves. The glass: dark murky PS1 tinted Lambert (no shiny Phong plastic). */
 export function bodyMaterial(instanced) {
+  if (GFX.hd) return hdBody(instanced);
   const tex = carTex();
   const m = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true, ...(tex ? { map: tex } : {}) });
   const u = { uPaint: { value: new THREE.Color(1, 1, 1) }, uGlow: { value: 1 } }; m.userData.u = u;
@@ -1199,6 +1206,7 @@ export function bodyMaterial(instanced) {
   return m;
 }
 export function glassMaterial() {
+  if (GFX.hd) return hdGlass();
   const glass = new THREE.MeshLambertMaterial({ color: 0x253949, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors: true });
   glass.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,daylight);
@@ -1211,7 +1219,9 @@ export function glassMaterial() {
   };
   return glass;
 }
-export function wheelMaterial() { return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); }
+export function wheelMaterial() {
+  if (GFX.hd) return hdWheel();
+  return new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }); }
 
 // A closed, opaque version for cars below about 45 pixels across. Reuse
 // the real side profile, roof rake, wheelbase and livery. A separate wheel

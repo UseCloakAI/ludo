@@ -26,6 +26,10 @@ const W = innerWidth, H = innerHeight;
       // a free camera on the current frame
       still(cam) {
         const c = g.camera;
+        if (cam && cam.car !== undefined) {   // three-quarter view of the nth nearest car
+          const P = api.player.pos, l = [...api.vehicles.all()].filter((k) => k.S && !k.hidden).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)), k = l[cam.car];
+          const [r, u, f] = cam.off, s = Math.sin(k.a), o = Math.cos(k.a), y = k.y || 0; cam = { ...cam, pos: [k.x + r * o + f * s, y + u, k.z - r * s + f * o], at: [k.x, y + .55, k.z] };
+        }
         if (cam) { const s = { p: c.position.clone(), q: c.quaternion.clone(), f: c.fov };
           c.position.set(...cam.pos); c.lookAt(...cam.at); if (cam.fov) { c.fov = cam.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(true);
           g.draw(c); const u = g.renderer.domElement.toDataURL("image/png"); c.position.copy(s.p); c.quaternion.copy(s.q); c.fov = s.f; c.updateProjectionMatrix(); return u; }

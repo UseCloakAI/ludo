@@ -42,7 +42,7 @@ float sunShade(vec3 pos, vec3 n, vec3 l) {
   float lit = 1., left = 1.;
   for (int i = 0; i < ${N}; i++) {
     vec4 p = csmP[i];
-    vec3 q = (csmM[i] * vec4(pos + n * p.x * (1. + 2.2 * slope), 1.)).xyz;
+    vec3 q = (csmM[i] * vec4(pos + n * (.012 + p.x * (1.2 + 2.6 * slope)), 1.)).xyz;
     vec2 e = abs(q.xy - p.yz - .25);
     float edge = max(e.x, e.y);
     if (edge < .247 && q.z > 0. && q.z < 1.) {

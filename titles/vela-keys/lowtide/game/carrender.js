@@ -28,14 +28,15 @@ const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frust
 
 // join baked geometries (same attributes) into one
 function join(list) {
-  const names = ["position", "color", "uv", "aPaint", "aGlow"], out = new THREE.BufferGeometry();
+  const names = ["position", "color", "uv", "aPaint", "aGlow", "normal"], out = new THREE.BufferGeometry();
   for (const n of names) {
     if (!list[0].attributes[n]) continue;
     const size = list[0].attributes[n].itemSize, tot = list.reduce((a, g) => a + g.attributes[n].array.length, 0), arr = new Float32Array(tot); let o = 0;
     for (const g of list) { arr.set(g.attributes[n].array, o); o += g.attributes[n].array.length; }
     out.setAttribute(n, new THREE.BufferAttribute(arr, size));
   }
-  out.computeVertexNormals(); out.computeBoundingSphere(); return out;
+  if (!out.attributes.normal) out.computeVertexNormals();
+  out.computeBoundingSphere(); return out;
 }
 // a copy with its own position, colour, paint and glow (the things a dent, a scrape or a broken lamp change)
 function own(g) {

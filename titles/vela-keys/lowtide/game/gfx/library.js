@@ -6,7 +6,7 @@ import { GFX } from "./mode.js?v=dev";
 
 const DIR = new URL("../../assets/surfaces/", import.meta.url);
 
-function stack(list, colorSpace) {
+export function stack(list, colorSpace) {
   const first = list[0], mips = first.mipmaps.map((m, level) => {
     const size = m.data.byteLength, data = new Uint8Array(size * list.length);
     list.forEach((t, i) => data.set(new Uint8Array(t.mipmaps[level].data.buffer, t.mipmaps[level].data.byteOffset, size), i * size));

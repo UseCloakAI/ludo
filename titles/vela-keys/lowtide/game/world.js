@@ -17,6 +17,7 @@ import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, 
 import * as TY from "./city/types.js?v=dev";
 import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
+import * as PROPS from "./gfx/props.js?v=dev";
 import * as FLORA from "./gfx/flora.js?v=dev";
 import { streetMaterial } from "./gfx/city.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
@@ -972,8 +973,18 @@ export async function buildWorld(scene, opts = {}) {
   for (const s of stalls) grid.obb(s.x,s.z,1.04,.46,-s.a,1.1);
   /* ---- props: instanced ---- */
   const dark = L({ color: 0x262930 });
+  let hydrantMesh;
+  if (GFX.hd) {
+    const P = PROPS.propMaterial(), M = PROPS.paintMaterial(), put = (g, m, l) => instanced(scene, g, m, l);
+    const bench = parkBench(); bench.setAttribute("aMetal", new THREE.BufferAttribute(new Float32Array(bench.attributes.position.count), 1));
+    put(bench, M, benches);
+    hydrantMesh = put(PROPS.prop("hydrant"), P, hydrants);
+    put(PROPS.pole(), M, poles); put(PROPS.dumpster(), M, dumpsters); put(PROPS.shelter(), M, shelters); put(PROPS.streetSign(), M, streetSigns);
+    put(PROPS.shelterGlass(), new THREE.MeshStandardMaterial({ color: 0x9fb4b8, roughness: .06, transparent: true, opacity: .24, depthWrite: false, side: THREE.DoubleSide }), shelters);
+    put(PROPS.prop("utility2"), P, utilBoxes.filter((_, k) => k % 2)); put(PROPS.prop("utility1").scale(1.25, 1.1, 1.15), P, utilBoxes.filter((_, k) => !(k % 2)));
+  } else {
   instanced(scene, parkBench(), L({vertexColors:true}), benches);
-  const hydrantMesh = instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.12, 0.15, 0.7, 6).translate(0, 0.35, 0), new THREE.SphereGeometry(0.13, 6, 4).translate(0, 0.72, 0), new THREE.BoxGeometry(0.4, 0.08, 0.08).translate(0, 0.5, 0)]), L({ color: 0xa43022 }), hydrants);
+  hydrantMesh = instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.12, 0.15, 0.7, 6).translate(0, 0.35, 0), new THREE.SphereGeometry(0.13, 6, 4).translate(0, 0.72, 0), new THREE.BoxGeometry(0.4, 0.08, 0.08).translate(0, 0.5, 0)]), L({ color: 0xa43022 }), hydrants);
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.1, 0.14, 10, 6).translate(0, 5, 0), new THREE.BoxGeometry(1.8, 0.1, 0.1).translate(0, 9.2, 0)]), L({ color: 0x4e3c2a }), poles);
   // New sidewalk & alley props: dumpsters, bus shelters, street signs, utility boxes
   instanced(scene, mergeGeometries([new THREE.BoxGeometry(1.9, 1.15, 1.15).translate(0, 0.62, 0), new THREE.BoxGeometry(1.96, 0.12, 1.2).translate(0, 1.24, 0)]), L({ color: 0x2c4a38 }), dumpsters);
@@ -986,6 +997,8 @@ export async function buildWorld(scene, opts = {}) {
   ]), L({ color: 0x3b444c }), shelters);
   instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.035, 0.04, 2.7, 5).translate(0, 1.35, 0), new THREE.BoxGeometry(0.65, 0.22, 0.05).translate(0, 2.6, 0)]), L({ color: 0x2a563c }), streetSigns);
   instanced(scene, new THREE.BoxGeometry(0.85, 1.3, 0.58).translate(0, 0.65, 0), L({ color: 0x6c7274 }), utilBoxes);
+
+  }
 
   {
     const pts = [];
@@ -1008,10 +1021,10 @@ export async function buildWorld(scene, opts = {}) {
     new THREE.BoxGeometry(0.26, 0.68, 0.26).translate(-0.03, 2.7, 0.25)
   ];
   for (const y of SH.y) sigGeo.push(new THREE.BoxGeometry(0.16, 0.03, 0.27).translate(SH.x + 0.07, y + 0.13, SH.z), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x + 0.07, y + 0.05, SH.z - 0.135), new THREE.BoxGeometry(0.16, 0.16, 0.02).translate(SH.x + 0.07, y + 0.05, SH.z + 0.135));
-  instanced(scene, mergeGeometries(sigGeo.map((g) => g.index ? g.toNonIndexed() : g)), dark, signals);
-  const redMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[0], SH.z), new THREE.MeshBasicMaterial({ color: 0xff3b2a }), signals);
-  const amberMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), new THREE.MeshBasicMaterial({ color: 0xffb830 }), signals);
-  const greenMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[2], SH.z), new THREE.MeshBasicMaterial({ color: 0x3bff8a }), signals);
+  { const im = instanced(scene, GFX.hd ? PROPS.signalPost(SH) : mergeGeometries(sigGeo.map((g) => g.index ? g.toNonIndexed() : g)), GFX.hd ? PROPS.paintMaterial() : dark, signals); }
+  const redMesh = instanced(scene, GFX.hd ? PROPS.signalLens(SH, SH.y[0]) : new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[0], SH.z), new THREE.MeshBasicMaterial({ color: 0xff3b2a }), signals);
+  const amberMesh = instanced(scene, GFX.hd ? PROPS.signalLens(SH, SH.y[1]) : new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[1], SH.z), new THREE.MeshBasicMaterial({ color: 0xffb830 }), signals);
+  const greenMesh = instanced(scene, GFX.hd ? PROPS.signalLens(SH, SH.y[2]) : new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[2], SH.z), new THREE.MeshBasicMaterial({ color: 0x3bff8a }), signals);
 
   const treeTrunk = new THREE.CylinderGeometry(0.15, 0.22, 3, 6).translate(0, 1.5, 0), leaf=leaves();
   if (GFX.hd) {
@@ -1466,6 +1479,11 @@ export async function buildWorld(scene, opts = {}) {
   ];
   map.parks.push(Array.from({ length: 24 }, (_, k) => ({ x: 10 + Math.cos(k / 24 * 6.283) * 18, z: 14 + Math.sin(k / 24 * 6.283) * 18 })));
 
+  if (GFX.hd) {
+    const covers = []; for (const e of roads.edges) for (let t = e.s0 + 11; t < e.s1 - 8; t += 47) { const p = at(e.pl, t); covers.push({ x: p.x + p.nx * e.w * .22, z: p.z + p.nz * e.w * .22, a: t, y: heightAt(p.x + p.nx * e.w * .22, p.z + p.nz * e.w * .22) + .012 }); }
+    const D = PROPS.dress({ entrances, dumpsters, districtAt: district, heightAt: (x, z) => heightAt(x, z), roads: covers });
+    for (const k in PROPS.SETS) { const im = instanced(scene, PROPS.SETS[k](), PROPS.propMaterial(), D[k]); if (im && k === "manhole") im.userData.noShadow = true; };
+  }
   // Start at home: on the front walk of the player's house in Bellwether, looking at it.
   // (Fallback, if the lot couldn't be found: Tideline Beach by the pier, as it used to be.)
   const sx = PIER.x0 - 16; let spawn = { x: sx, z: promenade(sx) + 3, yaw: -0.25 };
@@ -1509,12 +1527,12 @@ function buildPalms(scene, palms, R, add) {
 }
 
 function buildLamps(scene, lamps, add) {
-  const pole = mergeGeometries([
+  const pole = GFX.hd ? PROPS.lampPost() : mergeGeometries([
     new THREE.CylinderGeometry(0.07, 0.1, 7, 6).translate(0, 3.5, 0),
     new THREE.BoxGeometry(0.08, 0.08, 1.6).translate(0, 6.9, 0.8)
   ]);
-  const head = new THREE.BoxGeometry(0.35, 0.12, 0.6).translate(0, 6.82, 1.5);
-  const pI = new THREE.InstancedMesh(pole, new THREE.MeshLambertMaterial({ color: 0x262930 }), lamps.length);
+  const head = GFX.hd ? PROPS.lampLens() : new THREE.BoxGeometry(0.35, 0.12, 0.6).translate(0, 6.82, 1.5);
+  const pI = new THREE.InstancedMesh(pole, GFX.hd ? PROPS.paintMaterial() : new THREE.MeshLambertMaterial({ color: 0x262930 }), lamps.length);
   const hI = new THREE.InstancedMesh(head, new THREE.MeshBasicMaterial({ color: 0xFFD08A }), lamps.length);
   const glow = document.createElement("canvas"); glow.width = glow.height = 128;
   const g = glow.getContext("2d"), rg = g.createRadialGradient(64, 64, 0, 64, 64, 64);

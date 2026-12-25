@@ -5,6 +5,7 @@ import { CrowdView } from "./crowdview.js?v=dev";
 import { GFX, pickRenderer } from "./gfx/mode.js?v=dev";
 import { loadSurfaces } from "./gfx/library.js?v=dev";
 import { SUN, SunShadows, install as installSun } from "./gfx/sun.js?v=dev";
+import { loadProps } from "./gfx/props.js?v=dev";
 import { loadLeaves } from "./gfx/flora.js?v=dev";
 import { PostHD } from "./gfx/post.js?v=dev";
 import { LocalSun } from "./city/sunlight.js?v=dev";
@@ -150,7 +151,7 @@ export async function start(o) {
   pickRenderer(initialTier === 0 && halfFloat && !!rt.depthTexture && !/[?&]classic/.test(location.search));
   if (GFX.hd) {
     installSun(); setRoomDetail("full");
-    try { await Promise.all([loadSurfaces(renderer), loadLeaves()]); }
+    try { await Promise.all([loadSurfaces(renderer), loadLeaves(), loadProps(renderer)]); }
     catch (e) { console.warn("Offshore: High surfaces didn't load, using Low", e); pickRenderer(false); }
   }
   if (GFX.hd) { rt.dispose(); rt.samples = 4; }
@@ -511,7 +512,7 @@ export async function start(o) {
   // Legacy filtering remains an opt-in display setting.
   const pavingSamples=software ? 1 : hw.weak ? 2 : 4;
   crunch(scene, SET.get("ps1") !== false,pavingSamples);
-  scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
+  scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial && !mt.userData.hd) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
   const sm=document.createElement("canvas");sm.width=sm.height=64;
   const ctx=sm.getContext("2d"),soft=ctx.createRadialGradient(32,32,0,32,32,32);
   soft.addColorStop(0,"#000000c0");soft.addColorStop(.46,"#00000074");soft.addColorStop(1,"#00000000");

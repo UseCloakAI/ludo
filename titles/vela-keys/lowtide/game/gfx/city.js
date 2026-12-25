@@ -362,3 +362,22 @@ export function streetMaterial(kind, opts = {}) {
   m.name = "street-" + kind;
   return m;
 }
+
+/* Still water in pools and fountains: ripples crossing, depth tint, the sky on top. */
+export function waterMaterial(time) {
+  const m = new THREE.MeshStandardMaterial({ color: 0x2f7f86, roughness: .05, metalness: 0 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.wT = time;
+    sh.vertexShader = "varying vec3 wP;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nwP=(modelMatrix*vec4(transformed,1.)).xyz;");
+    sh.fragmentShader = `varying vec3 wP; uniform vec2 wT;
+      float wv(vec2 p,float t){return sin(p.x*2.1+t*1.7+sin(p.y*1.6-t))*.5+sin(p.y*3.7-t*2.1+sin(p.x*2.9+t*.8))*.3+sin((p.x+p.y)*7.3+t*3.3)*.12;}
+      ` + sh.fragmentShader.replace("#include <normal_fragment_maps>", `
+      { vec2 e=vec2(.03,0.); float t=wT.x,h=wv(wP.xz*1.6,t); vec3 g=vec3(h-wv((wP.xz+e.xy)*1.6,t),1.,h-wv((wP.xz+e.yx)*1.6,t)); g.xz*=.75; normal=normalize((viewMatrix*vec4(normalize(g),0.)).xyz); }`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+      { float t=wT.x; vec2 q=wP.xz*1.9; float ca=pow(1.-abs(sin(q.x+sin(q.y*1.3+t)+t*.6)*sin(q.y*1.1+sin(q.x*1.5-t*.8))),5.);
+        vec2 tile=abs(fract(wP.xz/.3)-.5); float grout=smoothstep(.44,.48,max(tile.x,tile.y));
+        diffuseColor.rgb*=mix(1.,.72,grout*.7)*(.8+.75*ca); }`);
+  };
+  m.customProgramCacheKey = () => "hd-water"; return m;
+}
+export function glassPane() { return new THREE.MeshStandardMaterial({ color: 0x1b2a30, roughness: .04, vertexColors: true, envMapIntensity: 1.1 }); }

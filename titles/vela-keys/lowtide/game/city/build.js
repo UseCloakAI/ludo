@@ -4,7 +4,8 @@ import { WindowSkyline, skylineGLSL } from "./skyline.js?v=dev";
 import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
 import { GFX } from "../gfx/mode.js?v=dev";
-import { cityMaterial, setRooms } from "../gfx/city.js?v=dev";
+import { breeze } from "./garden.js?v=dev";
+import { cityMaterial, setRooms, waterMaterial, glassPane } from "../gfx/city.js?v=dev";
 import { glaze, timber, daylight, probe } from "./surfaces.js?v=dev";
 
 /* ---------- textures ---------- */
@@ -539,9 +540,9 @@ export function makeKit(R) {
   }
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });
-  M.glass = new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
+  M.glass = GFX.hd ? glassPane() : new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
   M.lamp = new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true });
-  M.water = new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
+  M.water = GFX.hd ? waterMaterial(breeze) : new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
   // wall-mounted decals: pulled toward the camera in depth so they win against the wall at any distance
   for (const k of ["signs", "blades", "lamp", "door", "entry", "glass", "water"]) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   for (const k in M) M[k].name = k;   // kit key on every material: makes tools/zfight reports readable

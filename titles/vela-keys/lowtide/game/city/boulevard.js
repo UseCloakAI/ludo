@@ -1,5 +1,6 @@
 import * as T from "three";
 import { SceneCells, sceneBudget, surfaceMoisture } from "../../lge/scene.js?v=dev";
+import { GFX } from "../gfx/mode.js?v=dev";
 import { daylight, puddleGLSL } from "./surfaces.js?v=dev";
 
 import { marketMesh } from "./square.js?v=dev";
@@ -68,7 +69,7 @@ export class Boulevard {
     this.root=new T.Group();
     scene.add(this.root);
     this.cells=new SceneCells(28);
-    this.solid=batch(this.root,new T.BoxGeometry(),new T.MeshLambertMaterial(),3000);
+    this.solid=batch(this.root,new T.BoxGeometry(),GFX.hd ? new T.MeshStandardMaterial({roughness:.6}) : new T.MeshLambertMaterial(),3000);
     this.trim=batch(this.root,new T.BoxGeometry(),new T.MeshBasicMaterial(),540);
     this.spill=batch(this.root,new T.PlaneGeometry().rotateX(-Math.PI/2),spillMaterial(),280);
     this.clock=0;
@@ -124,7 +125,7 @@ export class Boulevard {
           part(1.36,.36,3.98,.12,.07,1.56,color,this.trim);
           for(let i=0;i<4;i++)part(1.36,.84,3.51+i*.3,.12,.53,.09,color,this.trim);
         }
-        if(dist<58){
+        if(dist<58 && !GFX.hd){
           for(const s of [-1,1]){
             part(s*1.16,1.32,1.53,.085,.13,3.03,steel);
             part(s*1.16,1.24,1.6,.04,.03,1.85,color,this.trim);
