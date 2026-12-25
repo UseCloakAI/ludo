@@ -1482,7 +1482,10 @@ export async function buildWorld(scene, opts = {}) {
   if (GFX.hd) {
     const covers = []; for (const e of roads.edges) for (let t = e.s0 + 11; t < e.s1 - 8; t += 47) { const p = at(e.pl, t); covers.push({ x: p.x + p.nx * e.w * .22, z: p.z + p.nz * e.w * .22, a: t, y: heightAt(p.x + p.nx * e.w * .22, p.z + p.nz * e.w * .22) + .012 }); }
     const D = PROPS.dress({ entrances, dumpsters, districtAt: district, heightAt: (x, z) => heightAt(x, z), roads: covers });
-    for (const k in PROPS.SETS) { const im = instanced(scene, PROPS.SETS[k](), PROPS.propMaterial(), D[k]); if (im && k === "manhole") im.userData.noShadow = true; };
+    for (const k in PROPS.SETS) { const im = instanced(scene, PROPS.SETS[k](), PROPS.propMaterial(), D[k]); if (im) { im.userData.reach = 75; if (k === "manhole") im.userData.noShadow = true; } };
+    const lanes = []; for (const e of roads.edges) for (let t = e.s0; t < e.s1; t += 5) { const p = at(e.pl, t); lanes.push({ x: p.x, z: p.z, r: e.w / 2 + 3.4 }); }
+    const A = PROPS.alleys({ buildings: map.buildings, entrances, roads: lanes, lots: map.lots.concat(map.pools), surfaceAt, heightAt: (x, z) => heightAt(x, z) });
+    for (const k in PROPS.ALLEY) { const im = instanced(scene, PROPS.ALLEY[k](), k === "pipe" ? PROPS.drainMaterial() : PROPS.propMaterial(), A[k]); if (im) { im.userData.reach = { pipe: 160, aircon: 85, meter: 65, weeds: 34 }[k] || 48; im.userData.noShadow = k === "weeds" || k === "pipe"; } }
   }
   // Start at home: on the front walk of the player's house in Bellwether, looking at it.
   // (Fallback, if the lot couldn't be found: Tideline Beach by the pier, as it used to be.)

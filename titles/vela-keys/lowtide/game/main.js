@@ -201,7 +201,7 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 26), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : GFX.hd ? 38 : 26), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
@@ -215,7 +215,7 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : 18), sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : GFX.hd ? 28 : 18), sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);

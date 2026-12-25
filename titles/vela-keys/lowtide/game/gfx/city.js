@@ -301,8 +301,8 @@ const STREET = {
     float gutter=smoothstep(.1,.0,min(x,256.-x)/256.); diffuseColor.rgb*=1.-.35*gutter*(.5+hdNoise(hM*1.7));
     // repairs: squared-off patches of newer tar with a sealed edge
     vec2 pc=vec2(floor(along/9.),kind), po=vec2(hdHash(pc+1.3),hdHash(pc+7.7)); vec2 pd=abs(vec2(x/256.,fract(along/9.))-vec2(.2+.6*po.x,.5))-vec2(.07+.08*po.y,.09+.16*po.x);
-    float pe=max(pd.x*10.,pd.y*9.), patchy=step(.62,hdHash(pc+4.1))*smoothstep(ax*.05+.02,0.,pe);
-    diffuseColor.rgb=mix(diffuseColor.rgb,hdBase*s.c*.55,patchy); diffuseColor.rgb*=1.-.5*step(.62,hdHash(pc+4.1))*smoothstep(.06+ax*.05,0.,abs(pe));
+    float pe=max(pd.x*10.,pd.y*9.)+.22*(hdNoise(hM*1.4)-.5)+.1*(hdNoise(hM*6.)-.5), patchy=step(.62,hdHash(pc+4.1))*smoothstep(ax*.05+.02,0.,pe);
+    diffuseColor.rgb=mix(diffuseColor.rgb,hdBase*grain*(.72+.16*hdNoise(hM*.8)),patchy*.85); diffuseColor.rgb*=1.-.22*step(.62,hdHash(pc+4.1))*smoothstep(.09+ax*.05,0.,abs(pe+.1*(hdNoise(hM*2.3)-.5)));
     // paint sits on the aggregate and wears off the high stones first
     #define LINE(c,w) (1.-smoothstep(w-ax*.5,w+ax*.5,abs(x-(c))))
     float white=0., yellow=0.;

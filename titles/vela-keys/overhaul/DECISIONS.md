@@ -33,3 +33,9 @@ Planters, cafe sets, crates and bags sit against walls and are seeded, but aren'
 
 ## High's files are an optional pack
 `tools/build_vela.py` marks surfaces, props and foliage (26.7 MB of 100.6 MB) as the `high` pack. Ludo's installer (`src/disk.js` `leaveOut`) skips it on Chromebooks; choosing High in the game asks for it and it downloads once the player is back in Ludo. Until then High falls back to Low's materials. Other weak computers still download it, because Ludo can't tell in advance which look they'll use. An older Ludo ignores packs and downloads everything, which also works. Test: `node tools/shelltest/packs.mjs`.
+
+## Small dressing has its own draw distance
+Alley junk, air conditioners, meters and weeds are gone 34 to 85 m out and drains at 160 m, also from the air. Without that they took a street view from 0.31M to 0.98M triangles.
+
+## Shop interiors are drawn in the window shader
+Shelves, menu boards, counters and one or two flat figures cost no draw calls. They are a street-side picture only: the real rooms are still the 0.22.0 interiors behind the doors.

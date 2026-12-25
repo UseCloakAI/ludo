@@ -16,7 +16,7 @@ const srv = await serve(flag("root", ROOT)), base = `http://127.0.0.1:${srv.addr
 const b = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 const p = await b.newPage({ viewport: { width: w, height: h } }); let errors = 0; const said = new Set(), say = (t) => { const k = t.slice(0, 160); if (!said.has(k)) { said.add(k); console.log(t.slice(0, 1100)); } };
 p.on("console", (m) => { if (m.type() === "error" || (m.type() === "warning" && !/GPU stall|swiftshader/i.test(m.text()))) { errors++; say("[" + m.type() + "] " + m.text().replace(/[ \t]*\n\s*\n/g, "\n")); } });
-p.on("pageerror", (e) => { errors++; console.log("[pageerror]", e.stack?.slice(0, 700)); });
+p.on("pageerror", (e) => { errors++; console.log("[pageerror]", (e.stack || e.message || String(e)).slice(0, 700)); if (e.name === "SyntaxError") process.exit(1); });
 const t0 = Date.now();
 if (flag("without", null)) await p.route(new RegExp(flag("without")), (r) => r.fulfill({ status: 404 }));   // --without assets/surfaces: what a Chromebook without High's pack sees
 await p.goto(base + `tools/shots/index.html?quality=${flag("quality", "ultra")}${flag("params", "") ? "&" + flag("params", "") : ""}`);

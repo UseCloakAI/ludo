@@ -117,13 +117,15 @@ export class Boulevard {
         const w=district==="tideline"?4.6:3.5;
         const neon=district==="tideline" || district==="downtown" || district==="marina";
         this.lights.push(item);
-        part(0,1.04,3.12,w,.85,.13,steel);
-        part(0,.59,3.09,w,.07,.09,color,this.trim);
+        // a thin lit canopy over the sign, never across it; the blade hangs clear of the lettering
+        part(0,1.2,4.08,w,.52,.1,steel);
+        part(0,.93,4.08,w,.05,.09,color,this.trim);
         if(neon){
-          part(0,.59,2.94,w,.07,.036,0xffdca2,this.trim);
-          part(1.36,.88,3.98,.1,1.01,1.53,steel);
-          part(1.36,.36,3.98,.12,.07,1.56,color,this.trim);
-          for(let i=0;i<4;i++)part(1.36,.84,3.51+i*.3,.12,.53,.09,color,this.trim);
+          const bu=w/2+.12;
+          part(0,1.02,4.01,w-.2,.05,.03,0xffdca2,this.trim);
+          part(bu,.95,4.1,.1,.86,1.4,steel);
+          part(bu,.51,4.1,.12,.07,1.43,color,this.trim);
+          for(let i=0;i<4;i++)part(bu,.9,3.68+i*.28,.12,.45,.08,color,this.trim);
         }
         if(dist<58 && !GFX.hd){
           for(const s of [-1,1]){

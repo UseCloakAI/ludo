@@ -91,7 +91,8 @@ export class PropView {
       const {source,draw,slots} = group;
       if (!source.visible) { draw.visible = false; continue; }
       const im = source.instanceMatrix, src = im.array;
-      const r = aerial ? Infinity : range*(source.userData.landscape ? 1.45 : 1);
+      // reach: small things are gone long before the general range, from the air too
+      const r = Math.min(source.userData.reach || Infinity, aerial ? Infinity : range*(source.userData.landscape ? 1.45 : 1));
       let n = 0, changed = im.version !== group.version || source.instanceColor?.version !== group.colorVersion;
       for (let i=0; i<source.count; i++) {
         const o=i*16, x=src[o+12]-eye.x, z=src[o+14]-eye.z;

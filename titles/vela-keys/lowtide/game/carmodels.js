@@ -286,6 +286,13 @@ function facePatch(P, S, front, x0, x1, y0, y1, off, col, glow = 0, paint = 0) {
   }
   return P.add(geoOf(pos), col, paint, glow);
 }
+// six characters and the state's coloured header, raised off the plate
+function plateText(P, S, front, y, tag) {
+  const add = (x0, x1, y0, y1, c) => { const g = facePatch(P, S, front, x0, x1, y0, y1, 0.0145, c); if (g) g.userData.tag = tag; };
+  add(-0.145, 0.145, y + 0.031, y + 0.042, [0.1, 0.36, 0.42]);
+  const INK = [0.07, 0.1, 0.24], SEG = [[-.014, .014, .02, .025], [-.014, -.009, -.03, .025], [.009, .014, -.03, .025], [-.014, .014, -.03, -.025], [-.014, .014, -.005, 0]];
+  [[0, 1, 2, 4], [0, 1, 3, 4], [0, 2, 3, 4], [1, 2, 3], [0, 1, 2, 3], [1, 2, 4]].forEach((ch, i) => { const x = (i - 2.5) * 0.042 + (i > 2 ? .008 : -.008); for (const k of ch) { const [a, b, c, d] = SEG[k]; add(x + a, x + b, y + c, y + d, INK); } });
+}
 // a band round the nose or tail at heights y0..y1 (a bumper): across the face and round each corner onto the side,
 // standing proud by out, its top and bottom edges rolled back onto the body
 function wrap(S, P, front, y0, y1, out, col, paint, lod = 0, back = 0.42) {
@@ -662,14 +669,17 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   } else D.box(0.16, 0.085, 0.07, hw + 0.07, c.belt + 0.055, c.zf - 0.09, police ? TRIM : BODY, police ? 0 : PAINT).userData.tag = "mirror";
   D.box(hw - hb + 0.012, 0.04, 0.045, (hw + hb - 0.012) / 2, c.belt + 0.04, c.zf - 0.09, TRIM).userData.tag = "mirror";   // its arm, off the rim
   // bumpers: bands round each end, the coupe's in its paint
-  const bumpC = police ? TRIM : m.kind === "coupe" ? BODY : TRIM, bumpP = m.kind === "coupe" && !police ? PAINT : 0, BO = m.cargo || m.bed ? 0.05 : 0.035;
+  const painted = !police && (m.kind === "coupe" || (GFX.hd && !m.cargo && !m.bed)), bumpC = painted ? BODY : TRIM, bumpP = painted ? PAINT : 0, BO = m.cargo || m.bed ? 0.05 : 0.035;
   const yB0 = m.clear + 0.02, yB1 = m.clear + (m.cargo || m.bed ? 0.26 : 0.21);
   wrap(S, P, true, yB0, yB1, BO, bumpC, bumpP, lod).userData.tag = "bumperF";
   wrap(S, P, false, yB0, yB1, BO, bumpC, bumpP, lod).userData.tag = "bumperR";
+  if (GFX.hd && painted) {   // the black lower lip and the rubbing strip that a painted bumper has
+    for (const [front, t] of [[true, "bumperF"], [false, "bumperR"]]) { wrap(S, P, front, yB0 - 0.005, yB0 + 0.075, BO + 0.012, TRIM, 0, lod).userData.tag = t; wrap(S, P, front, yB0 + 0.125, yB0 + 0.147, BO + 0.008, TRIM, 0, lod).userData.tag = t; }
+  }
   // plates: on the face over the front bumper and under the boot lid
   const py = yB1 + 0.07, ty0 = m.lamps.tail[1] - 0.2;
-  const plateF = facePatch(P, S, true, -0.16, 0.16, py - 0.05, py + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateF) plateF.userData.tag = "bumperF";
-  const plateR = facePatch(m.cargo && ty0-.05>gateY ? trunk : P, S, false, -0.16, 0.16, ty0 - 0.05, ty0 + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateR) plateR.userData.tag = "plateR";
+  const plateF = facePatch(P, S, true, -0.16, 0.16, py - 0.05, py + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateF) { plateF.userData.tag = "bumperF"; if (near && GFX.hd) plateText(P, S, true, py, "bumperF"); }
+  const plateR = facePatch(m.cargo && ty0-.05>gateY ? trunk : P, S, false, -0.16, 0.16, ty0 - 0.05, ty0 + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateR) { plateR.userData.tag = "plateR"; if (near && GFX.hd) plateText(m.cargo && ty0-.05>gateY ? trunk : P, S, false, ty0, "plateR"); }
   // the rocker's trim between the arches (a sport car has skirts instead)
   if (!(STYLE[m.id] || {}).sport) {
     const z0 = m.axle[1] + S.archR + 0.02, z1 = m.axle[0] - S.archR - 0.02, y = m.clear + 0.035;
@@ -679,7 +689,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   // the maker's face: grille, lamps, badges (per brand)
   const [, hy, hx] = m.lamps.head, [, ty, tx] = m.lamps.tail;
   const gY = hy - 0.02, fz = (y) => faceN(0, y) + 0.008, rz = (y) => faceT(0, y) - 0.008;
-  const lampBox = fascia(m, S, P, { fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02;
+  const lampBox = fascia(m, S, P, { fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02, lampZ = lampBox.tail[4];
   // liveries: the cruiser's bar mount, push bar and door shields (on D so they swing with the doors), the cab's roof sign and door stripe
   if (police) {
     const barZ=(roofF+roofR)/2;
@@ -866,7 +876,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   const out = { m, panels, body, glass, door, doorGlass, door2: mirrorX(door), doorGlass2: mirrorX(doorGlass), hinge: new THREE.Vector3(hw, 0, c.zf - 0.02), hinge2: new THREE.Vector3(-hw, 0, c.zf - 0.02), zDoor,
     seat: new THREE.Vector3(sx, sy, sz), wheel: new THREE.Vector3(wx, wy, wz),
     wheels: [[m.track / 2, m.axle[0]], [-m.track / 2, m.axle[0]], [m.track / 2, m.axle[1]], [-m.track / 2, m.axle[1]]],
-    tails: [[tX, tY, tZ], [-tX, tY, tZ]], tailBox: lampBox.tail, ind: [lampBox.indF, [tX, tY, tZ]], half: [hw, Math.max(zEnd, -zTail) + BO], height: c.roof };
+    tails: [[tX, tY, lampZ], [-tX, tY, lampZ]], tailBox: lampBox.tail, ind: [lampBox.indF, [tX, tY, tZ]], half: [hw, Math.max(zEnd, -zTail) + BO], height: c.roof };
   CACHE.set(key, out); return out;
 }
 
@@ -896,7 +906,7 @@ function details(m, P, D, V, o) {
   }
   // the fuel filler, on the passenger's rear quarter: right over the tank
   const fillerZ = Math.max(S.edgeT+.29, m.axle[1] - R - .14), fillerY = c.belt-.16;
-  P.box(.019,.136,.145,-S.sx(fillerY)-.007,fillerY,fillerZ,dim,PAINT).userData.tag="fuelcap";
+  P.box(.006,.136,.145,-S.sx(fillerY)-.007,fillerY,fillerZ,dim,PAINT).userData.tag="fuelcap";
   const markerY = c.belt-.09;
   D.box(.02,.032,.085,S.sx(markerY)+.008,markerY,dz1-.12,AMBER,0,1);
   if (ST.chrome) sideStrip(m.clear + 0.42, 0.024, 0.014, CHROME);
@@ -1017,7 +1027,12 @@ function fascia(m, S, P, o) {
   if (B.tail === "bar") F(false, 0, ty, 2 * tx - 0.38, 0.05, 0.014, [0.32, 0.03, 0.03]);   // the light bar across the tail
   { const by = B.tail === "bar" ? ty - 0.09 : ty; P.box(0.12, 0.05, 0.02, 0, by, rz(by) - 0.02, badge); }   // the badge on the tail
   const yi = hy - 0.115;
-  return { tail: [tw, th, dx, dy], indF: [hx, yi, S.faceXY(hx, yi, true) + 0.006] };
+  // the brake lamp is a slab over the lens: cut to the body like the lens is, turned to follow the tail, and stood off its curve
+  const cy = ty + dy, lim = Math.min(S.sx(cy - th / 2, S.hwEnd(false)), S.sx(cy + th / 2, S.hwEnd(false))) - 0.035;
+  const x0 = tx + dx - tw / 2, x1 = Math.max(x0 + 0.05, Math.min(tx + dx + tw / 2, lim)), za = S.faceXY(x0, cy, false), zb = S.faceXY(x1, cy, false);
+  let out = 0; for (let i = 0; i <= 4; i++) for (const y of [cy - th / 2, cy, cy + th / 2]) out = Math.min(out, S.faceXY(x0 + (x1 - x0) * i / 4, y, false) - za - (zb - za) * i / 4);
+  tw = Math.hypot(x1 - x0, zb - za); dx = (x0 + x1) / 2 - tx;
+  return { tail: [tw, th, dx, dy, (za + zb) / 2 + out - 0.045, -Math.atan2(zb - za, x1 - x0)], indF: [hx, yi, S.faceXY(hx, yi, true) + 0.006] };
 }
 
 // the wheels the garage fits (the first is each model's own)

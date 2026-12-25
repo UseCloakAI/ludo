@@ -121,6 +121,52 @@ export function dress({ entrances, dumpsters, districtAt, heightAt, roads }) {
   for (const p of roads) out.manhole.push(p);
   return out;
 }
+/* The sides and backs of buildings, and the empty ground between them: drains, air conditioners, meter boxes, junk and weeds.
+   Only where nobody drives, and off every door's path. Not solid (see DECISIONS). */
+export function alleys({ buildings, entrances, roads, lots, surfaceAt, heightAt }) {
+  const r = seeded(9107), out = { pipe: [], aircon: [], meter: [], junk: [], tyres: [], weeds: [], trash: [], crates: [] }, cell = new Map(), C = 24, key = (x, z) => Math.floor(x / C) + "," + Math.floor(z / C);
+  const put = (x, z, o) => { const k = key(x, z); let l = cell.get(k); if (!l) cell.set(k, l = []); l.push(o); }, near = (x, z, f) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of cell.get(key(x + i * C, z + j * C)) || []) if (f(o)) return true; return false; };
+  for (const p of roads) put(p.x, p.z, { x: p.x, z: p.z, r: p.r });
+  for (const e of entrances) put(e.x, e.z, { x: e.x, z: e.z, r: 4.2 });
+  const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > z) !== (P[j].z > z) && x < (P[j].x - P[i].x) * (z - P[i].z) / (P[j].z - P[i].z) + P[i].x) c = !c; return c; };
+  const boxes = buildings.map((b) => { const X = b.pts.map((p) => p.x), Z = b.pts.map((p) => p.z); return { P: b.pts, x0: Math.min(...X), x1: Math.max(...X), z0: Math.min(...Z), z1: Math.max(...Z) }; });
+  const inside = (x, z) => boxes.some((b) => x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && inPoly(b.P, x, z)), blocked = (x, z) => near(x, z, (o) => Math.hypot(o.x - x, o.z - z) < o.r);
+  for (const b of buildings) {
+    const P = b.pts, cx = P.reduce((s, p) => s + p.x, 0) / P.length, cz = P.reduce((s, p) => s + p.z, 0) / P.length, y0 = b.base || 0;
+    for (let i = 0; i < P.length; i++) {
+      const p = P[i], q = P[(i + 1) % P.length], L = Math.hypot(q.x - p.x, q.z - p.z); if (L < 5) continue;
+      const tx = (q.x - p.x) / L, tz = (q.z - p.z) / L; let nx = tz, nz = -tx; if ((p.x - cx) * nx + (p.z - cz) * nz < 0) { nx = -nx; nz = -nz; }
+      const a = Math.atan2(nx, nz);
+      for (let t = 1.1; t < L - .8; t += 1.9 + r() * 1.5) {
+        const X = p.x + tx * t, Z = p.z + tz * t, at = (v, u = 0) => ({ x: X + nx * v + tx * u, z: Z + nz * v + tz * u, a }), g = at(1);
+        if (blocked(g.x, g.z) || inside(g.x, g.z) || surfaceAt(g.x, g.z) === "water") continue;
+        const k = r(), y = heightAt(g.x, g.z);
+        if (Math.abs(y - y0) > .6) continue;
+        if (k < .16 && b.h > 4) out.pipe.push({ ...at(.09), y, sy: Math.min(b.h - 1.2, 6.3) - (y - y0) });
+        else if (k < .3 && b.h > 5) for (let h = 2.45; h < Math.min(b.h - 1.2, 9); h += 3.2) { if (r() < .7) out.aircon.push({ ...at(.2), y: y + h, s: .8 }); }
+        else if (k < .4) out.meter.push({ ...at(.24), y });
+        else if (k < .47) out.junk.push({ ...at(.5), y, a: a + r() - .5 });
+        else if (k < .52) out.tyres.push({ ...at(.5), y, a: r() * 6 });
+        else if (k < .58) out.trash.push({ ...at(.6), y, a: r() * 6 });
+        else if (k < .63) out.crates.push({ ...at(.5), y });
+        else if (k < .86) out.weeds.push({ ...at(.14 + r() * .25), y: y - .02, a: r() * 6, s: .5 + r() * .8 });
+      }
+    }
+    // the ground past the walls: scattered growth, thicker away from where people walk
+    for (let i = 0; i < 7; i++) {
+      const an = r() * 6.283, d = 9 + r() * 17, x = cx + Math.cos(an) * d, z = cz + Math.sin(an) * d;
+      if (!/grass|stone/.test(surfaceAt(x, z)) || Math.hypot(x - 10, z - 14) < 24 || inside(x, z) || blocked(x, z) || lots.some((P) => inPoly(P, x, z))) continue;
+      for (let j = 0, n = 1 + (r() * 4 | 0); j < n; j++) { const X = x + r() * 1.6 - .8, Z = z + r() * 1.6 - .8; if (!inside(X, Z)) out.weeds.push({ x: X, z: Z, y: heightAt(X, Z) - .02, a: r() * 6, s: .4 + r() * .9 }); }
+    }
+  }
+  return out;
+}
+export const drainMaterial = () => new THREE.MeshStandardMaterial({ color: 0x7b7a74, roughness: .62, metalness: .25 });
+export const ALLEY = {
+  pipe: () => mergeGeometries([cyl(.055, .055, 1, 0, .5, 0, 8), ...[.12, .5, .88].map((y) => box(.17, .004, .12, 0, y, -.02))]),
+  aircon: () => prop("aircon"), meter: () => cluster([["utility1", 0, 0, 0]]), junk: () => cluster([["box", 0, 0, 0, .3, 1.2], ["box", .5, 0, .1, 1.1], ["crate", .1, .41, 0, .6]]),
+  tyres: () => cluster([["tyre", 0, 0, 0], ["tyre", .1, 0, .35, 1]]), weeds: () => cluster([["shrub", 0, 0, 0, 0, 1.1]]), trash: () => SETS.trash(), crates: () => SETS.crates()
+};
 export const SETS = {
   cafe: () => cluster([["table", 0, 0, 0], ["chair", .72, 0, .05, -1.5], ["chair", -.7, 0, -.1, 1.75]]),
   planter: () => mergeGeometries([cluster([["planter", 0, 0, 0]]), ...[-.3, -.1, .12, .31].map((x, i) => cluster([["shrub", x, .3, (i % 2 - .5) * .1, i * 2.1, 1.35 + i % 2 * .3]]))]),
