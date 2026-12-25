@@ -597,9 +597,11 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         if (GFX.hd) {
           // one sun and one sky: no fill light from nowhere
           const over = Math.min(1, wDark * 1.7);
-          sun.intensity = lerp(sun.intensity * 2.35, sun.intensity * .62, night) * (1 - over * .72);
-          hemi.intensity *= lerp(.74, .5, night) * (1 + over * .35);
-          amb.intensity *= lerp(.3, .34, night); fill.intensity = 0;
+          sun.intensity = lerp(sun.intensity * 2.3, sun.intensity * .85, night) * (1 - over * .72);
+          hemi.intensity *= lerp(1.02, .95, night) * (1 + over * .35);
+          // skylight in shade is cool, not violet: keep the hour's hue at half strength
+          for (const c of [hemi.color, hemi.groundColor]) { const y = c.r * .2126 + c.g * .7152 + c.b * .0722; c.lerp(_c2.setRGB(y * .96, y, y * 1.08), .5); }
+          amb.intensity *= lerp(.35, .5, night); fill.intensity = 0;
           scene.environmentIntensity = 1;
         }
       }

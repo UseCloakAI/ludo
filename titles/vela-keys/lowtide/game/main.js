@@ -5,6 +5,7 @@ import { CrowdView } from "./crowdview.js?v=dev";
 import { GFX, pickRenderer } from "./gfx/mode.js?v=dev";
 import { loadSurfaces } from "./gfx/library.js?v=dev";
 import { SUN, SunShadows, install as installSun } from "./gfx/sun.js?v=dev";
+import { loadLeaves } from "./gfx/flora.js?v=dev";
 import { PostHD } from "./gfx/post.js?v=dev";
 import { LocalSun } from "./city/sunlight.js?v=dev";
 import { Market } from "./market.js?v=dev";
@@ -149,7 +150,7 @@ export async function start(o) {
   pickRenderer(initialTier === 0 && halfFloat && !!rt.depthTexture && !/[?&]classic/.test(location.search));
   if (GFX.hd) {
     installSun(); setRoomDetail("full");
-    try { await loadSurfaces(renderer); }
+    try { await Promise.all([loadSurfaces(renderer), loadLeaves()]); }
     catch (e) { console.warn("Offshore: High surfaces didn't load, using Low", e); pickRenderer(false); }
   }
   if (GFX.hd) { rt.dispose(); rt.samples = 4; }
@@ -775,7 +776,7 @@ export async function start(o) {
     streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
       veryLow || budget.pressure>1 ? 0 : ultra ? 2 : 1);
-    const exposure = GFX.hd ? (indoors ? .95 : .74 + sky.nightFactor*.95) : indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
+    const exposure = GFX.hd ? (indoors ? .95 : .74 + sky.nightFactor*1.15) : indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
     renderer.toneMappingExposure += (exposure-renderer.toneMappingExposure)*(dt ? 1-Math.exp(-3*dt) : 1);
     const baseVig = indoors ? .16 : Math.max(.13, sky.moodVig*.76);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));

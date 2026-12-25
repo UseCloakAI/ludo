@@ -37,6 +37,12 @@ if (nlP[0].w > 0.0) {
     if (Ld.w > -1.0) { sp = smoothstep(Ld.w, Ld.w + (1.0 - Ld.w) * 0.45 + 0.01, dot(-l, Ld.xyz)); }
     float ndl = saturate(dot(geometryNormal, l) * 0.9 + 0.1);
     nlAcc += nlC[i].rgb * (att * sp * ndl);
+    #ifdef STANDARD
+    // wet tarmac, paint and glass pull each lamp into a streak
+    { vec3 hv = normalize(l + geometryViewDir); float nh = saturate(dot(geometryNormal, hv)), a2 = pow4(material.roughness), dn = nh * nh * (a2 - 1.) + 1.;
+      float fr = .04 + .96 * pow(1. - saturate(dot(geometryViewDir, hv)), 5.);
+      reflectedLight.directSpecular += nlC[i].rgb * (att * sp * saturate(dot(geometryNormal, l) * 4.) * min(a2 / (PI * dn * dn), 60.) * fr * .25); }
+    #endif
   }
   reflectedLight.directDiffuse += nlAcc * BRDF_Lambert(material.diffuseColor);
 }

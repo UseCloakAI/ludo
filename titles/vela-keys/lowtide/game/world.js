@@ -17,6 +17,7 @@ import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, 
 import * as TY from "./city/types.js?v=dev";
 import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
+import * as FLORA from "./gfx/flora.js?v=dev";
 import { streetMaterial } from "./gfx/city.js?v=dev";
 import { SurfaceView } from "./city/batches.js?v=dev";
 import { playerHouse } from "./city/playerhome.js?v=dev";
@@ -1013,9 +1014,19 @@ export async function buildWorld(scene, opts = {}) {
   const greenMesh = instanced(scene, new THREE.BoxGeometry(0.03, 0.2, 0.2).translate(SH.x, SH.y[2], SH.z), new THREE.MeshBasicMaterial({ color: 0x3bff8a }), signals);
 
   const treeTrunk = new THREE.CylinderGeometry(0.15, 0.22, 3, 6).translate(0, 1.5, 0), leaf=leaves();
-  instanced(scene,treeTrunk,L({color:0x5c4838}),trees).userData.landscape=true;
-  instanced(scene,crown(5.6,5,4.4),leaf,trees.map((t,i)=>({...t,c:i%3 ? 0xc3dfa8 : 0xffe2ad}))).userData.landscape=true;
-  instanced(scene,crown(1.3,1.34,.38),leaf,kit.shrubs);
+  if (GFX.hd) {
+    // two shapes of the same tree, turned and tinted, so a row never repeats
+    const turned = trees.map((t, i) => ({ ...t, a: i * 2.4, c: [0xe6ecd8, 0xf6f0da, 0xd9e6cc][i % 3] })), bark = streetMaterial("bark", {});
+    for (const k of [0, 1]) {
+      const set = turned.filter((_, i) => i % 2 === k);
+      for (const [g, m] of [[FLORA.treeTrunk(3 + k), bark], [FLORA.treeCrown(5 + k * 8), FLORA.leafMaterial(false)]]) { const im = instanced(scene, g, m, set); if (im) im.userData.landscape = true; }
+    }
+    instanced(scene, FLORA.shrubCrown(), FLORA.leafMaterial(false), kit.shrubs);
+  } else {
+    instanced(scene,treeTrunk,L({color:0x5c4838}),trees).userData.landscape=true;
+    instanced(scene,crown(5.6,5,4.4),leaf,trees.map((t,i)=>({...t,c:i%3 ? 0xc3dfa8 : 0xffe2ad}))).userData.landscape=true;
+    instanced(scene,crown(1.3,1.34,.38),leaf,kit.shrubs);
+  }
 
   const carList = cars.map((c) => { R(); const k = { x: c.x, z: c.z, a: c.a, obb: c.obb, slot: c.slot || null }; if (c.slot) c.slot.car = k; return k; });
   const carMeshes = [];
@@ -1485,8 +1496,8 @@ function buildPalms(scene, palms, R, add) {
     fronds.push(g);
   }
   const crown = mergeGeometries(fronds); crown.computeVertexNormals();
-  const tI = new THREE.InstancedMesh(trunk, new THREE.MeshLambertMaterial({ map:palmBark() }), palms.length);
-  const cI = new THREE.InstancedMesh(crown, leaves(true), palms.length);
+  const tI = new THREE.InstancedMesh(GFX.hd ? FLORA.palmTrunk() : trunk, new THREE.MeshLambertMaterial({ map:palmBark() }), palms.length);
+  const cI = new THREE.InstancedMesh(GFX.hd ? FLORA.palmCrown() : crown, GFX.hd ? FLORA.leafMaterial(true) : leaves(true), palms.length);
   const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   palms.forEach(([x, z, maxS], n) => {
     const s = Math.min(0.85 + R() * 0.35, maxS ?? 9), v = new THREE.Vector3(s, s, s);

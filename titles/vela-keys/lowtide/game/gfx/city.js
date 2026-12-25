@@ -35,7 +35,11 @@ const DOUBLE = ["roof", "tile", "shingle", "plain", "concrete", "wood"];
 
 const VERT_PARS = "#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying float vBld;\n#ifdef HD_BLD\nattribute float aBld;\n#endif\n";
 const VERT = `#include <project_vertex>
+#ifdef USE_INSTANCING
+vWP=(modelMatrix*instanceMatrix*vec4(transformed,1.)).xyz; vWN=normalize(mat3(modelMatrix)*mat3(instanceMatrix)*objectNormal);
+#else
 vWP=(modelMatrix*vec4(transformed,1.)).xyz; vWN=normalize(mat3(modelMatrix)*objectNormal);
+#endif
 #ifdef HD_BLD
 vBld=aBld;
 #else
@@ -141,7 +145,7 @@ const facade = (style) => `
   hNorm=normalize(hN+(hT*s.n.x+hB*s.n.y)*hdL.z); hRough=mix(s.r,.9,.35); hAO=mix(1.,s.ao,.7);
   // rain carries soot down the wall; the street throws dirt up it
   float run=hdNoise(vec2(hM.x*2.6,high*.16+own*9.))*hdNoise(vec2(hM.x*9.,high*.5));
-  diffuseColor.rgb*=1.-.34*smoothstep(.3,.75,run);
+  diffuseColor.rgb*=1.-.24*smoothstep(.34,.8,run);
   float splash=1.-smoothstep(.1,1.1+.6*hdNoise(vec2(hM.x*1.4,2.)),high);
   diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.52,.48,.42),splash*.75);
   vec3 trim=${["vec3(.72,.7,.66)", "vec3(.78,.76,.72)", "vec3(.5,.46,.41)", "vec3(.1,.115,.13)", "vec3(.42,.41,.39)", "vec3(.05,.045,.06)", "vec3(.075,.08,.085)", "vec3(.62,.6,.56)", "vec3(.8,.79,.76)"][style]};
@@ -216,8 +220,8 @@ const facade = (style) => `
       room=vec3(.028,.032,.036)*(.6+.8*warmth)+lamp*light*(coastNight*(.3+.45*warmth)+.02);
       if(nearPane>0.){
         vec3 rm;
-        ${style === 6 || style === 7 ? "if(vBld>.5 && shopRoom(vWP,rm)) { rm*=.55+.45*coastNight; } else" : ""}
-        rm=interiorRoom(vMapUv,vWP,hN,light,key)*(.4+.75*coastNight);
+        ${style === 6 || style === 7 ? "if(vBld>.5 && shopRoom(vWP,rm)) { rm*=rm*(.42+.75*coastNight); } else" : ""}
+        rm=interiorRoom(vMapUv,vWP,hN,light,key)*(.2+.8*coastNight);
         room=mix(room,rm,nearPane);
       }
       ${style === 6 ? "" : `
@@ -333,8 +337,11 @@ const STREET = {
     vec3 turf=mix(tone,vec3(.085,.14,.04),.62)*mix(.7,1.25,hdNoise(hM*.3)); turf=mix(turf,vec3(.21,.18,.085),.55*smoothstep(.5,.85,hdNoise(hM*.17+20.)));
     diffuseColor.rgb=mix(tone*.8*d.c,turf*g.c,green);
     hNorm=normalize(hN+hT*mix(d.n.x,g.n.x,green)+hB*mix(d.n.y,g.n.y,green)); hRough=mix(d.r,.92,green); hAO=mix(d.ao,g.ao,green);` + PUDDLE.replace("streetPuddle(vWP.xz,coastRain)", ".35*streetPuddle(vWP.xz+90.,coastRain)") },
+  // trunks turn with their instance, so they map by their own height and angle
+  bark: { layer: "bark", base: C("#7d6a56"), bump: 1.1, albedo: `
+    Surf s=surf1(hM,hdL.x,hdL.y,hdMean); diffuseColor.rgb=hdBase*s.c*mix(.75,1.1,hdNoise(hM*1.7)); hNorm=normalize(hN+(hT*s.n.x+hB*s.n.y)*hdL.z); hRough=.95; hAO=s.ao;` },
   sand: { layer: "sand", base: C("#d9c39a"), bump: 1, albedo: `
-    Surf s=surf(hM,hdL.x,hdL.y,hdMean); float wet=1.-smoothstep(-.57,-.3,vWP.y+.05*(hdNoise(hM*.3)-.5));
+    Surf s=surf(hM,hdL.x,hdL.y,hdMean); float wet=1.-smoothstep(-.6,-.47,vWP.y+.04*(hdNoise(hM*.3)-.5));
     float dune=hdNoise(hM*.35)*.7+hdNoise(hM*1.4)*.3; diffuseColor.rgb=hdBase*s.c*mix(.84,1.08,dune);
     // wind ripples up the beach, trodden hollows everywhere people walk
     float e=.06; vec2 q=hM*vec2(.55,1.); float f0=sin((q.y*5.+hdNoise(q*.8)*7.)); float h1=hdNoise(hM*2.7), hx=hdNoise((hM+vec2(e,0.))*2.7), hy=hdNoise((hM+vec2(0.,e))*2.7);

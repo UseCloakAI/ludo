@@ -1,10 +1,103 @@
 {
- "avenue-day":   { "x": 22, "z": 300, "yaw": 1.57, "time": 870 },
- "avenue-dusk":  { "x": 22, "z": 300, "yaw": 1.57, "time": 1130 },
- "avenue-rain":  { "x": 22, "z": 300, "yaw": -1.57, "time": 1260, "weather": "rain", "steps": 60 },
- "square-day":   { "x": 10, "z": 14, "yaw": 0.6, "time": 780 },
- "downtown-day": { "x": 48, "z": -170, "yaw": 3.0, "time": 870 },
- "downtown-night": { "x": 48, "z": -170, "yaw": 3.0, "time": 1330 },
- "beach-dusk":   { "x": 22, "z": 340, "yaw": 0.2, "time": 1130 },
- "aerial-day":   { "x": 22, "z": 300, "yaw": 0, "time": 900, "cam": { "pos": [60, 55, 420], "at": [0, 5, 200], "fov": 50 } }
+ "avenue-day": {
+  "x": 22,
+  "z": 300,
+  "yaw": 1.57,
+  "time": 870
+ },
+ "avenue-dusk": {
+  "x": 22,
+  "z": 300,
+  "yaw": 1.57,
+  "time": 1130
+ },
+ "avenue-rain": {
+  "x": 22,
+  "z": 300,
+  "yaw": -1.57,
+  "time": 1260,
+  "weather": "rain",
+  "steps": 60
+ },
+ "square-day": {
+  "x": 10,
+  "z": 14,
+  "yaw": 0.6,
+  "time": 780
+ },
+ "downtown-day": {
+  "x": 48,
+  "z": -170,
+  "yaw": 3.0,
+  "time": 870
+ },
+ "downtown-night": {
+  "x": 48,
+  "z": -170,
+  "yaw": 3.0,
+  "time": 1330
+ },
+ "beach-dusk": {
+  "x": 22,
+  "z": 340,
+  "yaw": 0.2,
+  "time": 1130
+ },
+ "aerial-day": {
+  "x": 22,
+  "z": 300,
+  "yaw": 0,
+  "time": 900,
+  "cam": {
+   "pos": [
+    60,
+    55,
+    420
+   ],
+   "at": [
+    0,
+    5,
+    200
+   ],
+   "fov": 50
+  }
+ },
+ "street-close": {
+  "x": -30,
+  "z": 292,
+  "yaw": 1.57,
+  "time": 600,
+  "cam": {
+   "pos": [
+    -20,
+    1.7,
+    284
+   ],
+   "at": [
+    40,
+    4,
+    268
+   ],
+   "fov": 58
+  }
+ },
+ "avenue-morning": {
+  "x": 80,
+  "z": 292,
+  "yaw": -1.57,
+  "time": 560,
+  "cam": {
+   "pos": [
+    96,
+    2.2,
+    287
+   ],
+   "at": [
+    20,
+    5,
+    292
+   ],
+   "fov": 55
+  }
+ }
 }
