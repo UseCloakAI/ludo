@@ -367,6 +367,10 @@ body.low-ui .radar-shell{background:rgba(14,34,52,.94);backdrop-filter:none;-web
 .cs-skip{position:absolute;right:28px;bottom:calc(11vh + 16px);font:700 12px/1 var(--fu);letter-spacing:.1em;text-transform:uppercase;color:#F7F2EA;opacity:.8;z-index:8}
 /* the E over a car's door handle: a key cap on a little stem, following the handle */
 /* health & armor: docked cleanly flush under the 2D rectangular minimap */
+.stamina{position:absolute;left:28px;bottom:6px;width:268px;height:5px;background:rgba(10,10,10,.65);border-radius:2px;overflow:hidden}
+.stamina i{position:absolute;inset:0;transform-origin:left;background:#ffcf68}
+.stamina.spent{background:#793d2f}
+.stamina.spent i{background:#ff8468}
 .armor{position:absolute;left:28px;bottom:23px;width:268px;height:5px;background:rgba(10,10,10,.65);box-shadow:0 0 0 1.5px rgba(10,10,10,.6);border-radius:2px;overflow:hidden;display:none}
 .armor i{position:absolute;inset:0;background:#4aa3e8;transform-origin:0 0;transition:transform .25s var(--e-out)}
 .health{position:absolute;left:28px;bottom:14px;width:268px;height:6px;background:rgba(10,10,10,.65);box-shadow:0 0 0 1.5px rgba(10,10,10,.6);border-radius:2px;overflow:hidden}

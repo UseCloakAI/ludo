@@ -19,11 +19,43 @@ const alive = (dur, k = 1, every = 4) => (o, t) => { breathe(o, t, every, k); o[
 const onLeft = { hips: { x: 0.052, y: -0.0125, list: 5, yaw: -4, z: 0.004 }, spine: { side: 5.2, twist: 5 } }, onRight = { hips: { x: -0.052, y: -0.013, list: -5, yaw: 5, z: -0.004 }, spine: { side: -5.2, twist: -6 } };
 
 const HANG = (() => { const r = solve({ ...STAND, hips: { ...STAND.hips, tilt: 0 }, spine: { flex: 0, side: 0, twist: 0 } }), o = V.add(r.at[IX.spine02], [0, 0.12, 0]), at = (n) => V.sub(r.at[IX[n]], o), a = (n, x) => ({ hand: at(n), elbowOut: 14, pron: 18, bendW: 0, shrug: 0 }); return { armL: a("wrist_L"), armR: a("wrist_R"), handL: "relaxed", handR: "relaxed" }; })();
-CLIPS.idle = keyed({ dur: 12, loop: true, base: STAND, lag: { head: 0.1, spine: 0.06, armL: 0.14, armR: 0.17, handL: 0.2, handR: 0.22 }, live: alive(12), keys: [
-  [0, { ...onLeft, head: { yaw: -5, roll: -1 }, armR: { abd: 8, elbow: 14 }, armL: { abd: 6, elbow: 15 } }], [4.6, { ...onLeft, head: { yaw: 7, roll: 0 }, footR: { x: -0.118, z: -0.03, yaw: -13, pitch: 0 } }],
-  [5.3, { hips: { x: 0.0, y: -0.013, list: 0, yaw: 0 }, spine: { side: 0, twist: 0 } }], [6.1, { ...onRight, head: { yaw: 4, roll: 1 }, armL: { abd: 9, elbow: 19 }, armR: { abd: 6, elbow: 14 } }],
-  [10.6, { ...onRight, head: { yaw: -9, roll: 1 }, armL: { abd: 9, elbow: 18 }, armR: { abd: 6, elbow: 15 } }], [11.3, { hips: { x: 0.0, y: -0.012, list: 0, yaw: 0 }, spine: { side: 0, twist: 0 } }]] });
+// Two quiet rests of different lengths, with a small adjustment before the
+// full transfer. Feet stay at their own marks throughout the shift.
+CLIPS.idle = keyed({ dur: 15, loop: true, base: STAND,
+  lag: { spine: .085, armL: .16, armR: .21, handL: .23, handR: .28 },
+  live: alive(15,.85,3.75), keys: [
+    [0, { ...onLeft, head: { yaw:-5, pitch:2, roll:-2 }, armL:ARM({ flex:-3, abd:5, elbow:11 }), armR:ARM({ flex:4, abd:7, elbow:18 }), handR:"relaxed" }],
+    [2.4, { hips:{x:.045,z:.009}, head:{yaw:3,pitch:0,roll:-1}, armR:{flex:1,elbow:16} }],
+    [3.85, { hips:{x:.051,z:.002}, head:{yaw:4,pitch:3}, handR:["relaxed","loose",.32] }],
+    [4.65, { head:{yaw:-9,pitch:1,roll:1}, armL:{flex:-1}, handR:"relaxed" }],
+    [5.05, { hips:{x:.018,y:-.018,list:1.4,yaw:-1}, spine:{side:2,twist:1}, armL:{abd:8,elbow:16} }],
+    [5.8, { ...onRight, head:{yaw:-7,pitch:0,roll:2}, armR:ARM({flex:-3,abd:5,elbow:12}), armL:ARM({flex:4,abd:7,elbow:19}) }],
+    [7.2, { hips:{x:-.045,z:.006}, spine:{side:-4}, head:{yaw:-2,pitch:2} }],
+    [9.7, { hips:{x:-.052,z:-.002}, head:{yaw:1,pitch:4,roll:1}, armL:{flex:1,elbow:16}, handL:"relaxed" }],
+    [10.55, { head:{yaw:10,pitch:1,roll:0}, handL:["relaxed","loose",.38] }],
+    [11.6, { hips:{x:-.049,z:.005}, head:{yaw:9,pitch:-1}, handL:"relaxed" }],
+    [12.45, { hips:{x:-.008,y:-.017,list:-1,yaw:0}, spine:{side:-1,twist:0}, armR:{abd:8,elbow:16} }],
+    [13.35, { ...onLeft, head:{yaw:1,pitch:0,roll:-1}, armL:{flex:-2,abd:5,elbow:12}, armR:{flex:3,abd:7,elbow:20} }]
+  ] });
 
+// These poses are sampled by vertical velocity and time to the floor.
+// The controller supplies displacement. The running pose leads with the left knee.
+const leg = (z,lift,pitch) => ({ z,lift,pitch });
+const swing = (flex,elbow,abd) => ARM({flex,elbow,abd});
+CLIPS.hop = keyed({dur:1, base:STAND, keys:[
+  [0,{hips:{y:-.055},spine:{flex:12},armL:swing(-18,28,10),armR:swing(-21,25,11)}],
+  [.22,{footL:leg(-.045,.055,16),footR:leg(-.06,.055,17),armL:swing(41,40,17),armR:swing(37,46,20),spine:{flex:3},hips:{y:0}}],
+  [.5,{footL:leg(.05,.19,14),footR:leg(-.035,.16,20),armL:swing(32,54,38),armR:swing(29,51,34),spine:{flex:9},head:{pitch:6}}],
+  [.82,{footL:leg(.047,.04,7),footR:leg(-.034,.049,9),armL:swing(6,28,42),armR:swing(3,30,40),head:{pitch:10}}],
+  [1,{footL:leg(.04,0,0),footR:leg(-.03,0,0),hips:{y:-.028},spine:{flex:10},armL:swing(-6,28,23),armR:swing(-9,30,25)}]
+] });
+CLIPS.leap = keyed({dur:1, base:STAND, keys:[
+  [0,{hips:{y:-.04},spine:{flex:16},footL:leg(.14,.13,9),footR:leg(-.21,.025,22),armL:swing(-23,68,10),armR:swing(21,88,12),handL:"runner",handR:"runner"}],
+  [.26,{footL:leg(.28,.33,5),footR:leg(-.39,.11,39),armL:swing(-43,51,16),armR:swing(46,82,13),hips:{y:0,yaw:-8},spine:{flex:12,twist:16}}],
+  [.51,{footL:leg(.34,.36,6),footR:leg(-.32,.245,48),armL:swing(-34,46,26),armR:swing(35,80,19),head:{pitch:6},spine:{flex:15,twist:12}}],
+  [.83,{footL:leg(.27,.085,-6),footR:leg(-.25,.236,42),armL:swing(-17,53,24),armR:swing(16,68,23),hips:{y:-.018,yaw:-5},spine:{flex:9,twist:9},head:{pitch:10}}],
+  [1,{footL:leg(.22,.004,-4),footR:leg(-.21,.145,32),hips:{y:-.045},spine:{flex:12},armL:swing(-15,58,16),armR:swing(14,77,15)}]
+] });
 CLIPS.idle_wait = keyed({ dur: 12, loop: true, base: STAND, lag: { spine: 0.08, armL: 0.05, armR: 0.16, handL: 0.1 }, live: alive(12), keys: [   // a look over the shoulder, then the time
   [0, { ...onRight, head: { yaw: -4, pitch: 1, roll: 0 }, armL: HANG.armL, handL: "relaxed" }],
   [0.9, { ...onRight, head: { yaw: -4, pitch: 1 } }], [1.5, { head: { yaw: 40, pitch: 0, roll: 2 }, spine: { side: -4, twist: 4 } }], [2.7, { head: { yaw: 46, pitch: -1, roll: 2 }, spine: { side: -4, twist: 7 } }],
@@ -102,7 +134,6 @@ CLIPS.punch = { ...keyed({ dur: 0.82, base: { ...CLIPS.guard.pose(0), go: { k: 0
   [0.315, { hips: { yaw: 22, y: -0.087, z: 0.09 }, spine: { twist: 22, flex: 10, side: 5 }, footR: { pitch: 39, yaw: -4 }, armR: { hand: [0.02, 0.052, 0.612], elbowOut: 62, pron: 90, push: 20, shrug: 9 } }],
   [0.42, { hips: { yaw: 8, z: 0.06 }, spine: { twist: 14 }, armR: { hand: [-0.04, 0.03, 0.40], elbowOut: 44, pron: 50, push: 12 }, armL: { hand: [0.09, 0.03, 0.26] } }], [0.58, { hips: { yaw: -22, y: -0.075, z: 0.015 }, spine: { twist: 3 }, armR: { hand: [-0.105, -0.02, 0.215], elbowOut: 27, pron: 15, push: 4, shrug: 5 }, footR: { pitch: 20, yaw: -36 }, head: { pitch: 6, yaw: -2, roll: -2 } }], [0.82, CLIPS.guard.pose(0)]] }), marks: { hit: 0.29 }, upper: true };
 { const p = CLIPS.punch.pose; CLIPS.punch.pose = (t) => { const o = p(t); delete o.go; return o; }; }
-for (const c of Object.values(CLIPS)) c.move ||= () => ({ x: 0, z: 0, yaw: 0 });
 
 /* how someone carries themselves, added on top of whatever they are doing. Upper body only, so feet stay planted */
 const carry = (o) => { const s = structuredClone({ ...STAND, handL: "relaxed", handR: "relaxed" }); for (const g in o) Object.assign(s[g], o[g]); return s; };
@@ -113,3 +144,34 @@ export const STYLES = {
   sad: carry({ spine: { flex: 10 }, head: { pitch: 22 }, armL: { abd: 3, flex: 5, shrug: -4 }, armR: { abd: 3, flex: 3, shrug: -4 } }),
   poised: carry({ spine: { flex: -4 }, head: { pitch: -2 }, armL: { abd: 4, elbow: 20, rot: 2 }, armR: { abd: 4, elbow: 18, rot: 2 } })
 };
+
+// Shared upper-body idles. The phone is fixed to the wrist in the reading
+// grip. Reverse the draw to pocket it without waiting for the legs.
+const read = { hand: [-.09,-.13,.32], elbowOut: 30, pron: -40, bendW: 5 };
+const grip = { f: [[14,26,15],[16,30,19],[20,38,23],[29,50,30]], t: [11,22,20] };
+CLIPS.phone_draw = keyed({ dur: 1, base: STAND, keys: [
+  [0, { armR: HANG.armR, handR: "relaxed" }],
+  [.23, { armR: { hand: [-.235,-.43,.012], elbowOut: 24, pron: 5 }, spine: { twist: 4 }, head: { pitch: 6, yaw: -7 } }],
+  [.39, { armR: { hand: [-.205,-.395,.056], elbowOut: 28, pron: -4 }, handR: grip }],
+  [.61, { armR: { hand: [-.185,-.29,.219], elbowOut: 32, pron: -22 }, head: { pitch: 19, yaw: -10 } }],
+  [1, { armR: read, handR: grip, head: { pitch: 30, yaw: -5 }, spine: { twist: 1, flex: 5 } }]
+] });
+CLIPS.phone_read = keyed({ dur: 4.8, loop: true, base: STAND, keys: [
+  [0, { armR: read, handR: grip, head: { pitch: 30, yaw: -5 }, spine: { twist: 1, flex: 5 } }],
+  [1.6, { armR: { hand: [-.084,-.12,.313] }, head: { pitch: 27, yaw: -4, roll: -3 } }],
+  [3.7, { armR: { hand: [-.099,-.14,.328] }, head: { pitch: 32, yaw: -6, roll: 1 } }],
+  ...[.6, 1.95, 3.5].flatMap(t => [
+    [t, { handR: grip, armR: { bendW: 5 } }],
+    [t+.16, { handR: { ...grip, t: [30,32,24] }, armR: { bendW: 8 } }],
+    [t+.41, { handR: { ...grip, t: [2,12,14] }, armR: { bendW: 3 } }],
+    [t+.62, { handR: grip, armR: { bendW: 5 } }]
+  ])
+] });
+CLIPS.loosen = keyed({ dur: 3.6, base: STAND, lag: { armR: .13, head: .08 }, keys: [
+  [0, STAND],
+  [.75, { armL: ARM({ shrug: 9, flex: 11 }), armR: ARM({ shrug: 8, flex: 7 }), head: { pitch: 7, roll: 12 }, spine: { flex: 4 }, handL: "loose", handR: "loose" }],
+  [1.35, { armL: ARM({ shrug: 5, flex: -10 }), armR: ARM({ shrug: 6, flex: -9 }), spine: { flex: -6 }, head: { pitch: -5, roll: 6 } }],
+  [2.15, { armL: ARM({ flex: -4 }), armR: ARM({ flex: -3 }), handL: "open", handR: "open", head: { roll: -13, pitch: 1 } }],
+  [3.6, STAND]
+] });
+for (const c of Object.values(CLIPS)) c.move ||= () => ({ x: 0, z: 0, yaw: 0 });

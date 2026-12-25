@@ -24,7 +24,9 @@ export class Moves {
     const walk = at.walk, run = at.run, going = W.walk + W.run, G = this.graph; let speed = 0;
     if (going > 0.12) { speed = walk?.going ?? (W.walk * 1.45 * (walk?.timeScale ?? 1) + W.run * 4.8 * (run?.timeScale ?? 1)); }
     const sneak = W.sneak_pose > 0.5; for (const [i, n, clip] of [[0, "agree", "nod"], [1, "headShake", "shake"]]) { if (W[n] > 0.05 && this.clips.has(clip)) G.layer(clip, { slot: i, mask: "upper", weight: W[n] }); else if (G.layers[i].clip) G.unlayer(i); }
-    this.body.write(G.update(dt, speed, sneak), this.hands);
+    const pose = G.update(dt, speed, sneak);
+    const standing = this.idles ? this.idles.apply(pose) : pose;
+    this.body.write(this.jumpPose?.weight ? this.jumpPose.apply(standing) : standing, this.hands);
     // the clocks other code reads: the step sounds and the feet go by these. A left heel lands at phase 0
     for (const n in at) { const a = at[n]; if (n !== "walk" && n !== "run") a.time = (a.time + dt * a.timeScale) % a._clip.duration; }
     if (walk && run) { const r = G.running ? 1 : 0, ph = (G.phase + 0.23 + 0.08 * (W.run / Math.max(0.01, going)) * r) % 1; walk.time = ph * walk._clip.duration; run.time = ph * run._clip.duration; }

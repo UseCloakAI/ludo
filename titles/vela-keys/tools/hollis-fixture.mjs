@@ -4,8 +4,8 @@ import { BONE_DEFS, computeMetrics } from "../lowtide/game/ps1char_geo.js?v=dev"
 import { Life } from "../lowtide/game/life.js?v=dev";
 
 // Full hierarchy and production proportions, without meshes or a renderer.
-export function hollisLife(y = 0) {
-  const { heads } = computeMetrics(HOLLIS);
+export function hollisLife(y = 0, params = HOLLIS) {
+  const { heads } = computeMetrics(params);
   const model = new Bone(), bones = [];
   for (const [i, {name, parent}] of BONE_DEFS.entries()) {
     const b = new Bone();

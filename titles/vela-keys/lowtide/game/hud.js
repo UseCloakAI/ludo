@@ -194,6 +194,7 @@ export class Hud {
     this._cashReady = true;
     this.setWanted(0);
     // Kevlar armor bar right next to health bar
+    this.stamina = root.querySelector(".stamina");
     const hp = root.querySelector(".health");
     if (hp && !root.querySelector(".armor")) {
       const ab = document.createElement("div"); ab.className = "armor"; ab.innerHTML = "<i></i>";
@@ -677,6 +678,13 @@ export class Hud {
     const now = performance.now(), minMs = this.veryLow ? 100 : this.low ? 50 : 32;
     if (this._radarT && now - this._radarT < minMs) return;
     this._radarT = now;
+    if (this.stamina) {
+      this.stamina.hidden = player.stamina >= 1 && !player.exhausted;
+      if (!this.stamina.hidden) {
+        this.stamina.classList.toggle("spent",player.exhausted);
+        this.stamina.firstElementChild.style.transform = "scaleX("+player.stamina.toFixed(3)+")";
+      }
+    }
 
     // Auto-clear destination on arrival + update top-left distance readout
     if (this.root.classList.contains("inside")) return;

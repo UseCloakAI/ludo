@@ -4,8 +4,10 @@ import { readFileSync } from "node:fs";
 import { Scene, Vector3 } from "three";
 import { hollisLife } from "./hollis-fixture.mjs";
 import { Player } from "../lowtide/game/player.js?v=dev";
-import { buildClips, HOLLIS } from "../lowtide/game/human.js?v=dev";
+import { buildClips, EXAMPLE_BLONDE_MALE, HOLLIS } from "../lowtide/game/human.js?v=dev";
 import { BONE_DEFS, computeMetrics } from "../lowtide/game/ps1char_geo.js?v=dev";
+import { Clips } from "../../../lge/pulse/graph.js";
+import { Moves, stubs } from "../lowtide/game/people/moves.js?v=dev";
 import { Pulse } from "../lowtide/game/pulse.js?v=dev";
 
 const motion = JSON.parse(readFileSync(new URL("../lowtide/assets/human/motion.json", import.meta.url)));
@@ -14,12 +16,18 @@ const jump = {down:(...keys)=>keys.includes("Space")};
 const close = (actual, expected, tolerance=.001) =>
   assert.ok(Math.abs(actual-expected)<tolerance, actual+" vs "+expected);
 
-function scene(fallback=false) {
-  const life = hollisLife();
-  const model = life.player.model, m = computeMetrics(HOLLIS);
+function scene(fallback=false, params=HOLLIS, pack=null) {
+  const life = hollisLife(0,params);
+  const model = life.player.model, m = computeMetrics(params);
   const human = {...m, height:m.H, parents:BONE_DEFS.map(b=>b.parent),
     bones:BONE_DEFS.map(b=>model.getObjectByName(b.name))};
-  const clips = buildClips(fallback ? {} : {motion},human);
+  if (pack) {
+    human.group = model;
+    human.seed = 1;
+    human.moves = new Moves(human,pack);
+    human.moves.fit(params);
+  }
+  const clips = pack ? stubs() : buildClips(fallback ? {} : {motion},human);
   life.world.spawn = {x:0,z:0,yaw:0};
   const p = life.player = new Player(new Scene(),life.world,{scene:model,human,clips});
   p.onLand = (v,s)=>life.land(v,s);
@@ -157,4 +165,321 @@ test("entering deep water produces one plunge and no solid landing",()=>{
   for(let i=0;i<150;i++)p.update(1/30,idle,0);
   assert.equal(count,1);
   assert.ok(p.swim && !life.down);
+});
+
+function moveFor(p, fps, seconds, ...keys) {
+  const input = {down:(...codes)=>codes.some(code=>keys.includes(code))};
+  for(let i=0;i<Math.round(fps*seconds);i++) p.update(1/fps,input,0);
+}
+
+test("starts, stops and reversals stay responsive at 30, 60 and 120 Hz",()=>{
+  for(const fps of [30,60,120]) {
+    const p = scene().player;
+    moveFor(p,fps,.1,"KeyS");
+    close(p.speed,2.191,.005);
+    moveFor(p,fps,.9,"KeyS");
+    close(p.pos.z,5-10/28-2.15*.42,.001);
+    moveFor(p,fps,.1,"KeyW");
+    close(p.vel.z,-3.72,.07);
+    assert.ok(Math.abs(p.yaw) > 1 && Math.abs(p.yaw) < Math.PI);
+    moveFor(p,fps,.4,"KeyW");
+    const start = p.pos.z;
+    moveFor(p,fps,.5);
+    close(start-p.pos.z,.673,.003);
+    close(p.speed,0);
+    assert.ok(p.wt[0]>.95);
+    const phase = p.lastPh;
+    moveFor(p,fps,.5);
+    close(p.lastPh,phase);
+  }
+});
+
+test("a wall cancels pressure without stealing the tangential stride",()=>{
+  const p = scene().player;
+  p.w.grid.resolve = pos=>{ pos.x = Math.min(.5,pos.x); };
+  moveFor(p,60,1,"KeyS","KeyD");
+  close(p.pos.x,.5);
+  close(p.vel.x,0);
+  close(p.vel.z,5/Math.SQRT2,.003);
+  moveFor(p,60,.1,"KeyA");
+  assert.ok(p.vel.x < -3.7);
+});
+
+test("aimed steps follow travel while the player keeps facing the target",()=>{
+  for(const key of ["KeyD","KeyA","KeyW","KeyS"]) {
+    const p = scene().player, foot = new Vector3();
+    p.aimYaw = 0;
+    moveFor(p,60,.5,key);
+    let count = 0;
+    for(let i=0;i<60;i++) {
+      moveFor(p,60,1/60,key);
+      close(p.yaw,0);
+      const phase = p.lastPh;
+      if(phase < .21 || phase > .28) continue;
+      p.motion.b.foot_L.getWorldPosition(foot).sub(p.pos);
+      if(key==="KeyD") assert.ok(foot.x>.24);
+      if(key==="KeyA") assert.ok(foot.x<.15);
+      if(key==="KeyW") assert.ok(foot.z<-.18);
+      if(key==="KeyS") assert.ok(foot.z>.18);
+      count++;
+    }
+    assert.ok(count>0);
+  }
+});
+
+test("Cole and Hollis build pace, bank through a corner and recover stride",()=>{
+  for(const params of [EXAMPLE_BLONDE_MALE,HOLLIS]) for(const fps of [30,60,120]) {
+    const p = scene(false,params).player;
+    moveFor(p,fps,.3,"KeyS","ShiftLeft");
+    assert.ok(p.speed > 2.8 && p.speed < 3.4 && !p.sprinting);
+    moveFor(p,fps,.4,"KeyS","ShiftLeft");
+    close(p.speed,5,.2);
+    moveFor(p,fps,1,"KeyS","ShiftLeft");
+    close(p.speed,7.4,.01);
+    const z = p.pos.z;
+    moveFor(p,fps,.1,"KeyD","ShiftLeft");
+    assert.ok(p.vel.z > p.vel.x && p.vel.x > 1 && p.lean < -.05);
+    moveFor(p,fps,.5,"KeyD","ShiftLeft");
+    close(p.pos.z-z,1.367,.015);
+    close(p.vel.x,7.36,.01);
+    close(p.lean,0,.01);
+    moveFor(p,fps,1/fps,"KeyA");
+    assert.ok(p.pivot > .9);
+  }
+});
+
+test("only real sprinting costs stamina, recovery and a release rearm it",()=>{
+  for (const fps of [30,60,120]) {
+    const p = scene().player;
+    p.w.grid.resolve = pos=>{pos.z=0;};
+    moveFor(p,fps,2,"KeyS","ShiftLeft");
+    close(p.stamina,1);
+    p.w.grid.resolve = ()=>{};
+    moveFor(p,fps,12,"KeyS","ShiftLeft");
+    assert.ok(p.exhausted && !p.sprinting && p.stamina < .1);
+    close(p.speed,5);
+    moveFor(p,fps,4,"KeyS","ShiftLeft");
+    assert.ok(p.exhausted && p.stamina > .3);
+    moveFor(p,fps,.2);
+    assert.ok(!p.exhausted);
+    moveFor(p,fps,2,"KeyS","ShiftLeft");
+    close(p.speed,7.4,.01);
+    p.conditioning = 100;
+    p.rest();
+    moveFor(p,fps,12,"KeyS","ShiftLeft");
+    close(p.stamina,1/3,.005);
+  }
+});
+
+test("repeated risers shorten the stride and flat ground restores it",()=>{
+  for(const fps of [30,60,120]) {
+    const p = scene().player;
+    p.w.heightAt = (_,z)=>.15*Math.floor(Math.min(8,z)/.35);
+    moveFor(p,fps,1.5,"KeyS");
+    assert.ok(p.ground && p.climb > .25 && p.speed < 4.6 && p.footing.extend < 0);
+    moveFor(p,fps,2,"KeyS");
+    close(p.climb,0);
+    close(p.speed,5);
+  }
+});
+
+test("analog sprint preserves walking precision and fades back to a walk",()=>{
+  const p = scene().player;
+  const input = {pad:{on:true,lx:0,ly:0},down:(...keys)=>keys.includes("ShiftLeft")};
+  for (const [stick,speed] of [[.1,1.214],[.25,1.686],[.5,2.9],[1,7.4],[.25,1.686]]) {
+    input.pad.ly = stick;
+    for(let i=0;i<120;i++) p.update(1/60,input,0);
+    close(p.speed,speed);
+    assert.equal(p.sprinting, speed>5);
+    if(stick===.5) close(p.stamina,1);
+    if(stick===1) assert.ok(p.stamina<.9);
+  }
+  close(p.stamina,1);
+});
+
+test("a one-degree change near the pivot never adds a full step",()=>{
+  for(const fps of [30,60,120]) for(const side of [-1,1]) {
+    let previous;
+    for(const degrees of [133,134,135,136]) {
+      const p = scene().player;
+      moveFor(p,fps,2,"KeyS","ShiftLeft");
+      const start = p.pos.z;
+      let distance = 0;
+      const input = {down:(...codes)=>codes.includes("KeyS") || codes.includes("ShiftLeft")};
+      for(let i=0;i<fps*.6;i++) {
+        p.update(1/fps,input,side*degrees*Math.PI/180);
+        distance = Math.max(distance,p.pos.z-start);
+      }
+      if(previous !== undefined) assert.ok(Math.abs(previous-distance)<.05);
+      previous = distance;
+    }
+  }
+});
+
+test("a short release resumes a run and a full stop resets the launch",()=>{
+  const p = scene().player;
+  moveFor(p,60,2,"KeyS");
+  moveFor(p,60,.05);
+  moveFor(p,60,.2,"KeyS");
+  assert.ok(p.speed>4.7);
+  moveFor(p,60,.6);
+  moveFor(p,60,.2,"KeyS");
+  assert.ok(p.speed<3);
+});
+
+test("the people pack sees metres per second and interrupts a foot-matched stop",()=>{
+  const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin",import.meta.url));
+  const pack = new Clips(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  for (const params of [EXAMPLE_BLONDE_MALE,HOLLIS]) {
+    const p = scene(false,params,pack).player;
+    moveFor(p,60,2,"KeyS","ShiftLeft");
+    close(p.graph.speed,7.4);
+    moveFor(p,60,.15);
+    assert.equal(p.graph.one,null);
+    assert.ok(p.graph.running && p.speed > 3.9);
+    moveFor(p,60,1/60);
+    const right = p.footing.rightLeads(p.yaw);
+    moveFor(p,60,1/60);
+    assert.equal(p.graph.one,pack.list.stop);
+    assert.equal(p.graph.flip,right);
+    moveFor(p,60,1/60,"KeyS");
+    assert.equal(p.graph.one,null);
+    moveFor(p,60,.5,"KeyS");
+    close(p.graph.speed,5);
+  }
+});
+
+test("the sprint stop sheds speed across a final stride, independent of frame rate",()=>{
+  for(const fps of [30,60,120]) {
+    const p = scene().player;
+    moveFor(p,fps,2,"KeyS","ShiftLeft");
+    const z = p.pos.z;
+    moveFor(p,fps,.1);
+    close(p.speed,5.68,.01);
+    moveFor(p,fps,.1);
+    close(p.speed,2.34,.01);
+    assert.ok(p.brake>.65);
+    moveFor(p,fps,.2);
+    close(p.speed,0);
+    close(p.pos.z-z,1.184);
+    moveFor(p,fps,.5);
+    close(p.pos.z-z,1.184);
+    close(p.brake,0);
+  }
+});
+
+test("hips follow travel through both bends while the eyes lead",()=>{
+  for(const fps of [30,60,120]) for(const side of [-1,1]) {
+    const p = scene().player;
+    moveFor(p,fps,2,"KeyS","ShiftLeft");
+    for(let i=0;i<fps*.4;i++) {
+      moveFor(p,fps,1/fps,side>0?"KeyD":"KeyA","ShiftLeft");
+      const travel = Math.atan2(p.vel.x,p.vel.z);
+      assert.ok(Math.abs(p.yaw-travel)<.24);
+      if(i<fps*.15) assert.ok(p.turnLead*side>0 && p.lean*side<0);
+    }
+    close(p.yaw,side*Math.PI/2,.05);
+  }
+});
+
+test("braking respects walls and can be interrupted mid-stride",()=>{
+  const p = scene().player;
+  moveFor(p,60,2,"KeyS","ShiftLeft");
+  const end = p.pos.z+.48;
+  p.w.grid.resolve = pos=>{pos.z=Math.min(pos.z,end);};
+  moveFor(p,60,.2);
+  close(p.pos.z,end);
+  close(p.speed,0);
+  moveFor(p,60,.1,"KeyW");
+  assert.ok(p.vel.z < -2);
+  moveFor(p,60,2,"KeyW","ShiftLeft");
+  moveFor(p,60,.1);
+  const release = p.speed;
+  moveFor(p,60,.1,"KeyW","ShiftLeft");
+  assert.ok(p.speed > release);
+});
+
+test("the phone scrolls, then clears the hand while the first step is already moving",()=>{
+  const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin",import.meta.url));
+  const pack = new Clips(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  for(const params of [HOLLIS,EXAMPLE_BLONDE_MALE]) for(const fps of [30,60,120]) {
+    const p = scene(false,params,pack).player;
+    moveFor(p,fps,5);
+    assert.equal(p.idles.active,null);
+    moveFor(p,fps,2.4);
+    const {body,screen} = p.idles.prop;
+    assert.ok(body.visible && screen.visible);
+    assert.equal(body.parent,p.motion.b.wrist_R);
+    const offset = screen.material.map.offset.y;
+    moveFor(p,fps,1);
+    assert.ok(screen.material.map.offset.y < offset);
+    moveFor(p,fps,.1,"KeyS","AltLeft");
+    assert.ok(p.speed>1 && body.visible);
+    moveFor(p,fps,.4,"KeyS","AltLeft");
+    close(p.speed,2);
+    assert.ok(!body.visible && !p.idles.active);
+  }
+});
+
+test("shared gestures rotate, leave the feet alone, and yield to blocked hands",()=>{
+  const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin",import.meta.url));
+  const pack = new Clips(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  const p = scene(false,HOLLIS,pack).player;
+  for(const name of ["phone","glance","loosen","wrist"]) {
+    p.idles.wait = 0;
+    moveFor(p,60,1.5);
+    assert.equal(p.idles.active.name,name);
+    assert.deepEqual(p.idles.out.q.slice(56),p.graph.out.q.slice(56));
+    if(name==="phone") {
+      p.busyHands = true;
+      moveFor(p,60,1/60);
+      assert.equal(p.idles.prop.body.visible,false);
+      moveFor(p,60,12);
+      p.busyHands = false;
+    } else moveFor(p,60,3);
+    assert.equal(p.idles.active,null);
+  }
+  p.idles.wait=0;
+  moveFor(p,60,7);
+  assert.ok(!p.idles.prop.body.visible && !p.idles.active);
+});
+
+test("walking into a right angle keeps the hips over the step",()=>{
+  for(const fps of [30,60,120]) {
+    const p = scene().player;
+    moveFor(p,fps,1,"KeyS","AltLeft");
+    moveFor(p,fps,.1,"KeyD","AltLeft");
+    assert.ok(Math.abs(p.yaw-Math.atan2(p.vel.x,p.vel.z))<.3);
+    moveFor(p,fps,.7,"KeyD","AltLeft");
+    close(p.speed,2,.01);
+    close(p.yaw,Math.PI/2,.01);
+  }
+});
+
+test("new rigs choose a push foot, blend by speed and return to stride",()=>{
+  const raw = readFileSync(new URL("../lowtide/assets/people/motion.bin",import.meta.url));
+  const pack = new Clips(raw.buffer.slice(raw.byteOffset,raw.byteOffset+raw.byteLength));
+  for (const params of [HOLLIS,EXAMPLE_BLONDE_MALE]) for (const fps of [30,60,120]) {
+    for (const mode of ["stand","left","right"]) {
+      const p=scene(false,params,pack).player;
+      const keys=mode==="stand"?[]:["KeyS","ShiftLeft"];
+      moveFor(p,fps,2,...keys);
+      p.footing.left.planted=mode==="left";
+      p.footing.right.planted=mode==="right";
+      moveFor(p,fps,.1,...keys,"Space");
+      assert.ok(p.jumpPose.flying);
+      if (keys.length) assert.equal(p.jumpPose.mirror,mode==="left");
+      moveFor(p,fps,.2,...keys);
+      close(p.jumpPose.stride,keys.length?1:0);
+      close(p.jumpPose.weight,1);
+      assert.ok(p.jumpPose.phase>.49 && p.jumpPose.phase<.6);
+      assert.ok(p.jumpPose.out.q.every(Number.isFinite));
+      moveFor(p,fps,.2,...keys);
+      assert.ok(p.jumpPose.phase>.84);
+      moveFor(p,fps,.3,...keys);
+      assert.ok(p.ground && !p.jumpPose.flying);
+      close(p.jumpPose.weight,0);
+      close(p.speed,keys.length?7.4:0,.01);
+    }
+  }
 });
