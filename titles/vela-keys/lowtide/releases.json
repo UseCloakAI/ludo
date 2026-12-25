@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.22.0",
+      "date": "2026-12-25",
+      "title": "Open House",
+      "notes": [
+        "Every building on the island has been gone over inside. Houses and apartments have real kitchens, living rooms and bedrooms, and lobbies, warehouses and garages are properly furnished.",
+        "Shops look and work like shops: signs read the right way round, clerks can reach their counters, and people sit in their seats instead of inside them.",
+        "Keys Federal goes dark after closing.",
+        "Walking into a store is quicker, and rooms are much lighter to draw on Chromebooks."
+      ]
+    },
+    {
       "version": "0.21.0",
       "date": "2026-12-23",
       "title": "In Stride",

@@ -679,7 +679,7 @@ export class Frame {
     const w = (u1 - u0) / s, h = (v1 - v0) / s;
     emit(B, d, c, b, a, [0, 1, 0], [[0, 0], [w, 0], [w, h], [0, h]], col);
   }
-  under(B, u0, u1, v0, v1, y, col) { emit(B, this.p(u0, v1, y), this.p(u1, v1, y), this.p(u1, v0, y), this.p(u0, v0, y), [0, -1, 0], [[0, 0], [1, 0], [1, 1], [0, 1]], col, 0.72, 0.72); }
+  under(B, u0, u1, v0, v1, y, col, s) { const w = s ? (u1 - u0) / s : 1, h = s ? (v1 - v0) / s : 1; emit(B, this.p(u0, v1, y), this.p(u1, v1, y), this.p(u1, v0, y), this.p(u0, v0, y), [0, -1, 0], [[0, 0], [w, 0], [w, h], [0, h]], col, 0.72, 0.72); }
   arc(B, cu, cv, r, a0, a1, y0, y1, col, roofB, roofCol, segs = 6, tw = 16, th = 14) {
     let s = 0;
     for (let i = 0; i < segs; i++) {

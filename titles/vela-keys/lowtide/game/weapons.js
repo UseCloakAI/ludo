@@ -9,6 +9,7 @@
    body, see peds.damage), buildings and posts (holes, dust, sparks), the ground
    (sand or stone). Every shot alarms the street. */
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { findBones, ik, point, turnWorld, wpos } from "./rig.js?v=dev";
 import { CHOKE_SECS } from "./brawl.js?v=dev";
 
@@ -87,6 +88,28 @@ export function pistolModel() {
   g.userData.port = new THREE.Vector3(0.016, 0.055, 0.05);
   g.userData.slide = g.children[0];
   return g;
+}
+
+/* The same pistol on somebody else's hip (bank guards, officers who come in after you): the whole thing as one
+   mesh, lit like the person holding it, its geometry and material shared by everyone who carries one */
+let CARRIED = null;
+export function carriedPistol() {
+  if (!CARRIED) {
+    const full = pistolModel(), mats = new Set();
+    const parts = full.children.map((o) => {
+      o.updateMatrix(); mats.add(o.material);
+      const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); o.geometry.dispose(); g.applyMatrix4(o.matrix);
+      const n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) o.material.color.toArray(a, i * 3);
+      g.deleteAttribute("uv"); g.setAttribute("color", new THREE.BufferAttribute(a, 3)); return g;
+    });
+    const geo = mergeGeometries(parts), mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+    for (const g of parts) g.dispose(); for (const m of mats) m.dispose();
+    geo.userData.shared = mat.userData.shared = true;
+    CARRIED = { geo, mat, muzzle: full.userData.muzzle, port: full.userData.port };
+  }
+  const gun = new THREE.Mesh(CARRIED.geo, CARRIED.mat); gun.castShadow = true;
+  Object.assign(gun.userData, { muzzle: CARRIED.muzzle, port: CARRIED.port });
+  return gun;
 }
 
 /* A pump shotgun, original, about a metre long. Origin at the grip, barrel along +z.

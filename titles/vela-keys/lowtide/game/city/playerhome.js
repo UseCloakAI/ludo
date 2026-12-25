@@ -87,13 +87,15 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
   F.wall(B.stucco, g0, gv0, g0 + 0.5, gv0, 0, GH, wall, 16, 14); F.wall(B.stucco, g1 - 0.5, gv0, g1, gv0, 0, GH, wall, 16, 14);
   F.wall(B.stucco, g0 + 0.5, gv0, g1 - 0.5, gv0, 2.5, GH, wall, 16, 14);
   // inside: the walls' inner faces, the door's jambs and head, a concrete floor (walkable, a platform at its height)
-  F.wall(B.plain, g0 + gt, gv0 + gt, g0 + gt, gv1 - gt, 0, GH - 0.05, gi, 4, 4); F.wall(B.plain, g1 - gt, gv1 - gt, g1 - gt, gv0 + gt, 0, GH - 0.05, gi, 4, 4);
-  F.wall(B.plain, g0 + gt, gv1 - gt, g1 - gt, gv1 - gt, 0, GH - 0.05, gi, 4, 4);
-  F.wall(B.plain, g0 + 0.5, gv0 + gt, g0 + gt, gv0 + gt, 0, GH - 0.05, gi, 4, 4); F.wall(B.plain, g1 - gt, gv0 + gt, g1 - 0.5, gv0 + gt, 0, GH - 0.05, gi, 4, 4);
-  F.wall(B.plain, g1 - 0.5, gv0 + gt, g0 + 0.5, gv0 + gt, 2.5, GH - 0.05, gi, 4, 4);
-  F.wall(B.plain, g0 + 0.5, gv0, g0 + 0.5, gv0 + gt, 0, 2.5, gi, 4, 4); F.wall(B.plain, g1 - 0.5, gv0 + gt, g1 - 0.5, gv0, 0, 2.5, gi, 4, 4);
+  // (the plaster speckle is 16 px, so it's tiled about a metre: stretched over a whole wall it reads as blotches)
+  F.wall(B.plain, g0 + gt, gv0 + gt, g0 + gt, gv1 - gt, 0, GH - 0.05, gi, 1.2, 1.2); F.wall(B.plain, g1 - gt, gv1 - gt, g1 - gt, gv0 + gt, 0, GH - 0.05, gi, 1.2, 1.2);
+  F.wall(B.plain, g0 + gt, gv1 - gt, g1 - gt, gv1 - gt, 0, GH - 0.05, gi, 1.2, 1.2);
+  F.wall(B.plain, g0 + 0.5, gv0 + gt, g0 + gt, gv0 + gt, 0, GH - 0.05, gi, 1.2, 1.2); F.wall(B.plain, g1 - gt, gv0 + gt, g1 - 0.5, gv0 + gt, 0, GH - 0.05, gi, 1.2, 1.2);
+  F.wall(B.plain, g1 - 0.5, gv0 + gt, g0 + 0.5, gv0 + gt, 2.5, GH - 0.05, gi, 1.2, 1.2);
+  F.wall(B.plain, g0 + 0.5, gv0, g0 + 0.5, gv0 + gt, 0, 2.5, gi, 1.2, 1.2); F.wall(B.plain, g1 - 0.5, gv0 + gt, g1 - 0.5, gv0, 0, 2.5, gi, 1.2, 1.2);
   F.under(B.plain, g0 + 0.5, g1 - 0.5, gv0, gv0 + gt, 2.5, gi);
   F.top(B.concrete, g0 + gt, g1 - gt, gv0, gv1 - gt, 0.05, C("#b8b2a6"), 4);
+  F.under(B.plain, g0 + gt, g1 - gt, gv0 + gt, gv1 - gt, GH - 0.062, gi, 1.2);   // the ceiling, tiled the same way
   platforms.push([g0 + gt, g1 - gt, gv0, gv1 - gt, 0.05]);
   F.slab(B.plain, B.plain, g0 - 0.4, g1 + 0.45, gv0 - 0.45, gv1 + 0.45, GH - 0.05, GH + 0.1, trim);
   F.hip(B.tile, g0 - 0.4, g1 + 0.45, gv0 - 0.45, gv1 + 0.45, GH + 0.1, 1.3, roofC);

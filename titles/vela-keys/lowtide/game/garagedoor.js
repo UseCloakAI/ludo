@@ -22,6 +22,10 @@ export class TiltDoor {
     for (let y = -h + 0.28; y < -0.1; y += 0.42) box(-w / 2 + 0.06, w / 2 - 0.06, y, y + 0.05, 0.05, 0.075, rib);   // the sections
     box(-w / 2, w / 2, -h, -h + 0.07, 0.05, 0.08, rib);   // the bottom rail
     box(-0.32, 0.32, -h + 0.32, -h + 0.38, 0.08, 0.11, "#3a3c40");   // the handle
+    // the inside is what you see from in the garage: the same sections, a stile down each edge and the middle, a brace
+    for (let y = -h + 0.28; y < -0.1; y += 0.42) box(-w / 2 + 0.07, w / 2 - 0.07, y, y + 0.05, -0.025, 0, rib);
+    for (const x of [-w / 2, -0.035, w / 2 - 0.07]) box(x, x + 0.07, -h, 0, -0.035, 0, rib);
+    box(-w / 2, w / 2, -h, -h + 0.09, -0.04, 0, "#8a8e94"); box(-0.22, 0.22, -h + 0.45, -h + 0.5, -0.07, -0.035, "#3a3c40");
     let n = 0; for (const g of parts) n += g.attributes.position.count;
     const P = new Float32Array(n * 3), N = new Float32Array(n * 3), Cc = new Float32Array(n * 3); let o = 0;
     for (const g of parts) { P.set(g.attributes.position.array, o * 3); N.set(g.attributes.normal.array, o * 3); Cc.set(g.attributes.color.array, o * 3); o += g.attributes.position.count; g.dispose(); }

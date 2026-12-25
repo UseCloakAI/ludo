@@ -165,7 +165,9 @@ export async function start(o) {
   const charP = loadCharacter(o.character);   // download while the city builds
   const sky = buildSky(scene, renderer, { low: lowLoad || isChromebook });
   await step(0.25);
+  const beforeWorld = scene.children.length;
   const world = await buildWorld(scene, {});
+  const island = scene.children.slice(beforeWorld).filter((m) => m.isMesh || m.isLine || m.isPoints);   // the town's own meshes (not its lights)
   await step(0.7);
   const charM = await charP, player = new Player(scene, world, charM); player.human = charM && charM.human;
   const input = new Input(renderer.domElement);
@@ -535,8 +537,31 @@ export async function start(o) {
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
   const props = new PropView(scene, [...world.instances, street.binMesh, street.lidMesh, street.linerMesh, street.canMesh]);
+  // in a room (not the safehouse's tour shot, which looks in from the street) or the Customs bay: the island is out of sight
+  const indoorView = () => (!!interiors.inside && !homeLife.outsideShot) || customs.inBay;
+  // what would still go to the GPU from in there: everything drawn without frustum culling, and the street cells left as
+  // they were outside. Put away for that one render and put straight back, so whoever owns .visible never sees it changed
+  const sealed = [], seal = (o) => { if (o && o.visible) { o.visible = false; sealed.push(o); } };
+  const alive = (list) => { for (let i = 0; i < list.length; i++) if (list[i].life > 0) return true; return false; };
+  const spray = scene.children.find((m) => m.isPoints && m.geometry === vehicles.spray?.g);   // burst hydrants
+  const sealIsland = () => {
+    for (const m of island) seal(m);
+    for (const g of props.groups) seal(g.draw);
+    for (const m of street.meshes) seal(m);
+    seal(vehicles.debris?.mesh); seal(vehicles.boom?.pts); seal(spray);
+    // blood, gibs and sparks happen in rooms too: left out only while none of them is alive
+    if (!alive(gore.gibs.list)) seal(gore.gibMesh);
+    if (!alive(gore.drops.list)) seal(gore.pts);
+    if (!alive(arsenal.fx.sp)) seal(arsenal.fx.points);
+  };
+  const unsealIsland = () => { for (const o of sealed) o.visible = true; sealed.length = 0; };
   const refreshView = (cam = camera) => {
     const detail = 1 - budget.pressure*.09;
+    if (indoorView()) {   // only the walkers' culling needs the view in here: no street cells or props to sort out
+      cam.updateMatrixWorld(); const S = world.surfaces;
+      S.frustum.setFromProjectionMatrix(S.matrix.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+      return;
+    }
     if((!interiors.inside || homeLife.outsideShot) && !customs.inBay && !travel.active)world.shade.update(cam.position,
       lightDir.subVectors(sky.sun.position,sky.sun.target.position).normalize(),sky.rainLevel,sky.nightFactor);
     world.surfaces.update(cam,tier,travel.active,detail);
@@ -594,11 +619,13 @@ export async function start(o) {
       post.uHaze.value = .0016 + sky.fogDensity * .5;
     }
     renderer.setRenderTarget(rt);
+    if (indoorView()) sealIsland();
     try {
       if (peds) crowdView.begin(peds.peds,cam,world.surfaces.frustum,rt.height,tier,!ps1 && !budget.pressure && !travel.active);
       renderer.render(scene, cam);
     } finally {
       crowdView.restore();
+      unsealIsland();
     }
     seen.detailedWalkers = crowdView.detailed;
     seen.compactWalkers = crowdView.compact;
