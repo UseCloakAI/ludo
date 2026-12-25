@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.22.1",
+      "date": "2026-12-25",
+      "title": "Fresh Coat",
+      "notes": [
+        "High graphics has a new look: textured streets, walls and roofs, deeper windows, long sun shadows, sky reflections, softer lighting, new palms and trees, street props, and rain that leaves wet lamp reflections on the road.",
+        "Cars on High have smoother curved cabins, clear-coat paint, painted bumpers, real plates and flushed trim, and other players cast sun shadows too.",
+        "High adjusts its render resolution automatically to keep the frame rate steady, and Chromebooks skip downloading High's extra textures unless you switch to High.",
+        "Quick key taps now always register even when frame rates dip, and slow frames no longer put the game in slow motion.",
+        "Shop signs sit clear of canopies, shops are stocked and staffed, alleys and lots are dressed, and midday shade is easier to read. The retro filter has been retired."
+      ]
+    },
+    {
       "version": "0.22.0",
       "date": "2026-12-25",
       "title": "Open House",

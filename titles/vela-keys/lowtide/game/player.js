@@ -11,25 +11,30 @@ import * as THREE from "three";
 /* ---------- input ---------- */
 export class Input {
   constructor(el) {
-    this.el = el; this.keys = new Set(); this.dx = 0; this.dy = 0; this.mouseLock = false; this.active = true;
+    this.el = el; this.keys = new Set(); this.fresh = new Set(); this.freed = new Set(); this.dx = 0; this.dy = 0; this.mouseLock = false; this.active = true;
     // a controller (js/pad.js) writes pad (sticks, triggers) and padLive; its buttons arrive as key codes in keys
     this.pad = null; this.padLive = false;
     this.onLock = null; this.wheel = 0; this.pressed = new Set();
-    addEventListener("keydown", (e) => { if (!this.active) return; this.keys.add(e.code); if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); });
-    addEventListener("keyup", (e) => { this.keys.delete(e.code); this.pressed.delete(e.code); });
-    addEventListener("blur", () => { this.keys.clear(); this.pressed.clear(); });
+    addEventListener("keydown", (e) => { if (!this.active) return; this.press(e.code); if (["Space", "Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault(); });
+    addEventListener("keyup", (e) => this.release(e.code));
+    addEventListener("blur", () => this.clear());
     addEventListener("mousemove", (e) => { if (this.mouseLock) { this.dx += e.movementX; this.dy += e.movementY; } });
     // mouse buttons read like keys: Mouse0 fires, Mouse2 aims; the wheel switches weapons
-    el.addEventListener("mousedown", (e) => { if (this.mouseLock && this.active) { this.keys.add("Mouse" + e.button); e.preventDefault(); } });
-    addEventListener("mouseup", (e) => { this.keys.delete("Mouse" + e.button); this.pressed.delete("Mouse" + e.button); });
+    el.addEventListener("mousedown", (e) => { if (this.mouseLock && this.active) { this.press("Mouse" + e.button); e.preventDefault(); } });
+    addEventListener("mouseup", (e) => this.release("Mouse" + e.button));
     el.addEventListener("contextmenu", (e) => e.preventDefault());
     addEventListener("wheel", (e) => { if (this.mouseLock) this.wheel += Math.sign(e.deltaY); }, { passive: true });
     document.addEventListener("pointerlockchange", () => {
       this.mouseLock = document.pointerLockElement === el;
-      if (!this.mouseLock) { this.keys.clear(); this.pressed.clear(); }
+      if (!this.mouseLock) this.clear();
       if (this.onLock) this.onLock(this.mouseLock);
     });
   }
+  // A tap can start and end between two frames. It stays down until one step has seen it: settle() runs after each step.
+  press(code) { if (!this.keys.has(code)) this.fresh.add(code); this.freed.delete(code); this.keys.add(code); }
+  release(code) { if (this.fresh.has(code)) this.freed.add(code); else { this.keys.delete(code); this.pressed.delete(code); } }
+  settle() { if (this.freed.size) { for (const c of this.freed) { this.keys.delete(c); this.pressed.delete(c); } this.freed.clear(); } if (this.fresh.size) this.fresh.clear(); }
+  clear() { for (const s of [this.keys, this.pressed, this.fresh, this.freed]) s.clear(); }
   // playing: the mouse is captured, or a controller is in hand
   get locked() { return this.mouseLock || (this.padLive && this.active); }
   lock() { const p = this.el.requestPointerLock && this.el.requestPointerLock(); if (p && p.catch) p.catch(() => {}); }

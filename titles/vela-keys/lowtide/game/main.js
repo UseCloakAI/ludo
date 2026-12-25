@@ -2,12 +2,18 @@ import { breeze } from "./city/garden.js?v=dev";
 import { updateMouths } from "./speechpose.js?v=dev";
 /* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
 import { CrowdView } from "./crowdview.js?v=dev";
+import { GFX, pickRenderer } from "./gfx/mode.js?v=dev";
+import { loadSurfaces } from "./gfx/library.js?v=dev";
+import { SUN, SunShadows, install as installSun } from "./gfx/sun.js?v=dev";
+import { loadProps } from "./gfx/props.js?v=dev";
+import { loadLeaves } from "./gfx/flora.js?v=dev";
+import { PostHD } from "./gfx/post.js?v=dev";
 import { LocalSun } from "./city/sunlight.js?v=dev";
 import { Market } from "./market.js?v=dev";
 import { Boulevard } from "./city/boulevard.js?v=dev";
 import { Fountain } from "./fountain.js?v=dev";
 import { FramePacer } from "./framepacer.js?v=dev";
-import { DrawTimer, FrameBudget, PropView, renderSize } from "./graphics.js?v=dev";
+import { DrawTimer, FrameBudget, HighScale, PropView, renderSize } from "./graphics.js?v=dev";
 import * as THREE from "three";
 import { buildWorld, DISTRICT_NAMES, promenade, waterline, MARINA } from "./world.js?v=dev";
 import { buildSky } from "./sky.js?v=dev";
@@ -141,6 +147,14 @@ export async function start(o) {
     renderer.setRenderTarget(null);
     if (!complete) { rt.dispose(); rt.depthTexture = null; }
   }
+  // High or Low is one choice per launch: each has its own shaders and downloads.
+  pickRenderer(initialTier === 0 && halfFloat && !!rt.depthTexture && !/[?&]classic/.test(location.search));
+  if (GFX.hd) {
+    // shaders change only once the files are here: a Chromebook that hasn't downloaded High's pack stays on Low
+    try { await Promise.all([loadSurfaces(renderer), loadLeaves(), loadProps(renderer)]); installSun(); setRoomDetail("full"); }
+    catch (e) { console.warn("Offshore: High surfaces didn't load, using Low", e); pickRenderer(false); }
+  }
+  if (GFX.hd) { rt.dispose(); rt.samples = 4; }
   const blit = makeBlit(); blit.mat.uniforms.tSrc.value = rt.texture;
   blit.mat.uniforms.tDepth.value = rt.depthTexture;
   const scene = new THREE.Scene();
@@ -187,7 +201,7 @@ export async function start(o) {
     const rx = Math.cos(rig.yaw), rz = -Math.sin(rig.yaw);
     return Math.max(-0.8, Math.min(0.8, ((dx * rx + dz * rz) / d) * Math.min(1, d / 4)));
   };
-  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : 26), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
+  const pedHooks = { gore, sfx: o.sfx, count: o.peds || (veryLowLoad ? 12 : lowLoad ? 16 : GFX.hd ? 38 : 26), near: player.pos };   // the fight callbacks get filled in once there's a player to hit
   try { peds = await spawnPeds(scene, world, Object.assign(pedHooks, { onSpeak: (t, pd, mood) => { if (pd) voice.speak(t, pd.voice, heard(pd), mood, { pan: panOf(pd), speaker: pd, onPlay: () => hud.subtitle(t) }); }, progress: (k) => o.progress && o.progress(0.82 + k * 0.14) })); }
   catch (e) { console.warn("Offshore: pedestrians failed to load", e); }
   const cops = [];   // the Vela Keys PD: officers, kept out of sight until they're needed
@@ -201,10 +215,12 @@ export async function start(o) {
   const carry = new Carry({ player, camera, gore, peds, world, root: o.hud, sfx: o.sfx, arsenal });   // after the arsenal: its arms go on after the guns'
   const NO_INPUT = { hit: () => false, down: () => false, keys: new Set(), take: () => [0, 0] };
   // Stage 5, early: the parked cars drive
-  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : 18), sfx: o.sfx });
+  const traffic = new Traffic(scene, world, { count: o.cars || (veryLowLoad ? 10 : lowLoad ? 14 : GFX.hd ? 28 : 18), sfx: o.sfx });
   // the people at the wheel of the cars near you (real people, seated by vehicles.js)
   if (peds) try { for (let i = 0; i < (veryLowLoad ? 2 : lowLoad ? 3 : 6); i++) { await peds.makeDriver(); await frame(); } } catch (e) { console.warn("Offshore: drivers failed to load", e); }
   NIGHT.setLamps(world.props.lamps, world.props.lampMeshes);
+  if (GFX.hd) NIGHT.addNeon(world.entrances.filter((e) => e.frame && !e.homeLot && e.face !== "none" && !e.roller && ["tideline", "downtown", "marina"].includes(world.districtAt(e.x, e.z)))
+    .map((e) => ({ x: e.x + Math.sin(e.yaw) * 1.3, y: world.heightAt(e.x, e.z) + 2.8, z: e.z + Math.cos(e.yaw) * 1.3, col: [[1, .16, .3], [.12, .8, 1], [1, .5, .16]][e.seed % 3] })));
   const vehicles = new Vehicles({ world, player, rig, camera, hud, peds, sfx: o.sfx, prompt: o.hud.querySelector(".prompt"), scene, fx: arsenal.fx, traffic, low: lowLoad });
   const customs = new Customs({ world, vehicles, hud, sfx: o.sfx, root: o.hud, rig, police });   // Salt Line Customs: drive into the bay, change the car
   customs.npcs = npcs;   // the mechanic is one of the counter people, on loan while you're in the bay
@@ -500,7 +516,7 @@ export async function start(o) {
   // Legacy filtering remains an opt-in display setting.
   const pavingSamples=software ? 1 : hw.weak ? 2 : 4;
   crunch(scene, SET.get("ps1") !== false,pavingSamples);
-  scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
+  scene.traverse((m) => { const mt = m.material; if (mt && mt.isMeshPhysicalMaterial && !mt.userData.hd) { mt.sheen = 0; mt.clearcoat = 0; mt.iridescence = 0; mt.transmission = 0; mt.specularIntensity = 0.5; mt.needsUpdate = true; } });
   const sm=document.createElement("canvas");sm.width=sm.height=64;
   const ctx=sm.getContext("2d"),soft=ctx.createRadialGradient(32,32,0,32,32,32);
   soft.addColorStop(0,"#000000c0");soft.addColorStop(.46,"#00000074");soft.addColorStop(1,"#00000000");
@@ -513,9 +529,11 @@ export async function start(o) {
   // warm up: compile every shader before the first real frame
   rig.update(0, input, player); sky.update(0, player.pos, camera.position, clockMin, 0);
   const seen = { calls: 0, tris: 0, frame: 0 };
-  const timer = TIMING ? new DrawTimer(gl0) : null;
+  const timer = TIMING || GFX.hd ? new DrawTimer(gl0) : null, highScale = new HighScale();
   const lightDir=new THREE.Vector3();
-  const localSun = new LocalSun();
+  const guests = new Set();   // other players' people and cars (online.js): in the sun pass like everyone else
+  const localSun = new LocalSun(), hdSun = GFX.hd ? new SunShadows() : null, hdPost = GFX.hd ? new PostHD() : null;
+  const _sunView = new THREE.Vector3(), _sunCol = new THREE.Color();
   const crowdView = new CrowdView(peds?.peds || []);
   let tier = initialTier, low = lowLoad, veryLow = veryLowLoad, ps1 = SET.get("ps1") !== false;
   const boulevard = new Boulevard(scene, world);
@@ -551,7 +569,9 @@ export async function start(o) {
     props.update(world.surfaces.frustum,cam.position,(veryLow ? 84 : low ? 136 : 240)*detail,travel.active);
   };
   const litMaterials = Object.values(world.materials).filter(m=>m.emissiveMap);
+  let catchUp = false;   // stepping without drawing
   const draw = (cam = camera) => {
+    if (catchUp) return;
     refreshView(cam);
     if (!D) peds?.sight.note(cam);   // who can be seen: nobody comes or goes on screen (sight.js)
     updateMouths(performance.now());
@@ -573,7 +593,7 @@ export async function start(o) {
     for (const c of scene.children) c.matrixWorldAutoUpdate = c.visible;
     const post=blit.mat.uniforms;
     const clearDay = Math.max(0,1-night*1.5) * (1-.84*sky.rainLevel) * Math.min(1,sky.sun.intensity*.5);
-    const local = !tier && !ps1 && !!rt.depthTexture && budget.pressure===0 &&
+    const local = !hdSun && !tier && !ps1 && !!rt.depthTexture && budget.pressure===0 &&
       !interiors.inside && !customs.inBay && !travel.active && clearDay>.03 &&
       localSun.prepare(renderer, SET.get("quality")==="ultra" ? 2048 : 1024);
     world.shade.local.value = local ? clearDay : 0;
@@ -584,6 +604,21 @@ export async function start(o) {
     }
     // All tiers use the same display transform.
     timer?.begin();
+    if (hdSun) {
+      const inside = (interiors.inside && !homeLife.outsideShot) || customs.inBay;
+      if (inside || travel.active) hdSun.off();
+      else {
+        if (!hdSun.batches) hdSun.setup(world, [street.binMesh, street.lidMesh]);
+        hdSun.prepare(renderer, SET.get("quality") === "ultra" ? 2048 : tier ? 1024 : 1536);
+        hdSun.draw(renderer, cam, lightDir, 1 - .8 * sky.rainLevel * (1 - night), { player, peds, vehicles, loose: guests });
+      }
+      const m = cam.projectionMatrix.elements;
+      post.uSunParams.value.set(1 / m[0], 1 / m[5], 0, 0);
+      _sunView.copy(lightDir).transformDirection(cam.matrixWorldInverse);
+      post.uSunView.value.set(_sunView.x, _sunView.y, _sunView.z, inside ? 0 : 1);
+      post.uSunCol.value.copy(sky.sun.color).multiplyScalar(sky.sun.intensity * .2 * (1 - .8 * sky.cloudCov));
+      post.uHaze.value = .0016 + sky.fogDensity * .5;
+    }
     renderer.setRenderTarget(rt);
     if (indoorView()) sealIsland();
     try {
@@ -598,8 +633,8 @@ export async function start(o) {
     seen.culledWalkers = crowdView.culled;
     seen.calls = renderer.info.render.calls; seen.tris = renderer.info.render.triangles;
     if (local) localSun.draw(renderer,cam,lightDir,post,world,player,peds,vehicles);
-    seen.sunCalls = local ? localSun.calls : 0;
-    seen.sunTris = local ? localSun.triangles : 0;
+    seen.sunCalls = hdSun ? hdSun.calls : local ? localSun.calls : 0;
+    seen.sunTris = hdSun ? hdSun.triangles : local ? localSun.triangles : 0;
     post.uClip.value.set(cam.near,cam.far,rt.depthTexture && !veryLow && budget.pressure<2 ? 1 : 0);
     const ssr=Math.max(0,Math.min(1,((boulevard.wet||0)-.35)/.5));
     if (post.uClip.value.z && ssr>.01) {
@@ -607,6 +642,7 @@ export async function start(o) {
       post.uUp.value.set(0,1,0).transformDirection(cam.matrixWorldInverse);
       post.uStreet.value.set(m[0],m[5],0,ssr);
     } else post.uStreet.value.w=0;
+    if (hdPost) hdPost.run(renderer, rt, cam, post);
     renderer.setRenderTarget(D?.output || null); renderer.render(blit.scene, blit.cam);   // Director Mode grades and finishes the frame after this
     timer?.end(); seen.frame++;
   };
@@ -644,7 +680,8 @@ export async function start(o) {
   else if (lowLoad && qLoad === "auto") perf.stage = 2;   // Auto on a Chromebook/weak GPU: start low
   const applyRes = () => {
     const asp = innerWidth / Math.max(1, innerHeight);
-    const {w,h} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
+    let {w,h} = D?.renderSize ? D.renderSize(innerWidth,innerHeight) : renderSize(innerWidth,innerHeight,tier,budget.pressure,software);
+    if (!D && GFX.hd && !tier) { w = Math.round(w * highScale.scale); h = Math.round(h * highScale.scale); }
     rt.setSize(w, h);
     blit.mat.uniforms.res.value.set(w, h);
     blit.mat.uniforms.uRetro.value = ps1 ? 1 : 0;
@@ -677,7 +714,7 @@ export async function start(o) {
   const visualBudget=()=>{
     world.skyline.enable(world.map.buildings,!low && !ps1 && !budget.pressure);
     ROOMS_ON.value = (veryLow ? 25 : low ? 54 : 110)*(1-.18*budget.pressure);
-    NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : 16)-budget.pressure);
+    NIGHT.maxLights = Math.max(3,(veryLow ? 4 : low ? 10 : GFX.hd ? 20 : 16)-budget.pressure);
   };
   const lowKit = (lv) => {
     const isLow = lv >= 1, isVLow = lv >= 2;
@@ -773,7 +810,7 @@ export async function start(o) {
     streetWet = boulevard.wet ?? sky.wetness;
     blit.mat.uniforms.uCinema.value.set(indoors || ps1 ? 0 : 1, sky.nightFactor,
       veryLow || budget.pressure>1 ? 0 : ultra ? 2 : 1);
-    const exposure = indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
+    const exposure = GFX.hd ? (indoors ? .95 : .74 + sky.nightFactor*1.15) : indoors ? 1.06 : 1.1 + sky.nightFactor*.95;
     renderer.toneMappingExposure += (exposure-renderer.toneMappingExposure)*(dt ? 1-Math.exp(-3*dt) : 1);
     const baseVig = indoors ? .16 : Math.max(.13, sky.moodVig*.76);
     blit.mat.uniforms.uMoodVig.value = Math.min(0.62, baseVig + (rig.dynVig || 0));
@@ -839,12 +876,18 @@ export async function start(o) {
     if (!pacer.due(now, manual || fpsCap)) return;
     const elapsed = last ? now-last : 0;
     const dt = Math.min(manual || fpsCap ? 0.07 : 0.05, (now - (last || now)) / 1000); last = now; t += dt;
-    tick(now, dt, elapsed, manual);
+    // below 20 fps the game used to run in slow motion: step the missing time first, undrawn (down to 8 fps)
+    if (!manual && !fpsCap && elapsed > 60 && elapsed < 400) {
+      const owed = Math.min(2, Math.ceil(elapsed / 50) - 1), part = Math.min(.05, elapsed / 1000 / (owed + 1)); t -= dt; catchUp = true;
+      try { for (let k = 0; k < owed; k++) { t += part; tick(now, part, elapsed, manual); input.settle(); } } finally { catchUp = false; }
+      t += part; tick(now, part, elapsed, manual); input.settle(); return;
+    }
+    tick(now, dt, elapsed, manual); input.settle();
   }
   // one frame of the game: Director Mode calls this itself with a fixed step
   function tick(now, dt, elapsed, manual) {
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
-    fpsTick(now); const w0 = performance.now();
+    if (!catchUp) fpsTick(now); const w0 = performance.now();
     phone.update(dt);
     player.conditioning = Math.min(100, Math.round(28 + stats.foot/35 + stats.played/45));
     clockMin = (clockMin + dt / 2) % 1440; stats.played += dt;
@@ -951,7 +994,8 @@ export async function start(o) {
     const workTime = performance.now() - w0; work.ms += workTime; work.n++;
     if (D) return;   // Director Mode holds its quality fixed
     if (!manual) adapt(dt);
-    if (!["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
+    if (!catchUp && !D && GFX.hd && !tier && !manual && !fpsCap && highScale.sample(elapsed, timer?.ms ?? null)) applyRes();
+    if (!catchUp && !["high","ultra"].includes(SET.get("quality")) && budget.sample(elapsed, !!fpsCap, manual)) {
       applyRes();
       visualBudget();
     }
@@ -1018,10 +1062,10 @@ export async function start(o) {
       };
     },
     work() { const r = work.n ? work.ms / work.n : 0; work.ms = 0; work.n = 0; return r; },
-    info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, stage:perf.stage, pressure:budget.pressure }; },
+    info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, scale: highScale.scale, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
-    __gfx: { renderer, scene, camera, THREE, crowdView },   // for tests and map shots
+    __gfx: { renderer, scene, camera, THREE, crowdView, GFX, hdSun, hdPost, guests },   // for tests and map shots
   };
   if (D) {   // Director Mode drives the frames, the clock and the post pass itself
     Object.assign(api, { heist, encounters, boulevard, customs, bulletcam, travel, homeGarage, voiceOf: voice });

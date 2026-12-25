@@ -34,6 +34,27 @@ export class FrameBudget {
   }
 }
 
+// High's render scale: holds 60 a second by drawing fewer pixels, never by dropping what's in the picture.
+// Goes down after three quarters of a second of late frames. Comes back when the GPU has room for the next
+// size (its own timer says so, or a run of clean frames does), and waits longer after a try that failed.
+export class HighScale {
+  static STEPS = [1, .88, .78, .69, .61];
+  constructor() { this.step = 0; this.reset(); this.wait = 8; }
+  reset() { this.n = this.late = this.clean = 0; }
+  get scale() { return HighScale.STEPS[this.step]; }
+  sample(ms, gpu = null) {
+    if (!(ms > 0) || ms > 250) return false;   // a load, a tab switch
+    if (ms > 19.5) this.late++;
+    if (++this.n < 45) return false;
+    const late = this.late, S = HighScale.STEPS; this.n = this.late = 0;
+    if (late >= 14) { this.clean = 0; if (this.raised) { this.wait = Math.min(64, this.wait * 2); this.raised = false; } if (this.step === S.length - 1) return false; this.step++; return true; }
+    if (late > 2) { this.clean = 0; return false; }
+    if (++this.clean > 4) this.raised = false;
+    if (!this.step || this.clean < this.wait || (gpu !== null && gpu * (S[this.step - 1] / S[this.step]) ** 2 > 13)) return false;
+    this.step--; this.clean = 0; this.raised = true; return true;
+  }
+}
+
 export function renderSize(width,height,tier,pressure,software=false) {
   width=Math.max(1,width); height=Math.max(1,height);
   const fallback=software && tier===2;
@@ -70,7 +91,8 @@ export class PropView {
       const {source,draw,slots} = group;
       if (!source.visible) { draw.visible = false; continue; }
       const im = source.instanceMatrix, src = im.array;
-      const r = aerial ? Infinity : range*(source.userData.landscape ? 1.45 : 1);
+      // reach: small things are gone long before the general range, from the air too
+      const r = Math.min(source.userData.reach || Infinity, aerial ? Infinity : range*(source.userData.landscape ? 1.45 : 1));
       let n = 0, changed = im.version !== group.version || source.instanceColor?.version !== group.colorVersion;
       for (let i=0; i<source.count; i++) {
         const o=i*16, x=src[o+12]-eye.x, z=src[o+14]-eye.z;

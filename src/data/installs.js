@@ -135,13 +135,14 @@ const EVERY = 30 * 60e3, ids = ['ludo', ...GAMES.map((g) => g.id)];
 const autoOn = () => prefs.autoUpdate !== false, away = () => S.phase === 'game';
 let busy = false, timer = 0, noted = null;
 export async function autoUpdate({ check } = {}) {
+  if (!busy && !autoOn() && disk.supported && disk.online() && !away()) for (const g of GAMES) if (disk.missingPack(g.id) && !disk.hasUpdate(g.id) && !disk.job(g.id)) await download(g, { auto: true });   // asked for in the game, so it comes even with updates off
   if (!autoOn() || busy || !disk.supported || !disk.online() || away()) return;
   busy = true;
   try {
     if (check) { await Promise.all(ids.map(disk.check)); redraw(); }
     for (const g of GAMES) {
       if (away() || !autoOn()) return;
-      if (disk.hasUpdate(g.id) && !disk.job(g.id) && game.running() !== g.id && !(lic.gated(g.id) && !lic.owns(g.id))) await download(g, { auto: true });
+      if ((disk.hasUpdate(g.id) || disk.missingPack(g.id)) && !disk.job(g.id) && game.running() !== g.id && !(lic.gated(g.id) && !lic.owns(g.id))) await download(g, { auto: true });
     }
     if (away() || !autoOn() || !disk.hasUpdate('ludo') || disk.job('ludo')) return;
     const v = disk.remote('ludo').version;

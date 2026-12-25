@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>The Vela Keys: WebGPU and WebGL</title>
+<!-- Internal: the real city's geometry and props under one standard material, drawn by each of three's renderers.
+     Serve the lowtide folder and open tools/bench/?api=webgl or ?api=webgpu (&n=300 frames, &detail=1 one draw per mesh, unmerged).
+     Loads the same three release from jsDelivr, because the game itself only ships the WebGL build. Never packaged. -->
+<script src="../../director/clock.js?v=dev"></script>
+<script>localStorage.setItem("lowtide_settings", JSON.stringify({ quality: "ultra", motionBlur: false, ps1: false }));</script>
+<script src="../../js/settings.js?v=dev"></script>
+<base href="../../">
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js", "three/webgpu": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.webgpu.js", "three/addons/": "./vendor/three/addons/" } }</script>
+</head><body style="margin:0;background:#000;color:#fff;font:14px system-ui"><script type="module" src="tools/bench/bench.js?v=dev"></script></body></html>

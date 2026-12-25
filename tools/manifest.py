@@ -22,6 +22,9 @@ if '--releases' in args:
 channel = None
 if '--channel' in args:
     i = args.index('--channel'); channel = args[i + 1]; del args[i:i + 2]
+packs = {}
+while '--pack' in args:   # --pack name=prefix,prefix: files only some computers install (src/disk.js `leaveOut`)
+    i = args.index('--pack'); name, pre = args[i + 1].split('=', 1); packs[name] = pre.split(','); del args[i:i + 2]
 root, gid, build, *exclude = args
 exclude = [e.strip('/') for e in exclude] + ['ludo.json', 'sw.js', '.nojekyll']
 files = {}
@@ -53,6 +56,11 @@ if channel == 'beta':
     out['release'] = {'version': out['version'], 'title': 'Beta', 'notes': unrel or ['Unreleased features that need testing.']}
 out.update({'built': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
             'size': sum(v[0] for v in files.values()), 'files': files})
+if packs:
+    for name, pre in packs.items():
+        if not all(any(f.startswith(p) for f in files) for p in pre):
+            sys.exit(f'pack {name}: a prefix matches no file')
+    out['packs'] = packs
 with open(os.path.join(root, 'ludo.json'), 'w') as fh:
     json.dump(out, fh, separators=(',', ':'))
 print(f"{gid} {out['version']} ({build}): {len(files)} files, {out['size'] / 1e6:.1f} MB")

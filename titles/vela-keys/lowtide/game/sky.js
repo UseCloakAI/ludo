@@ -6,6 +6,8 @@
 import * as THREE from "three";
 import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade, waterline } from "./world.js?v=dev";
 import { daylight } from "./city/surfaces.js?v=dev";
+import { GFX } from "./gfx/mode.js?v=dev";
+import { SKY_HD, SEA_HD, ENV_FRAG } from "./gfx/sky.js?v=dev";
 import { snapGLSL } from "./ps1.js?v=dev";
 
 const lin = (hex) => new THREE.Color(hex);
@@ -120,7 +122,7 @@ function windField() {
   return t;
 }
 
-const SKY_FN = `
+const SKY_LD = `
 uniform sampler2D uWindField;
 uniform vec3 uTop,uHigh,uMid,uLow,uHor,uSun;uniform vec3 uSunDir;uniform float uTime,uCloudCov,uFlash,uFastSky;
 vec3 skyCol(vec3 d,bool clouds){
@@ -147,6 +149,7 @@ vec3 skyCol(vec3 d,bool clouds){
 }`;
 
 export function buildSky(scene, renderer, opt) {
+  const SKY_FN = GFX.hd ? SKY_HD : SKY_LD;
   const low = !!(opt && opt.low);
   scene.fog = new THREE.FogExp2(PALETTE.haze.clone(), 0.0036);
   scene.background = PALETTE.hor.clone();
@@ -238,7 +241,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       w.y=(${SEA.toFixed(2)})+swell(w.xz,uTime)*amp;
 
       vW=w.xyz;gl_Position=projectionMatrix*viewMatrix*w;${LOGW}}`,
-    fragmentShader: LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
+    fragmentShader: GFX.hd ? SKY_FN + BEACH_GLSL + PS1_SEA + SEA_HD : LOGF + SKY_FN + BEACH_GLSL + PS1_SEA + `uniform vec3 uDeep,uFogC;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(land(vW.xz))discard;
       vec3 V=normalize(cameraPosition-vW);float dist=length(cameraPosition-vW);
@@ -308,7 +311,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.add(swash);
 
   // 3D GPU Rain-Streak Volume (camera-centered, 1 draw call, zero CPU per-drop cost)
-  const RAIN_N = 900;
+  const RAIN_N = GFX.hd ? 5200 : 900;
   const rPos = new Float32Array(RAIN_N * 2 * 3);
   const rSeed = new Float32Array(RAIN_N * 2 * 3); // (rx, ry, rz) base offsets
   const rEnd = new Float32Array(RAIN_N * 2);      // 0 = top, 1 = bottom of streak
@@ -346,10 +349,10 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         p.y = mod(p.y - fall, 22.0) - 2.0;
         p.x = mod(p.x + uTime * uWind * 3.5 + 22.0, 44.0) - 22.0;
         // streak vector (bottom vertex lags up & slightly back in wind)
-        vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd;
+        vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd${GFX.hd ? " * (.28+.45*fract(aSeed.x*7.7))" : ""};
         vec3 w = uCenter + p + off;
         float dist = length(p.xz);
-        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd));
+        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd))${GFX.hd ? " * smoothstep(.4,3.,dist) * (.3+.5*fract(aSeed.z*5.3))" : ""};
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `
@@ -369,11 +372,22 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   // the blur pyramid is dozens of draws of the sky shader. A Chromebook's GPU watchdog
   // kills the process (the whole tab goes black) if that runs at the desktop size.
   if (low) uniforms.uFastSky.value = 1;
-  const envTex = pmrem.fromScene(envScene, 0.04, 0.1, 50, { size: low ? 64 : 256 }).texture;
+  if (GFX.hd) envScene.children[0].material = new THREE.ShaderMaterial({ uniforms, side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: "varying vec3 vD;void main(){vD=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}", fragmentShader: SKY_HD + ENV_FRAG });
+  let envRT = pmrem.fromScene(envScene, GFX.hd ? 0.01 : 0.04, 0.1, 50, { size: low ? 64 : 256 }), envTex = envRT.texture;
   if (low) uniforms.uFastSky.value = 0;
   scene.environment = envTex;
   scene.environmentIntensity = 0.85;
-  pmrem.dispose();
+  if (!GFX.hd) pmrem.dispose();
+  // High re-reads the sky as the day turns, so paint and glass always reflect the hour outside.
+  const envAt = { m: -1e9, w: -1, t: 0 };
+  const freshEnv = (m, w, dt) => {
+    envAt.t += dt;
+    const d = Math.abs(m - envAt.m), late = envAt.t > 2.5 && (d > 7 || Math.abs(w - envAt.w) > .08);
+    if (!late && d < 45 && Math.abs(w - envAt.w) < .4) return;
+    const old = envRT; envRT = pmrem.fromScene(envScene, 0.01, 0.1, 50, { size: 256 }); envTex = envRT.texture; scene.environment = envTex; old.dispose();
+    envAt.m = m; envAt.w = w; envAt.t = 0;
+  };
 
   const amb = new THREE.AmbientLight(0xC8D4E0, 0.38);
   scene.add(amb);
@@ -516,7 +530,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         sunDir.set(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)).normalize();
       }
       lightDir.copy(sunDir);
-      lightDir.y = Math.max(0.36, lightDir.y);
+      lightDir.y = Math.max(GFX.hd ? 0.27 : 0.36, lightDir.y);
       lightDir.normalize();
 
       // Blend time-of-day colors with weather overcast & storm darkening
@@ -580,8 +594,21 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         fill.color.copy(cur.hemiTop).lerp(cur.hemiBot, 0.3);
         fill.intensity = lerp(0.82, 0.89, night) * (1 - wDark * 0.22) + lightning * 0.6;
         scene.environmentIntensity = lerp(0.95, 0.55, night) * (1 - wDark * 0.3);
+        if (GFX.hd) {
+          // one sun and one sky: no fill light from nowhere
+          const over = Math.min(1, wDark * 1.7);
+          sun.intensity = lerp(sun.intensity * 2.3, sun.intensity * .85, night) * (1 - over * .72);
+          hemi.intensity *= lerp(1.5, .95, night) * (1 + over * .2);
+          // skylight in shade is cool, not violet: keep the hour's hue at half strength
+          for (const c of [hemi.color, hemi.groundColor]) { const y = c.r * .2126 + c.g * .7152 + c.b * .0722; c.lerp(_c2.setRGB(y * .96, y, y * 1.08), .5); }
+          // sunlit road and walls throw light back up into the shade
+          hemi.groundColor.multiplyScalar(lerp(1 + .75 * Math.max(0, Math.min(1, sunDir.y * 1.6)) * (1 - over), 1, night));
+          amb.intensity *= lerp(.8, .5, night); fill.intensity = 0;
+          scene.environmentIntensity = 1;
+        }
       }
 
+      if (GFX.hd && !indoor) freshEnv(m, wDark, step);
       daylight.coastHorizon.value.copy(cur.hor);
       daylight.coastZenith.value.copy(cur.high);
       daylight.coastSun.value.copy(sunDir);

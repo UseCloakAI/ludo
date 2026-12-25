@@ -11,6 +11,7 @@
    The arrays are shared by reference with every material's uniforms (three copies an array's slots, not the vectors
    in them), so filling them here reaches every shader with no per-material work. */
 import * as THREE from "three";
+import { GFX } from "./gfx/mode.js?v=dev";
 
 const NL = 20;
 const P = Array.from({ length: NL }, () => new THREE.Vector4()), D = Array.from({ length: NL }, () => new THREE.Vector4()), C = Array.from({ length: NL }, () => new THREE.Vector4());
@@ -37,6 +38,12 @@ if (nlP[0].w > 0.0) {
     if (Ld.w > -1.0) { sp = smoothstep(Ld.w, Ld.w + (1.0 - Ld.w) * 0.45 + 0.01, dot(-l, Ld.xyz)); }
     float ndl = saturate(dot(geometryNormal, l) * 0.9 + 0.1);
     nlAcc += nlC[i].rgb * (att * sp * ndl);
+    #ifdef STANDARD
+    // wet tarmac, paint and glass pull each lamp into a streak
+    { vec3 hv = normalize(l + geometryViewDir); float nh = saturate(dot(geometryNormal, hv)), a2 = pow4(material.roughness), dn = nh * nh * (a2 - 1.) + 1.;
+      float fr = .04 + .96 * pow(1. - saturate(dot(geometryViewDir, hv)), 5.);
+      reflectedLight.directSpecular += nlC[i].rgb * (att * sp * saturate(dot(geometryNormal, l) * 4.) * min(a2 / (PI * dn * dn), 60.) * fr * .25); }
+    #endif
   }
   reflectedLight.directDiffuse += nlAcc * BRDF_Lambert(material.diffuseColor);
 }
@@ -71,6 +78,8 @@ export const NIGHT = {
     if (meshes && meshes.lI) meshes.lI.visible = false;
     this._sel = []; this._t = 0;
   },
+  // shopfront neon spills on the pavement too (High): [{ x, y, z, col }]
+  addNeon(list) { for (const l of list) this.lamps.push({ L: l, x: l.x, y: l.y, z: l.z, neon: l.col }); },
   // fill the light list for this frame (call after the cars are drawn, before the scene renders)
   update(cam, heightAt) {
     let n = 0;
@@ -119,7 +128,8 @@ export const NIGHT = {
           const [d2, l] = this._sel[i]; if (l.L.broken) continue;
           if (l.y === null) l.y = (heightAt ? heightAt(l.L.x, l.L.z) : 0) + 6.6;
           const fade = 1 - smooth(far * 0.7, far, Math.sqrt(d2));
-          put(l.x, l.y, l.z, 20, 0, -1, 0, 0.16, SODIUM, 2.4 * lit * fade);
+          if (l.neon) put(l.x, l.y, l.z, 9, 0, 0, 0, -2, l.neon, 1.5 * lit * fade);
+          else put(l.x, l.y, l.z, GFX.hd ? 24 : 20, 0, -1, 0, 0.16, SODIUM, (GFX.hd ? 5.4 : 2.4) * lit * fade);
         }
       }
     }

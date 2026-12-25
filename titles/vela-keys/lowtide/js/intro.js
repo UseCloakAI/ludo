@@ -925,9 +925,8 @@
     { cat: "display", k: "fov", label: "Field of view", min: 55, max: 95, step: 5, fmt: function (v) { return v + "°"; }, note: "Horizontal camera field of view on foot and in vehicles." },
     { cat: "display", k: "shake", label: "Camera shake", bool: true, note: "Subtle camera impact on gunfire, collisions, and blasts." },
     { cat: "display", k: "motionBlur", label: "Motion blur", bool: true, note: "Slight directional & speed blur when turning fast or sprinting." },
-    { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["verylow", "Performance"], ["low", "Balanced"], ["high", "High"], ["ultra", "Ultra"]], note: "Auto follows your frame rate. Balanced suits most Chromebooks. Performance trims distant detail and effects." },
+    { cat: "display", k: "quality", label: "Graphics quality", choice: [["auto", "Auto"], ["verylow", "Performance"], ["low", "Balanced"], ["high", "High"], ["ultra", "Ultra"]], note: "Auto follows your frame rate. Balanced suits most Chromebooks. Performance trims distant detail and effects. Restart the game after moving between High and the lower settings to load the right textures." },
     { cat: "display", k: "ragdoll", label: "Ragdolls", choice: [["on", "Pulse + ARSA"], ["off", "Classic"]], note: "ARSA adds balance and impact reflexes to Pulse. Classic uses passive ragdolls." },
-    { cat: "display", k: "ps1", label: "Retro filter", bool: true, note: "Switch to sharp pixel edges and film grain. Leave off for smoother textures." },
     { cat: "display", k: "fpsLimit", label: "FPS limit", fmt: function (v) { return v ? v + " FPS" : "Auto"; }, note: "Auto follows graphics settings. Type 20–360 or adjust by 1 FPS. Press 0 or click the value for Auto." },
     { cat: "display", k: "fps", label: "Show FPS", bool: true, note: "Display live frame rate counter in the corner." },
 

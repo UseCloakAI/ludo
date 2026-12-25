@@ -1,6 +1,7 @@
 /* Single display pass for tone mapping, weather tint, travel and action effects.
    Keep the legacy exports for title tools and the optional retro filter. */
 import * as THREE from "three";
+import { GFX } from "./gfx/mode.js?v=dev";
 
 export const PS1 = { h: 270, w: 480, grit: "off" };
 export const PS1_UNIFORMS = {
@@ -80,7 +81,10 @@ export function bakePS1Canvas(c, levels = 22, dither = 0.72, grime = 0.14) {
 // Applies tone-mapping, horror/weather vignette, fast-travel chromatic aberration, and ultra-fine native grain.
 export function makeBlit() {
   const mat = new THREE.ShaderMaterial({
+    defines: GFX.hd ? { HD: 1 } : {},
     uniforms: {
+      tAO: { value: null }, tBloom: { value: null }, uHD: { value: new THREE.Vector2() },
+      uSunView: { value: new THREE.Vector4(0, 1, 0, 0) }, uSunCol: { value: new THREE.Color() }, uHaze: { value: 0 },
       tSrc: { value: null },
       tDepth: { value: null },
       tSunDepth: { value: null },
@@ -128,6 +132,15 @@ export function makeBlit() {
       uniform float uTravel, uLens, uZoom, uStreak, uTilt, uGrade, uExpo, uTear, uLift, uStatic;
       uniform vec3 uMoodTint, uSwitchTint;
       varying vec2 vUv;
+      #ifdef HD
+      uniform sampler2D tAO, tBloom; uniform vec2 uHD; uniform vec4 uSunView; uniform vec3 uSunCol; uniform float uHaze;
+      // Uchimura's curve: straight mid-tones, a soft toe and a long shoulder
+      vec3 filmic(vec3 x){
+        const float P=1.,a=1.,m=.22,l=.4,c=1.28; float l0=(P-m)*l/a, S0=m+l0, S1=m+a*l0, C2=a*P/(P-S1), CP=-C2/P;
+        vec3 w0=1.-smoothstep(vec3(0.),vec3(m),x), w2=step(vec3(m+l0),x), w1=1.-w0-w2;
+        return m*pow(max(x,1e-5)/m,vec3(c))*w0+(m+a*(x-m))*w1+(P-(P-S1)*exp(CP*(x-S0)))*w2;
+      }
+      #endif
       float cameraZ(vec2 uv) {
         float d=texture2D(tDepth,uv).r;
         return uClip.x*uClip.y/(uClip.y-d*(uClip.y-uClip.x));
@@ -358,6 +371,22 @@ export function makeBlit() {
             c.b = texture2D(tSrc, clamp(uv - o, 0.001, 0.999)).b;
           }
         }
+        #ifdef HD
+        {
+          float z=cameraZ(vUv);
+          vec3 vr=vec3((vUv*2.-1.)*uSunParams.xy,-1.); vec3 vd=normalize(vr);
+          if(uTravel<.5){
+            if(uStreet.w>.01 && c.a<.97)c.rgb=wetStreet(c.rgb,z,clamp(1.-c.a,0.,1.));
+            // occlusion belongs to the sky's light: strong in shade, faint in full sun
+            float lit=smoothstep(.25,1.15,dot(c.rgb,vec3(.2126,.7152,.0722)));
+            float ao=mix(1.,texture2D(tAO,vUv).r,uHD.x); c.rgb*=mix(ao,1.,lit*.62);
+          }
+          // air between you and it, brighter toward the sun
+          float air=1.-exp(-z*uHaze); float mu=max(dot(vd,uSunView.xyz),0.);
+          if(z<uClip.y*.98) c.rgb+=uSunCol*air*(.05+.34*pow(mu,7.)+.3*pow(mu,48.))*uSunView.w;
+          c.rgb+=(texture2D(tBloom,vUv).rgb)*uHD.y;
+        }
+        #else
         if (uCinema.x>.5 && uTravel<.5) {
           if (uCinema.z>.5) {
             vec2 px=1./res;
@@ -390,6 +419,7 @@ export function makeBlit() {
           c.rgb*=mix(vec3(.87,.97,1.09),vec3(1.09,1.015,.94),smoothstep(.025,.48,lum));
           c.rgb=max(vec3(0.),mix(vec3(lum),c.rgb,1.065));
         }
+        #endif
         float l = dot(c.rgb, vec3(0.299, 0.587, 0.114));
         // subtle atmospheric tint & desaturation (no screen gridlines)
         c.rgb = mix(c.rgb, c.rgb * uMoodTint, 0.35);
@@ -428,8 +458,18 @@ export function makeBlit() {
         vec3 flashCol = uTravel > 0.5 ? mix(vec3(0.94, 0.99, 1.0), uSwitchTint, 0.46) * 1.25 : vec3(1.0, 0.97, 0.93) * 1.15;
         c.rgb = mix(c.rgb, flashCol, clamp(uFlash * 0.72, 0.0, 0.68));
         gl_FragColor = vec4(c.rgb, 1.0);
+        #ifdef HD
+        vec3 g=filmic(max(gl_FragColor.rgb,0.)*toneMappingExposure);
+        float gy=dot(g,vec3(.2126,.7152,.0722));
+        g=mix(vec3(gy),g,1.1); g*=mix(vec3(.955,.99,1.045),vec3(1.025,1.,.965),smoothstep(.04,.6,gy));   // cool toe, warm shoulder
+        gl_FragColor.rgb=clamp(g,0.,1.);
+        #else
         #include <tonemapping_fragment>
+        #endif
         #include <colorspace_fragment>
+        #ifdef HD
+        gl_FragColor.rgb+=grain(gl_FragCoord.xy,uTime)*.012;
+        #endif
         // ultra-fine native-pixel analog film grain (completely grid-free)
         if (uRetro > 0.5 && uFastBlit < 0.5) gl_FragColor.rgb += grain(gl_FragCoord.xy, uTime) * 0.02;
       }`,

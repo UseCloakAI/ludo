@@ -3,6 +3,9 @@
 import { WindowSkyline, skylineGLSL } from "./skyline.js?v=dev";
 import { BRANDS, brandForSign, paintSign } from "./brands.js?v=dev";
 import * as THREE from "three";
+import { GFX } from "../gfx/mode.js?v=dev";
+import { breeze } from "./garden.js?v=dev";
+import { cityMaterial, setRooms, waterMaterial, glassPane } from "../gfx/city.js?v=dev";
 import { glaze, timber, daylight, probe } from "./surfaces.js?v=dev";
 
 /* ---------- textures ---------- */
@@ -272,6 +275,64 @@ const SHOP_GLSL = `
     return false;
   }`;
 
+/* High's shops: the same rooms with stock on the shelves, fitted counters, lit ceilings and people in them. */
+const HD_SHOP = `
+  // h: where in the room, a: size of a pixel there, m: 0 wall 1 back wall 2 floor 3 ceiling 4 furniture
+  float hdBand(float x,float w,float a){ return 1.-smoothstep(w,w+a,abs(x)); }
+  vec3 hdStock(vec2 p,float seed,float a){
+    float row=floor(p.y/.38), fy=fract(p.y/.38)*.38; vec2 id=vec2(floor(p.x/.13),row+seed); float r=ih(id), r2=ih(id+7.3), tall=.16+.17*ih(vec2(floor(p.x/.52),row+seed*3.));
+    vec3 brand=mix(vec3(.62,.12,.09),vec3(.1,.3,.42),step(.34,ih(vec2(floor(p.x/.52),row+seed)))); brand=mix(brand,vec3(.78,.62,.24),step(.62,ih(vec2(floor(p.x/.52),row+seed)))); brand=mix(brand,vec3(.72,.7,.64),step(.82,r2));
+    float fx=abs(fract(p.x/.13)-.5)*.13; vec3 item=brand*(.7+.45*r)*(1.-.45*smoothstep(.03,.064,fx)); item=mix(item,vec3(.85,.83,.76),step(abs(fy-tall*.5),.035)*step(.45,r)*.7);
+    vec3 c=mix(vec3(.035,.035,.04),item,step(fy,tall)*step(.07,r2)); c=mix(c,vec3(.5,.49,.46),step(.355,fy)); 
+    return mix(c,vec3(.24,.19,.16),smoothstep(.02,.09,a));
+  }
+  vec3 hdRoom(float k,vec3 h,float w,float d,float m,vec3 c,float a,float seed){
+    bool stock=k==1.||k==14.||k==13.||k==17.||k==18.||k==22., eat=k==2.||k==15.||k==5.;
+    if(m<1.5){
+      vec2 p=m<.5?vec2(h.z,h.y):vec2(h.x,h.y);
+      if(stock && p.y>.25 && p.y<2.53) c=hdStock(p-vec2(0.,.25),seed+m*5.,a);
+      else if(eat && m>.5 && p.y>1.75 && p.y<2.75){ vec2 q=vec2(fract(p.x/1.3)*1.3,p.y); float ln=step(.3,fract(q.y*9.))*step(q.x,.25+.75*ih(vec2(floor(q.y*9.),floor(p.x/1.3)+seed))); c=q.x<.05?vec3(.3,.2,.12):mix(vec3(.05,.06,.055),vec3(.8,.74,.58),ln*step(.12,q.x)*(1.-smoothstep(.03,.12,a))); }
+      else {
+        if(eat && p.y<1.3){ vec2 g=abs(fract(p/.15)-.5); c=mix(vec3(.72,.76,.74),vec3(.5,.52,.5),step(.46,max(g.x,g.y))*(1.-smoothstep(.01,.04,a))); }
+        else if(p.y<1.) c*=.62*(1.-.3*hdBand(fract(p.x/.6)-.5,.02,a*2.));
+        c*=1.-.4*hdBand(p.y-(eat?1.3:1.),.03,a);
+        vec2 f=vec2(abs(fract(p.x/1.7)-.5)*1.7,abs(p.y-1.78)); float s=ih(vec2(floor(p.x/1.7),seed)); if(!eat && s>.74 && max(f.x-.42,f.y-.3)<0.) c=max(f.x-.37,f.y-.25)>0.?vec3(.08,.06,.05):mix(vec3(.2,.34,.4),vec3(.7,.42,.2),smoothstep(-.2,.2,p.y-1.78+.12*sin(p.x*5.+s*20.)));
+      }
+      c*=.55+.45*smoothstep(0.,.5,h.y)*smoothstep(3.35,2.7,h.y);
+    } else if(m<2.5){
+      if(k==2.||k==5.||k==15.) { vec2 q=abs(fract(h.xz*.5)-.5)-.25; vec2 e=clamp(q/max(a,.004)*2.,-1.,1.); c=mix(vec3(.12,.11,.11),vec3(.68,.65,.6),.5-.5*e.x*e.y*(1.-smoothstep(.15,.5,a))); }
+      float edge=min(min(h.x,w-h.x),d-h.z); c*=.5+.5*smoothstep(0.,.7,edge);
+    } else if(m<3.5){
+      vec2 q=abs(fract(vec2(h.x/2.1,h.z/2.4))-.5); c=mix(vec3(.42,.41,.39),vec3(2.4),step(max(q.x-.3,q.y-.07),0.)*(1.-.4*coastNight)); 
+    } else {
+      float s=h.x+h.z; c*=.72+.5*smoothstep(.9,1.05,h.y)-.45*(1.-smoothstep(.0,.14,h.y)); if(h.y<1.) c*=1.-.35*hdBand(fract(s/.62)-.5,.018,a*2.);
+    }
+    return c;
+  }
+  // someone standing in the shop: a flat figure facing the street, shaded round. x,z feet, returns coverage
+  float hdPerson(vec3 ro,vec3 rd,float x,float z,float t,float seed,out vec3 c,out float tp){
+    tp=(z-ro.z)/rd.z; c=vec3(0.); if(tp>t||tp<0.) return 0.; vec3 h=ro+rd*tp; vec2 p=vec2(h.x-x,h.y/(.93+.12*ih(vec2(seed,3.)))); float ax=abs(p.x); if(ax>.36||p.y>1.8) return 0.;
+    vec3 skin=mix(vec3(.62,.42,.3),vec3(.2,.115,.075),ih(vec2(seed,1.))), top=mix(vec3(.5,.13,.1),vec3(.12,.24,.38),step(.4,ih(vec2(seed,2.)))); top=mix(top,vec3(.62,.6,.54),step(.72,ih(vec2(seed,2.))));
+    float head=length(vec2(p.x*1.25,p.y-1.63))-.125, body=max(ax-mix(.17,.235,smoothstep(.95,1.4,p.y))+.06*smoothstep(1.38,1.5,p.y)*step(1.38,p.y)*3.,abs(p.y-1.19)-.3), arm=max(abs(ax-.245-.02*(1.4-p.y))-.05,abs(p.y-1.14)-.3), leg=max(abs(ax-.095)-.075,abs(p.y-.46)-.46), neck=max(ax-.055,abs(p.y-1.5)-.06);
+    if(min(min(min(head,body),min(arm,leg)),neck)>0.) return 0.;
+    c=leg<0.?vec3(.07,.08,.12):top; if(arm<0.&&p.y<1.05) c=skin; if(head<0.||neck<0.) c=skin; if(head<0.&&(p.y>1.67||abs(p.x)>.085)) c=vec3(.05,.035,.03);
+    c*=.62+.5*sqrt(max(0.,1.-pow(ax/.3,2.))); return 1.;
+  }
+`;
+function hdShops(glsl) {
+  const swap = (a, b) => { if (!glsl.includes(a)) throw new Error("shop shader changed: " + a.slice(0, 40)); glsl = glsl.replace(a, b); };
+  swap("  bool shopRoom(", HD_SHOP + "  bool shopRoom(");
+  swap("col*=kindLamp(k)*(1.05-.3*clamp(h.z/max(d,1.),0.,1.));", `float px=(length(wp-cameraPosition)+min(t,tf))*.0013, sd=float(row)*3.+float(i), m=tf<t?4.:t==ty?(rd.y<0.?2.:3.):t==tz?1.:0.;
+      col=hdRoom(k,h,w,d,m,col,px,sd);
+      { vec3 pc; float tp, near=min(t,tf);
+        if(ih(vec2(sd,11.))>.25 && hdPerson(ro,rd,w*(.3+.4*ih(vec2(sd,4.))),d-1.35,near,sd,pc,tp)>0.){ col=pc; near=tp; h=ro+rd*tp; }
+        if(ih(vec2(sd,12.))>.4 && hdPerson(ro,rd,w*(.16+.2*ih(vec2(sd,5.))),2.35,near,sd+40.,pc,tp)>0.){ col=pc; near=tp; h=ro+rd*tp; }
+        if(ih(vec2(sd,13.))>.5 && hdPerson(ro,rd,w*(.66+.2*ih(vec2(sd,6.))),2.9,near,sd+80.,pc,tp)>0.){ col=pc; h=ro+rd*tp; } }
+      col*=kindLamp(k)*(1.05-.3*clamp(h.z/max(d,1.),0.,1.));`);
+  swap("col=floor(col*20.)/20.;", ""); swap("col=mix(col,vec3(.24,.30,.38),.14);", "");
+  return glsl;
+}
+
 export function interiorRooms(mat, t, skyline) {
   if (ROOM_DETAIL === "off") return;
   const simple = ROOM_DETAIL === "simple";
@@ -520,10 +581,12 @@ export function makeKit(R) {
   const blades = bladeAtlas(); T.blades = blades;
 
   const M = {}, skyline=new WindowSkyline();
+  if (GFX.hd) setRooms(ROOM_GLSL + hdShops(SHOP_GLSL));
   for (const [k, t] of Object.entries(T)) {
     if (k === "signs" || k === "blades") continue;
     if (t.win) glaze(t,k);
     if (["wood","concrete","tile"].includes(k)) t.map.image=timber(k);
+    if (GFX.hd && (M[k] = cityMaterial(k, t, { skyline, roomsOn: ROOMS_ON, roomData: ROOMS }))) continue;
     M[k] = new THREE.MeshLambertMaterial({
       map: t.map, vertexColors: true,
       side: ["roof", "tile", "shingle", "awning", "plain", "concrete", "wood"].includes(k) ? THREE.DoubleSide : THREE.FrontSide,
@@ -531,13 +594,13 @@ export function makeKit(R) {
     });
   }
   for (const k of ["stucco", "deco", "office", "office_dark", "brick", "tenement", "concrete_wall", "club_neon", "shop", "motel", "siding"]) {
-    if (T[k].win) interiorRooms(M[k], T[k], skyline);
+    if (T[k].win && !GFX.hd) interiorRooms(M[k], T[k], skyline);
   }
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });
-  M.glass = new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
+  M.glass = GFX.hd ? glassPane() : new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
   M.lamp = new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true });
-  M.water = new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
+  M.water = GFX.hd ? waterMaterial(breeze) : new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
   // wall-mounted decals: pulled toward the camera in depth so they win against the wall at any distance
   for (const k of ["signs", "blades", "lamp", "door", "entry", "glass", "water"]) Object.assign(M[k], { polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 });
   for (const k in M) M[k].name = k;   // kit key on every material: makes tools/zfight reports readable

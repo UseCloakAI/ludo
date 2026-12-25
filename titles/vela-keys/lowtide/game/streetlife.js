@@ -13,6 +13,8 @@
      you if you come too close or run at them, from gunfire and from cars, and a car that hits one sends it flying.
    - Talking to people: hold Q while unarmed and the camera locks on whoever's in front of you; E selects the positive
      option (greet/defuse/help), R selects the negative option (taunt/heckle). They answer back: a nod and a word, a look, or (taunted) a mouthful, a fight, or a sprint the other way. */
+import { GFX } from "./gfx/mode.js?v=dev";
+import { prop, propMaterial } from "./gfx/props.js?v=dev";
 import * as THREE from "three";
 import { at, SIDEWALK } from "./city/roads.js?v=dev";
 import { Body } from "./body.js?v=dev";
@@ -328,6 +330,10 @@ export class StreetLife {
     this.binMesh = new THREE.InstancedMesh(join([drum, base, rim]), new THREE.MeshLambertMaterial({ color: 0x2f5d4a, flatShading: true, side: THREE.DoubleSide }), Math.max(1, B.length));
     this.linerMesh = new THREE.InstancedMesh(liner, L(0x141414), Math.max(1, B.length));
     this.lidMesh = new THREE.InstancedMesh(join([new THREE.CylinderGeometry(0.29, 0.29, 0.05, 8).translate(0, 0.025, 0), new THREE.SphereGeometry(0.27, 8, 3, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1).translate(0, 0.05, 0), new THREE.BoxGeometry(0.16, 0.03, 0.04).translate(0, 0.16, 0)]), L(0x26503e), Math.max(1, B.length));
+    if (GFX.hd) {   // the scanned bin and its lid, on the same slots
+      this.binMesh.geometry = prop("bin").scale(.98, .9, .98); this.binMesh.material = this.lidMesh.material = propMaterial();
+      this.lidMesh.geometry = prop("binlid").rotateZ(-Math.PI / 2); this.lidMesh.geometry.computeBoundingBox(); { const b = this.lidMesh.geometry.boundingBox; this.lidMesh.geometry.translate(-(b.min.x + b.max.x) / 2, -b.min.y, 0); }
+    }
     for (const im of [this.binMesh, this.linerMesh, this.lidMesh]) { im.frustumCulled = false; im.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.scene.add(im); this.meshes.push(im); }
     this.bins = B.map((b, i) => ({ ...b, x0: b.x, z0: b.z, a0: b.a || 0, i, tip: 0, w: 0, dx: 0, dz: 1, vx: 0, vz: 0, down: false, lid: null, dirty: true, a: b.a || 0, roll: 0 }));
     for (const b of this.bins) this.placeBin(b);

@@ -28,14 +28,15 @@ const _o = new THREE.Vector3(), _s2 = new THREE.Vector3(), _fr = new THREE.Frust
 
 // join baked geometries (same attributes) into one
 function join(list) {
-  const names = ["position", "color", "uv", "aPaint", "aGlow"], out = new THREE.BufferGeometry();
+  const names = ["position", "color", "uv", "aPaint", "aGlow", "normal"], out = new THREE.BufferGeometry();
   for (const n of names) {
     if (!list[0].attributes[n]) continue;
     const size = list[0].attributes[n].itemSize, tot = list.reduce((a, g) => a + g.attributes[n].array.length, 0), arr = new Float32Array(tot); let o = 0;
     for (const g of list) { arr.set(g.attributes[n].array, o); o += g.attributes[n].array.length; }
     out.setAttribute(n, new THREE.BufferAttribute(arr, size));
   }
-  out.computeVertexNormals(); out.computeBoundingSphere(); return out;
+  if (!out.attributes.normal) out.computeVertexNormals();
+  out.computeBoundingSphere(); return out;
 }
 // a copy with its own position, colour, paint and glow (the things a dent, a scrape or a broken lamp change)
 function own(g) {
@@ -670,10 +671,10 @@ export class Fleet {
         if (lamps && !lamps["tail" + k]) continue;
         const [tx, ty, tz] = G.tails[k];
         const tb = G.tailBox || [0.36, 0.11];
-        _v.set(tx,ty,tz-.012);
+        _v.set(tx,ty,tz+.015);
         const offset=mounts?.["tail"+k];
         if (offset) _v.add(offset);
-        _l.compose(_v, _q.identity(), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
+        _l.compose(_v, _q.setFromEuler(_e.set(0, (k ? -1 : 1) * (tb[5] || 0), 0, "YXZ")), _p.set(tb[0], tb[1], 0.03)); _m.multiplyMatrices(M, _l);
         if (facing<-.15 && (c.lightsOn || c.brake))
           this.halo(cam,_v.applyMatrix4(M),c.brake?1.35:.92,0xff2010,-facing*glow*(c.brake?.85:.36));
         this.brakes.setMatrixAt(nb, _m); this.brakes.setColorAt(nb, c.brake ? _c.setRGB(1, 0.12, 0.06) : _c.setRGB(0.42, 0.04, 0.03)); nb++;
