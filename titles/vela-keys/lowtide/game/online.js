@@ -50,7 +50,7 @@ export async function start(api) {
   try { ({ live } = await import(new URL("/src/live.js", location.origin).href)); }
   catch (e) { started = false; note("Vela Keys Online plays in Ludo. Open the game from Ludo to join a server."); return; }
 
-  const { scene, camera } = api.__gfx, player = api.player, vehicles = api.vehicles, hud = api.hud;
+  const { scene, camera, guests } = api.__gfx, player = api.player, vehicles = api.vehicles, hud = api.hud;
   const tip = (t, ms) => { if (hud && hud.tip) hud.tip(t, ms); else note(t, ms); };
   const D = await loadHumanData();
   const others = new Map();   // id → remote player
@@ -81,7 +81,7 @@ export async function start(api) {
     return s;
   }
   function makeBody(o, params) {
-    if (o.h) { scene.remove(o.h.group); o.h.dispose(); }
+    if (o.h) { scene.remove(o.h.group); guests?.delete(o.h.group); o.h.dispose(); }
     let h;
     try { h = new Human(D, params, { lod: params.sex < 0.5 ? "female1605" : "male1591" }); }
     catch (e) { h = new Human(D, EXAMPLE_BLONDE_MALE, { lod: "male1591" }); }
@@ -90,7 +90,7 @@ export async function start(api) {
     for (const c of h.clips) { act[c.name] = mixer.clipAction(c); act[c.name].play(); act[c.name].setEffectiveWeight(0); }
     if (act.idle) act.idle.setEffectiveWeight(1);
     o.h = h; o.mixer = mixer; o.act = act; o.wt = [1, 0, 0];
-    scene.add(h.group);
+    scene.add(h.group); guests?.add(h.group);
   }
   function meet(p) {
     if (others.has(p.id) || (live.me && p.id === live.me.id)) return others.get(p.id);
@@ -103,7 +103,7 @@ export async function start(api) {
   }
   function forget(id) {
     const o = others.get(id); if (!o) return;
-    if (o.h) { scene.remove(o.h.group); o.h.dispose(); }
+    if (o.h) { scene.remove(o.h.group); guests?.delete(o.h.group); o.h.dispose(); }
     dropCar(o);
     scene.remove(o.tag); o.tag.material.map.dispose(); o.tag.material.dispose();
     others.delete(id);
@@ -113,7 +113,7 @@ export async function start(api) {
   const wheelMat = wheelMaterial(), glassMat = glassMaterial();
   function dropCar(o) {
     if (!o.car) return;
-    scene.remove(o.car.group); o.car.mat.dispose(); o.car = null; o.carFor = null;
+    scene.remove(o.car.group); guests?.delete(o.car.group); o.car.mat.dispose(); o.car = null; o.carFor = null;
   }
   function carFor(o, id, paint) {
     const m = MODEL[id]; if (!m) { dropCar(o); return null; }
@@ -138,7 +138,7 @@ export async function start(api) {
       w.position.set(lx, m.wheelR, lz); w.scale.setScalar(m.wheelR); if (lx<0) w.rotation.y=Math.PI; group.add(w); wheels.push(w);
     }
     group.traverse((x) => { if (x.isMesh) x.frustumCulled = false; });
-    scene.add(group);
+    scene.add(group); guests?.add(group);
     o.car = { group, mat, wheels, paint, m }; o.carFor = id;
     return o.car;
   }

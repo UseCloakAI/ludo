@@ -197,7 +197,7 @@ export class SunShadows {
           if (i < 2) {
             player.model?.traverseVisible(this.collect);
             if (peds) for (const pd of peds.peds) { const g = pd.h.group; if (g.visible && Math.hypot(g.position.x - s.x, g.position.z - s.z) < Math.min(near, 42)) g.traverseVisible(this.collect); }
-            if (loose) for (const o of loose) if (o.visible) o.traverseVisible(this.collectSolid);
+            if (loose) for (const o of loose) if (o.visible) { o.traverseVisible(this.collect); o.traverseVisible(this.collectSolid); }
           }
           this.carsFor(vehicles, s.x, s.z, near);
           this.scene.overrideMaterial = this.solid;

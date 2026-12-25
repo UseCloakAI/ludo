@@ -531,6 +531,7 @@ export async function start(o) {
   const seen = { calls: 0, tris: 0, frame: 0 };
   const timer = TIMING || GFX.hd ? new DrawTimer(gl0) : null, highScale = new HighScale();
   const lightDir=new THREE.Vector3();
+  const guests = new Set();   // other players' people and cars (online.js): in the sun pass like everyone else
   const localSun = new LocalSun(), hdSun = GFX.hd ? new SunShadows() : null, hdPost = GFX.hd ? new PostHD() : null;
   const _sunView = new THREE.Vector3(), _sunCol = new THREE.Color();
   const crowdView = new CrowdView(peds?.peds || []);
@@ -609,7 +610,7 @@ export async function start(o) {
       else {
         if (!hdSun.batches) hdSun.setup(world, [street.binMesh, street.lidMesh]);
         hdSun.prepare(renderer, SET.get("quality") === "ultra" ? 2048 : tier ? 1024 : 1536);
-        hdSun.draw(renderer, cam, lightDir, 1 - .8 * sky.rainLevel * (1 - night), { player, peds, vehicles });
+        hdSun.draw(renderer, cam, lightDir, 1 - .8 * sky.rainLevel * (1 - night), { player, peds, vehicles, loose: guests });
       }
       const m = cam.projectionMatrix.elements;
       post.uSunParams.value.set(1 / m[0], 1 / m[5], 0, 0);
@@ -1064,7 +1065,7 @@ export async function start(o) {
     info() { return { ...seen, walkers:peds?.limit, gpuMs:timer?.ms, gpuSerial:timer?.serial, ratio:rt.height/innerHeight, scale: highScale.scale, stage:perf.stage, pressure:budget.pressure }; },
     rig, world, arsenal, vehicles, traffic, life, gore, carry, mental, homeLife, feel, threats, get peds() { return peds; },
     aiDebug(mode) { if (mode !== undefined) debug.setAiDebug(mode); return debug.getAiSnapshot(); },
-    __gfx: { renderer, scene, camera, THREE, crowdView, GFX, hdSun, hdPost },   // for tests and map shots
+    __gfx: { renderer, scene, camera, THREE, crowdView, GFX, hdSun, hdPost, guests },   // for tests and map shots
   };
   if (D) {   // Director Mode drives the frames, the clock and the post pass itself
     Object.assign(api, { heist, encounters, boulevard, customs, bulletcam, travel, homeGarage, voiceOf: voice });

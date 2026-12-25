@@ -33,6 +33,13 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Phase 5, part: Chromebooks don't download High's 26.7 MB (optional pack in Ludo's installer)
 - [ ] Phase 3 gameplay, phase 4 sound and UI, phase 5 other districts and phase 6 online
 
+- [ ] Phase 6, part done: `tools/shots/online.mjs` puts High and Low in one room (server stood in for) and they agree on people and cars. Not tried against the real server
+
+## SPEC status
+Pass: P1 (`tools/shots/layout.mjs <0.21.0 folder>`), P3 and P4 (`online.js` message fields and `story/` unchanged), F1, F2, F3, F5, L1 (2.5x), L6, D2 (stand-in server), D3.
+Not checked yet: P2, F4 bound, F6, L2, L3, L4, G2 to G4, W1 for draw calls after the merge, W2.
+Can't be checked here: W3, D1.
+
 ## Checks last run
 - Unit tests: 247 in `tools/`, 40 in `lge/`, 0 failures, 1 skipped
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
