@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex,nofollow"><title>The Vela Keys: shots</title>
+<!-- Internal: boots the real game on a stepped clock for matched stills and draw costs. Never packaged. See run.mjs. -->
+<script src="../../director/clock.js?v=dev"></script>
+<script>{ const q = new URLSearchParams(location.search).get("quality") || "ultra"; localStorage.setItem("lowtide_settings", JSON.stringify({ quality: q, motionBlur: false, ps1: false })); }</script>
+<script src="../../js/settings.js?v=dev"></script>
+<base href="../../">
+<link rel="stylesheet" href="css/offshore.css?v=dev">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js", "three/addons/": "./vendor/three/addons/", "three/webgpu": "./vendor/three/three.webgpu.min.js" } }</script>
+</head><body style="margin:0;background:#000"><script type="module" src="tools/shots/shots.js?v=dev"></script></body></html>
