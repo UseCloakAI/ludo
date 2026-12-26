@@ -15,7 +15,7 @@ import { headgear, under } from "./hats.js?v=dev";
 /* ---- what people saved before is called something else now ---- */
 const HAIR = { bald: null, buzz01: null, short05: "short01", medium01: "bob02", long02: "long01" }, BROWS = { natural: "eyebrow001", straight: "eyebrow005", arched: "eyebrow002", angled: "eyebrow010", thick: "eyebrow008", thin: "eyebrow004" };
 const EYES = { hazel: "brownlight", amber: "brownlight" }, OUTFITS = { female_dress01: "female_elegantsuit01" };
-const TEES = ["#d9d6cf", "#23262b", "#6f7378", "#59603f", "#5a2b2e", "#26344d", "#a08d6c", "#7d94a6", "#8d4f3a", "#3f5a55", "#c9b27c", "#47414f"], TROUSERS = ["#2b3342", "#3a3d42", "#5b5347", "#1f2226", "#6b6f73", "#46402f", "#7a6b52"], DARK_HAIR = ["#14110f", "#1c1512", "#251a14", "#2f2119"];
+const TEES = ["#d9d6cf", "#23262b", "#6f7378", "#59603f", "#5a2b2e", "#26344d", "#a08d6c", "#7d94a6", "#8d4f3a", "#3f5a55", "#c9b27c", "#47414f"], TROUSERS = ["#2b3342", "#3a3d42", "#4f4f4d", "#1f2226", "#6b6f73", "#3c3d3b", "#6b6a66"], DARK_HAIR = ["#14110f", "#1c1512", "#251a14", "#2f2119"];
 /* Passers-by are drawn from separate hats: a skin, some hair, some eyes, a shirt. Put them together the way people come:
    dark skin mostly with dark hair and brown eyes (some do dye it), brows a shade under the hair, and shirts in shirt colours. */
 function together(p, q, street) {
@@ -60,7 +60,7 @@ function pieces(pack, p, V, body = V) {
   const skinOf = b.skin[outfit.id]; put("skin", b, body, [1, 2, 3].map((l) => [pack.get(b.head[l]), pack.get(skinOf[l])]), M.skins[id], c, tone);
   const lods = (it) => [1, 2, 3].map((l) => (it.lod[l] ? [pack.get(it.lod[l])] : []));
   const worn = (name, it, hexes) => {
-    const P = name === "shoes" ? tuck(pack, wear(pack, it, V), V, outfit.hem) : wear(pack, it, V), part = it.part && pack.get(it.part), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), dyes = [0, 1].map((j) => (hexes[j] ? ratio(lin(hexes[j]), it.mean[j]) : WHITE)); for (let i = 0; i < m; i++) cl.set(dyes[part ? part[i] : 0], i * 3);
+    const P = name === "shoes" ? tuck(pack, wear(pack, it, V), V, outfit.hem) : wear(pack, it, V), part = it.part && pack.get(it.part), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), dyes = [0, 1].map((j) => (hexes[j] ? denim(ratio(lin(hexes[j]), it.mean[j]), it.mean[j], p.uniform) : WHITE)); for (let i = 0; i < m; i++) cl.set(dyes[part ? part[i] : 0], i * 3);
     put(name, it, P, lods(it), it.tex.map, cl, one(it.mean)); return out[out.length - 1];
   };
   worn("outfit", outfit, [p.topColor, p.pantsColor]); const shoes = worn("shoes", item("shoes", p.shoes), []);
@@ -98,6 +98,9 @@ function weld(pack, list, level, map) {   // one mesh out of them all, with only
 const NONE = new THREE.BufferGeometry(); NONE.setAttribute("position", new THREE.BufferAttribute(new Float32Array(0), 3));
 const NEAR = [Infinity, 0.30, 0.085], v = new THREE.Vector3();
 let seeds = 0;
+// faded denim dyed a warm colour goes orange where it's pale: jeans only get lighter or darker, with a hint of the colour
+function denim(k, mean, uniform) { if (uniform || mean[2] < mean[0] * 1.25) return k; const l = (k[0] + k[1] + k[2]) / 3; return k.map((v) => l + (v - l) * .2); }
+
 export class Person {
   constructor(D, params, opts = {}) {
     this.D = D; this.people = D.people; this.crowd = !!opts.lod; this.lite = this.crowd; this.p = structuredClone(params); this.group = new THREE.Group(); this.group.name = "human"; this.parts = {}; this.level = 0; this.seed = seeds++;
