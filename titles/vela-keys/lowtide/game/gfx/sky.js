@@ -23,7 +23,7 @@ vec3 skyCol(vec3 d,bool clouds){
     float n=cloudAt(q), thr=mix(.565,.3,uCloudCov), m=smoothstep(thr,thr+mix(.13,.24,uCloudCov),n);
     vec2 to=normalize(uSunDir.xz+1e-4)*.34; float thick=max(0.,cloudAt(q+to)-thr)*5.+max(0.,cloudAt(q+to*2.3)-thr)*3.;
     float lit=exp(-thick*1.25), core=smoothstep(thr,thr+.3,n);
-    vec3 shade=mix(uMid,uHigh,.35)*.62+uHor*.12, sunC=uSun*1.35+uHor*.18;
+    vec3 shade=mix(uMid,uHigh,.35)*.62+uHor*.12, sunC=uSun*1.35*mix(.2,1.,smoothstep(.03,.2,dot(uHor,vec3(.33))))+uHor*.18;
     vec3 cc=mix(shade,sunC,lit*(.3+.7*sunVis)); cc+=uSun*pow(s,9.)*(1.-core)*1.5*sunVis;
     cc=mix(cc,mix(uHor,uMid,.5)*.6,uCloudCov*.55*core);
     m*=smoothstep(.004,.12,e); cc=mix(cc,skyAir(d),(1.-smoothstep(.0,.26,e))*.72);
