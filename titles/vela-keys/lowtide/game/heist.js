@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 /* Keys Federal: a bank you can rob whenever you like, no mission, no setup screen.
 
    Open 8 AM to 6 PM (tellers, the manager, a guard by the door, a guard in the back hallway, a few customers);
@@ -810,14 +811,14 @@ export class Heist {
     const P = this.player.pos, dist = Math.hypot(P.x - D.out.x, P.z - D.out.z);
     if (D.kickT > 0.5 + D.kicks * 0.6 && D.kicks < 3) {   // the kicks: a thud, the frame shaking
       D.kicks++;
-      if (this.sfx.crash) this.sfx.crash(0.7);
+      if (this.sfx.door) this.sfx.door("kick", source(this.world, D.g.getWorldPosition(new THREE.Vector3())));
       D.g.rotation.y = -0.05; D.shakeT = 0.09;
       if (window.LT_PAD && window.LT_PAD.tap && dist < 10) try { window.LT_PAD.tap({ f: 45, a: 0.5 * (1 - dist / 10), dur: 0.12, type: "noise" }); } catch (e) { /* */ }
     }
     if (D.kickT >= 2.3) {
       this.openDoor(false);
       D.open = 0.6;   // it slams open rather than swings
-      if (this.sfx.crash) this.sfx.crash(1);
+      if (this.sfx.door) this.sfx.door("slam", source(this.world, D.g.getWorldPosition(new THREE.Vector3())));
       this.hud.subtitle("MKPD: Door's down! Moving!", { priority: true });
     }
   }
@@ -853,14 +854,14 @@ export class Heist {
   openVault() {
     const V = this.room.vault; V.state = "open"; V.open = 0;
     if (V.solid) { this.world.grid.remove(V.solid); V.solid = null; }
-    if (this.sfx.door) this.sfx.door();
+    if (this.sfx.door) this.sfx.door("vault");
     this.hud.tip("The vault's open.", 2000);
   }
   openDoor(snapped) {
     const D = this.room.door; if (D.state === "open") return;
     D.state = "open"; D.open = 0; D.shakeT = 0;
     if (D.solid) { this.world.grid.remove(D.solid); D.solid = null; }
-    if (this.sfx.door) this.sfx.door();
+    if (this.sfx.door) this.sfx.door("house");
     if (snapped) this.hud.tip("Lock's open.", 1500);
   }
 

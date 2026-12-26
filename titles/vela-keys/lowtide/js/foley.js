@@ -1,38 +1,272 @@
-// One mono sprite. A source is scheduled on the audio clock, including in Director.
+/* Every recorded effect in the game: which recording, how loud, how far it carries.
+   The bank is cut by tools/sfx (repo root). Each take is measured there, so a level here is how loud the sound is
+   up close, in dB, whatever the recording. The ladder everything hangs on (speech is about -19):
+     blast -5 · shotgun -7 · pistol -9 · crash -10 · thunder -14 · horn -15 · glass -16 · punch -18 · car door -23
+     running steps -28 · walking, keys, clicks -33 · beds -38 to -46 · cloth -40
+   Repeats never play the same take twice running, and each play moves a little in pitch and level.
+   play(name, args) returns false when it has no recording for the call, so the synth can stand in. */
 const clamp = (v, lo=0, hi=1) => Math.min(hi, Math.max(lo,v));
+const dB = v => 10**(v/20);
+
+// surface -> [take, dB, toe or grit layer, dB]
 const surfaces = {
-  road:["wood_hit",1.35,"rock_hit",.22], stone:["wood",1.3,"stone",.39],
-  wood:["wood",.83,"wood_hit",.38], sand:["gravel",.81,"shoe",.7],
-  grass:["leaves",.91,"mud",.31], water:["splash",.9,"spray",.55],
-  wet:["mud",.96,"drop",.65], tile:["stone",1.23,"rock_hit",.26],
-  carpet:["hit",.74,"cloth",.33], plank:["wood_hit",1.05,"wood",.62],
-  concrete:["hit",1.13,"rock_hit",.26], metal:["metal_hit",.91,"wood",.68]
+  road:["road",0], stone:["stone",0], concrete:["concrete",0], tile:["tile",1], wood:["wood",1], plank:["plank",1],
+  carpet:["carpet",-5], metal:["metal",0,"metalHit",-17], sand:["sand",-3], grass:["grass",-3],
+  water:["puddle",3,"splashS",-8], wet:["wetStep",0]
 };
-export async function createFoley(ctx, bus, slow) {
-  const get = async ext => {
-    const res = await fetch(new URL("../media/sfx/foley."+ext+"?v=dev",import.meta.url));
-    if (!res.ok) throw new Error(res.status);
-    return ext==="json" ? res.json() : ctx.decodeAudioData(await res.arrayBuffer());
+const soft = new Set(["grass","sand","carpet","water"]);
+
+/* One event, one line: [take, dB, pitch, delay, seconds].  reach: metres to lose half the level.  vary: pitch spread */
+const events = {
+  dry:        { reach:6,  layers:[["clickDry",-27]] },
+  pump:       { reach:7,  layers:[["pumpAct",-22],["cloth",-41]] },
+  shellIn:    { reach:6,  layers:[["shellLoad",-26],["cloth",-43,1.1,.05]] },
+  reload:     { reach:7,  layers:[["cloth",-39],["magOut",-28,1,.05],["magIn",-25,.95,.6],["slide",-23,1,1.02]] },
+  draw:       { reach:6,  layers:[["cloth",-35],["slide",-32,1.12,.17]] },
+  miss:       { reach:9,  layers:[["knifeAir",-22,1.5,0,.2],["swish",-24,1.9,0,.16]] },
+  rocket:     { reach:26, layers:[["boom",-12,.62],["airOut",-15,.7],["blastFar",-18,.8]] },
+  blastPop:   { reach:30, layers:[["blast",-11,1.15,0,1.4],["carKnock",-17,.7,.03]] },
+  explosion:  { reach:42, vary:.05, layers:[["blast",-5,.86],["thud",-9,.7],["debris",-19,.9,.32],["glassBits",-25,.9,.6],["debris",-25,1.1,.95]] },
+  trunk:      { reach:9,  layers:[["trunkShut",-22]] },
+  pop:        { reach:14, layers:[["tyrePop",-13,.82],["airOut",-22,1.15,.04]] },
+  party:      { reach:12, layers:[["balloon",-19],["toy",-29,1.3,.05],["paper",-32,1.2,.04]] },
+  squirt:     { reach:12, layers:[["spray",-22]] },
+  soak:       { reach:15, layers:[["gush",-18,.8],["splashS",-26,.8,.05]] },
+  plasticPump:{ reach:7,  layers:[["pumpAir",-28],["clickDry",-34,.8]] },
+  refill:     { reach:7,  layers:[["glug",-26]] },
+  splash:     { reach:10, layers:[["splashS",-23]] },
+  tung:       { reach:10, layers:[["woodHit",-19,.75,0,.3],["woodHit",-21,.7,.16,.3]] },
+  key:        { reach:6,  vary:.07, layers:[["keyTap",-33]] },
+  cash:       { reach:6,  layers:[["bills",-29],["bills",-32,1.08,.11],["bills",-34,1.14,.21]] },
+  till:       { reach:8,  vary:.015, layers:[["till",-23],["coin",-34,1,.45]] },
+  paChime:    { reach:20, vary:0, layers:[["ding",-27,.8],["ding",-28,.635,.42]] },
+  wantedUp:   { bus:"ui", vary:.02, layers:[["whoop",-31],["thud",-24,.9]] },
+  wasted:     { bus:"ui", vary:.02, layers:[["thud",-13,.62],["bowl",-21,.5,.08],["swell",-28,.6]] },
+  cashTick:   { vary:.02, layers:[["coin",-37]] },
+  // the menus and the weapon wheel
+  "ui.move":  { bus:"ui", fixed:true, layers:[["click",-34]] },
+  "ui.tab":   { bus:"ui", fixed:true, layers:[["click",-34,.8],["click",-37,1.1,.045]] },
+  "ui.select":{ bus:"ui", fixed:true, layers:[["lockTick",-29,.9],["click",-32,.75,.03]] },
+  "ui.back":  { bus:"ui", fixed:true, layers:[["click",-33,.65],["swish",-42,.8,.01]] },
+  "ui.error": { bus:"ui", fixed:true, vary:0, layers:[["denied",-28,.85]] },
+  // the bullet cam, below the slowed world
+  cineShot:   { bus:"cine", fixed:true, layers:[["boom",-9,.42],["blast",-15,.45],["thud",-10,.5]] },
+  cineImpact: { bus:"cine", fixed:true, layers:[["squelch",-14,.45],["bone",-16,.5,.03],["thud",-11,.6]] }
+};
+const doors = {
+  open:[["doorOpen",-27]], close:[["doorShut",-23]], both:[["doorOpen",-27],["doorShut",-23,1,.45]],
+  house:[["door_open",-27],["door_close",-26,1,.7]], kick:[["woodHit",-15,.7],["woodCrack",-22,.8,.01],["thud",-18,1]],
+  slam:[["door_close",-15,.85],["woodCrack",-20,.75],["thud",-16,.95]], vault:[["lockOpen",-24,.6],["carKnock",-24,.5,.35],["creak",-31,.6,.5]], garage:[["garage",-28]]
+};
+// recordings played in the flat (homelife, phone): dB at the level the scenes ask for by default (vol .5)
+const home = { door_open:-27, door_close:-24, wardrobe_open:-32, wardrobe_close:-30, clothes:-36, fabric:-38, zipper:-35,
+  hanger:-34, keys:-30, sofa:-30, remote:-34, switch:-32, tvon:-33, towel:-37, spit:-33, tap:-35, brush:-33 };
+
+export async function createFoley(ctx, bus, slow, to={}) {
+  const url = file => new URL("../media/sfx/"+file+"?v=dev",import.meta.url);
+  const grab = async (file,kind) => {
+    const res = await fetch(url(file));
+    if (!res.ok) throw new Error(file+" "+res.status);
+    return res[kind]();
   };
-  const [{rate,sounds},buffer] = await Promise.all([get("json"),get("flac")]);
+  // Held at 32 kHz (24 on Low): the bank takes a third less memory and nothing up there is missed.
+  const quality = globalThis.window?.LT_SET?.get?.("quality"), low = quality==="low" || quality==="verylow";
+  const decoder = () => { try { return new OfflineAudioContext(1,1,low?24000:32000); } catch(e) { return ctx; } };
+  const decode = async file => decoder().decodeAudioData(await grab(file,"arrayBuffer"));
+  const offline = typeof ctx.startRendering==="function";
+
+  const [{rate,sounds,loops},core] = await Promise.all([grab("foley.json","json"),decode("core.flac")]);
+  const packs = {core}, tapes = {};
+  const pack = name => decode(name+".mp3").then(b => { packs[name]=b; },() => {});
+  const tape = name => tapes[name] ||= decode("loops/"+name+".mp3").then(b => (tapes[name].buffer=b),() => null);
+  const rest = (async () => {
+    for (const name of ["city","voice","home"]) await pack(name);
+    for (const name of offline ? Object.keys(loops) : ["engIdle","engMid","engHigh","tyreRoad","squeal","wail","yelp","wind"]) await tape(name);
+  })();
+  if (offline) await rest;
+
   const voices=[], last={}, cooldown={};
-  let ear={x:0,y:0,z:0,rx:1,rz:0}, seed=712, limit=32;
+  let ear={x:0,y:0,z:0,rx:1,rz:0}, seed=712, limit=low?14:32;
   // Do not consume the simulation's random stream.
   function rand() { seed=(Math.imul(seed,1664525)+1013904223)>>>0; return seed/4294967296; }
-  function locate(group,t) {
-    const {pos,filter,pan}=group;
-    const x=pos.x-ear.x, z=pos.z-ear.z, d=Math.hypot(x,z);
-    const side=(x*ear.rx+z*ear.rz)/Math.max(d,1);
-    const behind=(z*ear.rx-x*ear.rz)/Math.max(d,1);
-    pan.pan.setTargetAtTime(clamp(side,-1,1),t,.009);
-    filter.frequency.setTargetAtTime(pos.blocked ? 820 : (13500-8300*clamp(behind))/(1+d*.018),t,.012);
+  const out = name => to[name] || bus;
+  const side = pos => { const x=pos.x-ear.x, z=pos.z-ear.z; return clamp((x*ear.rx+z*ear.rz)/Math.max(1,Math.hypot(x,z)),-1,1); };
+  const distance = pos => Math.hypot(pos.x-ear.x,(pos.y??0)-ear.y,pos.z-ear.z);
+  // Air takes the top off with distance, a wall takes most of it, and what's behind you is duller.
+  function tone(pos,d) {
+    if(pos?.blocked) return 820;
+    const back=pos ? clamp((pos.z-ear.z)*ear.rx-(pos.x-ear.x)*ear.rz,0,Math.max(1,d))/Math.max(1,d) : 0;
+    return (15000-7000*back)/(1+d*.02);
   }
+  function locate(group,t) {
+    group.pan.pan.setTargetAtTime(side(group.pos),t,.009);
+    group.filter.frequency.setTargetAtTime(tone(group.pos,distance(group.pos)),t,.012);
+  }
+  function take(key) {
+    const bank=sounds[key][1], n=bank.length;
+    return bank[last[key]=((last[key]??-1)+1+Math.floor(rand()*Math.max(1,n-1)))%n];
+  }
+
+  /* Where one event sits: its distance, side and walls. add() lays a recording there. */
+  function place({pos=null,dist,pan=0,reach=10,room=0,route,vary=.05,fixed=false,where="street",cutoff}) {
+    const t=ctx.currentTime, d=dist ?? (pos ? distance(pos) : 0);
+    const near=1/(1+Math.max(0,d)/reach)*(pos?.blocked ? .4 : 1), when=t+(d>8 ? d/343 : 0);
+    const bend=1+(rand()*2-1)*vary, lift=(rand()*2-1)*1.2;      // the whole event moves together, then each layer a little
+    let group;
+    return function add(key,level,pitch=1,delay=0,duration=Infinity) {
+      const spec=sounds[key], buffer=spec && packs[spec[0]];
+      if(!buffer) return false;
+      const amp=near*dB(level+lift+(rand()*2-1)*.7);
+      if(amp<.0009) return true;                                 // -61 dB: nobody hears it
+      if(voices.length>=limit) {
+        let j=0;
+        for(let i=1;i<voices.length;i++) if(voices[i].amp<voices[j].amp) j=i;
+        if(voices[j].amp>=amp) return true;
+        voices[j].src.stop(t); voices.splice(j,1);
+      }
+      if(!group) {
+        const p=ctx.createStereoPanner(), filter=ctx.createBiquadFilter();
+        filter.type="lowpass"; filter.Q.value=-3;
+        filter.frequency.value=Math.min(ctx.sampleRate*.48,cutoff || tone(pos,d));
+        p.pan.value=pos ? side(pos) : clamp(pan||0,-1,1);
+        filter.connect(p).connect(out(route));
+        if(room && to.space) to.space(p,pos?.room||where,room);
+        group={pos,filter,pan:p};
+      }
+      const [offset,length,gain]=take(key), src=ctx.createBufferSource(), g=ctx.createGain();
+      const speed=pitch*bend*(1+(rand()*2-1)*vary*.4)*(fixed ? 1 : slow()), start=when+delay, len=Math.min(duration,length/rate/speed);
+      src.buffer=buffer; src.playbackRate.value=speed;
+      g.gain.setValueAtTime(amp*gain,start);
+      if(duration<Infinity) {
+        g.gain.setValueAtTime(amp*gain,start+len*.7);
+        g.gain.linearRampToValueAtTime(0,start+len);
+      }
+      src.connect(g).connect(group.filter);
+      src.start(start,offset/rate,len*speed+.01); src.stop(start+len);
+      voices.push({src,amp,end:start+len,group});
+      return true;
+    };
+  }
+
+  /* A bed or a machine: starts silent, follows set(level 0.., pitch, low-pass Hz, pan), stops with a fade. */
+  function loop(name,{route,dest,gain=0,pitch=1,cutoff=16000,pan=0,offset,life}={}) {
+    const g=ctx.createGain(), f=ctx.createBiquadFilter(), p=ctx.createStereoPanner(), [start,length,unit]=loops[name];
+    g.gain.value=0; f.type="lowpass"; f.Q.value=-3; f.frequency.value=cutoff; p.pan.value=pan;
+    f.connect(g).connect(p).connect(dest || out(route));
+    let src, dead=false, speed=pitch, want=gain;
+    const begin = buffer => {
+      if(dead||!buffer) return;
+      const t=ctx.currentTime;
+      src=ctx.createBufferSource(); src.buffer=buffer; src.loop=true;
+      src.loopStart=start/rate; src.loopEnd=(start+length)/rate; src.playbackRate.value=speed;
+      src.connect(f); src.start(t,(start+(offset??rand())*length)/rate);
+      if(life) src.stop(t+life);
+      if(want>0) g.gain.setTargetAtTime(want*unit,t,.06);
+      if(life && want>0) g.gain.setTargetAtTime(0,t+life-.6,.12);
+    };
+    if(tapes[name]?.buffer) begin(tapes[name].buffer); else tape(name).then(begin);
+    return {
+      out:p, gain:g.gain, tone:f.frequency,
+      set(level,rate2,hz,side2,glide=.08) {
+        const t=ctx.currentTime;
+        want=level; g.gain.setTargetAtTime(src ? level*unit : 0,t,glide);
+        if(rate2!=null) { speed=rate2; src?.playbackRate.setTargetAtTime(rate2,t,glide); }
+        if(hz!=null) f.frequency.setTargetAtTime(Math.min(hz,ctx.sampleRate*.45),t,glide);
+        if(side2!=null) p.pan.setTargetAtTime(clamp(side2,-1,1),t,glide);
+      },
+      stop(fade=.1) {
+        if(dead) return; dead=true;
+        const t=ctx.currentTime; g.gain.setTargetAtTime(0,t,fade/3+.005);
+        src?.stop(t+fade*2+.1);
+      }
+    };
+  }
+  const num=(v,hi=1) => Number.isFinite(v) ? clamp(v,0,hi) : 0;
+
+  // the sounds that go on until they're stopped
+  const machines = {
+    // three recordings of one engine, idle to flat out, each bent to the revs and faded into the next; tyres under it
+    engine() {
+      const at=[28,67,85], parts=["engIdle","engMid","engHigh"].map(n => loop(n,{route:"loop"}));
+      const tyre=loop("tyreRoad",{route:"loop"}), spray=loop("tyreWet",{route:"loop"});
+      let rev=.1, before=ctx.currentTime;
+      return {
+        set(speed,thr,velocity,surface,wet) {
+          const t=ctx.currentTime, load=thr>0 ? 1 : 0, v=num(velocity/31), w=num(wet), loose=surface==="sand"||surface==="grass";
+          rev+=((.02+num(speed)*.83+load*.13)-rev)*(1-Math.exp(-7*(t-before))); before=t;
+          const f=29+rev*88, x=f<67 ? clamp((f-34)/26) : 1+clamp((f-67)/20);
+          const level=dB(-34+rev*8+load*2.5);
+          parts.forEach((p,i) => p.set(level*Math.sqrt(clamp(1-Math.abs(x-i))),f/at[i]*slow(),1400+rev*7000+load*2500,null,.05));
+          tyre.set(dB(-33)*v*(loose ? 1.5 : 1)*(1-.4*w),.75+v*.45,loose ? 900 : 2200+v*5000,null,.1);
+          spray.set(dB(-32)*v*w*(loose ? .3 : 1),.8+v*.35,null,null,.1);
+        },
+        stop() { [...parts,tyre,spray].forEach(p => p.stop(.25)); }
+      };
+    },
+    skid() {
+      const a=loop("squeal",{route:"loop"}), b=loop("squeal",{route:"loop",pan:.2});
+      return { set(s) { s=num(s); const v=dB(-26)*s*s; a.set(v,.86+.22*s); b.set(v*.5,.72+.2*s); }, stop() { a.stop(.2); b.stop(.2); } };
+    },
+    siren() {
+      const wail=loop("wail",{route:"under"}), yelp=loop("yelp",{route:"under"});
+      let t0=ctx.currentTime, next=t0+8+rand()*5, until=0, before=null, bend=1;
+      if(to.space) { to.space(wail.out,"street",.3); to.space(yelp.out,"street",.3); }
+      return {
+        set(d,on,pan) {
+          const t=ctx.currentTime, dt=t-t0;
+          if(dt>=.03) {                                          // Doppler, from how fast it's closing
+            const closing=before===null||dt>.25 ? 0 : clamp((before-d)/dt,-45,45);
+            bend+=(343/(343-closing)-bend)*.4; before=d; t0=t;
+          }
+          if(on && t>=next) { until=t+2.5; next=t+10+rand()*6; }
+          const v=on ? dB(-19)/(1+d/18) : 0, y=t<until, hz=9000/(1+d/45), p=clamp(pan||0,-.9,.9);
+          wail.set(y ? 0 : v,bend*slow(),hz,p); yelp.set(y ? v : 0,bend*slow(),hz,p);
+        },
+        stop() { wail.stop(.5); yelp.stop(.5); }
+      };
+    },
+    heli() {
+      const a=loop("heli",{route:"under"});
+      return { set(d) { a.set(dB(-17)/(1+d/28),slow(),9000/(1+d/50),null,.2); }, stop() { a.stop(1.2); } };
+    },
+    whine() {
+      const a=loop("drone",{route:"loop"});
+      return { set(sp,d) { a.set(dB(-27)/(1+d/16),(.85+sp*.022)*slow(),11000/(1+d/50)); }, stop() { a.stop(.2); } };
+    },
+    hiss() {
+      const a=loop("jet",{route:"loop"});
+      return { set(s,d) { a.set(dB(-28)*s/(1+d/9),.8+.15*num(s),12000/(1+d/25),null,.1); }, stop() { a.stop(.8); } };
+    },
+    drill() {
+      const m=loop("drill"), b=loop("drillBite");
+      return { set(k,jam) { k=num(k); m.set(dB(jam ? -34 : -30+3*k),jam ? .55 : 1.12-.2*k); b.set(jam ? 0 : dB(-28)*k,1.05-.15*k); }, stop() { m.stop(.2); b.stop(.2); } };
+    },
+    alarmBell() { const a=loop("bell",{gain:dB(-25)}); to.space?.(a.out,"small",.3); return { stop() { a.stop(.15); } }; },
+    hospitalAlarm() { const a=loop("code",{gain:dB(-27),cutoff:3200}); to.space?.(a.out,"large",.35); return { stop() { a.stop(.2); } }; },
+    securityAlarm() { const a=loop("klaxon",{gain:dB(-23),cutoff:5200}); to.space?.(a.out,"large",.3); return { stop() { a.stop(.15); } }; },
+    bankAlarm() {
+      const a=loop("bell",{gain:dB(-24)}), b=loop("klaxon",{gain:dB(-32),pitch:1.12,cutoff:4200}); let was=1;
+      to.space?.(a.out,"large",.3);
+      return { set(v) { v=num(v); if(Math.abs(v-was)<.01) return; was=v; a.set(dB(-24)*v,null,1600+9000*v,null,.15); b.set(dB(-32)*v,null,1000+3200*v,null,.15); },
+        stop() { a.stop(.25); b.stop(.25); } };
+    },
+    skyBed() { const a=loop("wind",{gain:dB(-24),pitch:.7,cutoff:1400}); return { stop() { a.stop(.6); } }; }
+  };
+  // air moving past for exactly this long: up to its peak, then gone
+  function sweep(length,peak,level,from,till) {
+    const t=ctx.currentTime, end=t+length, top=t+length*peak, a=loop("wind",{pan:from,pitch:1.4,cutoff:500,life:length+.05});
+    a.gain.setValueAtTime(0,t); a.gain.linearRampToValueAtTime(dB(level)*loops.wind[2],top); a.gain.linearRampToValueAtTime(0,end);
+    a.tone.setValueAtTime(400,t); a.tone.exponentialRampToValueAtTime(5200,top); a.tone.exponentialRampToValueAtTime(350,end);
+    a.out.pan.linearRampToValueAtTime(till,end);
+  }
+
   function prune(t) {
     for(let i=voices.length-1;i>=0;i--) if(voices[i].end<=t) voices.splice(i,1);
   }
+
   return function play(name,args) {
     // The shop uses the original dry click to signal insufficient funds.
-    if(name==="dry" && !args.length) return false;
+    if(name==="dry" && !args.length) { args=["shop"]; }
     const t=ctx.currentTime;
     prune(t);
     if(name==="listener") {
@@ -46,131 +280,267 @@ export async function createFoley(ctx, bus, slow) {
       }
       return true;
     }
+    if(name==="loop") return loops[args[0]] ? loop(args[0],args[1]) : false;
+    if(name==="ready") return offline ? Promise.resolve() : rest;
+    if(machines[name]) return machines[name]();
+
     const [a,b,c,w]=args, p=args.at(-1);
     const pos=p && typeof p==="object" && Number.isFinite(p.x) ? p : null;
-    const gun=name==="shot"||name==="boom";
-    const step=name==="step"||name==="npcStep";
-    const dist=pos ? Math.hypot(pos.x-ear.x,(pos.y??0)-ear.y,pos.z-ear.z) :
-      (gun||["explosion","rocket","blastPop"].includes(name)?a:name==="bodyFall"?c:["impact","punch","chop","swing"].includes(name)?b:0)||0;
-    const mode=ear.gore || window.LT_SET?.get("gore");
-    if(mode==="confetti" && (gun||["impact","chop","punch","swing","pump","dry","reload","shellIn","shell"].includes(name))) return false;
+    const mode=ear.gore || globalThis.window?.LT_SET?.get("gore");
+    if(mode==="confetti" && args[0]!=="shop" && ["shot","boom","impact","chop","punch","swing","pump","dry","reload","shellIn","shell"].includes(name)) return false;
     if(name==="gore" && (mode==="none"||mode==="confetti")) return true;
-    const loud=gun||["explosion","rocket","blastPop"].includes(name);
-    const gain=1/(1+dist/(loud?23:10))*(pos?.blocked ? .44 : 1);
-    const when=t+(dist>8?dist/343:0);
-    let group;
-    function layer(key,level,pitch=1,delay=0,duration=Infinity) {
-      const amp=gain*level;
-      if(!(amp>.001)) return;
-      if(voices.length>=limit) {
-        let j=0;
-        for(let i=1;i<voices.length;i++) if(voices[i].amp<voices[j].amp) j=i;
-        if(voices[j].amp>=amp) return;
-        voices[j].src.stop(t); voices.splice(j,1);
+
+    // the plain ones
+    const event=events[name];
+    if(event) {
+      const d=["explosion","rocket","blastPop","pop","party","squirt","soak","splash","tung"].includes(name) ? a : 0;
+      const pan=["party","squirt","soak","splash","tung"].includes(name) ? b : 0;
+      const loud=["explosion","blastPop","rocket"].includes(name), far=loud && (pos ? distance(pos) : d||0);
+      const add=place({pos,dist:pos ? undefined : d||0,pan:typeof pan==="number" ? pan : 0,reach:event.reach,vary:event.vary,route:event.bus,fixed:event.fixed,
+        room:loud ? .3 : name==="paChime" ? .5 : name==="pop" ? .15 : 0});
+      if(!event.layers.every(([key]) => packs[sounds[key][0]])) return false;
+      if(far>70) { add("blastFar",event.layers[0][1]+3,.95); if(name==="explosion") return true; }
+      if(name==="cashTick") add("coin",-37,(a>=0 ? 1.1 : .8)*(1+.25*num(c>0 ? b/c : 0)*(a>=0 ? 1 : -1)),0,.1);
+      else for(const [key,level,pitch,delay,length] of event.layers) add(key,level,pitch,delay,length);
+      return true;
+    }
+
+    switch(name) {
+      case "shot": case "boom": {
+        const pump=name==="boom", d=pos ? distance(pos) : a||0, room=pos?.room||"street";
+        const add=place({pos,dist:d,pan:b||0,reach:pump ? 27 : 23,vary:.025,room:{small:.34,large:.42,beach:.06,street:.2}[room]});
+        // close: the gun itself. Past 60 m the crack is gone and the city's answer is what's left
+        const far=clamp((d-25)/60), near=Math.sqrt(1-far*.85);
+        const top=pump ? -7 : -9;
+        add(pump ? "boom" : d<2.5 ? "shot" : "shotNpc",top+20*Math.log10(near),pump ? .97 : 1);
+        if(far>.05) add("shotFar",top-5+20*Math.log10(Math.sqrt(far)),pump ? .74 : .98);
+        if(d<2.5) add("slide",pump ? -33 : -29,1.15,.04);
+        return true;
       }
-      if(!group) {
-        const pan=ctx.createStereoPanner(), filter=ctx.createBiquadFilter();
-        filter.type="lowpass"; filter.Q.value=-3;
-        filter.frequency.value=Math.min(ctx.sampleRate*.48,18000);
-        filter.connect(pan).connect(bus);
-        group={pos,filter,pan};
-        if(pos) {
-          const dx=pos.x-ear.x, dz=pos.z-ear.z;
-          pan.pan.value=clamp((dx*ear.rx+dz*ear.rz)/Math.max(1,Math.hypot(dx,dz)),-1,1);
-          if(pos.blocked) filter.frequency.value=820;
-          locate(group,t);
+      case "step": case "npcStep": {
+        const v=clamp(a ?? .7,.05,1.6), npc=name==="npcStep";
+        const add=place({pos,pan:npc ? 0 : c||(rand()-.5)*.16,reach:npc ? 7 : 10,vary:.065});
+        const [key,trim,extra,under]=surfaces[b]||surfaces.stone;
+        const level=-35+13*clamp((v-.4)/.9)+(v<.4 ? 20*Math.log10(v/.4) : 0)+trim-(npc ? 2 : 0);
+        // a harder foot is also a little brighter and quicker
+        add(key,level,.93+.1*v);
+        if(extra) add(extra,level+under,1.1);
+        if(v>1.15) add("bodyDrop",level-7,1.25,.01,.22);        // landing: the weight behind the foot
+        if((v>.75||rand()<.4) && !npc) add("cloth",level-13,1.05,.05);
+        if((w===true||w>.25) && !soft.has(b) && b!=="wet" && b!=="wood" && b!=="tile") add("wetStep",level-3,1.06,.012);
+        return true;
+      }
+      case "gore": {
+        const vol=20*Math.log10(clamp(b??1,.1,1.5));
+        if(t<(cooldown[a]||0)) return true;
+        cooldown[a]=t+({drop:.037,gib:.05,pulse:.09}[a]||.025);
+        const play1=place({pos,reach:8,vary:.09}), add=(key,v,...rest2) => play1(key,v+vol,...rest2);
+        switch(a) {
+          case "skull": add("bone",-20,.72); add("squelch",-24,.9,.02); add("woodCrack",-27,.7); break;
+          case "neck": add("bone",-23,1.05); add("woodCrack",-28,.8,.015); break;
+          case "ribs": for(let i=0;i<3;i++) add("bone",-25-i*2,.9+i*.1,.06*i,.14); add("fleshHit",-24,.7); break;
+          case "limb": add("bone",-22,.85); add("squelch",-28,1,.02); break;
+          case "sever": add("blade",-21,.8); add("squelch",-24,.8,.05); break;
+          case "crush": add("squelch",-20,.7); add("bone",-23,.65,.03); break;
+          case "pulse": add("splashS",-36,1.4,0,.2); break;
+          case "drop": add("drop",-40,1.05); break;
+          case "gib": add("squelch",-32,1.3,0,.25); break;
+          case "pool": add("wetStep",-34,.9); add("squelch",-41,1.2,.05,.2); break;
+          case "exit": add("squelch",-29,1.25,0,.25); break;
+          default: add("squelch",-30,1.1,0,.28); add("fleshHit",-27,.8);
         }
-        else pan.pan.value=clamp((step||name==="impact"?c:gun||name==="shell"?b:0)||0,-1,1);
+        return true;
       }
-      const bank=sounds[key], n=bank.length;
-      const i=last[key]=((last[key]??-1)+1+Math.floor(rand()*Math.max(1,n-1)))%n;
-      const [offset,length]=bank[i], src=ctx.createBufferSource(), g=ctx.createGain();
-      const speed=pitch*(.94+rand()*.12)*slow(), start=when+delay, len=Math.min(duration,length/rate/speed);
-      src.buffer=buffer; src.playbackRate.value=speed;
-      g.gain.setValueAtTime(amp,start);
-      g.gain.setValueAtTime(amp,start+len*.82);
-      g.gain.linearRampToValueAtTime(0,start+len);
-      src.connect(g).connect(group.filter);
-      src.start(start,offset/rate); src.stop(start+len);
-      voices.push({src,amp,end:start+len,group});
-    }
-    if(gun) {
-      const pump=name==="boom", d=clamp(dist/20)+clamp((dist-20)/52);
-      const pitch=pump ? .79 : 1.06;
-      layer("rock_hit",pump ? .24 : .42,1.38,0,.035);
-      for(let i=0;i<3;i++) layer(name+i,(pump?1.12:.91)*Math.sqrt(clamp(1-Math.abs(d-i))),pitch);
-      layer(name+"Low",pump ? .74:.46,pitch,.003);
-      layer("click",.24/(1+dist*.2),pump ? .68:1,.035);
-      if(pump && dist>2) layer("metal_hit",.29,.91,.28,.12);
-      const [vol,delay,len]={small:[.38,.013,.26],large:[.42,.031,1.25],beach:[.09,.09,.52],street:[.28,.065,1.1]}[pos?.room||"street"];
-      layer(name+"Tail",vol,pitch,delay,len);
-      if(pos?.room==="large") layer(name+"Tail",.19,.68,.14);
-    } else if(step) {
-      const v=a ?? .7, k=v*(name==="npcStep" ? .23:.42), speed=.84+.22*v;
-      const [heel,pitch,toe,weight]=surfaces[b]||surfaces.stone;
-      const soft=["carpet","grass","sand"].includes(b);
-      layer(heel,k*(soft ? .45:.78),pitch*speed);
-      layer(toe,k*weight,speed,.115-.046*v);
-      layer("shoe",k*.21,speed,.018);
-      layer("cloth",k*.13,speed,.048);
-      if(b==="tile") layer("stone",k*.22,1.04,.032);
-      if(w===true) {
-        layer("mud",k*.28,1.18);
-        layer("splash",k*.55,1.22,.025);
+      case "impact": {
+        const add=place({pos,dist:pos ? undefined : b||0,pan:c||0,reach:10,vary:.08,room:.08});
+        switch(a) {
+          case "flesh": add("fleshHit",-20,.8); add("squelch",-30,1.2,.01,.2); break;
+          case "sand": case "grass": add("dirtHit",-24,1.1); break;
+          case "water": add("splashS",-22,1.15); break;
+          case "carpet": add("bodyDrop",-27,1.5,0,.2); break;
+          case "wood": case "plank": add("woodHit",-20,1.15); add("woodCrack",-24,1.1,.01); break;
+          case "glass": add("pane",-18); break;
+          case "metal": add("metalHit",-19,1.12); if(rand()<.4) add("ricochet",-27,1.3,.02); break;
+          default: add("stoneHit",-21,1.15); add("dirtHit",-29,1.3,.02); if(rand()<.3) add("ricochet",-30,1.45,.02);
+        }
+        return true;
       }
-    } else if(name==="gore") {
-      const vol=clamp(b??1,.06,1.6);
-      if(t<(cooldown[a]||0)) return true;
-      cooldown[a]=t+({drop:.037,gib:.05,pulse:.09}[a]||.025);
-      const add=(key,v,p,d,len)=>layer(key,v*vol,p,d,len);
-      switch(a) {
-        case "skull": add("Deep",.62,.77); add("Wet",.5,1.14,.019); add("wet",.32,.8,.047); break;
-        case "neck": add("wood_breaking",.49,.67); add("Wet",.52,.74,.023,.25); break;
-        case "ribs": for(let i=0;i<3;i++) add("wood_breaking",.45-i*.06,.83+i*.13,.066*i,.105); break;
-        case "limb": add("wood_breaking",.55,.78); add("Deep",.61,1.12,.009,.25); break;
-        case "sever": add("Wet",.59,.76); add("wet",.51,.73,.09); break;
-        case "crush": add("Deep",.73,.6); add("Wet",.54,.84,.044); break;
-        case "pulse": add("spray",.25,.84); add("splash",.23,1.19); break;
-        case "drop": add("drop",.12,1.1); add("splash",.21,1.16,0,.103); break;
-        case "gib": add("mud",.37,1.45-.58*vol); add("wet",.27,1.34-.54*vol); break;
-        case "pool": add("mud",.35,.91); add("splash",.19,1.08,.085); break;
-        case "exit": add("splash",.41,1.12); add("wet",.28,1.08); break;
-        default: add("wet",.31,.95); add("splash",.24,.85,.014);
-      }
-    } else switch(name) {
-      case "impact":
-        if(a==="flesh") { layer("hit",.46,.84); break; }
-        if(a==="sand"||a==="grass") { layer("gravel",.38,1.4); break; }
-        if(a==="water") { layer("splash",.5); break; }
-        if(a==="wood"||a==="plank") { layer("wood_hit",.5); layer("wood_breaking",.4,1.2,.012); break; }
-        if(a==="glass") { layer("glass_breaking",.62); break; }
-        layer(a==="metal"?"metal_hit":"rock_hit",.59,1.1);
-        layer("gravel",.22,1.5,.014);
-        if(rand()<.37) layer("brass",.26,1.45,.022);
-        break;
-      case "miss": layer("shot0",.47,1.43,0,.045); layer("shotTail",.27,1.7,.007,.14); break;
       case "shell": {
-        const soft=["grass","sand","carpet","water"].includes(pos?.floor);
-        layer(soft?"shoe":c==="brass"?"brass":"click",.21*(a||1),1.35);
-        layer(surfaces[pos?.floor]?.[0]||"stone",.12*(a||1),1.46,.065); break;
+        const add=place({pos,pan:b||0,reach:6,vary:.07}), quiet=soft.has(pos?.floor), v=20*Math.log10(clamp(a||1,.1,1.5));
+        add(c==="hull" ? "hull" : "brass",(quiet ? -44 : -33)+v,c==="hull" ? 1.05 : 1,0,quiet ? .1 : Infinity);
+        return true;
       }
-      case "dry": layer("click",.29,1.19); break;
-      case "pump": case "reload": case "shellIn":
-        layer("click",.36,.78,0,.08); layer("shoe",.14,.8,.037);
-        layer("metal_hit",.38,1.17,name==="pump" ? .17:name==="reload" ? .32:.08,.12);
-        if(name==="reload") layer("metal_hit",.29,1.26,.46,.13);
-        break;
-      case "punch": layer(a==="car"?"metal_hit":"hit",.64,a==="bat" ? .68:.86); layer(a==="bat"?"wood_hit":"cloth",.45,.73,.01); break;
-      case "swing": layer("cloth",.23,.86); layer("shoe",.21,a==="bat" ? .71:1,.038); break;
-      case "chop": layer("hit",.64,a ? .76:1); layer("metal_hit",.19,1.35,.014); break;
-      case "bodyFall": layer("hit",clamp(a/12,.18,.83),.61); layer("cloth",.36,.71,.052); layer(surfaces[b]?.[0]||"wood",.26,.71,.09); break;
-      case "glass": layer("glass_breaking",a??1); layer("glass_breaking",.53*(a??1),.7,.06); break;
-      case "crash": layer("metal_falling",a??1,.64); layer("metal_hit",a??1,.54,.013); layer("boomLow",.53*(a??1),.62); break;
-      case "rocket": layer("boom0",.7,.57,0,.28); layer("boomLow",.72,.76); layer("shotTail",.43,.67,.06); break;
-      case "blastPop": layer("boom1",.6,.65); layer("metal_hit",.36,.55); break;
-      case "explosion": layer("boom1",1.2,.54); layer("boomLow",1.1,.47); layer("boomTail",.8,.45,.06); layer("metal_falling",.46,.57,.19); break;
-      default: return false;
+      case "swing": {
+        const add=place({pos,dist:pos ? undefined : b||0,reach:8,vary:.08});
+        if(a==="bat") { add("swoop",-24,.92); add("cloth",-37); }
+        else { add("swish",-30,1.1); add("cloth",-36,1,.02); }
+        return true;
+      }
+      case "punch": {
+        const add=place({pos,dist:pos ? undefined : b||0,reach:10,vary:.07,room:.05});
+        if(a==="car") { add("carKnock",-19,1.1,0,.4); add("fleshHit",-23,.8); }
+        else if(a==="bat") { add("fleshHit",-17,.66); add("woodHit",-22,1.05); add("cloth",-34); }
+        else { add("fleshHit",-18,.82); add("slap",-25,.8); add("cloth",-34,1,.01); }
+        return true;
+      }
+      case "chop": {
+        const add=place({pos,dist:pos ? undefined : b||0,reach:9,vary:.08});
+        add("blade",a ? -18 : -21,a ? .85 : 1.05); add("fleshHit",a ? -20 : -24,.75);
+        if(a) add("bone",-23,.9,.015);
+        return true;
+      }
+      case "bodyFall": {
+        const v=clamp(a/10,.15,1), d=pos ? distance(pos) : c||0;
+        const add=place({pos,dist:d,reach:9,vary:.07});
+        if(b==="water") { add("splashL",-20+8*Math.log10(v),1.1); return true; }
+        add("bodyDrop",-29+12*v,.9); add("cloth",-33,.85,.04);
+        const [key,trim]=surfaces[b]||surfaces.stone;
+        add(key,-31+4*v+trim,.75,.07); if(v>.6) add("fleshHit",-24,.6);
+        return true;
+      }
+      case "glass": {
+        const v=20*Math.log10(clamp(a||.6,.1,1)), add=place({pos,reach:14,vary:.06,room:.08});
+        add((a||.6)>.55 ? "glassBreak" : "pane",-15+v); add("glassBits",-24+v,1.05,.28);
+        return true;
+      }
+      case "crash": {
+        const v=clamp(a||.5,.03,1), add=place({pos,reach:22,vary:.06,room:.14}), k=20*Math.log10(v);
+        // a scrape, a knock and a wreck are different sounds, not one sound at three levels
+        add("carKnock",-14+k*.8,1.05-.25*v);
+        if(v>.32) add("carCrash",-10+k,1.06-.12*v,.004,v<.6 ? .7 : Infinity);
+        if(v>.6) { add("debris",-20+k,1,.18); add("glassBits",-25+k,1,.25); add("thud",-14+k,1,.002); }
+        return true;
+      }
+      case "door": {
+        const add=place({pos,reach:9,room:a==="kick"||a==="slam" ? .15 : 0});
+        for(const layer of doors[a]||doors.both) add(...layer);
+        return true;
+      }
+      case "taser": { const add=place({dist:a||0,reach:8}); add("arc",-20); add("clickDry",-28); return true; }
+      case "brakeSkid": {
+        const k=num(a/19), wet=num(w), add=place({dist:b||0,pan:c||0,reach:11,vary:.07});
+        add("tyreStop",-21+6*k-9*wet,.95+.12*k,0,.2+.42*k);
+        if(wet>.2) add("splashS",-30+4*k,.8,0,.5);
+        return true;
+      }
+      case "horn": {
+        const mass=typeof b==="number" ? b : 1500, add=place({pos,dist:pos ? undefined : a||0,reach:17,vary:.02,room:.12});
+        add(mass>1900 ? "hornBig" : mass<1200 ? "hornSmall" : "hornMid",-15); return true;
+      }
+      case "plunge": {
+        const s=clamp(a||.5,.2,1), add=place({vary:.05});
+        add("splashL",-24+11*s,1.25-.45*s); if(s>.6) add("thud",-20,.8); add("bubble",-34,.9,.5); add("bubble",-36,1.1,.8); return true;
+      }
+      case "stroke": place({pan:(rand()-.5)*.3})("swim",-32+8*num(a||.6)); return !!packs.home;
+      case "bubbles": { const add=place({vary:.12}); for(let i=0;i<(a||3);i++) add("bubble",-33,.8+rand()*.4,rand()*.6); return !!packs.home; }
+      case "paper": { const add=place({dist:b||0,reach:8}); add("paper",a ? -23 : -28,a ? 1.25 : 1,0,a ? .12 : Infinity); if(a) add("slap",-28,1.2); return !!packs.home; }
+      case "snap": {
+        const add=place({reach:6});
+        if(a==="set") add("lockTick",-26,1.15); else if(a==="open") add("lockOpen",-23); else if(a==="miss") add("lockTick",-31,.7); else add("lockTick",-28);
+        return true;
+      }
+      case "ring": case "dial": return false;                     // tones a phone line makes: two sines are the real thing
+      case "beep": { const add=place({dist:a||0,reach:30,vary:0}); add("beep",b ? -21 : -24,b ? 1.5 : 1.12,0,b ? .1 : .13); return true; }
+      case "cashDone": {
+        const add=place({vary:.02});
+        if(a>=0) { add("coinSoft",-29); add("coin",-32,1.12,.06); add("bills",-36,1,.02); } else { add("bills",-33,.9); add("lockTick",-35,.8,.05); }
+        return true;
+      }
+      case "thunder": {
+        const v=clamp(a||.7,.25,1), near=v>.65, add=place({vary:.06,pan:(rand()-.5)*.7});
+        return add(near ? "thunderNear" : "thunderFar",(near ? -14 : -21)+12*Math.log10(v),near ? 1 : .92,near ? .05 : .4);
+      }
+      case "clink": place({route:"under",pan:rand()*1.4-.7,vary:.08})(a||"cutlery",b ?? -42); return true;
+      case "ambient": {                                            // a far-off dog, bird, gull, horn, clank or ship
+        const [key,level,cut]={ bird:["bird",-41,9000], gull:["gull",-39,6500], dog:["dog",-41,2600], horn:[rand()<.5 ? "hornMid" : "hornSmall",-41,1500], clank:["clank",-42,3200], ship:["ship",-35,900] }[a];
+        if(!packs.city) return false;
+        const far=ctx.createBiquadFilter(), g=ctx.createStereoPanner(), side2=rand()*1.8-.9;
+        far.type="lowpass"; far.frequency.value=cut; far.connect(g).connect(out("under")); g.pan.value=side2;
+        to.space?.(g,"street",.35);
+        const src=ctx.createBufferSource(), v=ctx.createGain(), [offset,length,gain]=take(key), speed=.94+rand()*.12;
+        src.buffer=packs[sounds[key][0]]; src.playbackRate.value=speed; v.gain.value=gain*dB(level-rand()*7);
+        src.connect(v).connect(far); src.start(t+.02,offset/rate,length/rate);
+        return true;
+      }
+      case "grunt": case "rattle": {
+        if(!packs.voice) return false;
+        const f=!!a?.female, bad=name==="rattle", tune=clamp(a?.pitch||1,.8,1.25);
+        if(1/(1+(b||0)/12)<.05) return true;
+        to.duck?.(bad ? 1.6 : .5);
+        const add=place({pos,dist:pos ? undefined : b||0,pan:typeof c==="number" ? c : 0,reach:11,route:"vox",vary:.045,room:.08});
+        if(bad) { add(f ? "chokeF" : "chokeM",-24,tune*.94,.12); add(f ? "gaspF" : "painM",-28,tune*.86); }
+        else add(f ? (rand()<.7 ? "painF" : "gaspF") : "painM",-20,tune);
+        return true;
+      }
+      case "meow": return place({dist:a||0,reach:7,vary:.06})("meow",-27);
+      case "purr": return place({dist:a||0,reach:3})("purr",-34);
+      // the mind going: bowed strings, breath, steps that aren't yours
+      case "violinScreech": {
+        if(!packs.voice) return false;
+        const k=clamp(b ?? .85,.2,1.25), add=place({pan:c||0,vary:.07,route:"horror"}), lift=20*Math.log10(k);
+        const high=a!=="stalk";
+        add("bow",-20+lift,high ? 1.5 : .7); add("bow",-23+lift,high ? 1.59 : .74,.03); add("creak",-28+lift,high ? 1.3 : .8,.1); add("thud",-24+lift,.7);
+        return true;
+      }
+      case "violinChasePulse": {
+        if(!packs.voice) return false;
+        const k=num(a||.5), add=place({pan:b||0,vary:.03,route:"horror"});
+        add("bow",-29+7*k,1.3+.6*k,0,.42-.16*k); add("bow",-31+7*k,(1.3+.6*k)*1.06,.01,.4-.16*k);
+        add("bodyDrop",-30+7*k,.7,0,.2); add("bodyDrop",-33+7*k,.62,.17-.04*k,.2);
+        return true;
+      }
+      case "heartbeat": {                                          // felt more than heard
+        const add=place({route:b,fixed:true,vary:.015,cutoff:170}), v=-25+8*num(a);
+        add("bodyDrop",v,.62,0,.2); add("bodyDrop",v-3,.56,.2,.2); return true;
+      }
+      case "horrorBreath": return place({pan:a||0,vary:.05,route:"horror"})("breath",-27+20*Math.log10(clamp(b||.75,.25,1.1)),.85);
+      case "wetDrip": { const add=place({pan:a||0,vary:.1,route:"horror"}), v=20*Math.log10(clamp(b||.55,.15,1)); add("drop",-27+v,.9); return true; }
+      case "psst": {
+        const add=place({pan:a||0,vary:.05,route:"horror"}), v=20*Math.log10(clamp(b||.6,.1,1));
+        if(!add("hush",-26+v,1.25,0,.5)) return false;
+        if(c) add("hush",-28+v,1.2,1.1,.5); return true;
+      }
+      case "ghostStep": {
+        const add=place({pos:null,dist:4,pan:b||0,vary:.05,route:"horror"}), v=20*Math.log10(clamp(a||.4,.1,1));
+        add("stone",-22+v,.86); add("cloth",-36+v,.9,.05); return true;
+      }
+      case "dreadSwell": return place({vary:.04,route:"horror"})("swell",-28+8*num(a||.5),.7);
+      case "hallucinationSting": {
+        if(!packs.voice) return false;
+        const add=place({pan:b||0,vary:.06,route:"horror"}), v=20*Math.log10(clamp(a||.6,.25,1));
+        add("knifeAir",-28+v,.7); add("bow",-24+v,1.8,.12,.5); add("bow",-26+v,1.9,.13,.5); return true;
+      }
+      case "mental": {
+        if(!packs.voice) return false;
+        const sev=clamp(b||0,0,4), add=place({route:"ui",vary:.015});
+        if(a>0) { add("bowl",-29,1.5); add("bowl",-33,2.25,.09); return true; }
+        add("thud",-25+1.5*sev,.8); add("bow",-30+2*sev,.5+.12*sev); add("bow",-32+2*sev,(.5+.12*sev)*1.06,.02);
+        if(sev>=3) { add("breath",-32,.8,.2); add("creak",-32,.7); if(sev>=4) to.duck?.(1.6); }
+        return true;
+      }
+      // moving between people, and the menus' air
+      case "switchHop": { const add=place({vary:.02}), v=a&&b===2 ? -3 : 0; add("shutter",-18+v,.85); add("thud",-15+v,.85); return true; }
+      case "switchLand": { const add=place({vary:.02}); add("shutter",-17,.8); add("thud",-13,.75); sweep(1,.2,-27,.2,-.2); return true; }
+      case "switchRise": sweep(Math.max(.1,a||.6),.92,-22,0,0); return true;
+      case "glideWhoosh": sweep(a||1,.5,-20,-.7,.7); return true;
+      case "wheel": place({route:"ui",fixed:true,vary:.02})("cloth",a ? -35 : -38,a ? 1.2 : .95); place({route:"ui",fixed:true})("click",a ? -36 : -34,a ? 1 : .8,.03); return true;
+      case "tick": return play("ui.move",[]);
+      case "whoosh": place({route:"ui",fixed:true,vary:.03,pan:c||0})("swoop",-31,.62); return true;
+      case "sample": {
+        const o=b||{}, base=home[a], vol=o.vol==null ? .8 : o.vol;
+        if(base===undefined) return false;
+        const level=base+20*Math.log10(Math.max(.02,vol)/.5);
+        if(a==="tap"||a==="brush") {
+          const h=loop(a,{gain:dB(level)/(1+(o.dist||0)/4),pitch:o.rate||1,cutoff:9000,life:o.loop ? 0 : 3.6});
+          to.space?.(h.out,"small",.25); return h;
+        }
+        if(!packs.home) return false;
+        const seen=voices.at(-1);
+        place({dist:o.dist||0,reach:4,pan:o.pan||0,vary:.03,room:o.room==null ? .22 : o.room,where:"small"})(a,level,o.rate||1);
+        const mine=voices.at(-1);
+        return { stop(f=.08) { if(mine!==seen) mine?.src.stop(ctx.currentTime+f); } };
+      }
     }
-    return true;
+    return false;
   };
 }

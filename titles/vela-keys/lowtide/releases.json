@@ -5,6 +5,18 @@
   },
   "releases": [
     {
+      "version": "0.26.0",
+      "date": "2026-12-26",
+      "title": "For Real This Time",
+      "notes": [
+        "Nearly every sound effect is new and made from real recordings: guns, crashes, engines, sirens, doors, footsteps, weather, voices, cats and menus.",
+        "Sounds that repeat have several takes, and each one plays a little differently, so ten shots or fifty footsteps never sound copied.",
+        "The whole mix is rebalanced to how loud things really are. Gunfire and wrecks hit hard, steps and cloth sit low, and far-off sounds get quieter and duller.",
+        "Crashes, car doors and horns now come from where they happen.",
+        "Rain, surf, traffic, crickets and the hum of shops and bars are real recordings that change with where you are."
+      ]
+    },
+    {
       "version": "0.25.0",
       "date": "2026-12-26",
       "title": "Hot Pursuit",

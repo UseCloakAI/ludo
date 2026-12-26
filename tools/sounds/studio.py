@@ -6,7 +6,7 @@ from scipy.signal import butter, sosfilt, fftconvolve, resample_poly
 
 SR = 48000
 HERE = os.path.dirname(os.path.abspath(__file__))
-SFX = os.path.join(HERE, '..', '..', 'titles', 'vela-keys', 'lowtide', 'media', 'sfx')
+SFX = os.path.join(HERE, 'home')
 NAMES = {n: i for i, n in enumerate(['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'])}
 rng = np.random.default_rng(7)                       # one seed: the same sounds every build
 db = lambda v: 10 ** (v / 20)

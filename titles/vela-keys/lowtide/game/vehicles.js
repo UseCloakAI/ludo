@@ -158,12 +158,12 @@ export class Vehicles {
     v=load.speed;
     // anything knocked off falls to the road as its own piece
     if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a, part); if (this.sfx.impact) this.sfx.impact("metal", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0, source(this.world,wp)); }
-    if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35);
+    if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35, source(this.world, { x: c.x, y: 0.9, z: c.z }));
     if (broke.pops && this.fx) for (const pt of broke.pops) {   // a lamp or grille bursting: a small shower of sparks and shards
       const wp = pt.clone().applyMatrix4(_m); this.fx.sparks(wp, 8, new THREE.Vector3(n[0] * -1, 0.8, n[1] * -1), 3.2, 0xfff2c0, 0.4);
       for (let i = 0; i < 3; i++) this.damage && this.damage.shed(wp, [0.05, 0.03, 0.05], new THREE.Color(0xdfeaf2), c.vx * 0.6 + (Math.random() - 0.5) * 4, c.vz * 0.6 + (Math.random() - 0.5) * 4, Math.random() * 6);
     }
-    if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25));
+    if (broke.glass && this.sfx.glass) this.sfx.glass(Math.min(1, 0.4 + broke.glass * 0.25), source(this.world, { x: c.x, y: 0.9, z: c.z }));
     if (broke.glass && this.fx) this.fx.sparks(new THREE.Vector3(p[0], py + 0.4, p[1]), 10 + broke.glass * 6, new THREE.Vector3(n[0] * -1, 0.6, n[1] * -1), 2.5, 0xbfe2ff, 0.5);
     suspensionHit(c,load);
     if (load.depth>.18 && this.fx) this.fx.sparks(new THREE.Vector3(p[0],py,p[1]),
@@ -340,8 +340,8 @@ export class Vehicles {
     const yaw = Math.atan2(L.dx, L.dz), l = Math.hypot(dirx, dirz) || 1, dir = new THREE.Vector3(dirx / l, 0, dirz / l);
     this.falling.push({ grp, yaw: new THREE.Quaternion().setFromAxisAngle(UP, yaw), axis: new THREE.Vector3().crossVectors(UP, dir).normalize(), th: 0.02, w: Math.min(2.6, 0.4 + v * 0.16), vx: dir.x * v * 0.35, vz: dir.z * v * 0.35, rest: false, hits: 0 });
     if (this.fx) this.fx.sparks(new THREE.Vector3(L.x, 0.4, L.z), 22, dir, 4, 0xffc060, 0.5);
-    if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 18));
-    if (this.sfx.glass) this.sfx.glass(0.5);
+    if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 18), source(this.world, { x: L.x, y: 1, z: L.z }));
+    if (this.sfx.glass) this.sfx.glass(0.5, source(this.world, { x: L.x, y: 6, z: L.z }));
   }
   fall(dt) {
     for (const f of this.falling) {
@@ -350,7 +350,7 @@ export class Vehicles {
       f.grp.position.x += f.vx * dt; f.grp.position.z += f.vz * dt; const fr = Math.max(0, 1 - dt * 2.5); f.vx *= fr; f.vz *= fr;
       if (f.th > 1.52) {
         f.th = 1.52; f.hits++;
-        if (f.hits === 1) { const tip = new THREE.Vector3(0, 6.8, 1.5).applyQuaternion(f.grp.quaternion).add(f.grp.position); if (this.fx) { this.fx.sparks(tip, 14, new THREE.Vector3(0, 1, 0), 3, 0xffd080, 0.4); this.fx.puff(tip, new THREE.Vector3(0, 0.5, 0), 1.2, 0.9, 0x9a948a, 0.5); } if (this.sfx.glass) this.sfx.glass(1); if (this.sfx.crash) this.sfx.crash(0.5); }
+        if (f.hits === 1) { const tip = new THREE.Vector3(0, 6.8, 1.5).applyQuaternion(f.grp.quaternion).add(f.grp.position); if (this.fx) { this.fx.sparks(tip, 14, new THREE.Vector3(0, 1, 0), 3, 0xffd080, 0.4); this.fx.puff(tip, new THREE.Vector3(0, 0.5, 0), 1.2, 0.9, 0x9a948a, 0.5); } if (this.sfx.glass) this.sfx.glass(1, source(this.world, tip)); if (this.sfx.crash) this.sfx.crash(0.5, source(this.world, tip)); }
         f.w = -f.w * 0.22; if (Math.abs(f.w) < 0.25) f.rest = true;
       }
       f.grp.quaternion.setFromAxisAngle(f.axis, f.th).multiply(f.yaw);
@@ -393,7 +393,7 @@ export class Vehicles {
       this.npcExit(c, false, () => { if (this.peds && !pd.dead) { pd.anger = 4; this.peds.squareUp(pd); } });
       return;
     }
-    if (c.rage && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z)); } c.rage = false;
+    if (c.rage && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); } c.rage = false;
     const flipped = Math.abs(c.flip || 0) > 0.9;
     if (c.wasAi && c.ai && !c.wreck && !flipped && c.occ && !c.occ.dead && c.health > 25 && !c.stalled && !(c.dmg && (c.dmg.efire || c.dmg.tfire)) && this.traffic && this.traffic.resume(c)) { c.wasAi = false; return; }
     c.wasAi = false; c.runaway = null;
@@ -465,11 +465,11 @@ export class Vehicles {
         c.flip*=Math.exp(-dt*3.2);
         if (Math.abs(c.flip)<.02) {
           c.flip=c.flipV=0; c.righting=false; c.hv-=1.2;
-          this.sfx.crash?.(.35);
+          this.sfx.crash?.(.35, source(this.world, { x: c.x, y: 0.9, z: c.z }));
         }
       }
       if (land>3 && c.m) {
-        this.sfx.crash?.(Math.min(1,land/14));
+        this.sfx.crash?.(Math.min(1,land/14), source(this.world, { x: c.x, y: 0.9, z: c.z }));
         if (land>9) {
           this.damage?.landing(c,land);
           const roof=Math.abs(c.flip||0)>1.58;
@@ -719,7 +719,7 @@ export class Vehicles {
     if (!a.started && a.t>=.19) {
       a.started=true;
       setPanel(c,key,open);
-      if (open) this.sfx.door?.();
+      if (open) this.sfx.door?.("open", source(this.world, { x: c.x, y: 0.9, z: c.z }));
     }
     if (a.t>=.58) { this.reach=null; return; }
     const b=this.you?.body;
@@ -780,7 +780,7 @@ export class Vehicles {
     if (c.slot) { c.slot.car = null; c.slot = null; }
     if (c.park && c.park.slot && c.park.slot.car === c) { c.park.slot.car = null; c.park = null; }
     this.showPrompt(null);
-    const sfx = (k) => { if (k === "open" && this.sfx.door) this.sfx.door(); if (k === "close" && this.sfx.door) this.sfx.door(); };
+    const sfx = (k) => { if (this.sfx.door && (k === "open" || k === "close")) this.sfx.door(k); };
     let victim = null;
     if (occupied) { const d = this.realDriver(c, true); if (d) victim = { w: d.w, pd: d.pd }; }
     // a dead driver: hauled out the same way, just limp
@@ -834,7 +834,7 @@ export class Vehicles {
       this.wake(c); c.coast = true;
       return;
     }
-    this.act = this.seats.start("exit", this.you, c, { onSfx: (k) => { if (this.sfx.door) this.sfx.door(); void k; }, onDone: () => this.outside(c) });
+    this.act = this.seats.start("exit", this.you, c, { onSfx: (k) => { if (this.sfx.door) this.sfx.door(k); }, onDone: () => this.outside(c) });
   }
   outside(c) {
     this.act = null; const P = this.player, g = this.player.model.position;
@@ -854,7 +854,7 @@ export class Vehicles {
     this.stopSignals(c);
     this.car = null; c.occ = null; this.ctl = { thr: 0, brk: 0, steer: 0, hand: false, rev: false };
     this.dyn.add(c); c.restT = 0; c.dynT = 0; c.coast = true;
-    this.act = this.seats.start("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door(), onLaunch: () => this.launch(c) });
+    this.act = this.seats.start("bail", this.you, c, { onSfx: () => this.sfx.door && this.sfx.door("open"), onLaunch: () => this.launch(c) });
   }
   eject(c,speed) {
     const P=this.player;
@@ -1113,7 +1113,7 @@ export class Vehicles {
   npcExit(c, scared, done) {
     const d = this.drivers.find((x) => x.car === c); if (!d || !c.occ) { if (c.occ && !c.occ.pd) c.occ = null; if (done) done(c); return; }
     c.occ.leaving = true; d.busy = true;
-    const a = this.seats.start("exit", d.w, c, { onSfx: () => { const dist = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.door && dist < 30) this.sfx.door(); },
+    const a = this.seats.start("exit", d.w, c, { onSfx: (k) => { const dist = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.door && dist < 30) this.sfx.door(k, source(this.world, { x: c.x, y: 0.9, z: c.z })); },
       onDone: () => { const g = d.pd.h.group.position; this.releaseDriver(d.pd); c.occ = null; if (this.peds) this.peds.toStreet(d.pd, g.x, g.z, { scared }); if (done) done(c); } });
     this.npcActs.push({ a });
   }
@@ -1122,7 +1122,7 @@ export class Vehicles {
     if (!c.m || c.hidden || !pd.h || !pd.mixer) return false;
     const w = person(pd.h.group, pd.mixer, pd.act); if (!w.body || !w.body.ok) return false;
     pd.h.group.visible = true; if (pd.gun) pd.gun.visible = false;
-    const a = this.seats.start("exit", w, c, { side, rate: 1.35, onSfx: () => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 40) this.sfx.door(); },
+    const a = this.seats.start("exit", w, c, { side, rate: 1.35, onSfx: (k) => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 40) this.sfx.door(k, source(this.world, { x: c.x, y: 0.9, z: c.z })); },
       onDone: () => { pd.h.group.rotation.set(0, pd.h.group.rotation.y, 0); done(); } });
     a.cop = pd; this.npcActs.push({ a }); return true;
   }
@@ -1132,7 +1132,7 @@ export class Vehicles {
   copIn(c, pd, side, done, rate = 1.3) {
     if (!c.m || c.hidden || !pd.h || !pd.mixer) return false;
     const w = person(pd.h.group, pd.mixer, pd.act); if (!w.body || !w.body.ok) return false;
-    const a = this.seats.start("enter", w, c, { side, rate, onSfx: () => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 40) this.sfx.door(); }, onDone: () => done() });
+    const a = this.seats.start("enter", w, c, { side, rate, onSfx: (k) => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 40) this.sfx.door(k, source(this.world, { x: c.x, y: 0.9, z: c.z })); }, onDone: () => done() });
     a.from = pd.h.group.position.clone(); a.yaw0 = pd.h.group.rotation.y; a.cop = pd; this.npcActs.push({ a }); return true;
   }
   // someone from the crowd walks to a parked car near you, gets in and drives off
@@ -1148,7 +1148,7 @@ export class Vehicles {
       c.occ = { pd, own: true }; pd.inCar = c;
       const w = person(pd.h.group, pd.mixer, pd.act);
       this.world.grid.remove(c.obb); c.obb = null;
-      const a = this.seats.start("enter", w, c, { onSfx: () => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 30) this.sfx.door(); },
+      const a = this.seats.start("enter", w, c, { onSfx: (k) => { if (this.sfx.door && Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z) < 30) this.sfx.door(k, source(this.world, { x: c.x, y: 0.9, z: c.z })); },
         onDone: () => {
           if (c.wreck || this.car === c) { pd.inCar = null; c.occ = null; this.peds.toStreet(pd, pd.h.group.position.x, pd.h.group.position.z, { scared: !!c.wreck }); return; }   // burnt out (or taken) while they walked up
           const t = this.traffic.adopt(c);

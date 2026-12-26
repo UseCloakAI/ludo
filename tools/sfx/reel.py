@@ -18,10 +18,16 @@ if len(sys.argv)>2:
 else:
     def candidates():
         bank = json.loads((media/'foley.json').read_text())
-        x,r = sf.read(media/'foley.flac')
-        for key,cuts in bank['sounds'].items():
-            for i,(offset,length) in enumerate(cuts):
-                yield f'{key} {i+1}', resample_poly(x[offset:offset+length],16000,r)
+        packs = {}
+        for key,(pack,cuts) in bank['sounds'].items():
+            if pack not in packs:
+                x,r = sf.read(media/(pack+('.flac' if pack=='core' else '.mp3')))
+                packs[pack] = x,r
+            x,r = packs[pack]
+            k = r/bank['rate']
+            for i,(offset,length,gain) in enumerate(cuts):
+                cut = x[int(offset*k):int((offset+length)*k)]
+                yield f'{key} {i+1}', resample_poly(cut/max(abs(cut).max(),1e-6)*.7,16000,r)
 cursor = 0
 for label, data in candidates():
     index.append(f'{cursor/16000:.3f}\t{label}')

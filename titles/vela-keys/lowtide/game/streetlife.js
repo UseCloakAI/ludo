@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 /* The street's small life: the things that make Vela Keys feel lived in.
 
    - Bins: the pavement bins can go over. Run into one, hit it with a car, or set something off near it and it tips
@@ -237,49 +238,6 @@ function buildCatModel(coat) {
   return { root, body, neck, head, eyes, earL, earR, legFL, legFR, legBL, legBR, tail0, tail1, tail2 };
 }
 
-// lightweight WebAudio cat meow & warm purr (reuses shared LT AudioContext, respects LT_SET volume)
-let _catAC = null;
-function catSound(kind, sfxCtx) {
-  try {
-    const S = window.LT_SET;
-    const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
-    if (vol <= 0.01) return;
-    let ac = sfxCtx || (window.LT && window.LT.ctx) || _catAC;
-    if (!ac) {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      ac = _catAC = new AC();
-    }
-    if (ac.state === "suspended") ac.resume();
-    const t = ac.currentTime;
-    if (kind === "meow") {
-      const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
-      o.type = "triangle"; f.type = "bandpass"; f.frequency.setValueAtTime(1150, t); f.Q.value = 3.2;
-      const p0 = 560 + Math.random() * 140;
-      o.frequency.setValueAtTime(p0 * 0.85, t);
-      o.frequency.exponentialRampToValueAtTime(p0 * 1.28, t + 0.11);
-      o.frequency.exponentialRampToValueAtTime(p0 * 0.72, t + 0.34);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.11 * vol, t + 0.06);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
-      o.connect(f); f.connect(g); g.connect(ac.destination);
-      o.start(t); o.stop(t + 0.38);
-    } else if (kind === "purr") {
-      const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(), f = ac.createBiquadFilter();
-      o.type = "sawtooth"; o.frequency.setValueAtTime(26 + Math.random() * 4, t);
-      lfo.type = "sine"; lfo.frequency.setValueAtTime(24, t);
-      lg.gain.value = 0.035 * vol;
-      f.type = "lowpass"; f.frequency.setValueAtTime(160, t);
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.linearRampToValueAtTime(0.08 * vol, t + 0.18);
-      g.gain.setValueAtTime(0.075 * vol, t + 1.1);
-      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.65);
-      lfo.connect(lg); lg.connect(g.gain);
-      o.connect(f); f.connect(g); g.connect(ac.destination);
-      o.start(t); lfo.start(t); o.stop(t + 1.7); lfo.stop(t + 1.7);
-    }
-  } catch (e) { /* audio blocked */ }
-}
-
 /* ---------------- streetlife ---------------- */
 // a tied rubbish bag: slumped, creased towards the knot
 function sack() {
@@ -370,7 +328,7 @@ export class StreetLife {
     const spill = 6 + ((Math.random() * 5) | 0);
     for (let k = 0; k < spill; k++) this.spawnLoose(b.x + b.dx * 0.5, b.z + b.dz * 0.5, b.dx * (1 + Math.random() * 2.5 + v * 0.2) + (Math.random() - 0.5) * 1.6, b.dz * (1 + Math.random() * 2.5 + v * 0.2) + (Math.random() - 0.5) * 1.6, 0.6 + Math.random() * 0.6);
     const d = Math.hypot(b.x - this.player.pos.x, b.z - this.player.pos.z);
-    if (this.sfx.crash) this.sfx.crash(Math.min(0.5, 0.2 + v * 0.03) / (1 + d / 15));
+    if (this.sfx.crash) this.sfx.crash(Math.min(0.5, 0.2 + v * 0.03), source(this.world, { x: b.x, y: 0.5, z: b.z }));
     if (this.sfx.impact) this.sfx.impact("stone", d, 0);
     if (this.onTip) this.onTip(b);
   }
@@ -768,7 +726,7 @@ export class StreetLife {
         } else if (dp > 1.3 && dp < 5.2 && (c.friendT > 0 || (c.mode === "sit" && c.t < 5 && pSpd < 4.2))) {
           if (c.mode !== "approach" && c.mode !== "weave") {
             c.mode = "approach"; c.t = 5.5;
-            if (c.meowCd <= 0 && dp < 4.5) { catSound("meow", this.sfx.ctx); c.meowCd = 9 + Math.random() * 6; }
+            if (c.meowCd <= 0 && dp < 4.5) { this.sfx.meow?.(dp); c.meowCd = 9 + Math.random() * 6; }
           }
         }
       }
@@ -888,8 +846,8 @@ export class StreetLife {
         this.petting = { cat: nearCat, t: 0 };
         this.gest = { kind: "pet", cat: nearCat, t: 0 };
         this.player.aimYaw = Math.atan2(nearCat.x - P.x, nearCat.z - P.z);
-        catSound("meow", this.sfx.ctx);
-        this.after(0.24, () => catSound("purr", this.sfx.ctx));
+        this.sfx.meow?.(0);
+        this.after(0.24, () => this.sfx.purr?.(0));
         if (!this.petTipped && this.hud && this.hud.tip) {
           this.petTipped = true;
           this.hud.tip("You pet the cat. It purrs happily.", 2600);
