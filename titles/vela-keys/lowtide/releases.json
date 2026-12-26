@@ -5,6 +5,17 @@
   },
   "releases": [
     {
+      "version": "0.23.0",
+      "date": "2026-12-26",
+      "title": "Sound of the Streets",
+      "notes": [
+        "Gunfire now comes from the direction of the shooter. Distant shots arrive a little later, and walls muffle the sound.",
+        "Pistols and pump shotguns have new reports, reloads and casing sounds. Bullets hitting glass, metal and wood sound different, and you can hear near misses.",
+        "Hear pedestrians and police approaching. Footsteps change as you move from pavement to pier boards, sand, shallow water, carpet or tile.",
+        "Fights, falls, car crashes and explosions have new impact sounds. Blood splashes and bone breaks follow your Gore setting."
+      ]
+    },
+    {
       "version": "0.22.1",
       "date": "2026-12-25",
       "title": "Fresh Coat",
