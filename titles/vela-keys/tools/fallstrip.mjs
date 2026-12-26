@@ -1,0 +1,9 @@
+/* Falls as stick figures, side on and from the front, a frame every 0.2 s: quick to read when working on game/rig.js.
+     node --import ./tools/lge-test/three-loader.mjs tools/fallstrip.mjs out.svg */
+import { writeFileSync } from "node:fs"; import { fall } from "./fall.test.mjs"; import { RAG as I } from "../lowtide/game/rig.js?v=dev";
+const cases = [{ zone: "head", limp: true, v: 1.4, seed: 1 }, { zone: "head", limp: true, v: 1.4, seed: 2 }, { zone: "head", limp: true, v: 0, seed: 3 }, { zone: "head", limp: true, v: 4.5, seed: 4 }, { zone: "chest", v: 1.4, seed: 1 }, { zone: "chest", v: 0, seed: 2 }, { zone: "chest", v: 4.5, seed: 1 }, { zone: "pelvis", v: 1.4, seed: 2 }, { zone: "neck", v: 0, seed: 2 }];
+const bones = [["hips", "spine", "chest", "neck", "top"], ["shL", "neck", "shR"], ["shL", "elL", "haL"], ["shR", "elR", "haR"], ["thL", "hips", "thR"], ["thL", "knL", "anL", "toL"], ["thR", "knR", "anR", "toR"]], col = ["#111", "#111", "#c33", "#36c", "#111", "#c33", "#36c"];
+let out = "", row = 0; const S = 38, W = 88, Hh = 84;
+for (const c of cases) { let n = 0, next = 0; const film = (t, P) => { if (t < next || n > 17) return; next += t < 2 ? 0.16 : 0.45; for (const v of [0, 1]) { const cx = 40 + n * W, cy = (row + v) * Hh + 78, h = P[I.hips], pt = (k) => { const p = P[I[k]]; return `${(cx + (v ? p.x - h.x : p.z - h.z) * S).toFixed(1)},${(cy - p.y * S).toFixed(1)}`; };
+  out += `<path d="M${cx - 40} ${cy}h84" stroke="#aaa"/>` + bones.map((b, i) => `<polyline points="${b.map(pt).join(" ")}" fill="none" stroke="${col[i]}" stroke-width="2"/>`).join("") + `<circle cx="${pt("top").split(",")[0]}" cy="${pt("top").split(",")[1]}" r="4"/>`; } n++; }; fall({ ...c, film }); out += `<text x="4" y="${row * Hh + 12}" font-size="10">${c.zone} ${c.v} m/s</text>`; row += 2; }
+writeFileSync(process.argv[2], `<svg xmlns="http://www.w3.org/2000/svg" width="${18 * W}" height="${row * Hh}"><rect width="100%" height="100%" fill="#fff"/>${out}</svg>`);

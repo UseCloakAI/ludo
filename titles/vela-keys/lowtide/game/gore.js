@@ -57,8 +57,12 @@ function splatTex(seed, pool = false) {
       g.beginPath(); g.ellipse(-12+i*6,-14+R()*12,12,4,.15,3.4,4.35); g.stroke();
     }
   }
-  return new THREE.CanvasTexture(c);
+  return srgb(new THREE.CanvasTexture(c));
 }
+// the colours above are the colours meant: unlabelled, dark red came out pink
+const srgb = (t) => { t.colorSpace = THREE.SRGBColorSpace; return t; };
+// one drop: round, not a square of light
+function dropTex() { const c = document.createElement("canvas"); c.width = c.height = 32; const g = c.getContext("2d"), f = g.createRadialGradient(16, 16, 4, 16, 16, 15); f.addColorStop(0, "#fff"); f.addColorStop(.7, "#ffffffe0"); f.addColorStop(1, "#fff0"); g.fillStyle = f; g.fillRect(0, 0, 32, 32); return new THREE.CanvasTexture(c); }
 
 function woundTex(isHead) {
   const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d");
@@ -79,7 +83,7 @@ function woundTex(isHead) {
   core.addColorStop(0.65, "rgba(22,2,3,0.98)");
   core.addColorStop(1, "rgba(70,5,7,0)");
   g.fillStyle = core; g.beginPath(); g.arc(r, r, isHead ? 10 : 8, 0, 6.29); g.fill();
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+  return srgb(new THREE.CanvasTexture(c));
 }
 
 function slashTex() {
@@ -102,7 +106,7 @@ function slashTex() {
   for (const [x, w, l] of [[24, 2.5, 22], [33, 3, 27], [41, 2, 18]]) {
     g.beginPath(); g.moveTo(x - w, 34); g.lineTo(x + w, 34); g.lineTo(x + w * 0.4, 34 + l); g.lineTo(x - w * 0.4, 34 + l); g.closePath(); g.fill();
   }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+  return srgb(new THREE.CanvasTexture(c));
 }
 
 /* how much gore (Settings > Gore). full: everything; medium: blood only, less of it, no gibs or dismemberment;
@@ -124,7 +128,7 @@ function confettiTex(seed, pile) {
     const a = R() * 6.28, d = pile ? Math.sqrt(R()) * 14 : R() * 13, x = 16 + Math.cos(a) * d, y = 16 + Math.sin(a) * d;
     g.fillStyle = cols[(R() * cols.length) | 0]; g.fillRect(x | 0, y | 0, 1 + (R() * 2 | 0), 1 + (R() * 2 | 0));
   }
-  const t = new THREE.CanvasTexture(c); t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; return t;
+  return srgb(new THREE.CanvasTexture(c));
 }
 
 const _wPos = new THREE.Vector3(), _wQuat = new THREE.Quaternion(), _lPos = new THREE.Vector3(), _lNorm = new THREE.Vector3();
@@ -139,7 +143,7 @@ export class Gore {
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3).fill(0.43), 3));
     this.drops = { N, k: 0, g, list: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0, conf: false, ph: 0 })) };
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, size: 0.082, transparent: true, opacity: 0.95, depthWrite: false }));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, map: dropTex(), size: 0.036, transparent: true, opacity: 0.95, depthWrite: false }));
     pts.frustumCulled = false; scene.add(pts); this.pts = pts;
     // confetti mode: its own splats (flecks) and piles (instead of blood pools)
     this.confSplats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: confettiTex(11, false), transparent: true, depthWrite: false, ...flat(-4) }), 110);
@@ -149,7 +153,7 @@ export class Gore {
 
     // physical bouncing gibs (skull shards, flesh chunks, bone splinters, exploded debris)
     const GN = 128;
-    this.gibMesh = new THREE.InstancedMesh(new THREE.DodecahedronGeometry(0.055, 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), GN);
+    this.gibMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.03, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), GN);
     this.gibMesh.count = GN; this.gibMesh.frustumCulled = false; this.gibMesh.castShadow = false;
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0), col = new THREE.Color(0x6a0a0c);
     for (let i = 0; i < GN; i++) { this.gibMesh.setMatrixAt(i, zeroM); this.gibMesh.setColorAt(i, col); }
@@ -173,11 +177,11 @@ export class Gore {
 
     // shared wound & neck-stump geometries/materials (zero leaks on ped recycle)
     this.woundGeo = new THREE.PlaneGeometry(1, 1);
-    this.headWoundMat = new THREE.MeshBasicMaterial({ map: woundTex(true), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    this.bodyWoundMat = new THREE.MeshBasicMaterial({ map: woundTex(false), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
-    this.slashWoundMat = new THREE.MeshBasicMaterial({ map: slashTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.headWoundMat = new THREE.MeshLambertMaterial({ map: woundTex(true), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.bodyWoundMat = new THREE.MeshLambertMaterial({ map: woundTex(false), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+    this.slashWoundMat = new THREE.MeshLambertMaterial({ map: slashTex(), transparent: true, depthWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
     this.stumpMat = new THREE.MeshLambertMaterial({ color: 0x5c080a, flatShading: true });
-    this.meatMat = new THREE.MeshLambertMaterial({ color: 0x8a1014, flatShading: true });
+    this.meatMat = new THREE.MeshLambertMaterial({ color: 0x5a0c0e, flatShading: true });
     this.boneMat = new THREE.MeshLambertMaterial({ color: 0xded6c4, flatShading: true });
     this.cavityMat = new THREE.MeshBasicMaterial({ color: 0x180203 });
     this.stumpGeos = {
@@ -203,7 +207,7 @@ export class Gore {
     for (let i = 0; i < n; i++) {
       const idx = D.k++ % D.N, q = D.list[idx];
       q.p.copy(point); q.conf = !!M.conf; q.ph = Math.random() * 6.28;
-      if (q.conf) { const c = confColor(); ca.setXYZ(idx, c.r, c.g, c.b); } else { const r = 0.36 + Math.random() * 0.12; ca.setXYZ(idx, r, 0.03, 0.04); }
+      if (q.conf) { const c = confColor(); ca.setXYZ(idx, c.r, c.g, c.b); } else { const r = 0.085 + Math.random() * 0.07; ca.setXYZ(idx, r, r * 0.05, r * 0.06); }
       const back = Math.random() < 0.32 ? -0.65 : 1;
       q.v.set(d.x * back * (2.2 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.4, 0.6 + Math.random() * 2.8, d.z * back * (2.2 + Math.random() * 4.5) + (Math.random() - 0.5) * 2.4);
       q.life = q.conf ? 3.2 : 1.7;
@@ -239,7 +243,7 @@ export class Gore {
       q.life = 14 + Math.random() * 6; q.rest = false; q.bounces = 0; q.i = idx;
       if (conf) { q.s.set(0.9 + Math.random(), 0.12, 0.6 + Math.random() * 0.6); c.copy(confColor()); q.life = 30; }   // paper chips, not flesh
       else if (kind === "head" && i % 4 === 0) c.setHex(0xd6ccb8);       // pale skull shard
-      else if (kind === "head" && i % 5 === 1) c.setHex(0xa83840);  // brain/pink tissue
+      else if (kind === "head" && i % 5 === 1) c.setHex(0x5e1a1e);
       else if (kind === "blast" && i % 2 === 0) c.setHex(0x281414); // charred meat
       else c.setHex(i % 2 ? 0x6c0a0d : 0x4a0608);                   // dark crimson flesh
       this.gibMesh.setColorAt(idx, c);
@@ -270,7 +274,7 @@ export class Gore {
     _lPos.addScaledVector(_lNorm, kind === "head" ? 0.014 : 0.012);
 
     const mesh = new THREE.Mesh(this.woundGeo, kind === "head" ? this.headWoundMat : kind === "slash" ? this.slashWoundMat : this.bodyWoundMat);
-    const sz = kind === "head" ? 0.075 + Math.random() * 0.025 : kind === "slash" ? 0.14 + Math.random() * 0.05 : 0.095 + Math.random() * 0.035;
+    const sz = kind === "head" ? 0.046 + Math.random() * 0.014 : kind === "slash" ? 0.14 + Math.random() * 0.05 : 0.058 + Math.random() * 0.02;
     mesh.scale.set(sz, sz, 1);
     mesh.position.copy(_lPos);
     mesh.quaternion.setFromUnitVectors(_zAxis, _lNorm);

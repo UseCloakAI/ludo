@@ -29,7 +29,27 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Review round 1 (failed the bar) and its top 5: tail lamps sit in their housings, shade is readable at midday, shop signs clear of canopies, shops stocked and staffed, alleys and lots dressed, painted bumpers and real plates
 - [x] Cars: curved cabins, screens and roofs on every model, liveries in real paint
 - [ ] Sharper shop signs up close, wall decals
-- [ ] Review round 2 (the last one for this phase)
+- [x] Review round 2 (the last one for this phase). Its top 5 are below, still to fix
+
+### Review round 2: to fix
+- [ ] Cars up close: tail lamps stand proud, slab rear, stuck-on grilles, plates with dashes, blank taxi sign
+- [ ] The big empty gravel lot (x -30 to -50, z 235 to 285) and the gravel gaps along the avenue
+- [ ] Shop doors and rooms (z 284 to 290): one brown door everywhere, bare lobbies, plain booths, two bars with one name
+- [ ] Beach (x 40 to 90, z 330 to 366): smeared sand, no towels, loungers or footprints, flat hard-edged shallows
+- [ ] Faces up close: waxy skin, blank stare, solid hair, stiff hands
+- Left for later: tree crowns, pasted lintels, dim avenue at night, sparse rain, heavy magenta dusk, repeating stains, phone behind the pause menu, minimap over the player at 640x360
+
+## People (asked for after the 0.22.1 recording)
+- [x] Walking: real momentum (`game/stride.js`), legs match the ground, no sprinting legs at a stroll, give way, keep a lane
+- [x] Life: conversations with turns, friends walking together, phones, bystanders look, a proper cower
+- [x] Falling: `lying()` in `game/rig.js` says how a body lies, and nobody can gain speed from their own joints. `tools/fall.test.mjs` checks 60 falls on the real skeleton, `tools/fallstrip.mjs` draws them as stick figures
+- [x] Blood is dark and in small drops, wounds take the light
+- [ ] Not looked at yet: getting up again, car hits, wounds on High, fingers while walking
+- [ ] Far people on Low (past 12 m) still slide a little: their pose is worked out less often to save time
+- [ ] People cross beside the zebra crossing, not on it
+
+## Climbing
+- [x] Hollis vaults and climbs with Space (`game/climb.js`, `tools/climb.test.mjs`)
 
 ## Not started
 - [x] Phase 5, part: Chromebooks don't download High's 26.7 MB (optional pack in Ludo's installer)
@@ -43,7 +63,8 @@ Not checked yet: P2, F4 bound, F6, L2, L3, L4, G2 to G4, W1 for draw calls after
 Can't be checked here: W3, D1.
 
 ## Checks last run
-- Unit tests: 289 pass, 0 failures, 1 skipped
+- Unit tests: 322 pass, 0 failures
+- Street check (`lowtide/tools/shots/people.mjs --hz 80`): 0 gait flips, 0% calm running, legs cover 100% of the ground, 0.23 m/s foot slide
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
 - Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play
 - Not measured: any frame time on a real GPU, the Mac or a Chromebook

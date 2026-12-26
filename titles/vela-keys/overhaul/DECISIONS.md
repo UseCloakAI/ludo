@@ -39,3 +39,9 @@ Alley junk, air conditioners, meters and weeds are gone 34 to 85 m out and drain
 
 ## Shop interiors are drawn in the window shader
 Shelves, menu boards, counters and one or two flat figures cost no draw calls. They are a street-side picture only: the real rooms are still the 0.22.0 interiors behind the doors.
+
+## People walk with momentum, not at their target speed
+The legs ran for single frames because someone eased back into line by a few centimetres, which at 80 fps reads as 3 to 4 m/s. Everyone now has a speed that builds and fades, and position follows from it, so what the legs show is what the body does.
+
+## Bodies fall toward a real lying pose
+Joint limits only rule poses out, so where a body ended was luck: folded in half, a leg in the air, feet over the head. Someone going down now goes over one way (front, back or side) and the limbs relax toward how people lie that way, part against part, fading as they rest. The solver and muscles may also add only a small, fixed amount of energy while they go down. Being thrown by a car or a blast keeps its force.
