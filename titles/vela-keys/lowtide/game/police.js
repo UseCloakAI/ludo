@@ -1817,8 +1817,12 @@ export class Police {
         for (let i = this.units.length - 1; i >= 0; i--) {
           const u = this.units[i], c = u.car;
           if (!c || !c.active) { if (this.grid && u.id) this.grid.releaseOwner(u.id); this.units.splice(i, 1); continue; }
-          if (dyn && dyn.has(c)) continue;
           const d = Math.hypot(c.x - P.x, c.z - P.z);
+          if (dyn && dyn.has(c)) {   // sliding, or tangled up with another car: leave it be unless it's out of sight and going nowhere
+            c.slow = Math.hypot(c.vx || 0, c.vz || 0) < 2 ? (c.slow || 0) + 1.5 : 0;
+            if (c.slow > 3 && d > 60 && c !== this.vehicles.car && !c.taken && this.offscreen(c) && !u.cops.some((pd) => pd.active === "foot")) { dyn.delete(c); this.recall(u); }
+            continue;
+          }
           if (!c.pursue) { if (!u.perim && c !== this.vehicles.car && !c.taken && d > (this.vehicles.car && !u.roadblock && this.offscreen(c) ? 75 : 150) && !u.cops.some((pd) => pd.active && !pd.dead && !pd.incap)) { if (c.obb) { this.world.grid.remove(c.obb); c.obb = null; } this.recall(u); } continue; }
           c.slow = c.speed < 2 ? (c.slow || 0) + 1.5 : 0;
           // in a running chase a car that's been left behind is replaced by one that's better placed

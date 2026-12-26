@@ -467,3 +467,15 @@ test("with nothing to go on, officers on foot ask whoever is about",()=>{
   p.secondLook(.1);
   assert.equal(p.second,null);
 });
+
+test("cruisers locked together out of sight are swapped for fresh ones, not left holding a place",()=>{
+  for(const [z,kept] of [[120,false],[30,true]]){
+    const p=city(), car={active:true,pursue:true,cop:true,x:0,z,a:0,vx:0,vz:0,speed:0};
+    p.vehicles.dyn=new Set([car]); p.recycleT=0;
+    p.traffic={hide(c){c.hidden=true;},uncop(){}};
+    p.units.push({id:1,car,cops:[]});
+    for(let i=0;i<30*8;i++) p.update(1/30);
+    assert.equal(p.units.length,kept ? 1 : 0);
+    assert.equal(p.vehicles.dyn.has(car),kept);
+  }
+});
