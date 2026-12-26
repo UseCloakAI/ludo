@@ -1,3 +1,4 @@
+import { walker } from "./acoustics.js?v=dev";
 /* Stage 2: the people of Vela Keys. Every pedestrian is a unique person from
    game/human.js (random heritage, age, build, face, hair, clothes) built on the
    ~1,600-vertex body proxy.
@@ -1329,6 +1330,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (stepAnim) {
             gait(pd.act,vs,pd.rW,pd.h.height);
             pd.mixer.update(pd.acc);
+            walker(world,sfx,pd);
             pd.acc=0;
           }
           if (d >= NEAR) continue;
@@ -1494,7 +1496,7 @@ export async function spawnPeds(scene, world, o = {}) {
             // the exit: a fan of blood and matter out the back of the skull, a wound where it came out
             if (hit.dir) {
               const out = hit.point.clone().addScaledVector(hit.dir, 0.2);
-              gore.hit(out, hit.dir, 1.8, this.fx); gore.spawnGibs(out, hit.dir, 3, "head");
+              gore.sound?.("exit",out); gore.hit(out, hit.dir, 1.8, this.fx); gore.spawnGibs(out, hit.dir, 3, "head");
               gore.wound(pd, pd.B.head, out, hit.dir, "head");
             }
           }
