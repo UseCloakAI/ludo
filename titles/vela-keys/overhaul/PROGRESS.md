@@ -70,3 +70,14 @@ Can't be checked here: W3, D1.
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
 - Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play
 - Not measured: any frame time on a real GPU, the Mac or a Chromebook
+
+## After review round 2
+- [x] Cars up close: domed lamps with ribbed lenses, readable plates, boot shut lines, exhausts, a TAXI sign. Fixed on the way: plate strokes under 1 cm were being dropped, which is why plates were dashes
+- [x] Open ground: concrete round buildings, rough grass, worn tracks, kerbed car parks joined to their street (`PROPS.yards`)
+- [x] Beach: footprints, weed line, striped umbrellas, loungers, towels, waves that run up and drain. No sunbathers yet
+- [x] Front doors: eight kinds, by what's behind them. Hotels no longer share a name
+- [x] Hands on the street hang at ease
+- [ ] Interiors (bare lobbies, plain booths, surf stock), waxy faces close up, blank stare
+- Cost at 800x480, software renderer (not a real GPU), before to after: car park 391 to 400 ms, beach 300 to 316, avenue 368 to 369, cars 471 to 486
+- Layout against main: everything solid, every door's place and the spawn are the same; only hotel names changed
+- 324 unit tests, `play.mjs`, `people.mjs`, `online.mjs` pass (stand-in server)

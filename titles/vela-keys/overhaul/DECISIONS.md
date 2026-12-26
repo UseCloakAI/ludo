@@ -45,3 +45,6 @@ The legs ran for single frames because someone eased back into line by a few cen
 
 ## Bodies fall toward a real lying pose
 Joint limits only rule poses out, so where a body ended was luck: folded in half, a leg in the air, feet over the head. Someone going down now goes over one way (front, back or side) and the limbs relax toward how people lie that way, part against part, fading as they rest. The solver and muscles may also add only a small, fixed amount of energy while they go down. Being thrown by a car or a blast keeps its force.
+
+- Car park kerbs, bay stops and beach loungers aren't solid, like the other small props: the shared map stays the same for every client.
+- Two hotels had the same name. The second takes the next unused one, without touching the city's random sequence.

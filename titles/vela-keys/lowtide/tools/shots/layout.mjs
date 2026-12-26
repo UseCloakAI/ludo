@@ -14,7 +14,7 @@ async function read(root) {
     const hash = (s) => { let h = 5381; for (let i = 0; i < s.length; i++) h = (h * 33 ^ s.charCodeAt(i)) >>> 0; return h.toString(16); }, res = {};
     const add = (k, v) => { const s = JSON.stringify(flat(v)); res[k] = { hash: hash(s), n: Array.isArray(v) ? v.length : s.length }; };
     for (const k of Object.keys(w.map)) if (k !== "tris") /* a developer's triangle count */ add("map." + k, w.map[k]);
-    add("spawn", w.spawn); add("doors", w.entrances.map((e) => Object.keys(e).sort().filter((k) => /^(string|number|boolean)$/.test(typeof e[k])).map((k) => [k, e[k]])));
+    add("spawn", w.spawn); add("door names", w.entrances.map((e) => e.name || "")); add("doors", w.entrances.map((e) => Object.keys(e).sort().filter((k) => k !== "name" && /^(string|number|boolean)$/.test(typeof e[k])).map((k) => [k, e[k]])));
     // sorted, because the order things were added in doesn't matter; which cars happen to be parked isn't the map
     add("solid", w.grid.all.filter((o) => !o.car && !o.veh).map((o) => [o.ob ? 1 : o.r ? 2 : 0, o.x0 ?? o.cx ?? o.x, o.z0 ?? o.cz ?? o.z, o.x1 ?? o.hx ?? o.r, o.z1 ?? o.hz ?? 0, o.cs ?? 0, o.sn ?? 0, o.h ?? 0, o.y0 ?? 0].map(num).join()).sort());
     const g = []; for (let x = -800; x <= 800; x += 11) for (let z = -800; z <= 800; z += 11) g.push(w.heightAt(x, z)); add("ground", g); return res;
