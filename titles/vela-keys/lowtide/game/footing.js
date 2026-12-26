@@ -45,13 +45,15 @@ class Foot {
     this.ball = clamp(this.toe?.position.z || .14,.095,.165);
     this.target = new Vector3();
     this.anchor = new Vector3();
+    this.offset = new Vector3();
     this.pole = new Vector3();
     this.normal = new Vector3(0,1,0);
     this.rotation = new Quaternion();
     this.reset();
   }
   reset() {
-    this.planted = this.released = false;
+    this.planted = this.released = this.tracking = false;
+    this.swingAge = 0;
     this.lift = this.dx = this.dz = this.twist = this.lock = 0;
     this.normal.set(0,1,0);
   }
@@ -76,7 +78,10 @@ class Foot {
     ankle.updateWorldMatrix(true,false);
     t.setFromMatrixPosition(ankle.matrixWorld);
     this.rotation.setFromRotationMatrix(ankle.matrixWorld);
-    angles.setFromQuaternion(this.rotation,"YXZ");
+    // Resolve heading from the ankle's lateral axis. During recovery the
+    // toe swings through vertical, where its horizontal projection flips
+    // direction and would send the knee pole across the body for a frame.
+    angles.setFromQuaternion(this.rotation,"YZX");
     const sin = stride.sin, cos = stride.cos;
     const reach = (t.x-p.pos.x)*sin + (t.z-p.pos.z)*cos;
     const across = stride.side*reach*.62 + this.sign*Math.abs(stride.side)*.145;
@@ -87,11 +92,6 @@ class Foot {
     t.x += across*cos + along*sin;
     t.z += along*cos - across*sin;
     const direction = clamp(Math.max(Math.abs(stride.side),stride.back*.5),0,1);
-    // Euler decomposition swaps yaw and roll by pi beyond a vertical
-    // toe-off. Continue the pitch instead of reversing the knee pole.
-    if (angles.x > 1 && Math.abs(angles.z) > Math.PI/2) {
-      angles.set(Math.PI-angles.x,angles.y+Math.PI,angle(angles.z+Math.PI),"YXZ");
-    }
     const localYaw = clamp(angle(angles.y-p.yaw),-.36,.36);
     const curve = stride.curve;
     // Set the toes on the upcoming tangent, then rotate the pelvis over
@@ -141,6 +141,10 @@ class Foot {
         this.dx = dx; this.dz = dz; this.twist = twist;
       }
     } else this.planted = false;
+    // Start toe-off gently. An exponential alone sheds the largest part
+    // of a cornering correction on the very first frame off the ground.
+    this.swingAge = wants ? 0 : this.swingAge + dt;
+    const releaseRate = wants ? 1 : Math.min(1.5,(this.swingAge-.5*dt)/.038);
     if (!this.planted) {
       if (suspended) {
         const k = 1-ease(step);
@@ -148,7 +152,7 @@ class Foot {
         this.dz = (this.anchor.z-z)*k;
         this.twist = angle(this.heading-yaw)*k;
       } else {
-        const k = Math.exp(-dt*(19+2*p.speed));
+        const k = Math.exp(-dt*releaseRate*(19+2*p.speed));
         this.dx *= k; this.dz *= k; this.twist *= k;
       }
     }
@@ -190,6 +194,17 @@ class Foot {
       }
     }
     const fx = Math.sin(facing), fz = Math.cos(facing);
+    // A wall or a sudden change of gait can redirect a free ankle much
+    // faster than the leg can swing. Limit travel relative to the hips,
+    // then sample the terrain at the corrected footprint.
+    if (this.tracking && !this.planted && !skid.weight) {
+      const dx = cx+fx*this.rollZ-p.pos.x-this.offset.x, dz = cz+fz*this.rollZ-p.pos.z-this.offset.z;
+      const distance = Math.hypot(dx,dz), limit = 8.5*dt;
+      if (distance>limit) {
+        cx -= dx*(1-limit/distance);
+        cz -= dz*(1-limit/distance);
+      }
+    }
     const h = p.pos.y, world = p.w;
     let heel = world.heightAt(cx-fx*this.shoe.heel,cz-fz*this.shoe.heel)-h;
     let toe = world.heightAt(cx+fx*this.shoe.tip,cz+fz*this.shoe.tip)-h;
@@ -207,11 +222,11 @@ class Foot {
     this.lift += (rise-this.lift)*(1-Math.exp(-dt*(rise>this.lift ? 48 : 30)));
     const weight = 1-smoothstep(t.y-h,.16,.35);
     const floor = Math.max(rise,this.lift*weight);
-    const k = 1-Math.exp(-dt*(wants ? 55 : 32));
+    const k = 1-Math.exp(-dt*(wants ? 55 : 32*releaseRate));
     this.lock += ((wants ? 1 : 0)-this.lock)*k;
     const grounded = Math.max(this.lock,weight);
     const terrain = slope.setFromUnitVectors(up,this.normal);
-    this.rotation.setFromEuler(angles.set(pitch,facing,angles.z*(1-grounded),"YXZ"));
+    this.rotation.setFromEuler(angles.set(pitch,facing,angles.z*(1-grounded),"YZX"));
     terrain.slerp(parent.identity(),1-grounded);
     this.rotation.premultiply(terrain);
     if (this.toe && p.graph) {
@@ -234,7 +249,11 @@ class Foot {
     // horizontal reach. A bent knee always keeps a defined pole.
     hip.setFromMatrixPosition(this.chain[0].matrixWorld);
     const hx = hip.x-t.x, hz = hip.z-t.z;
-    const room = Math.sqrt(Math.max(0,this.length*this.length*.995-hx*hx-hz*hz));
+    // Ease the pelvis down before full extension. A hard reach clamp
+    // straightens the knee abruptly as the support foot passes behind.
+    const running = smoothstep(p.speed,2,5);
+    const reachSq = this.length*this.length*(.995-.015*running);
+    const room = Math.sqrt(Math.max(0,reachSq-hx*hx-hz*hz));
     const needed = hip.y-t.y-room;
     const budget = .078+Math.max(0,-rise);
     if (needed > budget) {
@@ -243,12 +262,16 @@ class Foot {
       this.planted = false;
       this.released = true;
       const dy = Math.max(0,hip.y-t.y-budget);
-      const reach = Math.sqrt(Math.max(0,this.length*this.length*.995-dy*dy));
+      const reach = Math.sqrt(Math.max(0,reachSq-dy*dy));
       const ratio = Math.min(1,reach/Math.max(.001,Math.hypot(hx,hz)));
       t.x = hip.x-hx*ratio;
       t.z = hip.z-hz*ratio;
     }
-    return clamp(needed,0,budget)*grounded;
+    this.offset.subVectors(t,p.pos);
+    this.tracking = true;
+    const margin = .045*this.length*running;
+    const bend = Math.max(0,margin-Math.abs(needed));
+    return Math.min(budget,Math.max(0,needed)+(bend ? bend*bend/(4*margin) : 0))*grounded;
   }
 
   solve() {
