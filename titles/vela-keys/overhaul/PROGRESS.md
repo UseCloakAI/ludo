@@ -32,11 +32,12 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Review round 2 (the last one for this phase). Its top 5 are below, still to fix
 
 ### Review round 2: to fix
-- [ ] Cars up close: tail lamps stand proud, slab rear, stuck-on grilles, plates with dashes, blank taxi sign
-- [ ] The big empty gravel lot (x -30 to -50, z 235 to 285) and the gravel gaps along the avenue
-- [ ] Shop doors and rooms (z 284 to 290): one brown door everywhere, bare lobbies, plain booths, two bars with one name
-- [ ] Beach (x 40 to 90, z 330 to 366): smeared sand, no towels, loungers or footprints, flat hard-edged shallows
-- [ ] Faces up close: waxy skin, blank stare, solid hair, stiff hands
+- [x] Cars up close: tail lamps stand proud, slab rear, stuck-on grilles, plates with dashes, blank taxi sign
+- [x] The big empty gravel lot (x -30 to -50, z 235 to 285) and the gravel gaps along the avenue
+- [ ] Shop rooms: bare lobbies, plain booths (doors and names are done)
+- [x] Beach (x 40 to 90, z 330 to 366): smeared sand, no towels, loungers or footprints, flat hard-edged shallows
+- [x] Faces up close on High: lit skin from a sharper picture of the face, hair that shines in bands, wet eyes that glance and blink (`people/crowd.js`)
+- [x] Clothes always win over the skin just under them: no more thighs through skirts, both modes
 - Left for later: tree crowns, pasted lintels, dim avenue at night, sparse rain, heavy magenta dusk, repeating stains, phone behind the pause menu, minimap over the player at 640x360
 
 ## People (asked for after the 0.22.1 recording)
@@ -45,10 +46,10 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [x] Falling: `lying()` in `game/rig.js` says how a body lies, and nobody can gain speed from their own joints. `tools/fall.test.mjs` checks 147 falls on the real skeleton, each with and without the Rust muscles, `tools/fallstrip.mjs` draws them as stick figures
 - [x] Blood is dark and in small drops, wounds take the light
 - [x] Car hits and shoves: they land without the splits, get back up and walk off (`people.mjs --who car|shove --strip out.png`)
-- [ ] Not looked at yet: wounds on High, fingers while walking
+- [x] Wounds on High and fingers while walking looked at
 - [ ] Rare (about 1 fall in 150): a gut shot at a jog bounces the hips 25 cm
 - [ ] Far people on Low (past 12 m) still slide a little: their pose is worked out less often to save time
-- [ ] People cross beside the zebra crossing, not on it
+- [x] People cross on the stripes: 142 crossings, worst 0.30 m off (`tools/crossing.test.mjs`)
 
 ## Climbing
 - [x] Hollis vaults and climbs with Space (`game/climb.js`, `tools/climb.test.mjs`)
@@ -60,12 +61,12 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 - [ ] Phase 6, part done: `tools/shots/online.mjs` puts High and Low in one room (server stood in for) and they agree on people and cars. Not tried against the real server
 
 ## SPEC status
-Pass: P1 (`tools/shots/layout.mjs <0.21.0 folder>`), P3 and P4 (`online.js` message fields and `story/` unchanged), F1, F2, F3, F5, L1 (3.2x), L6, D2 (stand-in server), D3.
-Not checked yet: P2, F4 bound, F6, L2, L3, L4, G2 to G4, W1 for draw calls after the merge, W2.
+Pass: P1 (`layout.mjs <0.21.0 folder>`), P2 (`tools/protect.test.mjs`), P3, P4, F1, F2, F3, F5, F6 (24.6 MB of 25; Low asks for none), L1, L2 to L4 (`light.mjs`), L6, G2, G3 (all five star levels), G4 (`rules.mjs`), W1 (Low draws no more than main in the view measured), W2 (Low, High and Auto, switched both ways in play), D2 (stand-in server), D3.
+Not checked yet: F4 bound.
 Can't be checked here: W3, D1.
 
 ## Checks last run
-- Unit tests: 324 pass, 0 failures
+- Unit tests: 326 pass, 0 failures
 - Street check (`lowtide/tools/shots/people.mjs --hz 80`): 0 gait flips, 0% calm running, legs cover 100% of the ground, 0.23 m/s foot slide
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
 - Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play
@@ -77,7 +78,7 @@ Can't be checked here: W3, D1.
 - [x] Beach: footprints, weed line, striped umbrellas, loungers, towels, waves that run up and drain. No sunbathers yet
 - [x] Front doors: eight kinds, by what's behind them. Hotels no longer share a name
 - [x] Hands on the street hang at ease
-- [ ] Interiors (bare lobbies, plain booths, surf stock), waxy faces close up, blank stare
+- [ ] Interiors (bare lobbies, plain booths, surf stock)
 - Cost at 800x480, software renderer (not a real GPU), before to after: car park 391 to 400 ms, beach 300 to 316, avenue 368 to 369, cars 471 to 486
 - Layout against main: everything solid, every door's place and the spawn are the same; only hotel names changed
 - 324 unit tests, `play.mjs`, `people.mjs`, `online.mjs` pass (stand-in server)

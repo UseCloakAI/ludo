@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { shapeBody, easeHands, buildRig, wear, fringe, tuck, beardShape, normals, boneMap, addExpression, heightMeters, strangerFace } from "./shape.js?v=dev";
 import { loadPack, buildPerson, pictures, PICTURES, skinId, BEARDS, lin, ratio, skinTone, hairTone } from "./look.js?v=dev";
-import { crowdMaterial, loadStack, tile, dye } from "./crowd.js?v=dev";
+import { crowdMaterial, loadStack, tile, dye, KIND } from "./crowd.js?v=dev";
 import { Clips } from "../../lge/pulse/graph.js?v=dev";
 import { Moves, stubs } from "./moves.js?v=dev";
 import { headgear, under } from "./hats.js?v=dev";
@@ -68,7 +68,8 @@ function pieces(pack, p, V, body = V) {
     put("hair", it, P, lods(it), it.tex.map, cl, it.mean); const o = out[out.length - 1]; o.up = [0.001, 0.006, 0.012]; if (hat) o.lod = o.lod.map(([ix]) => [under(ix, o.rv, P, hat)]);
   }
   if (hat) out.push({ name: "hat", ...hat, lod: [[hat.index], [hat.index], [hat.index]] }); else if (p.hat) worn("hat", item("hat", p.hat), []);
-  const eyes = item("eyes"); put("eyes", eyes, wear(pack, eyes, V), lods(eyes), M.eyeColors[p.eyes] || M.eyeColors.brown, new Float32Array(pack.get(eyes.rv).length * 3).fill(0.55), [0.5, 0.45, 0.42]);
+  const eyes = item("eyes"); put("eyes", eyes, wear(pack, eyes, V), lods(eyes), M.eyeColors[p.eyes] || M.eyeColors.brown, Float32Array.from({ length: pack.get(eyes.rv).length * 3 }, (_, i) => skin[i % 3] * one(tone)[i % 3] * k), [0.5, 0.45, 0.42]);   // (their colour is the lid's)
+  out[out.length - 1].seed = Math.floor(Math.abs(V[0] * 1e5 + (p.age || 0) * 7 + V[4] * 1e4)) % 28;
   const br = item("brows", p.brows), bd = p.browColor ? ratio(mixc(lin(p.browColor), p.skinColor ? skinTone(p.skinColor) : [0.4, 0.25, 0.18], 0.3), br.mean, 8) : WHITE, bn = pack.get(br.rv).length, bc = new Float32Array(bn * 3); for (let i = 0; i < bn; i++) bc.set(bd, i * 3);
   put("brows", br, wear(pack, br, V), [lods(br)[0], [], []], br.tex.map, bc, br.mean); out[out.length - 1].up = [0.0016, 0, 0]; return out;
 }
@@ -80,7 +81,7 @@ function weld(pack, list, level, map) {   // one mesh out of them all, with only
   list.forEach((o, k) => {
     const { at, from } = seen[k], [L, X, Y, W] = o.tile, U = o.uv || pack.get(o.d.uv), S = o.skinIndex || pack.get(o.d.skinIndex), G = o.skinWeight || pack.get(o.d.skinWeight), up = o.up ? o.up[level] : 0; parts[o.name] = [v, v + from.length];
     for (const i of from) {
-      const r = o.rv[i] * 3; for (let a = 0; a < 3; a++) { pos[v * 3 + a] = o.P[r + a] + o.N[r + a] * up; nor[v * 4 + a] = Math.round(o.N[r + a] * 127); col[v * 4 + a] = dye(o.dyes ? o.dyes[i * 3 + a] : 1); }
+      const r = o.rv[i] * 3; for (let a = 0; a < 3; a++) { pos[v * 3 + a] = o.P[r + a] + o.N[r + a] * up; nor[v * 4 + a] = Math.round(o.N[r + a] * 127); col[v * 4 + a] = dye(o.dyes ? o.dyes[i * 3 + a] : 1); } col[v * 4 + 3] = (KIND[o.name] ?? 255) + (o.seed || 0);
       uv[v * 2] = L + Math.min(0.998, Math.max(0.0005, X + Math.min(1, Math.max(0, U[i * 2])) * W)); uv[v * 2 + 1] = Y + Math.min(1, Math.max(0, U[i * 2 + 1])) * W;
       for (let a = 0; a < 4; a++) { si[v * 4 + a] = o.mapped ? S[i * 4 + a] : map[S[i * 4 + a]]; sw[v * 4 + a] = G[i * 4 + a]; } v++;
     }

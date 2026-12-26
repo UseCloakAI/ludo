@@ -20,6 +20,7 @@ import { Sight } from "./sight.js?v=dev";
 import { gait } from "./motion.js?v=dev";
 import { Stride, along, giveWay } from "./stride.js?v=dev";
 import { streetPhone } from "./people/idle.js?v=dev";
+import { CLOCK } from "./people/crowd.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
@@ -1047,6 +1048,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // how far people are drawn, and what the last picture showed (main.js notes every camera it draws with)
     get reach() { return reach(); }, sight,
     update(dt, player) {
+      CLOCK.value = (CLOCK.value + dt) % 3600;
       player0 = player;
       const px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
       Pulse.frame(dt, ear, peds);
