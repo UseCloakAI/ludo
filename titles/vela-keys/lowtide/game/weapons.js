@@ -819,7 +819,7 @@ export class Arsenal {
       const r = this.peds.damage(pd, { point, dir: cut, normal: dir.clone().negate(), damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, blade: true, heavy: a.heavy || a.k === 3, heavyCleave: !!a.heavy,
         zone: bz ? bz.zone : "chest", bone: bz ? bz.bone : null, blunt: a.heavy ? 2.1 : 1.6, knock: false, force: a.heavy ? 4.8 : 3.4 });
       this.bloody = 1;
-      if (this.sfx.chop) this.sfx.chop(a.heavy || a.k === 3 || pd.dead, 0);
+      if (this.sfx.chop) this.sfx.chop(a.heavy || a.k === 3 || pd.dead, 0, source(this.world,point));
       else if (this.sfx.punch) this.sfx.punch("bat", 0);
       this.rig.shake = Math.max(this.rig.shake, a.heavy ? 0.5 : 0.35); this.hitStop = a.heavy ? 0.095 : 0.075;
       if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", bz && (bz.zone === "head" || bz.zone === "neck"), r === "incap");
@@ -840,7 +840,7 @@ export class Arsenal {
       const r = this.peds.damage(pd, { point, dir: a.kick ? new THREE.Vector3(fx, 0.06, fz).normalize() : dir, damage: dmg, from: P.pos.clone(), byPlayer: true, melee: true, heavy: a.heavy || a.k === 3 || a.kick,
         zone: bz && !a.kick ? bz.zone : "chest", bone: bz && !a.kick ? bz.bone : null, fist: !a.bat, kick: !!a.kick, brawl: !a.bat,
         blunt: a.bat ? (a.heavy ? 1.15 : 0.8) : 0.35, knock, ko, force: a.bat ? (a.heavy ? 8.2 : 6.5) : a.kick ? 7.4 : a.heavy ? 6.2 : a.k === 3 ? 5.2 : 3.2 });
-      if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0);
+      if (this.sfx.punch) this.sfx.punch(a.bat ? "bat" : "fist", 0, source(this.world,point));
       this.rig.shake = Math.max(this.rig.shake, a.bat ? (a.heavy ? 0.58 : 0.45) : (a.heavy ? 0.36 : 0.22));
       this.hitStop = a.bat ? (a.heavy ? 0.11 : 0.085) : a.heavy || a.kick ? 0.085 : a.k === 3 ? 0.07 : 0.045;
       if (this.hud.hitmark && r !== "body") this.hud.hitmark(r === "dead", false, r === "incap" || r === "ko");
