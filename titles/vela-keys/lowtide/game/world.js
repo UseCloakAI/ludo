@@ -1116,7 +1116,14 @@ export async function buildWorld(scene, opts = {}) {
   groundT.userData.smoothTerrain = true;
   grit.magFilter = groundT.magFilter = THREE.LinearFilter;
   grit.minFilter = groundT.minFilter = THREE.LinearMipmapLinearFilter;
-  const soil = GFX.hd ? streetMaterial("soil", { map: groundT, ...flat(2) }) : L({ map: groundT, ...flat(2) });
+  let yard = null;
+  if (GFX.hd) {
+    yard = PROPS.yards({ X0, Z0, X1, Z1, buildings: map.buildings, lots: lotsToPaint.filter((l) => l.cars), bays, edges: roads.edges, at, districtAt: districtOf, heightAt: (x, z) => terrainY(x, z) + GROUND_Y });
+    yard.map = new THREE.CanvasTexture(yard.canvas); yard.map.flipY = false; yard.map.generateMipmaps = true; yard.map.minFilter = THREE.LinearMipmapLinearFilter; yard.map.anisotropy = 4;
+    const stone = new THREE.MeshStandardMaterial({ color: 0x9c978c, roughness: .92 }), low = instanced(scene, PROPS.kerbstone(), stone, yard.kerb), stops = instanced(scene, PROPS.kerbstone(), new THREE.MeshStandardMaterial({ color: 0xb8b2a2, roughness: .9 }), yard.stop);
+    for (const im of [low, stops]) if (im) { im.userData.reach = 110; im.userData.noShadow = im === low; }
+  }
+  const soil = GFX.hd ? streetMaterial("soil", { map: groundT, ...flat(2), userData: { yard: { yardMap: { value: yard.map }, yardAt: { value: new THREE.Vector4(X0, Z0, 1 / (X1 - X0), 1 / (Z1 - Z0)) } } } }) : L({ map: groundT, ...flat(2) });
   if (!GFX.hd) soil.onBeforeCompile = shader => {
     shader.uniforms.detailTile = { value: grit };
     shader.fragmentShader = 'uniform sampler2D detailTile;\n' + shader.fragmentShader.replace(

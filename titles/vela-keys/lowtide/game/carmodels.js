@@ -286,11 +286,21 @@ function facePatch(P, S, front, x0, x1, y0, y1, off, col, glow = 0, paint = 0) {
   }
   return P.add(geoOf(pos), col, paint, glow);
 }
+// a rounded, domed lens or bezel on the face: centred at (x, y), w by h, dome proud in the middle and sunk at the rim
+function pod(P, S, front, x, y, w, h, off, col, glow = 0, paint = 0, pow = 0.42) {
+  const lim = Math.min(S.sx(y - h / 2, S.hwEnd(front)), S.sx(y + h / 2, S.hwEnd(front))) - 0.03, x0 = Math.max(x - w / 2, -lim), x1 = Math.min(x + w / 2, lim); if (x1 - x0 < 0.02) return null;
+  x = (x0 + x1) / 2; w = x1 - x0; const N = 28, R = [[1, -0.012], [0.985, 0.55], [0.93, 0.85], [0.6, 1], [0, 1]], pos = [], e = (v) => Math.sign(v) * Math.abs(v) ** pow;
+  const pt = (i, [k, d]) => { const a = i / N * Math.PI * 2, px = x + e(Math.cos(a)) * w / 2 * k, py = y + e(Math.sin(a)) * h / 2 * k; return [px, py, S.faceXY(px, py, front) + (front ? 1 : -1) * (d < 0 ? d : off * d)]; };
+  for (let i = 0; i < N; i++) for (let j = 0; j < R.length - 1; j++) { const a = pt(i, R[j]), b = pt(i + 1, R[j]), c = pt(i + 1, R[j + 1]), d = pt(i, R[j + 1]); for (const p of (front ? [a, b, c, a, c, d] : [a, c, b, a, d, c])) pos.push(...p); }
+  return P.add(geoOf(pos), col, paint, glow);
+}
 // six characters and the state's coloured header, raised off the plate
-function plateText(P, S, front, y, tag) {
-  const add = (x0, x1, y0, y1, c) => { const g = facePatch(P, S, front, x0, x1, y0, y1, 0.0145, c); if (g) g.userData.tag = tag; };
+function plateText(P, S, front, y, tag, off = 0.012) {
+  const fl = front ? 1 : -1, zo = fl * (off + 0.0025);   // read from outside: the back runs the other way
+  // (strokes are thinner than facePatch allows, which is why the letters used to be all dashes)
+  const add = (x0, x1, y0, y1, c) => { const q = (x, y) => [x, y, S.faceXY(x, y, front) + zo], l = Math.min(x0 * fl, x1 * fl), h = Math.max(x0 * fl, x1 * fl), a = q(l, y0), b = q(h, y0), d = q(l, y1), e = q(h, y1); P.add(geoOf((front ? [a, b, e, a, e, d] : [a, e, b, a, d, e]).flat()), c).userData.tag = tag; };
   add(-0.145, 0.145, y + 0.031, y + 0.042, [0.1, 0.36, 0.42]);
-  const INK = [0.07, 0.1, 0.24], SEG = [[-.014, .014, .02, .025], [-.014, -.009, -.03, .025], [.009, .014, -.03, .025], [-.014, .014, -.03, -.025], [-.014, .014, -.005, 0]];
+  const INK = [0.07, 0.1, 0.24], SEG = [[-.014, .014, .017, .025], [-.014, -.006, -.034, .025], [.006, .014, -.034, .025], [-.014, .014, -.034, -.026], [-.014, .014, -.008, 0]];
   [[0, 1, 2, 4], [0, 1, 3, 4], [0, 2, 3, 4], [1, 2, 3], [0, 1, 2, 3], [1, 2, 4]].forEach((ch, i) => { const x = (i - 2.5) * 0.042 + (i > 2 ? .008 : -.008); for (const k of ch) { const [a, b, c, d] = SEG[k]; add(x + a, x + b, y + c, y + d, INK); } });
 }
 // a band round the nose or tail at heights y0..y1 (a bumper): across the face and round each corner onto the side,
@@ -695,19 +705,26 @@ export function buildModel(m, fine = 0.22, lod = 0) {
     for (const [front, t] of [[true, "bumperF"], [false, "bumperR"]]) { wrap(S, P, front, yB0 - 0.005, yB0 + 0.075, BO + 0.012, TRIM, 0, lod).userData.tag = t; wrap(S, P, front, yB0 + 0.125, yB0 + 0.147, BO + 0.008, TRIM, 0, lod).userData.tag = t; }
   }
   // plates: on the face over the front bumper and under the boot lid
-  const py = yB1 + 0.07, ty0 = m.lamps.tail[1] - 0.2;
-  const plateF = facePatch(P, S, true, -0.16, 0.16, py - 0.05, py + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateF) { plateF.userData.tag = "bumperF"; if (near && GFX.hd) plateText(P, S, true, py, "bumperF"); }
+  const onBumper = GFX.hd && near && !m.cargo && !m.bed, pOff = onBumper ? BO + 0.024 : 0.012, py = onBumper ? (yB0 + yB1) / 2 + 0.02 : yB1 + 0.07, ty0 = m.lamps.tail[1] - 0.2;
+  const plateF = facePatch(P, S, true, -0.16, 0.16, py - 0.05, py + 0.05, pOff, [0.92, 0.9, 0.84]); if (plateF) { plateF.userData.tag = "bumperF"; if (near && GFX.hd) plateText(P, S, true, py, "bumperF", pOff); }
   const plateR = facePatch(m.cargo && ty0-.05>gateY ? trunk : P, S, false, -0.16, 0.16, ty0 - 0.05, ty0 + 0.05, 0.012, [0.92, 0.9, 0.84]); if (plateR) { plateR.userData.tag = "plateR"; if (near && GFX.hd) plateText(m.cargo && ty0-.05>gateY ? trunk : P, S, false, ty0, "plateR"); }
+  if (GFX.hd && near && !m.cargo && !m.bed && !c.hatch) {   // the boot lid's shut lines, its lip, and the recess the plate sits in
+    const seam = (x0, x1, y0, y1) => facePatch(P, S, false, x0, x1, y0, y1, 0.0025, [0.02, 0.02, 0.022]), xl = Math.max(0.3, m.lamps.tail[2] - 0.26), yl = yB1 + 0.025, yt = S.tail.top - 0.05;
+    for (const sd of [-1, 1]) seam(sd * xl - 0.0055, sd * xl + 0.0055, yl, yt); seam(-xl, xl, yl - 0.0055, yl + 0.0055);
+    pod(P, S, false, 0, ty0 + 0.004, 0.44, 0.155, 0.004, BODY.map((v) => v * 0.34), 0, PAINT, 0.3); pod(P, S, false, 0, ty0 + 0.082, 0.4, 0.02, 0.02, CHROME, 0, 0, 0.3);
+    for (const sd of [-1, 1]) pod(P, S, false, sd * 0.1, ty0 + 0.066, 0.05, 0.012, 0.014, [0.8, 0.8, 0.74], 0, 0, 0.4);
+  }
   // the rocker's trim between the arches (a sport car has skirts instead)
   if (!(STYLE[m.id] || {}).sport) {
     const z0 = m.axle[1] + S.archR + 0.02, z1 = m.axle[0] - S.archR - 0.02, y = m.clear + 0.035;
     if (z1 - z0 > 0.2) for (const s of [-1, 1]) P.box(0.03, 0.05, z1 - z0, s * (S.sx(y) + 0.008), y, (z0 + z1) / 2, TRIM);
   }
-  P.add(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6).rotateX(Math.PI / 2).translate(-hw * 0.55, m.clear + 0.05, S.faceXY(-hw * 0.55, m.clear + 0.05, false) - 0.04), [0.3, 0.3, 0.32]);
+  if (GFX.hd && near) { const y = m.clear + 0.045, z = S.faceXY(-hw * 0.55, m.clear + 0.05, false) - 0.02; P.add(new THREE.CylinderGeometry(0.034, 0.034, 0.16, 18, 1, true).rotateX(Math.PI / 2).translate(-hw * 0.55, y, z), [0.42, 0.42, 0.44]); P.add(new THREE.CylinderGeometry(0.029, 0.029, 0.004, 18).rotateX(Math.PI / 2).translate(-hw * 0.55, y, z - 0.055), [0.02, 0.02, 0.02]); }
+  else P.add(new THREE.CylinderGeometry(0.032, 0.032, 0.18, 6).rotateX(Math.PI / 2).translate(-hw * 0.55, m.clear + 0.05, S.faceXY(-hw * 0.55, m.clear + 0.05, false) - 0.04), [0.3, 0.3, 0.32]);
   // the maker's face: grille, lamps, badges (per brand)
   const [, hy, hx] = m.lamps.head, [, ty, tx] = m.lamps.tail;
   const gY = hy - 0.02, fz = (y) => faceN(0, y) + 0.008, rz = (y) => faceT(0, y) - 0.008;
-  const lampBox = fascia(m, S, P, { fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02, lampZ = lampBox.tail[4];
+  const lampBox = fascia(m, S, P, { near, fine, hw, gY, fz, rz, hx, hy, tx, ty, police, BO, yB0, yB1 }), tX = tx + lampBox.tail[2], tY = ty + lampBox.tail[3], tZ = faceT(tX, tY) - 0.02, lampZ = lampBox.tail[4];
   // liveries: the cruiser's bar mount, push bar and door shields (on D so they swing with the doors), the cab's roof sign and door stripe
   if (police) {
     const barZ=(roofF+roofR)/2;
@@ -730,6 +747,13 @@ export function buildModel(m, fine = 0.22, lod = 0) {
   if (taxi) {
     P.box(0.62, 0.2, 0.26, 0, c.roof + 0.12, (roofF + roofR) / 2, [1, 0.92, 0.5], 0, 1);
     P.box(0.68, 0.04, 0.3, 0, c.roof + 0.02, (roofF + roofR) / 2, TRIM);
+    if (GFX.hd && near) for (const sg of [-1, 1]) {   // TAXI, front and back
+      const zs = (roofF + roofR) / 2 + sg * 0.133, y = c.roof + 0.122, K = [0.03, 0.03, 0.035];
+      const bar = (i, x, dy, w, h, a = 0) => P.add(new THREE.BoxGeometry(w, h, 0.006).rotateZ(a * sg).translate(sg * ((i - 1.5) * 0.13 + x), y + dy, zs), K);
+      bar(0, 0, 0.05, 0.095, 0.022); bar(0, 0, -0.006, 0.024, 0.11);
+      bar(1, -0.022, 0, 0.022, 0.126, -0.33); bar(1, 0.022, 0, 0.022, 0.126, 0.33); bar(1, 0, -0.018, 0.05, 0.018);
+      bar(2, 0, 0, 0.022, 0.138, -0.6); bar(2, 0, 0, 0.022, 0.138, 0.6); bar(3, -0.02, 0, 0.024, 0.122);
+    }
     const y = c.belt - 0.28, x = S.sx(y) + 0.012, td0 = dz0 + 0.04, td1 = dz1 - 0.04;
     if (td1 - td0 > 0.15) D.box(0.02, 0.1, td1 - td0, x, y, (td0 + td1) / 2, [0.08, 0.08, 0.08]);
     const tr0 = Math.max(zRearSeam+.02, m.axle[1] + S.archR + 0.04), tr1 = zDoor0 - 0.03;
@@ -836,7 +860,7 @@ export function buildModel(m, fine = 0.22, lod = 0) {
       const x = sign*hx;
       facePatch(P,S,true,x-.111,x+.111,hy+.038,hy+.054,.042,[.9,.96,1],1).userData.tag="head"+(sign>0?0:1);
       const xt = sign*tx;
-      facePatch(P,S,false,xt-.117,xt+.117,ty-.012,ty+.012,.041,[.9,.044,.015],.6).userData.tag="tail"+(sign>0?0:1);
+      if (!GFX.hd) facePatch(P,S,false,xt-.117,xt+.117,ty-.012,ty+.012,.041,[.9,.044,.015],.6).userData.tag="tail"+(sign>0?0:1);
     }
   }
   // Only the moveable meshes can expose the engine and luggage compartment.
@@ -974,6 +998,8 @@ function fascia(m, S, P, o) {
   const tag = (g, t) => { if (g) g.userData.tag = t; return g; }, sd = (s) => (s > 0 ? 0 : 1);
   // a patch on the face, centred at (x, y), w by h, standing off it by off
   const F = (front, x, y, w, h, off, col, glow = 0, t = null, paint = 0) => tag(facePatch(P, S, front, x - w / 2, x + w / 2, y - h / 2, y + h / 2, off, col, glow, paint), t);
+  // the same for lamps: on High up close a domed lens with round corners
+  const hd = GFX.hd && o.near, L = hd ? (front, x, y, w, h, off, col, glow = 0, t = null) => tag(pod(P, S, front, x, y, w, h, off, col, glow), t) : F;
   const gw = Math.max(0.3, 2 * hx - 0.44), badge = police ? CHROME : B.badge;
   // The removable trim covers a crash beam and radiator. Only the fine
   // mesh needs these layers, which share the body draw call.
@@ -1023,29 +1049,29 @@ function fascia(m, S, P, o) {
   const hzAt = (x, y) => S.faceXY(x, y, true);
   for (const s of [-1, 1]) {
     const x = s * hx, h = "head" + sd(s), hb = "headB" + sd(s);
-    if (B.head === "twin") { F(true, x, hy, 0.42, 0.15, 0.01, DARK, 0, hb); F(true, x + s * 0.08, hy, 0.2, 0.11, 0.02, LENS, 1, h); F(true, x - s * 0.1, hy, 0.12, 0.09, 0.02, LENS, 1, h); }
-    else if (B.head === "quad") { F(true, x, hy, 0.4, 0.15, 0.01, CHROME, 0, hb); for (const k of [-1, 1]) F(true, x + k * 0.095, hy, 0.15, 0.12, 0.02, LENS, 1, h); }
+    if (B.head === "twin") { L(true, x, hy, 0.42, 0.15, 0.01, DARK, 0, hb); L(true, x + s * 0.08, hy, 0.2, 0.11, 0.02, LENS, 1, h); L(true, x - s * 0.1, hy, 0.12, 0.09, 0.02, LENS, 1, h); }
+    else if (B.head === "quad") { L(true, x, hy, 0.4, 0.15, 0.01, CHROME, 0, hb); for (const k of [-1, 1]) L(true, x + k * 0.095, hy, 0.15, 0.12, 0.02, LENS, 1, h); }
     else if (B.head === "round") {
-      F(true, x, hy, 0.28, 0.25, 0.01, DARK, 0, hb);
+      L(true, x, hy, 0.28, 0.25, 0.01, DARK, 0, hb);
       const z = hzAt(x, hy);
       tag(P.add(new THREE.CylinderGeometry(0.105, 0.105, 0.03, 12).rotateX(Math.PI / 2).translate(x, hy, z + 0.02), LENS, 0, 1), h);
       tag(P.add(new THREE.TorusGeometry(0.112, 0.016, 4, 12).translate(x, hy, z + 0.032), CHROME), hb);
     } else if (B.head === "slim") {
-      F(true, x, hy + 0.02, 0.46, 0.1, 0.01, DARK, 0, hb); F(true, x, hy + 0.02, 0.42, 0.065, 0.02, LENS, 1, h);
-      F(true, x, hy - 0.045, 0.3, 0.018, 0.016, LENS, 1, h);   // the running-light strip under it
-    } else { F(true, x, hy, 0.38, 0.15, 0.01, CHROME, 0, hb); F(true, x, hy, 0.34, 0.12, 0.02, LENS, 1, h); }
-    F(true, x, hy - 0.115, 0.16, 0.045, 0.016, AMBER, 0, "sigF" + sd(s));
+      L(true, x, hy + 0.02, 0.46, 0.1, 0.01, DARK, 0, hb); L(true, x, hy + 0.02, 0.42, 0.065, 0.02, LENS, 1, h);
+      L(true, x, hy - 0.045, 0.3, 0.018, 0.016, LENS, 1, h);   // the running-light strip under it
+    } else { L(true, x, hy, 0.38, 0.15, 0.01, CHROME, 0, hb); L(true, x, hy, 0.34, 0.12, 0.02, LENS, 1, h); }
+    L(true, x, hy - 0.115, 0.16, 0.045, 0.016, AMBER, 0, "sigF" + sd(s));
   }
   // tail lamps (the brake lights are fleet's): a reversing lamp in each, a dark housing round it
   let tw = 0.36, th = 0.11, dx = 0, dy = 0;
   for (const s of [-1, 1]) {
     const x = s * tx, t = "tail" + sd(s), tb = "tailB" + sd(s);
-    if (B.tail === "tall") { F(false, x, ty, 0.21, 0.34, 0.01, DARK, 0, tb); F(false, x, ty + 0.03, 0.17, 0.22, 0.02, RED, 0, t); F(false, x, ty - 0.11, 0.13, 0.06, 0.02, REV, 0, tb); tw = 0.17; th = 0.22; dy = 0.03; }
-    else if (B.tail === "bar") { F(false, x, ty, 0.38, 0.13, 0.01, DARK, 0, tb); F(false, x + s * 0.05, ty, 0.26, 0.1, 0.02, RED, 0, t); F(false, x - s * 0.14, ty, 0.08, 0.08, 0.02, REV, 0, tb); tw = 0.26; th = 0.1; dx = 0.05; }
-    else { F(false, x, ty, 0.44, 0.17, 0.01, DARK, 0, tb); F(false, x + s * 0.05, ty, 0.3, 0.14, 0.02, RED, 0, t); F(false, x - s * 0.15, ty, 0.1, 0.1, 0.02, REV, 0, tb); tw = 0.3; th = 0.14; dx = 0.05; }
+    if (B.tail === "tall") { L(false, x, ty, 0.21, 0.34, 0.01, DARK, 0, tb); L(false, x, ty + 0.03, hd ? 0.12 : 0.17, hd ? 0.17 : 0.22, hd ? 0.012 : 0.02, RED, 0, t); L(false, x, ty - 0.11, 0.13, 0.06, 0.02, REV, 0, tb); tw = 0.17; th = 0.22; dy = 0.03; }
+    else if (B.tail === "bar") { L(false, x, ty, 0.38, 0.13, 0.01, DARK, 0, tb); L(false, x + s * 0.05, ty, hd ? 0.18 : 0.26, hd ? 0.06 : 0.1, hd ? 0.012 : 0.02, RED, 0, t); L(false, x - s * 0.14, ty, 0.08, 0.08, 0.02, REV, 0, tb); tw = 0.26; th = 0.1; dx = 0.05; }
+    else { L(false, x, ty, 0.44, 0.17, 0.01, DARK, 0, tb); L(false, x + s * 0.05, ty, hd ? 0.22 : 0.3, hd ? 0.09 : 0.14, hd ? 0.012 : 0.02, RED, 0, t); L(false, x - s * 0.15, ty, 0.1, 0.1, 0.02, REV, 0, tb); tw = 0.3; th = 0.14; dx = 0.05; }
   }
   if (B.tail === "bar") F(false, 0, ty, 2 * tx - 0.38, 0.05, 0.014, [0.32, 0.03, 0.03]);   // the light bar across the tail
-  { const by = B.tail === "bar" ? ty - 0.09 : ty; P.box(0.12, 0.05, 0.02, 0, by, rz(by) - 0.02, badge); }   // the badge on the tail
+  { const by = B.tail === "bar" ? ty - 0.09 : ty; if (hd) { pod(P, S, false, 0, by, 0.105, 0.042, 0.012, CHROME, 0, 0, 1); pod(P, S, false, 0, by, 0.085, 0.028, 0.0145, badge, 0, 0, 1); } else P.box(0.12, 0.05, 0.02, 0, by, rz(by) - 0.02, badge); }   // the badge on the tail
   const yi = hy - 0.115;
   // the brake lamp is a slab over the lens: cut to the body like the lens is, turned to follow the tail, and stood off its curve
   const cy = ty + dy, lim = Math.min(S.sx(cy - th / 2, S.hwEnd(false)), S.sx(cy + th / 2, S.hwEnd(false))) - 0.035;

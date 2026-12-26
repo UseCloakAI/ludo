@@ -161,6 +161,39 @@ export function alleys({ buildings, entrances, roads, lots, surfaceAt, heightAt 
   }
   return out;
 }
+/* What the open ground between buildings is, a texel a metre: red is poured concrete (round every building, all of Downtown), green
+   the tarmac that joins a car park to its street, blue rough grass, and black the bare grit of the port and the tracks people have
+   worn cutting across. Also the kerbs round the car parks and the stop at the head of each bay. */
+export function yards({ X0, Z0, X1, Z1, buildings, lots, bays, edges, at, districtAt, heightAt }) {
+  const r = seeded(3301), W = Math.ceil(X1 - X0), H = Math.ceil(Z1 - Z0), cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d", { willReadFrequently: true });
+  const S = 8, KIND = { downtown: "#f00", port: "#000", beach: "#000", pier: "#000" };
+  for (let j = 0; j < H; j += S) for (let i = 0; i < W; i += S) { const d = districtAt(X0 + i + S / 2, Z0 + j + S / 2); g.fillStyle = KIND[d] || "#00f"; g.fillRect(i, j, S, S); }
+  const inPoly = (P, x, z) => { let c = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i].z > z) !== (P[j].z > z) && x < (P[j].x - P[i].x) * (z - P[i].z) / (P[j].z - P[i].z) + P[i].x) c = !c; return c; };
+  const box = buildings.map((b) => { const X = b.pts.map((p) => p.x), Z = b.pts.map((p) => p.z); return [Math.min(...X), Math.max(...X), Math.min(...Z), Math.max(...Z), b.pts]; }), hit = (x, z) => box.some((b) => x > b[0] - 1 && x < b[1] + 1 && z > b[2] - 1 && z < b[3] + 1 && inPoly(b[4], x, z));
+  const road = []; for (const e of edges) for (let t = e.s0; t < e.s1; t += 3) { const p = at(e.pl, t); road.push([p.x, p.z, e.w / 2]); }
+  const toRoad = (x, z, far) => road.filter((p) => Math.hypot(p[0] - x, p[1] - z) < far).sort((a, b) => Math.hypot(a[0] - x, a[1] - z) - Math.hypot(b[0] - x, b[1] - z)), clear = (x, z, X, Z) => { const n = Math.ceil(Math.hypot(X - x, Z - z)); for (let i = 1; i <= n; i++) if (hit(x + (X - x) * i / n, z + (Z - z) * i / n)) return false; return true; };
+  const line = (pts, w, c) => { g.strokeStyle = c; g.lineWidth = w; g.lineCap = g.lineJoin = "round"; g.beginPath(); pts.forEach(([x, z], i) => (i ? g.lineTo(x - X0, z - Z0) : g.moveTo(x - X0, z - Z0))); g.stroke(); };
+  // tracks: from the back of a building to a street on its far side, never quite straight
+  for (const b of box) {
+    const cx = (b[0] + b[1]) / 2, cz = (b[2] + b[3]) / 2, near = toRoad(cx, cz, 70)[0]; if (!near) continue;
+    const dx = cx - near[0], dz = cz - near[1], L = Math.hypot(dx, dz) || 1, R = Math.hypot(b[1] - b[0], b[3] - b[2]) / 2 + 1.5, x = cx + dx / L * R, z = cz + dz / L * R; if (hit(x, z)) continue;
+    const t = toRoad(x, z, 60).find((p) => (p[0] - x) * dx + (p[1] - z) * dz > 0 && clear(x, z, p[0], p[1])); if (!t) continue;
+    const l = Math.hypot(t[0] - x, t[1] - z), px = (t[1] - z) / l, pz = -(t[0] - x) / l, k = (r() - .5) * l * .22, q = (f, o) => [x + (t[0] - x) * f + px * o, z + (t[1] - z) * f + pz * o]; line([q(0, 0), q(.3, k), q(.65, k * .8), q(1, 0)], 1.5, "#000");
+  }
+  for (const b of buildings) { g.fillStyle = g.strokeStyle = "#f00"; g.lineWidth = 4.6; g.lineJoin = "miter"; g.beginPath(); b.pts.forEach((p, i) => (i ? g.lineTo(p.x - X0, p.z - Z0) : g.moveTo(p.x - X0, p.z - Z0))); g.closePath(); g.fill(); g.stroke(); }
+  const kerb = [], stop = [];
+  for (const l of lots) {
+    const mid = [[l.u0, (l.v0 + l.v1) / 2, 0], [l.u1, (l.v0 + l.v1) / 2, 1], [(l.u0 + l.u1) / 2, l.v1, 2]].map(([u, v, k]) => { const p = l.F.p(u, v, 0); return [p[0], p[2], k]; }); let best = null;
+    for (const m of mid) { const t = toRoad(m[0], m[1], 60).slice(0, 40).find((p) => clear(m[0], m[1], p[0], p[1])); if (t) { const d = Math.hypot(t[0] - m[0], t[1] - m[1]); if (!best || d < best.d) best = { m, t, d }; } }
+    if (best) line([[best.m[0], best.m[1]], [best.t[0], best.t[1]]], 5.6, "#0f0");
+    const side = (u0, v0, u1, v1, open) => { const L = Math.hypot(u1 - u0, v1 - v0), n = Math.round(L / 1.5); for (let i = 0; i < n; i++) { const f = (i + .5) / n; if (open && Math.abs(f - .5) * L < 3.6) continue; const p = l.F.p(u0 + (u1 - u0) * f, v0 + (v1 - v0) * f, 0), q = l.F.p(u1, v1, 0), o = l.F.p(u0, v0, 0); if (hit(p[0], p[2])) continue; kerb.push({ x: p[0], z: p[2], y: heightAt(p[0], p[2]), a: Math.atan2(-(q[2] - o[2]), q[0] - o[0]), s: L / n / 1.5 }); } };
+    if (!l.F || l.avoid) continue; const o = best ? best.m[2] : -1;
+    side(l.u0, l.v0, l.u1, l.v0); side(l.u0, l.v0, l.u0, l.v1, o === 0); side(l.u1, l.v0, l.u1, l.v1, o === 1); side(l.u0, l.v1, l.u1, l.v1, o === 2);
+  }
+  for (const { l, cu } of bays) { const p = l.F.p(cu, l.v0 + .62, 0), n = l.F.p(cu + 1, l.v0 + .62, 0); stop.push({ x: p[0], z: p[2], y: heightAt(p[0], p[2]), a: Math.atan2(-(n[2] - p[2]), n[0] - p[0]) }); }
+  return { canvas: cv, kerb, stop };
+}
+export const kerbstone = () => new THREE.BoxGeometry(1.49, .2, .16, 1, 1, 1).translate(0, .06, 0);
 export const drainMaterial = () => new THREE.MeshStandardMaterial({ color: 0x7b7a74, roughness: .62, metalness: .25 });
 export const ALLEY = {
   pipe: () => mergeGeometries([cyl(.055, .055, 1, 0, .5, 0, 8), ...[.12, .5, .88].map((y) => box(.17, .004, .12, 0, y, -.02))]),

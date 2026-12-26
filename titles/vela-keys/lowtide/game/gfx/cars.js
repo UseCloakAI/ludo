@@ -85,3 +85,25 @@ export function hdWheel() {
   m.customProgramCacheKey = () => "hdwheel";
   return m;
 }
+
+// the red lens of a tail lamp: domed with round corners, ribbed over a reflector. A unit cube's worth, facing back (-z)
+export function tailLens() {
+  const N = 28, R = [[1, .5], [.99, -.1], [.95, -.38], [.6, -.5], [0, -.5]], pos = [], e = (v) => Math.sign(v) * Math.abs(v) ** .42;
+  const pt = (i, [k, z]) => { const a = i / N * Math.PI * 2; return [e(Math.cos(a)) * .5 * k, e(Math.sin(a)) * .5 * k, z]; };
+  for (let i = 0; i < N; i++) for (let j = 0; j < R.length - 1; j++) { const a = pt(i, R[j]), b = pt(i + 1, R[j]), c = pt(i + 1, R[j + 1]), d = pt(i, R[j + 1]); for (const p of [a, c, b, a, d, c]) pos.push(...p); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals(); return g;
+}
+export function hdTail() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .13, metalness: 0 }); m.userData.hd = true;
+  m.onBeforeCompile = (s) => {
+    s.uniforms.coastNight = daylight.coastNight;
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vLens;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvLens = position;");
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec3 vLens; uniform float coastNight;")
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        float rib = .5 + .5 * sin(vLens.y * 75.), cell = smoothstep(.5, .1, abs(fract(vLens.x * 3. + .5) - .5)), lit = smoothstep(.6, .95, vColor.r);
+        diffuseColor.rgb = mix(vec3(.24, .008, .008), vec3(.5, .03, .02), rib * .55 + cell * .3);`)
+      .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
+        totalEmissiveRadiance += vec3(1., .05, .03) * (lit * (1.3 + 1.6 * cell) * (.8 + .4 * rib) + coastNight * .28 * (.5 + cell));`);
+  };
+  m.customProgramCacheKey = () => "hdtail"; return m;
+}
