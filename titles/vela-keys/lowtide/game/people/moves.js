@@ -7,6 +7,7 @@ import { Graph, Body } from "../../lge/pulse/graph.js?v=dev";
 // the clips the game knows by name. They hold no motion: the graph has that
 const STUBS = { idle: 2.5, walk: 0.967, run: 0.7, agree: 1.833, headShake: 2.567, sneak_pose: 2.2 };
 export const stubs = () => Object.entries(STUBS).map(([n, d]) => new THREE.AnimationClip(n, d, []));
+const LAYERS = [[0, "agree", "nod"], [1, "headShake", "shake"]];
 const OF = new WeakMap(), theirs = THREE.AnimationMixer.prototype.update;
 THREE.AnimationMixer.prototype.update = function (dt) { const m = OF.get(this._root); return m ? m.update(this, dt) : theirs.call(this, dt); };
 
@@ -33,8 +34,8 @@ export class Moves {
     const W = this.w, A = mixer._actions, at = this.at; for (const n in W) W[n] = 0;
     for (let i = 0; i < A.length; i++) { const a = A[i], n = a._clip.name; at[n] = a; W[n] = a.enabled ? a.weight : 0; }
     const walk = at.walk, run = at.run, going = W.walk + W.run, G = this.graph; let speed = 0;
-    if (going > 0.12) { speed = walk?.going ?? (W.walk * 1.45 * (walk?.timeScale ?? 1) + W.run * 4.8 * (run?.timeScale ?? 1)); }
-    const sneak = W.sneak_pose > 0.5; for (const [i, n, clip] of [[0, "agree", "nod"], [1, "headShake", "shake"]]) { if (!i && this.over) G.layer(this.over, { slot: 0, mask: "upper", weight: 0.9, fade: 3 }); else if (W[n] > 0.05 && this.clips.has(clip)) G.layer(clip, { slot: i, mask: "upper", weight: W[n] }); else if (G.layers[i].clip) G.unlayer(i); }
+    if (G.travel || going > 0.12) { speed = walk?.going ?? (W.walk * 1.45 * (walk?.timeScale ?? 1) + W.run * 4.8 * (run?.timeScale ?? 1)); }
+    const sneak = W.sneak_pose > 0.5; for (const [i, n, clip] of LAYERS) { if (!i && this.over) G.layer(this.over, { slot: 0, mask: "upper", weight: 0.9, fade: 3 }); else if (W[n] > 0.05 && this.clips.has(clip)) G.layer(clip, { slot: i, mask: "upper", weight: W[n] }); else if (G.layers[i].clip) G.unlayer(i); }
     this.pass(G, speed, dt);
     const pose = G.update(dt, speed, sneak);
     const standing = this.idles ? this.idles.apply(pose) : pose;
