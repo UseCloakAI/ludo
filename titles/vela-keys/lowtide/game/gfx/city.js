@@ -240,7 +240,9 @@ const facade = (style) => `
       vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".007" : ".035"}*(1.-far);
       vec3 ray=reflect(V,normalize(wob));
       float bld=floor(vBld+.5);
-      sheen=windowLight(ray,vWP,hN,bld,warmth)*${style === 3 ? "1.55" : "1.1"}*(1.-.35*shaded);
+      // by day the pane is mostly sky; edge on it already was
+      float gz=1.-abs(dot(ray,hN)); sheen=windowLight(ray,vWP,hN,bld,warmth)*mix(${style === 3 ? "3.4" : style === 6 ? "1.5" : "2.9"},1.25,gz*gz)*(1.-.25*shaded);
+      room*=1.-.3*(1.-coastNight);
       ${style === 3 ? "room*=.75;" : ""}
       diffuseColor.rgb*=1.-glass; hRough=mix(hRough,.12,glass);
     }

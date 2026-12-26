@@ -15,6 +15,8 @@ export const SET = [
   ["rooftile", "RoofingTiles014B", 2.4], ["corrugated", "CorrugatedSteel005", 2], ["sand", "Ground093C", 2.6], ["grass", "Grass004", 1.9],
   ["siding", "WoodSiding009", 1.5], ["shingle", "RoofingTiles015A", 2.4], ["paving", "PavingStones070", 2.4], ["bark", "Bark014", 1]
 ];
+// busy or seldom seen up close: squeezed harder, to keep the whole set under 25 MB
+const ROUGH = new Set(["bark", "gravel", "grass", "rooftile", "paving", "worn", "shingle", "siding", "planks", "corrugated"]);
 async function one(name) {
   const [, id] = SET.find((s) => s[0] === name), dir = path.join(CACHE, id), sharp = req("sharp");
   const { encodeToKTX2 } = await import(pathToFileURL(path.join(DEPS, "node_modules/ktx2-encoder/dist/node/index.js")).href);
@@ -34,7 +36,7 @@ async function one(name) {
   }
   const raw = (b) => ({ imageDecoder: async () => ({ data: new Uint8Array(b), width: N, height: N }), generateMipmap: true });
   const A = await encodeToKTX2(new Uint8Array(4), { ...raw(a), isUASTC: false, qualityLevel: 200, compressionLevel: 2, isPerceptual: true, isSetKTX2SRGBTransferFunc: true });
-  const B = await encodeToKTX2(new Uint8Array(4), { ...raw(n), isUASTC: true, needSupercompression: true, enableRDO: true, rdoQualityLevel: 2, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, uastcLDRQualityLevel: 1 });
+  const B = await encodeToKTX2(new Uint8Array(4), { ...raw(n), isUASTC: true, needSupercompression: true, enableRDO: true, rdoQualityLevel: ROUGH.has(name) ? 10 : 2, isPerceptual: false, isSetKTX2SRGBTransferFunc: false, uastcLDRQualityLevel: 1 });
   fs.mkdirSync(OUT, { recursive: true }); fs.writeFileSync(path.join(OUT, name + ".a.ktx2"), A); fs.writeFileSync(path.join(OUT, name + ".n.ktx2"), B);
   fs.writeFileSync(path.join(CACHE, name + ".json"), JSON.stringify({ mean: mean.map((v) => +(v / N / N).toFixed(4)), rough: +(mr / N / N).toFixed(3) }));
   console.log(name, id, (A.length / 1024) | 0, "KB +", (B.length / 1024) | 0, "KB");

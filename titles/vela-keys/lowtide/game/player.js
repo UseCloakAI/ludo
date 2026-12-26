@@ -539,14 +539,16 @@ export class CamRig {
     this.carLead = 0; this.carElast = 0; this.carPrevSp = 0; this.carVibT = 0;
     this.blurVec = new THREE.Vector2(); this.blurRad = 0; this.dynVig = 0;
   }
+  // how far along from a to b it's clear: walls, and the roofs, canopies and awnings overhead
+  _ray(a, b) { const t = this.w.grid.ray(a, b); return this.w.roofs ? Math.min(t, this.w.roofs.ray(a, b)) : t; }
   // 5-ray frustum cone from safe origin `from` to `to ± camera radius`: prevents near-plane clipping into buildings & alley corners
   _probe(from, to, rx, rz, rad = 0.4) {
-    let best = this.w.grid.ray(from, to);
+    let best = this._ray(from, to);
     const U = rad * 0.65;
-    _tmpB.set(to.x + rx * rad, to.y, to.z + rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
-    _tmpB.set(to.x - rx * rad, to.y, to.z - rz * rad); best = Math.min(best, this.w.grid.ray(from, _tmpB));
-    _tmpB.set(to.x, to.y + U, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
-    _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this.w.grid.ray(from, _tmpB));
+    _tmpB.set(to.x + rx * rad, to.y, to.z + rz * rad); best = Math.min(best, this._ray(from, _tmpB));
+    _tmpB.set(to.x - rx * rad, to.y, to.z - rz * rad); best = Math.min(best, this._ray(from, _tmpB));
+    _tmpB.set(to.x, to.y + U, to.z); best = Math.min(best, this._ray(from, _tmpB));
+    _tmpB.set(to.x, to.y - U * 0.85, to.z); best = Math.min(best, this._ray(from, _tmpB));
     return best;
   }
   // a shove from a blast: push the camera along dir (world), it springs back
@@ -657,7 +659,7 @@ export class CamRig {
     _tmpB.set(ax, ay, az);
     const target = _tmpC.set(ax + this.lookAhead.x, ay, az + this.lookAhead.z);
     if (!this.car) {
-      const tLA = this.w.grid.ray(_tmpB, target);
+      const tLA = this._ray(_tmpB, target);
       if (tLA < 1) target.copy(_tmpB).lerp(target, Math.max(0, tLA - 0.18));
     }
     const pivRate = this.aim > 0.05 ? 24 : (this.car ? 20 : 13.5);
@@ -675,13 +677,13 @@ export class CamRig {
     let safeSh = wantSh;
     if (!this.car) {
       _tmpB.set(this.pivot.x + rx * (wantSh + wallPad), this.pivot.y, this.pivot.z + rz * (wantSh + wallPad));
-      const tsR = this.w.grid.ray(this.pivot, _tmpB);
+      const tsR = this._ray(this.pivot, _tmpB);
       safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + wallPad) - wallPad) : wantSh;
     }
     this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 24 : 6)));
     const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
     // extra safety: verify pivot->look is never obstructed & resolve outside exterior walls
-    const ts = this.w.grid.ray(this.pivot, look);
+    const ts = this._ray(this.pivot, look);
     if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.16));
     if (!this.car && !this.bounds) this.w.grid.resolve(look, 0.32, look.y - 0.2, 0.4);
 
@@ -721,13 +723,13 @@ export class CamRig {
       // that much: the steady little stutter while driving. The offset only lags the turning, so a snap is tiny
       _cOff.copy(pos).sub(look);
       if (!this._co) this._co = _cOff.clone();
-      const cut = tHit < 1 || this.w.grid.ray(look, _cEnd.copy(look).add(this._co)) < 0.99;
+      const cut = tHit < 1 || this._ray(look, _cEnd.copy(look).add(this._co)) < 0.99;
       if (cut) this._co.copy(_cOff); else this._co.lerp(_cOff, 1 - Math.exp(-dt * 22));
       this.cur.copy(look).add(this._co);
     } else {
       this._co = null;
       // If wall-blocked or if lerping from old position would cut through a wall corner, snap cleanly to safe `pos`
-      const cutWall = tHit < 1 || this.w.grid.ray(look, this.cur) < 0.99 || this.w.grid.ray(this.cur, pos) < 0.99;
+      const cutWall = tHit < 1 || this._ray(look, this.cur) < 0.99 || this._ray(this.cur, pos) < 0.99;
       if (cutWall) this.cur.copy(pos);
       else this.cur.lerp(pos, 1 - Math.exp(-dt * 22));
     }

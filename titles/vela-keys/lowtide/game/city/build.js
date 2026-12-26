@@ -623,7 +623,7 @@ export function makeKit(R) {
   for (const k in M) M[k].name = k;   // kit key on every material: makes tools/zfight reports readable
   const B = Object.fromEntries(Object.keys(M).map((k) => [k, { p: [], n: [], u: [], c: [], r: [], ds: M[k].side === THREE.DoubleSide }]));
   for(const [key,t] of Object.entries(T)) if(t.cells) B[key].cells=t.cells;
-  resetZf();
+  resetZf(); ROOFS.length = 0;
   return { M, B, T, signs, blades, skyline };
 }
 
@@ -641,6 +641,7 @@ export function setBuilding(i) { BLD = i; }
    the facade) is pushed out along its own normal by ZF_OUT, repeated until it is clear. Buffers are still
    plain arrays at this point, so an earlier quad can be moved too. See CLAUDE.md "Z-fighting". */
 let ZF_REG = new Map();
+export const ROOFS = [];
 export function resetZf() { ZF_REG = new Map(); }
 const zfKey = (n, c) => Math.round(n[0] * 40) + "," + Math.round(n[1] * 40) + "," + Math.round(n[2] * 40) + "," + Math.floor(c / 0.05);
 function zfFrame(n) {
@@ -786,8 +787,11 @@ export class Frame {
     const t1 = (a, b, c) => { const n = norm(cross(sub(b, a), sub(c, a))); tri(B, a, b, c, n, [[0, 0], [1, 0], [0.5, 1]], col); };
     t1(Bp, Cp, r1); t1(Dp, A, r0);
   }
-  slab(Bw, Bt, u0, u1, v0, v1, y0, y1, col) { this.box(Bw, Bt, u0, u1, v0, v1, y0, y1, col, col, 4, 4); this.under(Bt || Bw, u0, u1, v0, v1, y0, col); }
+  slab(Bw, Bt, u0, u1, v0, v1, y0, y1, col) { if (y0 >= 2.2) this.over(u0, u1, v0, v1, y0, y1); this.box(Bw, Bt, u0, u1, v0, v1, y0, y1, col, col, 4, 4); this.under(Bt || Bw, u0, u1, v0, v1, y0, col); }
+  // a roof over people's heads: nothing walks into it, but the camera mustn't end up on the other side of it
+  over(u0, u1, v0, v1, y0, y1) { const c = this.p((u0 + u1) / 2, (v0 + v1) / 2, 0); ROOFS.push([c[0], c[2], Math.abs(u1 - u0) / 2, Math.abs(v1 - v0) / 2, Math.atan2(this.t[2], this.t[0]), this.o[1] + y1, this.o[1] + y0]); }
   awning(B, u0, u1, v, y, out, drop, col) {
+    for (let k = 0; k < 3; k++) this.over(u0, u1, v - out * (k + 1) / 3, v - out * k / 3, y - drop * (k + 1) / 3, y - drop * k / 3 + 0.04);
     const a = this.p(u0, v, y), b = this.p(u1, v, y), c = this.p(u1, v - out, y - drop), d = this.p(u0, v - out, y - drop);
     const n = norm(cross(sub(b, a), sub(d, a))), k = -ZF_OUT, lo = (p) => [p[0] + n[0] * k, p[1] + n[1] * k, p[2] + n[2] * k];
     // the underside is its own sheet a few cm below the top one: two sheets in one plane on a DoubleSide material z-fight

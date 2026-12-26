@@ -13,7 +13,7 @@ import { CollisionGrid } from "../lge/grid.js?v=dev";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
-import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
+import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS, ROOFS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
 import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
@@ -1509,8 +1509,9 @@ export async function buildWorld(scene, opts = {}) {
   if (homeLot && homeLot.r.porch) { const F = homeLot.F, q = F.p(homeLot.r.porch.u, homeLot.r.porch.v, 0); spawn = { x: q[0], z: q[2], yaw: Math.atan2(F.n[0], F.n[2]) }; }
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
+  const roofs = new Grid(16); for (const r of ROOFS) roofs.obb(...r);   // for the camera only
   return {
-    materials: kit.M, skyline:kit.skyline, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
+    roofs, materials: kit.M, skyline:kit.skyline, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
     chunks, surfaces, shade, surfaceAt, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
     // the garage at home, in the house's frame (o, t along the street, n into the lot): homegarage.js

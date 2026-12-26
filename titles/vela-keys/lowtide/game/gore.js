@@ -154,7 +154,7 @@ export class Gore {
 
     // physical bouncing gibs (skull shards, flesh chunks, bone splinters, exploded debris)
     const GN = 128;
-    this.gibMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.03, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), GN);
+    this.gibMesh = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(0.03, GFX.hd ? 1 : 0), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), GN);
     this.gibMesh.count = GN; this.gibMesh.frustumCulled = false; this.gibMesh.castShadow = false;
     const zeroM = new THREE.Matrix4().makeScale(0, 0, 0), col = new THREE.Color(0x6a0a0c);
     for (let i = 0; i < GN; i++) { this.gibMesh.setMatrixAt(i, zeroM); this.gibMesh.setColorAt(i, col); }
@@ -721,6 +721,7 @@ export class Gore {
       }
     }
     if (gibDirty) this.gibMesh.instanceMatrix.needsUpdate = true;
+    this.gibMesh.visible = G.list.some((q) => q.life > 0);   // nothing to draw most of the time
 
     // 3. arterial neck/limb/waist fountains on severed bodies (pulsing spurt!)
     let colDirty = false;
