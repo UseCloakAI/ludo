@@ -24,7 +24,6 @@ export const DIFFS = {
     radio: [1.4, 2.6],     // seconds from a sighting to the call going out on the radio
     aim: 0.72,             // multiplier on every police hit chance
     taseAim: 0.72,         // 1★ taser hit chance before player sprint/dodge reduction
-    searchCap: 16,         // seconds of cold search per star before they give up
     perim: 2,              // parked perimeter units (also capped by perf tier)
     lightMul: 0.65,        // sight range in the dark / heavy rain (1 = no change)
     pitAggro: 0.75,        // how aggressively cruisers attempt PIT / box-in
@@ -40,7 +39,6 @@ export const DIFFS = {
     radio: [0.75, 1.4],
     aim: 1.0,
     taseAim: 0.85,
-    searchCap: 24,
     perim: 4,
     lightMul: 0.82,
     pitAggro: 1.0,
@@ -56,7 +54,6 @@ export const DIFFS = {
     radio: [0.45, 0.95],
     aim: 1.22,
     taseAim: 0.92,
-    searchCap: 32,
     perim: 4,
     lightMul: 0.9,
     pitAggro: 1.25,
@@ -73,7 +70,7 @@ export const DIFFS = {
 export const PERF_TIERS = [
   {
     name: "high",
-    cars: [0, 2, 3, 4, 5, 6, 5],
+    cars: [0, 2, 4, 5, 6, 7, 6],
     patrols: 2,
     perimCap: 4,
     roadblocks: 2,
@@ -92,7 +89,7 @@ export const PERF_TIERS = [
   },
   {
     name: "low",
-    cars: [0, 1, 2, 3, 3, 4, 4],
+    cars: [0, 2, 3, 3, 4, 4, 4],
     patrols: 1,
     perimCap: 2,
     roadblocks: 1,
@@ -111,7 +108,7 @@ export const PERF_TIERS = [
   },
   {
     name: "verylow",
-    cars: [0, 1, 2, 2, 3, 3, 3],
+    cars: [0, 2, 2, 3, 3, 3, 3],
     patrols: 1,
     perimCap: 1,
     roadblocks: 1,
