@@ -1,3 +1,4 @@
+import { source, walker } from "./acoustics.js?v=dev";
 import { BRANDS } from "./city/brands.js?v=dev";
 /* Interiors (Overhauled): 20+ distinct venues + 6 new authored landmarks
    (Keys Gun & Tackle, Club Velvet, Vela Keys PD, Marlowe General ER, Salt Line
@@ -1759,6 +1760,7 @@ export class Interiors {
         if (shooter.act.idle) shooter.act.idle.setEffectiveWeight(1 - shooter.wW);
         if (shooter.act.run) shooter.act.run.setEffectiveWeight(0);
         shooter.mixer.update(dt);
+        walker(this.world,this.sfx,shooter);
       }
       // Position visible sidearm on armed breach cops / desk officers
       if (shooter.copGun) this.placeCopGun(shooter, dx, dz, d);
@@ -1769,7 +1771,7 @@ export class Interiors {
         if (shooter.shotgun && this.clerkGun) {   // pump gun from behind the counter: slow, brutal up close
           shooter.fireT = (1.35 + Math.random() * 0.6) * (shooter.armHurt ? 1.25 : 1);
           const G = this.clerkGun, muzzle = _iv2.copy(G.userData.muzzle); G.localToWorld(muzzle);
-          if (this.sfx.boom) this.sfx.boom(d, 0); else if (this.sfx.shot) this.sfx.shot(d, 0);
+          if (this.sfx.boom) this.sfx.boom(d, 0, source(this.world,muzzle,true)); else if (this.sfx.shot) this.sfx.shot(d, 0);
           _iv3.copy(_iv1).sub(muzzle).normalize();
           if (this.fx && this.fx.puff) {
             this.fx.puff(muzzle, _iv0.copy(_iv3).multiplyScalar(1.2), 0.7, 0.8, 0xb8b2a8, 0.35);
@@ -1798,7 +1800,7 @@ export class Interiors {
           }
         }
         shooter.fireT = (shooter.breachCop ? (0.85 + Math.random() * 0.55) : (1.1 + Math.random() * 0.65)) * (shooter.armHurt ? 1.25 : 1);
-        if (this.sfx.shot) this.sfx.shot(d, 0);
+        if (this.sfx.shot) this.sfx.shot(d, 0, source(this.world,shooter.h.group.position,true));
         if (this.fx && this.fx.puff) {
           const mz = shooter.copGun ? _iv2.copy(shooter.copGun.userData.muzzle).applyMatrix4(shooter.copGun.matrixWorld) : _iv2.set(sp.x + (dx / d) * 0.45, 1.38, sp.z + (dz / d) * 0.45);
           this.fx.puff(mz, _iv3.set((dx / d) * 0.5, 0.05, (dz / d) * 0.5), 0.28, 0.1, 0xffd070, 0.85);
@@ -2270,6 +2272,7 @@ export class Interiors {
     }[kind] || "paint";
     if (conv) FLOOR = kind === "store" && R() < 0.3 ? "cs_checker" : "cs_floor";
     if (conv) WALL = "cs_block";
+    I.soundFloor = /carpet/.test(FLOOR) ? "carpet" : /plank|parquet/.test(FLOOR) ? "plank" : FLOOR === "concrete" ? "concrete" : "tile";
     const fs = { cs_floor: 0.6, cs_checker: 1.8 }[FLOOR] || (FLOOR === "tile" || FLOOR === "hospitaltile" ? 1 : 2), wsc = WALL === "cs_block" ? 0.8 : 2;
     const seedTint = conv ? C(["#f4eedc", "#eef0ea", "#f6ead2", "#e8eef2"][(R() * 4) | 0]) : R() < 0.5 ? C("#ffffff") : C(["#f6eee2", "#eaeef2", "#f2e8dc", "#e8eee8"][(R() * 4) | 0]);
     quad([0, 0, 0], [w, 0, 0], [w, 0, d], [0, 0, d], C("#ffffff"), { tex: FLOOR, shade: 0.96, sub: 1.4, zfSide: 1, uv: [[0, 0], [w / fs, 0], [w / fs, d / fs], [0, d / fs]] });
