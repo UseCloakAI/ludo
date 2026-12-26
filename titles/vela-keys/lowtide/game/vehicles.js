@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 import { compress, advanceCrush, spreadImpact, recess } from "./structure.js?v=dev";
 import { impactLoad, acceptImpact, suspensionHit, yieldSpeed } from "./carimpact.js?v=dev";
 /* Stage 5: the cars of Vela Keys and you in them.
@@ -156,7 +157,7 @@ export class Vehicles {
     const broke=d.hit(lp,ln,v,share,load);
     v=load.speed;
     // anything knocked off falls to the road as its own piece
-    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a, part); if (this.sfx.impact) this.sfx.impact("hard", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0); }
+    if (broke.parts && this.damage) for (const part of broke.parts) { const wp = part.c.clone().applyMatrix4(_m); this.damage.shed(wp, part.size, part.col, c.vx * 0.6 - n[0] * 2, c.vz * 0.6 - n[1] * 2, c.a, part); if (this.sfx.impact) this.sfx.impact("metal", Math.hypot(wp.x - this.player.pos.x, wp.z - this.player.pos.z), 0, source(this.world,wp)); }
     if (broke.parts && broke.parts.some((q) => q.burst) && this.sfx.glass) this.sfx.glass(0.35);
     if (broke.pops && this.fx) for (const pt of broke.pops) {   // a lamp or grille bursting: a small shower of sparks and shards
       const wp = pt.clone().applyMatrix4(_m); this.fx.sparks(wp, 8, new THREE.Vector3(n[0] * -1, 0.8, n[1] * -1), 3.2, 0xfff2c0, 0.4);
@@ -197,7 +198,8 @@ export class Vehicles {
     const lp = _v.set(x, y, z).applyMatrix4(_mi), ln = _u.set(dx, 0, dz).transformDirection(_mi);
     if (this.damage) this.damage.bullet(c, lp); else this.hurt(c, 9);
     d.hit(lp, ln, 3, 0.25);
-    if (lp.y > k.belt - 0.05) for (const [list, g, pivot] of d.windows) for (const pn of list) if (pn.ok && d.paneDistance(lp,g,pn,pivot) < .27) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
+    this.sfx.impact?.("metal",0,0,{x,y,z});
+    if (lp.y > k.belt - 0.05) for (const [list, g, pivot] of d.windows) for (const pn of list) if (pn.ok && d.paneDistance(lp,g,pn,pivot) < .27) { d.smash(g, pn); if (this.sfx.glass) this.sfx.glass(0.6,{x,y,z}); if (this.fx) this.fx.sparks(new THREE.Vector3(x, y, z), 12, new THREE.Vector3(dx, 0.4, dz), 2.2, 0xbfe2ff, 0.45); }
     if (c.occ && !c.occ.player && !c.occ.dead && lp.y > k.belt - 0.25 && Math.abs(lp.x - k.sx) < 0.5 && lp.z > k.sz - 0.6 && lp.z < k.sz + 0.5) {
       if (this.peds && this.peds.fx && this.life && this.life.gore) this.life.gore.hit(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, 0, dz), 1.6, this.peds.fx);
       this.driverKilled(c);
@@ -263,7 +265,7 @@ export class Vehicles {
   // a blast at (x, y, z): the show, and everything nearby takes it
   blast(x, y, z, size = 1, from = null, harm = 1) {
     const at = new THREE.Vector3(x, y, z), P = this.player, dist = Math.hypot(x - P.pos.x, z - P.pos.z);
-    if (this.boom) this.boom.blast(at, size, { onPop: (p, s) => { if (this.sfx.boom) this.sfx.boom(Math.hypot(p.x - P.pos.x, p.z - P.pos.z) * 0.6 + 8, 0); if (this.rig) { const k = Math.max(0, 1 - Math.hypot(p.x - P.pos.x, p.z - P.pos.z) / 50); this.rig.shake = Math.max(this.rig.shake || 0, 0.5 * k); } } });
+    if (this.boom) this.boom.blast(at, size, { onPop: (p, s) => { this.sfx.blastPop?.(Math.hypot(p.x - P.pos.x, p.z - P.pos.z), 0, source(this.world,p,true)); if (this.rig) { const k = Math.max(0, 1 - Math.hypot(p.x - P.pos.x, p.z - P.pos.z) / 50); this.rig.shake = Math.max(this.rig.shake || 0, 0.5 * k); } } });
     else if (this.flash) { this.flash.position.set(x, y + 1, z); this.flash.visible = true; this.flashT = 0.4; }
     // chunks: a spread of sizes, the big ones slower, a good few of them on fire
     const D = this.debris;
@@ -278,7 +280,7 @@ export class Vehicles {
       if (!this.scorchGeo) this.scorchGeo = new THREE.CircleGeometry(1, 12).rotateX(-Math.PI / 2);
       const m = new THREE.Mesh(this.scorchGeo, this.scorchMat); m.scale.setScalar(3.2 + Math.random()); m.position.set(x, this.world.heightAt(x, z) + 0.07, z); m.renderOrder = 2; this.scene.add(m); this.scorches.push(m); if (this.scorches.length > 14) this.scene.remove(this.scorches.shift());
     }
-    if (this.sfx.explosion) this.sfx.explosion(dist); else if (this.sfx.boom) this.sfx.boom(dist * 0.3, 0);
+    if (this.sfx.explosion) this.sfx.explosion(dist,source(this.world,at,true)); else if (this.sfx.boom) this.sfx.boom(dist * 0.3, 0);
     if (this.rig) {
       const k = Math.max(0, 1 - dist / 90); this.rig.shake = Math.max(this.rig.shake || 0, 1.9 * k * Math.min(1.3, size)); this.rig.recoil = (this.rig.recoil || 0) + 0.04 * k;
       if (this.rig.kick && dist < 60) this.rig.kick(_v.set(P.pos.x - x, 0.35, P.pos.z - z).normalize(), 3.2 * k * k * Math.min(1.4, size));
@@ -612,7 +614,7 @@ export class Vehicles {
     if (o && o.ai && v > 3) { o.stun = o.pursue ? .4 : 3; o.panic = Math.max(o.panic || 0, 0); }
     // the sound, once a hit (not every substep)
     const now = performance.now();
-    if (now - (c.crashT || 0) > 180 && v > 2) { c.crashT = now; const d = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 22) / (1 + d / 25)); }
+    if (now - (c.crashT || 0) > 180 && v > 2) { c.crashT = now; const d = Math.hypot(c.x - this.player.pos.x, c.z - this.player.pos.z); if (this.sfx.crash) this.sfx.crash(Math.min(1, v / 22),source(this.world,c)); }
     return load?.travel;
   }
   // boxes for ragdolls to land on: near (x, z), each car as a box with its roofline
