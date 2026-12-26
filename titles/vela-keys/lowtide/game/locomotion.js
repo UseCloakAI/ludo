@@ -74,7 +74,10 @@ class Skid {
       // over a few frames without retaining control of the capsule.
       this.weight = Math.max(0,this.weight-dt*10);
       this.load = Math.min(this.load,this.weight);
-      this.push = Math.min(this.push,this.weight);
+      // The shoe has let go, but the torso is still driving the first stride.
+      this.push = canCut && this.phase>=1 ?
+        Math.min(this.push,1-smoothstep(this.age-this.delay,.09,.55)) :
+        Math.max(0,this.push-dt*7);
       return;
     }
     const prev = this.phase;
@@ -88,8 +91,8 @@ class Skid {
     }
     const exit = this.age-this.delay;
     this.weight = smoothstep(u,0,.31)*(1-smoothstep(exit,.035,.2));
-    this.load = smoothstep(u,.02,.48)*(1-smoothstep(u,.73,1.25));
-    this.push = smoothstep(u,.7,1.06)*(1-smoothstep(exit,.04,.2));
+    this.load = smoothstep(u,-.08,.55)*(1-smoothstep(u,.78,1.34));
+    this.push = smoothstep(u,.68,1.08)*(1-smoothstep(exit,.09,.55));
     this.slip = this.slide*(1-smoothstep(u,.28,.84));
     this.step ||= (prev<.28 && u>=.28) || (prev<.95 && u>=.95);
     if (prev<1 && u>=1 && p.graph) {

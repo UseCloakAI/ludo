@@ -143,6 +143,27 @@ test("the braking sole slides, catches and hands off once on either side",()=>{
   }
 });
 
+test("the torso keeps driving after foot release and eases into the return stride",()=>{
+  for(const hz of [20,60,144]) {
+    const p=runIn(), s=p.locomotion.skid;
+    let released=false, previous=0;
+    for(let i=0;i<2*hz;i++) {
+      p.update(1/hz,reverse,0);
+      if(s.phase>=1 && !s.active) {
+        if(!released) {
+          assert.equal(s.weight,0);
+          assert.ok(s.push>.5);
+          released=true;
+        }
+        assert.ok(s.push<=previous && previous-s.push<3.4/hz);
+      }
+      previous=s.push;
+    }
+    assert.ok(released);
+    assert.equal(s.push,0);
+  }
+});
+
 test("a skid yields to a correction, release, takeoff or wall without a delayed push",()=>{
   for(const mode of ["steer","release","jump","wall"]) {
     const p=runIn(), s=p.locomotion.skid;

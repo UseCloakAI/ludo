@@ -143,11 +143,15 @@ export class Motion {
     const push = l.start*planted;
     const side = push*l.support + cut*p.support + skid.side*(drive-.65*catchLoad)
       - .5*p.footing.stepping*Math.sin(Math.PI*p.footing.progress);
+    // Lean against the incoming momentum in world space. As the pelvis
+    // turns, the same lean passes from the side into a forward hinge.
+    const rotation = catchLoad ? p.yaw-skid.entry : 0;
+    const lean = .34*catchLoad;
     const pitch = (this.load+.045*tired+.045*l.alert)*planted + (p.graph ? .032 : .095)*sprint
       + .11*cut - .04*brake + .13*uphill + .065*push + breath - .11*l.shock
-      + catchLoad*(.27*THREE.MathUtils.smoothstep(skid.phase,.25,.8)-.065) + .37*drive;
+      + .19*catchLoad-lean*Math.cos(rotation) + .51*drive;
     b.root.position.y -= this.height*(.035*cut+.015*Math.max(0,uphill)+.017*brake+.013*l.shock);
-    b.root.position.y -= this.height*(.067*catchLoad+.032*drive);
+    b.root.position.y -= this.height*(.091*catchLoad+.054*drive);
     b.root.position.x += (p.graph ? .004 : .019-.012*run)*support + .036*side;
     b.root.position.y += l.stepOffset;
     b.root.position.z += .012*push - .025*brake + .038*drive;
@@ -155,6 +159,7 @@ export class Motion {
     b.root.rotateY(.09*this.twist);
     b.root.rotateX(.1*pitch);
     b.root.rotateZ(-.035*side);
+    if (lean) b.root.rotateZ(-lean*Math.sin(rotation));
     const twist = .38*this.twist-.25*balance-.026*support + .16*catchLoad*skid.side;
     b.spine04.rotateX(.28*pitch);
     b.spine04.rotateY(.26*twist);
@@ -186,8 +191,8 @@ export class Motion {
     const elbow = (p.graph ? .045 : .18)*sprint+.06*l.alert;
     b.lowerarm01_L.rotateX(-arms*(elbow+.032*support));
     b.lowerarm01_R.rotateX(-arms*(elbow-.029*support));
-    if (skid.weight) {
-      const weight = skid.weight*arms*.94;
+    if (skid.weight || skid.push) {
+      const weight = Math.max(skid.weight,skid.push)*arms*.94;
       const reach = skid.side*(1.13*THREE.MathUtils.smoothstep(skid.phase,.34,1.14)-.46);
       const spread = 1.24-.35*catchLoad;
       braceArm(b.upperarm01_L,b.lowerarm01_L,1,.16+reach,spread,weight);
