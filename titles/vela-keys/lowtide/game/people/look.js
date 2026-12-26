@@ -148,7 +148,9 @@ function beardMaterial(p) {
     s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vHair; varying vec2 vAt; uniform float full; float dot2( vec2 p ) { return fract( sin( dot( p, vec2( 127.1, 311.7 ) ) ) * 43758.5453 ); }")
       .replace("#include <map_fragment>", `vec2 q = vAt * vec2( 900.0, 620.0 ), c = floor( q ), f = fract( q ) - 0.5; float r = dot2( c ), r2 = dot2( c + 17.0 ); f += ( vec2( r, r2 ) - 0.5 ) * 0.5;
   if ( r2 > smoothstep( 0.04, 0.55, vHair.y ) * full || vHair.x > 0.45 + 0.55 * r || length( f ) > 0.46 * ( 1.05 - vHair.x * 0.75 ) ) discard;
-  diffuseColor.a = 1.0; diffuseColor.rgb *= ( 0.55 + 0.75 * vHair.x ) * ( 0.6 + 0.8 * r );`);
+  // stubble: a hair narrower than a pixel would fill all of it and read as a black speck, so from there the paint below does the work
+  float fine = max( length( dFdx( q ) ), length( dFdy( q ) ) ); diffuseColor.a = full < 1.0 ? 0.85 * ( 1.0 - smoothstep( 0.35, 1.1, fine ) ) : 1.0; if ( diffuseColor.a < 0.02 ) discard;
+  diffuseColor.rgb *= ( 0.55 + 0.75 * vHair.x ) * ( 0.6 + 0.8 * r );`);
   }; m.customProgramCacheKey = () => "beard"; return m;
 }
 function cutAbove(pack, d, P, index, y, whole) { const rv = pack.get(d.rv), o = []; for (let i = 0; i < index.length; i += 3) if ([0, 1, 2][whole ? "every" : "some"]((k) => P[rv[index[i + k]] * 3 + 1] < y)) o.push(index[i], index[i + 1], index[i + 2]); return new Uint16Array(o); }
