@@ -67,6 +67,14 @@ export function finishClip(clip, height) {
 }
 const identity = new THREE.Quaternion();
 
+// Arm bones run down local X. Bend the elbow across that axis, keeping
+// the hands up even while the underlying gait passes through zero speed.
+function braceArm(upper,lower,sign,reach,spread,weight) {
+  const elbow = .81-.13*reach;
+  upper.quaternion.slerp(q.setFromEuler(angles.set(reach,-sign*.08,-sign*spread)),weight);
+  lower.quaternion.slerp(q.setFromEuler(angles.set(elbow,-sign*(1.19-.21*reach),sign*elbow)),weight);
+}
+
 // Both actions advance from one contact phase, even through a reduced-rate crowd tick.
 export function gait(actions, speed, runWeight, height, rate = 1) {
   const walk = actions.walk, run = actions.run;
@@ -88,10 +96,11 @@ export class Motion {
     this.b = Object.fromEntries(human.bones.map(b=>[b.name,b]));
     this.height = human.height;
     this.turn=this.load=this.pace=0;
+    this.cut=this.twist=this.effort=this.breath=this.armLag=0;
     this.air = this.swim = this.cycle = 0;
     // Idle clips may leave the leg tracks untouched. Restore the last
     // mixer output before advancing so post-pose corrections never compound.
-    this.clipBones = human.bones.filter(b=>/^(spine03|neck01|head|(?:upperarm01|lowerarm01|upperleg01|lowerleg01|foot)_[LR])$/.test(b.name));
+    this.clipBones = human.bones.filter(b=>/^(root|spine0[234]|neck01|head|(?:clavicle|upperarm01|lowerarm01|wrist|upperleg01|lowerleg01|foot|toe1-1)_[LR])$/.test(b.name));
     this.clipQ = this.clipBones.map(b=>b.quaternion.clone());
     this.clipRoot = this.b.root.position.clone();
   }
@@ -103,46 +112,96 @@ export class Motion {
     this.clipRoot.copy(this.b.root.position);
     for (let i=0;i<this.clipBones.length;i++) this.clipQ[i].copy(this.clipBones[i].quaternion);
   }
+  balance(p,dt,phase) {
+    const b = this.b;
+    const l = p.locomotion;
+    const skid = l.skid;
+    const response = 1-Math.exp(-dt*12), planted = (1-this.swim)*(1-this.air);
+    const run = p.wt?.[2] ?? 0, moving = (1-(p.wt?.[0] ?? 1))*planted;
+    const beat = tau*(phase - (.23 + .08*run));
+    const support = Math.cos(beat - 1.16 + .36*run)*moving;
+    const sprint = THREE.MathUtils.smoothstep(p.speed,5,7.4)*moving;
+    const brake = (p.brake || 0)*planted;
+    const uphill = ((p.climb || 0) + .55*Math.min(0,l.grade))*moving;
+    // Offset the authored cycles only for changes in effort. In particular
+    // the new pack already keys the hips, gaze and elbow drive at full speed.
+    const tired = 1-THREE.MathUtils.smoothstep(p.stamina ?? 1,0,.5);
+    this.effort += (Math.max(tired,sprint*.58)-this.effort)*(1-Math.exp(-dt*(sprint ? 2 : .7)));
+    this.breath = (this.breath+dt*(1.33+1.85*this.effort))%tau;
+    const breath = Math.sin(this.breath)*(.004+.014*this.effort)*planted;
+    this.turn += ((p.lean||0)-this.turn)*response;
+    this.cut += (p.pivot-this.cut)*(1-Math.exp(-dt*23));
+    const cut = this.cut*planted*(1-skid.weight);
+    const catchLoad = skid.load*planted, drive = skid.push*planted;
+    this.load += (clamp((p.speed-this.pace)*.068,-.12,.13)-this.load)*response;
+    this.pace += (p.speed-this.pace)*(1-Math.exp(-dt*5));
+    const next = l.trajectory[0];
+    const anticipated = Math.atan2(Math.sin(next.yaw-p.yaw),Math.cos(next.yaw-p.yaw));
+    const lead = (p.turnLead*.7+clamp(anticipated,-.9,.9)*.3)*planted;
+    this.twist += (lead-this.twist)*(1-Math.exp(-dt*15));
+    const balance = this.turn*planted*(p.aimYaw == null ? 1 : 0);
+    const push = l.start*planted;
+    const side = push*l.support + cut*p.support + skid.side*(drive-.65*catchLoad)
+      - .5*p.footing.stepping*Math.sin(Math.PI*p.footing.progress);
+    const pitch = (this.load+.045*tired+.045*l.alert)*planted + (p.graph ? .032 : .095)*sprint
+      + .11*cut - .04*brake + .13*uphill + .065*push + breath - .11*l.shock
+      + catchLoad*(.27*THREE.MathUtils.smoothstep(skid.phase,.25,.8)-.065) + .37*drive;
+    b.root.position.y -= this.height*(.035*cut+.015*Math.max(0,uphill)+.017*brake+.013*l.shock);
+    b.root.position.y -= this.height*(.067*catchLoad+.032*drive);
+    b.root.position.x += (p.graph ? .004 : .019-.012*run)*support + .036*side;
+    b.root.position.y += l.stepOffset;
+    b.root.position.z += .012*push - .025*brake + .038*drive;
+    b.root.position.y -= this.height*(.026*Math.abs(this.load)+.018*Math.abs(this.turn))*planted;
+    b.root.rotateY(.09*this.twist);
+    b.root.rotateX(.1*pitch);
+    b.root.rotateZ(-.035*side);
+    const twist = .38*this.twist-.25*balance-.026*support + .16*catchLoad*skid.side;
+    b.spine04.rotateX(.28*pitch);
+    b.spine04.rotateY(.26*twist);
+    b.spine03.rotateX(.38*pitch);
+    b.spine03.rotateY(.43*twist);
+    b.spine03.rotateZ(.24*balance+.016*support);
+    b.spine02.rotateX(.24*pitch);
+    b.spine02.rotateY(.31*twist);
+    // Quieter head than shoulders. The camera only draws the eyes when
+    // the look is anatomically possible and the hands aren't occupied.
+    const gaze = clamp(.65*lead+.28*l.gaze*(1-l.alert)*(1-.72*moving),-.71,.71);
+    b.neck01.rotateY(.55*gaze+.018*support);
+    b.head.rotateY(.45*gaze);
+    b.neck01.rotateX(-.29*pitch);
+    b.head.rotateX(-.46*pitch);
+    b.head.rotateZ(-.55*balance+.026*side);
+    const arms = planted*(p.busyHands || p.aimYaw != null ? .14 : 1);
+    const swing = Math.cos(beat-.3)*(.03*moving+.092*sprint)*(p.graph ? .38 : 1);
+    this.armLag += (swing-this.armLag)*(1-Math.exp(-dt*16));
+    const open = .18*cut+.085*brake+.12*l.shock+.22*catchLoad;
+    b.clavicle_L.rotateY(arms*(.058*this.twist-this.armLag*.35));
+    b.clavicle_R.rotateY(arms*(.061*this.twist-this.armLag*.32));
+    b.clavicle_L.rotateZ(breath+.036*brake);
+    b.clavicle_R.rotateZ(-breath-.031*brake);
+    b.upperarm01_L.rotateZ(arms*(1.1*Math.max(0,balance)+open));
+    b.upperarm01_R.rotateZ(arms*(1.1*Math.min(0,balance)-open));
+    b.upperarm01_L.rotateX(arms*(this.load*.53+swing));
+    b.upperarm01_R.rotateX(arms*(this.load*.56-swing));
+    const elbow = (p.graph ? .045 : .18)*sprint+.06*l.alert;
+    b.lowerarm01_L.rotateX(-arms*(elbow+.032*support));
+    b.lowerarm01_R.rotateX(-arms*(elbow-.029*support));
+    if (skid.weight) {
+      const weight = skid.weight*arms*.94;
+      const reach = skid.side*(1.13*THREE.MathUtils.smoothstep(skid.phase,.34,1.14)-.46);
+      const spread = 1.24-.35*catchLoad;
+      braceArm(b.upperarm01_L,b.lowerarm01_L,1,.16+reach,spread,weight);
+      braceArm(b.upperarm01_R,b.lowerarm01_R,-1,.16-reach,spread,weight);
+    }
+    b.wrist_L.rotateZ(arms*(.027*support+.3*this.armLag));
+    b.wrist_R.rotateZ(arms*(.023*support+.28*this.armLag));
+  }
   pose(p, dt, phase = 0) {
     const b=this.b, vy=p.vel.y;
     this.air += ((!p.ground && !p.swim ? 1 : 0)-this.air)*(1-Math.exp(-dt*18));
     const impact = p.compression || 0, approach = p.brace || 0;
     this.swim += ((p.swim?1:0)-this.swim)*(1-Math.exp(-dt*8));
-    // Anticipate a turn with the shoulders. Transfer weight over the planted
-    // leg on acceleration and ease back when the feet stop.
-    const response=1-Math.exp(-dt*9), planted=(1-this.swim)*(1-this.air);
-    this.turn+=((p.lean||0)-this.turn)*response;
-    this.load+=(clamp((p.speed-this.pace)*.09,-.1,.14)-this.load)*response;
-    this.pace+=(p.speed-this.pace)*(1-Math.exp(-dt*4));
-    // Weight peaks over the supporting leg after heel strike. Let the
-    // chest and wrists trail the hips, with less sway at running pace.
-    const run = p.wt?.[2] ?? 0, moving = (1-(p.wt?.[0] ?? 1))*planted;
-    const beat = tau*(phase - (.23 + .08*run));
-    const support = Math.cos(beat - 1.16 + .36*run)*moving;
-    const sprint = THREE.MathUtils.smoothstep(p.speed,5,7.4)*moving;
-    const lead = (p.turnLead || 0)*planted;
-    const cut = (p.pivot || 0)*planted;
-    const brake = (p.brake || 0)*planted;
-    const uphill = (p.climb || 0)*moving;
-    const tired = 1-THREE.MathUtils.smoothstep(p.stamina ?? 1,0,.35);
-    const pitch = this.load*planted + .095*sprint + .17*cut + .075*brake + .16*uphill + .065*tired*planted;
-    // Sink over the support leg on a cut, open the outside arm for balance.
-    b.root.position.y -= this.height*(.048*cut + .016*uphill + .025*brake);
-    const balance = this.turn*planted*(p.aimYaw == null ? 1 : 0);
-    b.upperarm01_L.rotateZ(1.4*Math.max(0,balance) + .21*cut + .095*brake);
-    b.upperarm01_R.rotateZ(1.4*Math.min(0,balance) - .21*cut - .095*brake);
-    b.root.position.x += (.019-.012*run)*support + .038*cut*(p.support || 0);
-    b.root.position.y -= this.height*(.026*Math.abs(this.load) + .018*Math.abs(this.turn))*planted;
-    b.spine03.rotateX(pitch);
-    b.spine03.rotateY(.32*lead - this.turn*.32*planted - .046*support);
-    b.spine03.rotateZ(this.turn*.32*planted + .021*support);
-    b.neck01.rotateY(.21*lead + .032*support);
-    b.head.rotateX(-pitch*.55);
-    const swing = Math.cos(beat-.3)*(.038*moving+.13*sprint);
-    b.upperarm01_L.rotateX(this.load*planted*.62 + swing);
-    b.upperarm01_R.rotateX(this.load*planted*.62 - swing);
-    b.lowerarm01_L.rotateX(-.18*sprint - .035*support);
-    b.lowerarm01_R.rotateX(-.18*sprint + .035*support);
+    if (p.locomotion) this.balance(p,dt,phase);
     if(p.reachDoor) {
       b.spine03.rotateY(.19*p.reachDoor);
       b.upperarm01_R.rotateX(-.93*p.reachDoor);

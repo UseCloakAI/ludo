@@ -1,7 +1,6 @@
-/* The player: input, a third-person controller with collision, a camera rig
-   that keeps out of walls, and the character: a rigged model (Michelle, from
-   Mixamo) blending idle, walk and run by speed. If the model can't load, a
-   stand-in figure with a procedural walk cycle takes her place. */
+// The controller owns displacement. Pose evaluation runs once at the end
+// of each rendered frame, before weapon and interaction constraints.
+import { Locomotion, WALK, RUN, SPRINT, angle as ang, stopArea } from "./locomotion.js?v=dev";
 import { JumpPose } from "./people/jump.js?v=dev";
 import { PlayerIdle } from "./people/idle.js?v=dev";
 import { Footing } from "./footing.js?v=dev";
@@ -77,18 +76,17 @@ function makeFigure() {
   return { root, hips, torso, head, armL, armR, elbowL, elbowR, legL, legR, kneeL, kneeR };
 }
 
-const WALK = 2.0, RUN = 5.0, SPRINT = 7.4, JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
+const JUMP = 5.0, GRAV = 18, R = 0.32, TALL = 1.8;
 // swimming: feet this far under the surface keeps the head and shoulders out; wading below this depth
 export const FLOAT = 1.3, SWIM_DEPTH = FLOAT + 0.15;
 const SWIM = 1.6, SWIM_FAST = 2.8, WADE = 0.45;
-// Remaining area under the cubic braking curve, stable near the final frame.
-const stopArea = u => (1-u)**3 * (.5 + .5*u);
-const ang = (a) => Math.atan2(Math.sin(a), Math.cos(a));
+const crossed = (a,b,x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
 
 /* ---------- controller ---------- */
 export class Player {
   constructor(scene, world, model) {
     this.w = world;
+    this.locomotion = new Locomotion();
     if (model) this.rig(scene, model); else { this.fig = makeFigure(); scene.add(this.fig.root); }
     this.pos = new THREE.Vector3(world.spawn.x, world.heightAt(world.spawn.x, world.spawn.z), world.spawn.z);
     this.vel = new THREE.Vector3(); this.yaw = world.spawn.yaw; this.ground = true; this.phase = 0; this.lean = 0;
@@ -117,6 +115,8 @@ export class Player {
   }
   resetLanding() {
     this.over = null;
+    this.locomotion.reset();
+    this.yawRate = 0;
     this.drive = this.burst = this.pivot = this.climb = 0;
     this.heading = this.lastIntent = null;
     this.releaseAge = 1;
@@ -130,6 +130,7 @@ export class Player {
   }
   // over a wall or onto a ledge (climb.js): the plan is fixed at the press, the body follows it
   startClimb(plan) {
+    this.locomotion.reset();
     this.over = { c: plan, t: 0, len: climbTime(plan, this.speed), out: {}, speed: Math.min(this.speed, plan.kind === "vault" ? 5.2 : 1.2) };
     this.jumpPose?.launch(this, JUMP); this.ground = false; this._queuedJump = this._grace = 0; this.drive = this.burst = 0; this.heading = this.lastIntent = null; this.stopDuration = 0;
     if (this.idles?.active) this.idles.cancel();
@@ -161,19 +162,38 @@ export class Player {
   }
   update(dt, input, camYaw) {
     if (this.over) { this._jumpHeld = input.down("Space"); return this.climbStep(dt); }
-    let f = (input.down("KeyW") ? 1 : 0) - (input.down("KeyS") ? 1 : 0);
-    let s = (input.down("KeyD") ? 1 : 0) - (input.down("KeyA") ? 1 : 0);
-    // a stick: direction from the stick, and how far it's pushed sets the pace (a nudge walks, all the way runs)
-    const pad = input.pad, stick = pad && pad.on ? Math.min(1, Math.hypot(pad.lx, pad.ly)) : 0;
-    if (stick > 0.02) { f = -pad.ly; s = pad.lx; }
-    const fx = -Math.sin(camYaw), fz = -Math.cos(camYaw), rx = Math.cos(camYaw), rz = -Math.sin(camYaw);
-    let wx = fx * f + rx * s, wz = fz * f + rz * s; const wl = Math.hypot(wx, wz);
-    if (wl > 0) { wx /= wl; wz /= wl; }
+    if (!(dt > 0)) return;
+    dt = Math.min(dt, .1);
+    const l = this.locomotion, timing = this.timings;
+    const start = timing ? timing.now() : 0;
+    l.read(this,input,camYaw);
+    // Integrate to the exact render time, including a fractional last
+    // step. Bound spikes without advancing weapon IK or gestures twice.
+    const count = Math.ceil(dt*60), step = dt/count;
+    let impact = 0, landed = false;
+    for (let i=0; i<count; i++) {
+      const airborne = !this.ground;
+      const contact = this.advance(step,l,landed);
+      if (this.over) return this.climbStep(dt);
+      if (airborne && this.ground) landed = true;
+      if (contact) {
+        impact = contact;
+        this.landingAge -= i*step;
+      }
+    }
+    l.finish(this,dt);
+    if (timing) timing.control = timing.now()-start;
+    this.animate(dt);
+    if (impact) this.onLand?.(impact,this.surface);
+  }
+  advance(dt,l,landed) {
+    let wx = l.x, wz = l.z;
+    const wl = l.intent, stick = l.stick;
     const aiming = this.aimYaw !== null;
-    const held = input.down("ShiftLeft", "ShiftRight");
+    const held = l.held;
     const push = wl > 0 && held && !aiming && !this.burden && !this.bag && !this.exhausted;
     // burden: a body over the shoulder (carry.js) slows you to a heavy trudge
-    const pace = stick > 0.02 ? WALK * Math.min(1, 0.45 + stick / 0.35 * 0.55) + (RUN - WALK) * THREE.MathUtils.clamp((stick - 0.35) / 0.5, 0, 1) : RUN;
+    const pace = l.pace;
     // water here: the sea, the marina, a pool (null on dry land)
     const wt = this.w.waterAt ? this.w.waterAt(this.pos.x, this.pos.z) : null;
     const deep = wt ? wt.y - wt.bed : 0, wasSwim = this.swim;
@@ -181,13 +201,20 @@ export class Player {
     this.wade = !this.swim && wt && this.ground ? THREE.MathUtils.clamp((wt.y - this.pos.y - 0.15) / (FLOAT - 0.15), 0, 1) : 0;
     if (this.swim) this.sprinting = wl > 0 && held;
     const sprintPace = stick > .02 ? THREE.MathUtils.lerp(pace, SPRINT, THREE.MathUtils.smoothstep(stick,.5,.95)) : SPRINT;
-    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : push ? sprintPace : input.down("AltLeft", "ControlLeft") ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
+    let target = (wl ? (aiming ? 2.3 * Math.max(0.5, stick || 1) : push ? sprintPace : l.walk ? WALK : pace) : 0) * (this.burden ? 0.55 : this.bag ? 0.88 : 1);
     if (this.swim) target = wl ? (this.sprinting ? SWIM_FAST : SWIM * Math.max(0.5, stick || 1)) : 0;
     else if (this.wade > 0) target *= 1 - this.wade * 0.6;   // wading: the water drags at your legs
-    const requestedYaw = Math.atan2(wx,wz);
+    const requestedYaw = l.requested;
+    if (this.ground && !this.swim) target *= 1 - .32*Math.max(0,-l.grade) - .15*Math.max(0,l.grade);
+    l.desired.set(wx*target,0,wz*target);
     const smooth = THREE.MathUtils.smoothstep;
-    this.pivot *= Math.exp(-10*dt);
     const free = this.ground && !this.swim && !aiming && !this.bag && !this.burden && !this.reachDoor;
+    const skid = l.skid;
+    const steering = this.heading != null;
+    this.pivot *= Math.exp(-10*dt);
+    skid.update(this,l,free,dt);
+    const braking = skid.active && skid.phase<1;
+    const oldX = this.vel.x, oldZ = this.vel.z;
     // Finish the running stride before handing off to the short settling step.
     // Save only the duration. Velocity stays live so a wall can cancel it.
     if (wl || !free) {
@@ -199,66 +226,74 @@ export class Player {
     const stopTime = this.releaseAge;
     this.releaseAge = wl ? 0 : this.releaseAge + dt;
     const corner = free && wl;
+    l.tight *= Math.exp(-dt*1.5);
     let severity = 0;
     if (corner) {
       // Start with a short jogging stride. A walk or a blocked path can't
       // pre-charge the next launch. Sample both ramps at the frame midpoint.
-      if (!this.vel.x && !this.vel.z) this.drive = this.burst = 0;
+      if (!this.vel.x && !this.vel.z && !skid.active) this.drive = this.burst = 0;
       const jog = smooth(this.drive + dt*.5, .1, .74);
-      const accelerating = target > RUN && this.speed > 4.4;
+      const accelerating = !skid.active && target > RUN && this.speed > 4.4;
       const burst = accelerating ? smooth(this.burst + dt*.5, 0, .68) : 0;
       target = Math.min(target, 2.85 + (RUN-2.85)*jog + (SPRINT-RUN)*burst);
-      this.drive = Math.min(.75, this.drive+dt);
+      this.drive = skid.active ? .75 : Math.min(.75, this.drive+dt);
       this.burst = accelerating ? Math.min(.7,this.burst+dt) : 0;
       if (target > WALK) target *= 1 - .26*this.climb;
 
-      // Blend a sweeping arc into a braking pivot. Apply the cut once per
-      // change of intent, so a held direction behaves the same at every Hz.
+      // Turn the travel bearing before accelerating along it. A sustained
+      // curve has lateral demand even when each stick change is tiny.
       const change = ang(requestedYaw - (this.lastIntent ?? requestedYaw));
-      const cut = smooth(Math.abs(change), 2, 2.89) * smooth(this.speed, 1.5, 3);
-      if (cut > this.pivot) {
-        this.support = this.footing?.supportSide(this.lastPh, this.wt[2]) || 0;
-        this.pivot = cut;
+      if (!skid.active && Math.abs(change)>2.42 && this.speed>1.25) {
+        this.support = this.footing?.supportSide(this.lastPh,this.wt[2]) || 0;
+        this.pivot = smooth(this.speed,1.25,2.6);
       }
       this.lastIntent = requestedYaw;
       // Shorten the arc for small stick inputs. Scale a new command once,
       // leaving the remaining arc independent of the render rate.
       const walking = this.speed <= WALK && target <= WALK;
       const response = walking ? (change ? smooth(this.speed,.35,1.65) : 1) : smooth(this.speed,1,2.4);
-      const lag = ang(requestedYaw - (this.heading ?? requestedYaw)) * (1-cut) * response;
-      const limit = (10 - 3.5*smooth(this.speed,2,SPRINT))*dt;
+      const smallPivot = !skid.active && skid.runTime<.1 ? smooth(Math.abs(change),1.9,2.8) : 0;
+      if (smallPivot>.5) this.drive = this.burst = 0;
+      if (!skid.active && !smallPivot)
+        l.tight = Math.max(l.tight,smooth(Math.abs(change),1.75,2.42)*smooth(this.speed,2.6,5));
+      const lag = braking ? 0 : ang(requestedYaw - (this.heading ?? requestedYaw)) * response*(1-smallPivot);
+      const limit = Math.min(8,12/Math.max(1,this.speed))*dt;
       const step = THREE.MathUtils.clamp(lag,-limit,limit);
       this.heading = requestedYaw - (lag-step);
       if (lag && limit) {
         const mid = this.heading - step*.5*Math.min(1,Math.abs(lag)/limit);
         wx = Math.sin(mid); wz = Math.cos(mid);
       }
-      severity = smooth(Math.abs(lag-step*.5), .12, 1.5) * (walking ? .45 : 1);
+      const demand = Math.abs(l.curve)*this.speed*smooth(this.speed,1,4.6);
+      severity = Math.max(smooth(Math.abs(lag-step*.5), .09, 1.65),
+        .73*smooth(demand,1,18)) * (walking ? .45 : 1);
       if (target <= WALK) this.drive = this.burst = 0;
     } else if (wl || !free || (this.releaseAge > .085 && this.speed < 2.85)) {
       this.heading = this.lastIntent = null;
       if (this.ground || this.swim) this.drive = this.burst = 0;
     }
     // Load the outside leg quickly, then regain pace over the exit stride.
-    this.bend += (severity-this.bend)*(1-Math.exp(-dt*(severity > this.bend ? 28 : 10)));
-    if (corner) target *= 1 - .34*this.bend;
+    this.bend += (severity-this.bend)*(1-Math.exp(-dt*(severity > this.bend ? 17 : 7)));
+    if (corner) target *= (1 - .38*this.bend)*(1 - .68*l.tight);
     // Integrate a critically damped velocity response and its displacement.
     // Keep momentum through a bend, but brake faster on release or a reversal.
     let travelX, travelZ;
-    let pressure = 0;
-    if (this.stopDuration && stopTime < this.stopDuration) {
+    let pressure = skid.load;
+    if (braking || (this.stopDuration && stopTime < this.stopDuration)) {
       // Integrate 1-smoothstep exactly across this frame, including the
       // partial frame at rest. Both ends have zero braking acceleration.
-      const a = stopTime/this.stopDuration, b = Math.min(1,this.releaseAge/this.stopDuration);
+      const duration = braking ? skid.stop : this.stopDuration;
+      const a = THREE.MathUtils.clamp((braking ? skid.age-dt : stopTime)/duration,0,1);
+      const b = Math.min(1,(braking ? skid.age : this.releaseAge)/duration);
       const from = (1-a)*(1-a)*(1+2*a), to = (1-b)*(1-b)*(1+2*b);
-      const span = this.stopDuration*(stopArea(a)-stopArea(b))/from;
+      const span = from ? duration*(stopArea(a)-stopArea(b))/from : 0;
       travelX = this.vel.x*span;
       travelZ = this.vel.z*span;
-      this.vel.x *= to/from;
-      this.vel.z *= to/from;
+      this.vel.x *= from ? to/from : 0;
+      this.vel.z *= from ? to/from : 0;
       this.ax = this.az = 0;
-      pressure = 4*b*(1-b)*this.stopDuration/.32;
-      if (this.graph && !this.graph.one && this.speed > .35 && this.speed <= 3.9) {
+      if (!braking) pressure = 4*b*(1-b)*duration/.32;
+      if (!braking && this.graph && !this.graph.one && this.speed > .35 && this.speed <= 3.9) {
         this.graph.play("stop", { mirror: this.footing.rightLeads(this.yaw), rate: 2.6 });
       }
     } else if (this.ground && !this.swim) {
@@ -267,18 +302,42 @@ export class Player {
       const dot = (this.vel.x*wx + this.vel.z*wz) / Math.max(.01, this.speed);
       const reverse = THREE.MathUtils.smoothstep(-dot, .15, .95);
       // Feathering the stick down to a walk also needs a deceleration stride.
-      const easing = free && wl && target <= WALK && this.speed > target && dot > .5;
-      const omega = !wl ? 40 : easing ? 16 : 28 + 9*reverse + (aiming ? 5 : 0);
-      const decay = Math.exp(-omega*dt);
-      const integral = (1-decay)/omega, moment = (integral-dt*decay)/omega;
+      const easing = free && wl && l.desired.lengthSq() <= WALK*WALK + .0001 && this.speed > target && dot > .5;
+      // Build force over the exit strides instead of snapping back to
+      // full drive when the foot pose hands back to the gait cycle.
+      const launch = skid.age-skid.delay;
+      const pushing = skid.phase>=1 && wl && free && launch<1;
+      const omega = pushing ? 4.4+6*smooth(launch,.36,1) : !wl ? 40 : easing ? 16 :
+        (free ? 25 + 3*smooth(this.speed,1,3) : 28) + 9*reverse + (aiming ? 5 : 0);
+      const span = skid.active ? Math.min(dt,launch) : dt;
+      if (!skid.active && skid.phase>=1) {
+        skid.age += dt;
+        if (!pushing) skid.phase = 0;
+      }
+      const decay = Math.exp(-omega*span);
+      const integral = (1-decay)/omega, moment = (integral-span*decay)/omega;
       const x = this.vel.x - wx*target, z = this.vel.z - wz*target;
       const bx = this.ax + omega*x, bz = this.az + omega*z;
-      travelX = wx*target*dt + x*integral + bx*moment;
-      travelZ = wz*target*dt + z*integral + bz*moment;
-      this.vel.x = wx*target + (x + bx*dt)*decay;
-      this.vel.z = wz*target + (z + bz*dt)*decay;
-      this.ax = (this.ax - omega*bx*dt)*decay;
-      this.az = (this.az - omega*bz*dt)*decay;
+      travelX = wx*target*span + x*integral + bx*moment;
+      travelZ = wz*target*span + z*integral + bz*moment;
+      this.vel.x = wx*target + (x + bx*span)*decay;
+      this.vel.z = wz*target + (z + bz*span)*decay;
+      this.ax = (this.ax - omega*bx*span)*decay;
+      this.az = (this.az - omega*bz*span)*decay;
+      // On a bend, braking and lateral force share the same ground grip.
+      if (corner && steering && !skid.active && (this.speed>2.6 || l.tight>.2) && this.bend>.01) {
+        const dx=this.vel.x-oldX, dz=this.vel.z-oldZ;
+        const change=Math.hypot(dx,dz), grip=(11-5.65*l.tight)*dt;
+        if (change>grip) {
+          const fraction=grip/change;
+          this.vel.x=oldX+dx*fraction;
+          this.vel.z=oldZ+dz*fraction;
+          travelX=(oldX+this.vel.x)*dt*.5;
+          travelZ=(oldZ+this.vel.z)*dt*.5;
+          this.ax=dx*fraction/dt;
+          this.az=dz*fraction/dt;
+        }
+      }
     } else {
       this.ax = this.az = 0;
       const k = 1 - Math.exp(-(this.swim ? 1.12 : 1.4)*dt);
@@ -287,10 +346,24 @@ export class Player {
     }
     this.speed = Math.hypot(this.vel.x, this.vel.z);
 
+    const sweep = steering && corner && !skid.active && this.speed>.5 ?
+      Math.atan2(oldZ*this.vel.x-oldX*this.vel.z,oldX*this.vel.x+oldZ*this.vel.z)/dt : 0;
+    l.curve += (THREE.MathUtils.clamp(sweep,-7,7)-l.curve)*(1-Math.exp(-dt*19));
     this.brake += (pressure-this.brake)*(1-Math.exp(-dt*18));
     // Eyes and shoulders anticipate the input while the hips finish the arc.
     let lead = 0, bank = 0;
-    if (aiming) this.yaw += ang(this.aimYaw-this.yaw)*(1-Math.exp(-20*dt));
+    if (skid.active) {
+      const next = skid.facing(skid.age);
+      this.yawRate = (next-this.yaw)/dt;
+      this.yaw = next;
+      lead = THREE.MathUtils.clamp(skid.startYaw+skid.turn-next,-.93,.93)*smooth(skid.phase,-.5,.15);
+    } else if (aiming) {
+      const d = ang(this.aimYaw-this.yaw);
+      const rate = THREE.MathUtils.clamp(d*18,-9,9);
+      this.yawRate += THREE.MathUtils.clamp(rate-this.yawRate,-dt*80,dt*80);
+      this.yaw += THREE.MathUtils.clamp(this.yawRate*dt,-Math.abs(d),Math.abs(d));
+      lead = THREE.MathUtils.clamp(d,-.9,.9);
+    }
     else if (wl || this.speed > .3) {
       const steer = this.ground && !this.swim && wl;
       const travel = Math.atan2(this.vel.x,this.vel.z);
@@ -298,33 +371,38 @@ export class Player {
       // Hips stay over the travelling feet. Only the gaze gets the full
       // command immediately. A planted reversal needs its own rotation.
       const follow = corner ? smooth(this.speed,.45,1.65)*(1-smooth(this.pivot,.15,.7)) : 0;
-      const want = travel + ahead - follow*(ahead-THREE.MathUtils.clamp(ahead,-.35,.35));
+      const want = travel + ahead - follow*(ahead-THREE.MathUtils.clamp(ahead,-.21,.21));
       let d = ang(want-this.yaw);
       // With a straight reversal either direction is valid. Turn over the support leg.
       if (this.support && this.pivot > .5 && Math.abs(d) > Math.PI-.01) d = this.support*Math.abs(d);
       const rate = steer ? 16 : this.ground ? 11 : 4;
       const limit = (steer ? 17 - 6*smooth(this.speed,3,SPRINT) : 10)*dt;
-      this.yaw += THREE.MathUtils.clamp(d*(1-Math.exp(-rate*dt)), -limit, limit);
+      const turn = THREE.MathUtils.clamp(d*(1-Math.exp(-rate*dt)), -limit, limit);
+      const acceleration = (steer ? 105 : 95)*dt;
+      this.yawRate += THREE.MathUtils.clamp(turn/dt-this.yawRate,-acceleration,acceleration);
+      this.yaw += THREE.MathUtils.clamp(this.yawRate*dt,-Math.abs(d),Math.abs(d));
       lead = THREE.MathUtils.clamp(steer ? ang(requestedYaw-this.yaw) : d, -.85, .85);
-      bank = -.32*Math.sin(steer ? ahead : d)*Math.min(1,this.speed/RUN);
+      const curve = Math.atan(l.curve*this.speed/20);
+      bank = -.16*Math.sin(steer ? ahead : d)*Math.min(1,this.speed/RUN) - .24*curve;
     }
+    else this.yawRate = 0;
     this.turnLead += (lead-this.turnLead)*(1-Math.exp(-22*dt));
     this.lean += (bank-this.lean)*(1-Math.exp(-12*dt));
 
-    const jumpNow = input.down("Space") && !this._jumpHeld;
+    const jumpNow = l.jump && !this._jumpHeld;
     this._grace=this.ground ? .085 : Math.max(0,(this._grace||0)-dt);
     this._queuedJump=jumpNow ? .116 : Math.max(0,(this._queuedJump||0)-dt);
     if(this.swim || this.burden || this.wade>=.6)this._queuedJump=0;
     if (jumpNow && this.ground && !aiming && !this.bag && !this.burden && !this.swim && !this.wade && this.canClimb?.() !== false) {
       const plan = planClimb(this.w, this.pos, wl ? requestedYaw : this.yaw);
-      if (plan) { this._jumpHeld = true; this.startClimb(plan); return this.climbStep(dt); }
+      if (plan) { this._jumpHeld = true; this.startClimb(plan); return 0; }
     }
-    if(this._grace && this._queuedJump) {
+    if(!landed && this._grace && this._queuedJump) {
       this._grace=this._queuedJump=0;
       this.jumpPose?.launch(this,JUMP);
       this.vel.y=JUMP; this.ground=false;
     }
-    this._jumpHeld = input.down("Space");
+    this._jumpHeld = l.jump;
     const p = this.pos;
     const startY = p.y, startVy = this.vel.y;
     if (this.swim) {
@@ -358,6 +436,9 @@ export class Player {
       const dx = p.x-sx-travelX, dz = p.z-sz-travelZ;
       const correction = Math.hypot(dx,dz);
       if(correction > .00001) {
+        l.blocked = true;
+        l.curve = this.bend = 0;
+        if (braking) skid.active = false;
         this.heading = this.lastIntent = null;  // allow immediate steering away from a wall
         const nx = dx/correction, nz = dz/correction;
         const inward = Math.min(0,this.vel.x*nx + this.vel.z*nz);
@@ -367,6 +448,10 @@ export class Player {
         this.speed=Math.hypot(this.vel.x,this.vel.z);
       }
     }
+    // World pushes (e.g. being pushed out of a parked vehicle) aren't steps.
+    // Once the braking heel lands, the slide is not another running step.
+    if (!braking || skid.phase<.28)
+      l.distance += Math.min(Math.hypot(travelX,travelZ),Math.hypot(p.x-sx,p.z-sz));
     const w2 = this.w.waterAt ? this.w.waterAt(p.x, p.z) : null;
     // over water the floor is the bottom of it (a pool's deck reads as solid ground otherwise)
     const g = w2 ? Math.min(this.w.heightAt(p.x, p.z), w2.bed) : this.w.heightAt(p.x, p.z);
@@ -405,9 +490,7 @@ export class Player {
         this.idles.wait = Math.max(6,this.idles.wait);
       } else this.idles.tick(dt,wl>0,this.speed);
     }
-    this.animate(dt);
-    // Hand the posed body to the active ragdoll at the actual contact point.
-    if (contact) this.onLand?.(contact, this.surface);
+    return contact;
   }
   // swimming, at a wall: if there's dry footing just ahead and not too high, climb up onto it
   climbOut() {
@@ -428,12 +511,13 @@ export class Player {
   }
   rig(scene, { scene: obj, clips, human }) {
     this.graph = human?.moves?.graph;
+    if (this.graph) this.graph.travel = this.locomotion;
     if (this.graph?.clips.has("leap")) this.jumpPose = human.moves.jumpPose = new JumpPose(this.graph);
     if (this.graph?.clips.has("phone_draw")) {
       this.idles = human.moves.idles = new PlayerIdle(human.moves);
     }
     this.motion = human ? new Motion(human) : null;
-    this.footing = this.motion ? new Footing(this.motion) : null;
+    this.footing = this.motion ? new Footing(this.motion,obj) : null;
     this.model = obj;
     obj.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.frustumCulled = false; } });
     scene.add(obj);
@@ -443,6 +527,8 @@ export class Player {
   }
   // blend idle -> walk -> run by speed, keep the cycles in step, fire footsteps on contacts
   animateRig(dt) {
+    const timing = this.timings, l = this.locomotion;
+    let clock = timing ? timing.now() : 0;
     const v = this.speed, A = this.act;
     const move = THREE.MathUtils.smoothstep(v, .04, 1.42);
     const run = THREE.MathUtils.smoothstep(v, WALK, RUN);
@@ -455,7 +541,11 @@ export class Player {
     if (this.graph) {
       // The new pack has measured stride lengths for each of its six gaits.
       this.jumpPose?.update(this,dt);
-      A.walk.going = v*(this.jumpPose?.flying ? 1 : air)/(1-.15*this.climb);
+      const rate = this.jumpPose?.flying ? 1 : air;
+      const directional = .2*Math.abs(this.footing.side) + .155*Math.max(0,this.footing.back-1);
+      l.scale = this.footing.scale * (1-.15*this.climb-.09*this.bend-.16*Math.abs(l.grade)) * (1-directional);
+      l.distance *= rate;
+      A.walk.going = v*rate;
     } else if (this.motion) {
       // Match the blended stride length in metres. Hold phase at rest.
       const stride = (1.5 + 1.24*this.wt[2] + .48*THREE.MathUtils.smoothstep(v,RUN,SPRINT))
@@ -468,22 +558,32 @@ export class Player {
       const dw = A.walk.getClip().duration, dr = A.run.getClip().duration;
       if (this.wt[1] > 0.01 && this.wt[2] > 0.01) A.walk.time = (A.run.time / dr) * dw;
     }
+    // Launch and landing can choose a supporting leg. Only a crossing
+    // during actual playback is a new footfall.
+    const oldPhase = this.graph?.phase;
     this.motion?.restoreClip();
     this.mixer.update(dt);
     this.motion?.saveClip();
+    l.distance = 0;
+    if (timing) { const now = timing.now(); timing.graph = now-clock; clock = now; }
     const loco = this.wt[2] > this.wt[1] ? A.run : A.walk, ph = (loco.time / loco.getClip().duration) % 1;
     const phase = this.graph ? (this.graph.phase + .23 + .08*this.wt[2]) % 1 : ph;
     this.motion?.pose(this, dt, phase);
-    const crossed = (a, b, x) => (a < x && b >= x) || (a > b && (b >= x || a < x));
     const contact = this.motion ? .23 + .08*this.wt[2] : .02;
-    if (v > 0.4 && this.ground && this.landingAge > .11 && (crossed(this.lastPh, phase, contact) || crossed(this.lastPh, phase, contact+.5)) && this.onStep) this.onStep(Math.min(1, v / SPRINT), this.surface);
+    const impact = this.graph
+      ? crossed(oldPhase,this.graph.phase,0) || crossed(oldPhase,this.graph.phase,.5)
+      : crossed(this.lastPh,phase,contact) || crossed(this.lastPh,phase,contact+.5);
+    const footfall = l.skid.active && l.skid.phase>=.28 ? l.skid.step : impact && v>.4;
+    if (footfall && this.ground && this.landingAge>.11) this.onStep?.(Math.min(1,Math.max(.24,v/SPRINT)),this.surface);
     this.lastPh = phase;
     if(this.reachDoor && Number.isFinite(this.doorFacing))this.yaw+=ang(this.doorFacing-this.yaw)*(1-Math.exp(-dt*14));
     this.model.position.copy(this.pos);
     // in the water: lie forward into a stroke when moving, upright and treading when still
     if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
     this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
+    if (timing) { const now = timing.now(); timing.pose = now-clock; clock = now; }
     this.footing?.apply(this, dt, phase, this.wt[2]);
+    if (timing) timing.feet = timing.now()-clock;
     if (this.over) this.climbPose();
     else if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
   }
@@ -531,9 +631,8 @@ export class CamRig {
     this.pivot = new THREE.Vector3(); this.cur = null; this.fov = 70; this.shake = 0; this.shT = 0; this.kO = new THREE.Vector3(); this.kV = new THREE.Vector3(); this.aim = 0; this.recoil = 0; this.slow = 1; this.car = null; this.idle = 0;
     this.sens = 1; this.invert = false; this.baseFov = 70; this.shakeMul = 1; this.motionBlur = true;   // from the settings
     this.lastDx = 0; this.lastDy = 0;
-    // dynamic third-person camera state: smooth arm length, shoulder offset, footstep bob, landing spring, banking roll, look-ahead, post FX
+    // dynamic third-person camera state: smooth arm length, shoulder offset, landing spring, banking roll, look-ahead, post FX
     this.curDist = this.dist; this.curSh = 0.52;
-    this.bobPh = 0; this.bobAmp = 0;
     this.landDip = 0; this.landVel = 0; this._wasGround = true; this._airVy = 0;
     this.roll = 0; this.lookAhead = new THREE.Vector3();
     this.carLead = 0; this.carElast = 0; this.carPrevSp = 0; this.carVibT = 0;
@@ -597,11 +696,11 @@ export class CamRig {
         if (Math.cos(d) > -0.25) {
           const ramp = Math.min(1, (this.idle - 1.35) * 0.85);
           const spK = Math.min(1, player.speed / SPRINT);
-          this.yaw += d * Math.min(1, dt * (0.65 + 0.75 * spK) * ramp);
+          this.yaw += d * (1 - Math.exp(-dt * (0.65 + 0.75 * spK) * ramp));
         }
         if (this.idle > 1.75) {
           const rampP = Math.min(1, (this.idle - 1.75) * 0.7);
-          this.pitch += (0.15 - this.pitch) * Math.min(1, dt * 0.9 * rampP);
+          this.pitch += (0.15 - this.pitch) * (1 - Math.exp(-dt * 0.9 * rampP));
         }
       }
     }
@@ -611,8 +710,7 @@ export class CamRig {
     // a blast's shove: a damped spring on the camera's position (overshoots a touch, then settles)
     this.kV.addScaledVector(this.kO, -170 * dt).multiplyScalar(Math.exp(-15 * dt)); this.kO.addScaledVector(this.kV, dt);
 
-    // footstep bob + landing spring (weighted, tuned for third person, quiet while aiming)
-    const bobScale = (1 - this.aim * 0.88) * (this.shakeMul > 0 ? 1 : 0.22);
+    // Keep the camera on the collision root. Only touchdown moves the spring.
     if (!this.car) {
       if (player.swim) { this._airVy = 0; this._wasGround = true; }   // afloat: no landing dip when you climb out
       else if (!player.ground) this._airVy = Math.min(this._airVy, player.vel.y);
@@ -623,18 +721,13 @@ export class CamRig {
         this._airVy = 0;
       }
       this._wasGround = player.ground;
-      // critically damped landing spring
-      const accL = -95 * this.landDip - 15 * this.landVel;
-      this.landVel += accL * dt; this.landDip = THREE.MathUtils.clamp(this.landDip + this.landVel * dt, -0.22, 0.08);
-      const moving = player.ground && player.speed > 0.35;
-      const wantAmp = moving ? THREE.MathUtils.clamp(player.speed / SPRINT, 0.18, 1) : 0;
-      this.bobAmp += (wantAmp - this.bobAmp) * (1 - Math.exp(-dt * 9));
-      if (this.bobAmp > 0.01) this.bobPh += dt * (4.3 + player.speed * 1.12);
+      // Integrate the critically damped landing response analytically.
+      const decay = Math.exp(-10*dt), slope = this.landVel + 10*this.landDip;
+      this.landDip = (this.landDip + slope*dt)*decay;
+      this.landVel = (this.landVel - 10*slope*dt)*decay;
     } else {
-      this.bobAmp *= 1 - Math.min(1, dt * 10); this.landDip *= 1 - Math.min(1, dt * 10); this.landVel = 0; this._wasGround = true;
+      this.landDip *= Math.exp(-10*dt); this.landVel = 0; this._wasGround = true;
     }
-    const bobY = Math.sin(this.bobPh * 2) * this.bobAmp * 0.038 * bobScale + this.landDip;
-    const bobX = Math.cos(this.bobPh) * this.bobAmp * 0.024 * bobScale;
 
     // dynamic movement look-ahead & smooth weighted pivot
     const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
@@ -642,13 +735,18 @@ export class CamRig {
     const vx = this.car ? (this.car.vx || 0) : player.vel.x, vz = this.car ? (this.car.vz || 0) : player.vel.z;
     const aheadMul = this.car ? 0.055 : (1 - this.aim * 0.85) * 0.065;
     _tmpA.set(THREE.MathUtils.clamp(vx * aheadMul, -1.1, 1.1), 0, THREE.MathUtils.clamp(vz * aheadMul, -1.1, 1.1));
+    const forecast = player.locomotion?.trajectory[0];
+    if (!this.car && forecast && player.speed > .2 && !player.swim) {
+      _tmpB.set(forecast.x-player.pos.x,0,forecast.z-player.pos.z).clampLength(0,1);
+      _tmpA.lerp(_tmpB.multiplyScalar(aheadMul/forecast.seconds),.42);
+    }
     this.lookAhead.lerp(_tmpA, 1 - Math.exp(-dt * 6));
 
     // vehicle-scaled pivot height (low & sleek on coupes/sedans, clear over roof on vans/trucks)
     const carH = this.car ? ((this.car.m && this.car.m.cab ? this.car.m.cab.roof * 0.86 : 1.3) + 0.18) : 0;
     const carVib = this.car && this.shakeMul > 0 ? Math.sin(this.carVibT) * Math.min(0.012, Math.max(0, (Math.abs(this.car.speed || 0) - 20) * 0.0005)) : 0;
     const ax = this.car ? this.car.x : player.pos.x;
-    let ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + bobY;
+    let ay = this.car ? (this.car.y || player.pos.y) + carH + carVib : player.pos.y + 1.54 - this.aim * 0.05 + this.landDip;
     // swimming: the pivot rides a little above the waterline so you see the water ahead, not a wall of it
     this.swimK = (this.swimK || 0) + ((!this.car && player.swim ? 1 : 0) - (this.swimK || 0)) * Math.min(1, dt * 3);
     if (this.swimK > 0.01) ay += this.swimK * 0.55;
@@ -681,7 +779,7 @@ export class CamRig {
       safeSh = tsR < 1 ? Math.max(0, tsR * (wantSh + wallPad) - wallPad) : wantSh;
     }
     this.curSh += (safeSh - this.curSh) * (1 - Math.exp(-dt * (this.car ? 7 : safeSh < this.curSh ? 24 : 6)));
-    const look = this.pivot.clone().add(new THREE.Vector3(rx * (this.curSh + bobX), 0, rz * (this.curSh + bobX)));
+    const look = this.pivot.clone().add(new THREE.Vector3(rx * this.curSh, 0, rz * this.curSh));
     // extra safety: verify pivot->look is never obstructed & resolve outside exterior walls
     const ts = this._ray(this.pivot, look);
     if (ts < 1) look.copy(this.pivot).lerp(look, Math.max(0, ts - 0.16));

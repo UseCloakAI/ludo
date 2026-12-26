@@ -1,7 +1,10 @@
 {
   "name": "The Vela Keys",
   "unreleased": {
-    "notes": []
+    "notes": [
+      "Reverse a run or sprint and your character skids, catches their weight and pushes off. On a curve they lean in, shorten their stride and pick up speed as they straighten out.",
+      "Steps follow the slope and height under each shoe. The camera stays steadier over curbs and during a run."
+    ]
   },
   "releases": [
     {
