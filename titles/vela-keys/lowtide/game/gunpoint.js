@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 /* Holding someone at gunpoint, when they don't just put their hands up. peds.js decides who reacts how (unaware
    from behind, ducking and running when they catch you, hands up head-on) and, now and then, sends a bold one
    for the gun: grab(pd). From there it's here:
@@ -219,7 +220,7 @@ export class Holdup {
     const gp = pd.gp, P = this.player.pos, sg = gp.id === "shotgun";
     const gpos = pd.h.group.position;
     const m = gp.muzzle && gp.muzzle.lengthSq() > 0 ? gp.muzzle : _a.set(gpos.x, gpos.y + 1.4, gpos.z);
-    if (sg ? this.sfx.boom : this.sfx.shot) (sg ? this.sfx.boom : this.sfx.shot)(d, 0);
+    if (sg ? this.sfx.boom : this.sfx.shot) (sg ? this.sfx.boom : this.sfx.shot)(d, 0, source(this.world,m,true));
     _dir.set(tx - m.x, 0, tz - m.z);
     if (_dir.lengthSq() > 1e-6) _dir.normalize(); else _dir.set(0, 0, 1);
     if (this.fx) {
@@ -255,7 +256,8 @@ export class Holdup {
       _hitPos.y = this.world.heightAt(_hitPos.x, _hitPos.z);
       this.fx.puff(_hitPos, _puffVel.set(0, 0.6, 0), 0.25, 0.6, 0x9a948a, 0.5);
       this.fx.sparks(_hitPos, 4, _u.set(0, 1, 0), 2, 0xffb050, 0.15);
-      if (this.sfx.impact) this.sfx.impact("hard", 2 + R() * 3, 0);
+      if (this.sfx.impact) this.sfx.impact("hard", 2 + R() * 3, 0, source(this.world,_hitPos));
+      this.sfx.miss?.(source(this.world,_hitPos));
     }
   }
   // out of rounds, hit, or you're gone: the gun hits the ground where they are
