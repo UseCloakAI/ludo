@@ -41,6 +41,30 @@ export function exercise(p) {
     p.ground=true; p.swim=false; p.graph.stop(); p.resetLanding(); p.rest();
     hold(.6);
   }
+  // An ankle can track its target exactly even while the knee flips.
+  // Check actual joints relative to the moving capsule through toe-off,
+  // vertical shoe recovery, and repeated turns in both directions.
+  let kneeSpeed=0, shoeRate=0;
+  for (fps of [30,60,120]) {
+    reset();
+    hold(1,run);
+    const knees=contacts.map(f=>f.chain[1].getWorldPosition(sample).sub(p.pos).clone());
+    const shoes=contacts.map(f=>f.rotation.clone());
+    for(let i=0;i<fps*5;i++) {
+      const time=i/fps;
+      step(time<1 ? run : sprint,time<2 ? 0 : 1.3*Math.sin((time-2)*1.5));
+      contacts.forEach((f,j)=>{
+        f.chain[1].getWorldPosition(sample).sub(p.pos);
+        kneeSpeed=Math.max(kneeSpeed,knees[j].distanceTo(sample)*fps);
+        shoeRate=Math.max(shoeRate,shoes[j].angleTo(f.rotation)*fps);
+        knees[j].copy(sample);
+        shoes[j].copy(f.rotation);
+      });
+    }
+  }
+  check(kneeSpeed<10,"knee flick "+kneeSpeed);
+  check(shoeRate<40,"shoe twist "+shoeRate);
+  fps=60;
   reset();
   const rest = graph.phase;
   hold(60);
@@ -166,5 +190,5 @@ export function exercise(p) {
   check(p.pos.distanceTo(prev)<.75,"bounded spike");hold(1,sprint,1);
   check(p.speed>7,"spike recovery");
   check(stable/checked>.97,"stance reach");
-  return {ticks,routes,cuts,curves,landings,peakYaw,checked,stable,worst};
+  return {ticks,kneeSpeed,shoeRate,routes,cuts,curves,landings,peakYaw,checked,stable,worst};
 }

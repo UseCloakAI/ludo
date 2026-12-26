@@ -200,3 +200,28 @@ test("a long curve banks into either direction, tightens with steering and eases
     assert.ok(Math.abs(p.lean)<.01 && p.speed>7.35);
   }
 });
+
+test("turning along a wall mid-sprint keeps the free shoe within swing speed",()=>{
+  const slide={down:(...keys)=>keys.some(k=>["KeyS","KeyD","ShiftLeft"].includes(k))};
+  // Meet the wall at different points in a full stride, including toe-off.
+  let samples=0;
+  for(let frame=0;frame<30;frame+=3) {
+    const p=runIn(120+frame), wall=p.pos.z+.08;
+    p.w.grid.resolve=pos=>{pos.z=Math.min(pos.z,wall);};
+    const feet=[p.footing.left,p.footing.right];
+    const previous=feet.map(f=>f.target.clone().sub(p.pos));
+    for(let i=0;i<8;i++) {
+      p.update(1/60,slide,0);
+      feet.forEach((f,j)=>{
+        const offset=f.target.clone().sub(p.pos);
+        if(!f.planted) {
+          const travel=Math.hypot(offset.x-previous[j].x,offset.z-previous[j].z);
+          assert.ok(travel<.143,"swing jumped "+travel+" m");
+          samples++;
+        }
+        previous[j].copy(offset);
+      });
+    }
+  }
+  assert.ok(samples>30);
+});
