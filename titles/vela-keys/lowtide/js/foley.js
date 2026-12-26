@@ -106,7 +106,7 @@ export async function createFoley(ctx, bus, slow) {
       layer(name+"Tail",vol,pitch,delay,len);
       if(pos?.room==="large") layer(name+"Tail",.19,.68,.14);
     } else if(step) {
-      const v=a? ? .7, k=v*(name==="npcStep" ? .23:.42), speed=.84+.22*v;
+      const v=a ?? .7, k=v*(name==="npcStep" ? .23:.42), speed=.84+.22*v;
       const [heel,pitch,toe,weight]=surfaces[b]||surfaces.stone;
       const soft=["carpet","grass","sand"].includes(b);
       layer(heel,k*(soft ? .45:.78),pitch*speed);
