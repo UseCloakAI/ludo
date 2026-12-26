@@ -5,7 +5,7 @@
    eyes and jaw on bones. "crowd" (opts.lod): one mesh, one shared material, 26 bones, three levels of detail that swap as
    they come and go. */
 import * as THREE from "three";
-import { shapeBody, buildRig, wear, fringe, tuck, beardShape, normals, boneMap, addExpression, heightMeters, strangerFace } from "./shape.js?v=dev";
+import { shapeBody, easeHands, buildRig, wear, fringe, tuck, beardShape, normals, boneMap, addExpression, heightMeters, strangerFace } from "./shape.js?v=dev";
 import { loadPack, buildPerson, pictures, PICTURES, skinId, BEARDS, lin, ratio, skinTone, hairTone } from "./look.js?v=dev";
 import { crowdMaterial, loadStack, tile, dye } from "./crowd.js?v=dev";
 import { Clips } from "../../lge/pulse/graph.js?v=dev";
@@ -43,7 +43,7 @@ export async function loadPeople() {
 
 /* ---- a crowd member's geometry ---- */
 const WHITE = [1, 1, 1], one = (m) => (!m ? [0.25, 0.25, 0.25] : Array.isArray(m[0]) ? m[0] : m), mixc = (a, b, k) => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
-function pieces(pack, p, V) {
+function pieces(pack, p, V, body = V) {
   const M = pack.meta, item = (kind, id) => pack.items[kind]?.[id] || M.proxies.find((q) => q.kind === kind), outfit = item("outfit", p.outfit), out = [];
   const put = (name, d, P, lod, url, dyes, mean) => out.push({ name, d, P, rv: pack.get(d.rv), N: normals(P, pack.get(d.rv), pack.get(d.index)), lod, tile: tile(url), dyes, mean });
   // skin: its shade, the shaved head or the shadow under the hair, beard, lips, and where light doesn't reach
@@ -54,7 +54,7 @@ function pieces(pack, p, V) {
     const cave = paint[i * 4] / 255, g = paint[i * 4 + 1] ? paint[i * 4 + 1] / 255 * beard * grow(V[brv[i] * 3], V[brv[i] * 3 + 1], V[brv[i] * 3 + 2]) : 0, s = paint[i * 4 + 3] / 255 * scalp; let q = mixc(skin, hair, s * 0.8); q = mixc(q, stubble, Math.min(0.92, g * 1.25));
     c[i * 3] = q[0] * k * cave ** 0.8; c[i * 3 + 1] = q[1] * k * cave ** 0.95; c[i * 3 + 2] = q[2] * k * cave;
   }
-  const skinOf = b.skin[outfit.id]; put("skin", b, V, [1, 2, 3].map((l) => [pack.get(b.head[l]), pack.get(skinOf[l])]), M.skins[id], c, tone);
+  const skinOf = b.skin[outfit.id]; put("skin", b, body, [1, 2, 3].map((l) => [pack.get(b.head[l]), pack.get(skinOf[l])]), M.skins[id], c, tone);
   const lods = (it) => [1, 2, 3].map((l) => (it.lod[l] ? [pack.get(it.lod[l])] : []));
   const worn = (name, it, hexes) => {
     const P = name === "shoes" ? tuck(pack, wear(pack, it, V), V, outfit.hem) : wear(pack, it, V), part = it.part && pack.get(it.part), m = pack.get(it.rv).length, cl = new Float32Array(m * 3), dyes = [0, 1].map((j) => (hexes[j] ? ratio(lin(hexes[j]), it.mean[j]) : WHITE)); for (let i = 0; i < m; i++) cl.set(dyes[part ? part[i] : 0], i * 3);
@@ -117,7 +117,7 @@ export class Person {
     this.heads = R.bones.map((b) => new THREE.Vector3(...b.at)); this.tails = this.heads.map((h, i) => { const c = R.bones.findIndex((b) => b.parent === i); return c >= 0 ? this.heads[c].clone() : h.clone().addScaledVector(h.clone().sub(this.heads[Math.max(0, R.bones[i].parent)]).normalize(), 0.08); });
     this.height = heightMeters(p); this.ground = 0; yield;
     if (this.crowd) {
-      const list = pieces(pack, q, V), map = boneMap(pack, "core"); yield; this.levels = []; for (let l = 0; l < 3; l++) { this.levels.push(weld(pack, list, l, map)); yield; }
+      const list = pieces(pack, q, V, easeHands(pack, V)), map = boneMap(pack, "core"); yield; this.levels = []; for (let l = 0; l < 3; l++) { this.levels.push(weld(pack, list, l, map)); yield; }
       this.body = this._mesh("body", this.levels[0], crowdMaterial()); this.bodyMat = this.headMat = this.body.material; this.level = 0; for (const n of ["head", "outfit", "shoes", "hair", "hat"]) if (n === "head" || list.some((o) => o.name === n)) this.parts[n] = { mesh: this._stand(n), id: p[n] || n }; this.tint = {};
     } else {
       const b = this.built; for (const [n, o] of Object.entries(b.meshes)) { o.skeleton = this.skeleton; this.group.add(o); if (n !== "body") this.parts[n] = { mesh: o, id: p[n] || n }; } this.body = b.meshes.body; this.bodyMat = this.headMat = this.body.material; this.parts.head = { mesh: this._stand("head"), id: "head" };

@@ -30,6 +30,10 @@ const W = innerWidth, H = innerHeight;
           const P = api.player.pos, l = [...api.vehicles.all()].filter((k) => k.S && !k.hidden).sort((a, b) => Math.hypot(a.x - P.x, a.z - P.z) - Math.hypot(b.x - P.x, b.z - P.z)), k = l[cam.car];
           const [r, u, f] = cam.off, s = Math.sin(k.a), o = Math.cos(k.a), y = k.y || 0; cam = { ...cam, pos: [k.x + r * o + f * s, y + u, k.z - r * s + f * o], at: [k.x, y + .55, k.z] };
         }
+        if (cam && cam.ped !== undefined) {   // the nth nearest passer-by, from in front: off is across, up, out
+          const P = api.player.pos, l = api.peds.peds.filter((q) => q.h.group.visible && !q.extra && !q.dead).sort((m, n) => m.h.group.position.distanceToSquared(P) - n.h.group.position.distanceToSquared(P)), o = l[cam.ped].h.group, [r, u, f] = cam.off, s = Math.sin(o.rotation.y), k = Math.cos(o.rotation.y), q = o.position;
+          cam = { ...cam, pos: [q.x + r * k + f * s, q.y + u, q.z - r * s + f * k], at: [q.x, q.y + (cam.aim ?? 1.5), q.z] };
+        }
         if (cam) { const s = { p: c.position.clone(), q: c.quaternion.clone(), f: c.fov };
           c.position.set(...cam.pos); c.lookAt(...cam.at); if (cam.fov) { c.fov = cam.fov; c.updateProjectionMatrix(); } c.updateMatrixWorld(true);
           g.draw(c); const u = g.renderer.domElement.toDataURL("image/png"); c.position.copy(s.p); c.quaternion.copy(s.q); c.fov = s.f; c.updateProjectionMatrix(); return u; }

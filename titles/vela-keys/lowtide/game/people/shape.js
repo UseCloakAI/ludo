@@ -233,3 +233,22 @@ export function boneMap(pack, kind) {
   const parent = Object.fromEntries(RIGS.full.map((d) => [d[0], d[1]])), own = Object.fromEntries(defs.map((d, i) => [d[0], i]));
   return src.map((b) => { let n = name(b); if (n in idx) return idx[n]; n = full[n] || "root"; while (!(n in own)) n = parent[n]; return own[n]; });
 }
+
+/* The body with its hands at ease. A crowd member's rig stops at the knuckles, so the fingers stay as the mesh holds them: spread
+   flat, as sculpted. This folds them the way a hanging hand does, once, before that mesh is made. */
+const EASE = [[0.1, 0.22, 0.2], [0.22, 0.42, 0.26], [0.34, 0.5, 0.28], [0.44, 0.54, 0.3], [0.52, 0.56, 0.32]];
+export function easeHands(pack, V) {
+  const { bones, index } = buildRig(pack, V, "hands"), O = Float32Array.from(V), src = pack.meta.skeleton.bones.map((b) => b.name.replace(".", "_")), b = pack.meta.body, rv = pack.get(b.rv), SI = pack.get(b.skinIndex), SW = pack.get(b.skinWeight), done = new Uint8Array(V.length / 3), move = {};
+  for (const s of SIDES) for (let f = 1; f <= 5; f++) for (let k = 1; k <= 3; k++) {
+    const n = `finger${f}-${k}_${s}`, q = bones[index[n]]; if (!q) continue; const D = (m) => [m[1], m[4], m[7]], up = move[`finger${f}-${k - 1}_${s}`], a = EASE[f - 1][k - 1], c = Math.cos(a), sn = Math.sin(a);
+    // about the knuckle: close toward the middle finger, then fold about the joint's own x, on top of what the joint before it did
+    let r = mul(mul(q.bind, [1, 0, 0, 0, c, -sn, 0, sn, c]), T3(q.bind)); if (k === 1 && f !== 1 && f !== 3) { const mine = D(q.bind), mid = D(bones[index["finger3-1_" + s]].bind), w = f === 3 ? 0 : 0.6; r = mul(r, between(mine, unit(mine.map((x, i) => x * (1 - w) + mid[i] * w)))); }
+    const at = up ? app(up.r, q.bindAt).map((x, i) => x + up.t[i]) : q.bindAt; if (up) r = mul(up.r, r); const t = sub(at, app(r, q.bindAt)); move[n] = { r, t };
+  }
+  for (let i = 0; i < rv.length; i++) {
+    const v = rv[i]; if (done[v]) continue; done[v] = 1; let w = 0; const p = [V[v * 3], V[v * 3 + 1], V[v * 3 + 2]], o = [0, 0, 0];
+    for (let j = 0; j < 4; j++) { const m = SW[i * 4 + j] && move[src[SI[i * 4 + j]]]; if (!m) continue; const k = SW[i * 4 + j] / 255, q = app(m.r, p); w += k; for (let a = 0; a < 3; a++) o[a] += k * (q[a] + m.t[a]); }
+    if (w > 0) for (let a = 0; a < 3; a++) O[v * 3 + a] = o[a] + p[a] * (1 - w);
+  }
+  return O;
+}
