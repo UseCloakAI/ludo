@@ -438,7 +438,7 @@ export async function start(o) {
     "carry:body": "Heavy going: no running, no weapons. {E} sets them down, or stows them in a nearby car trunk.",
     "stow:body": "Stowed in the trunk. Walk behind the trunk with empty hands and press {E} to unload.",
     "equip:machete": "Click or {F} to slash, right-click for an overhead cleave. Aim at limbs, neck, or waist to dismember.",
-    wanted: "Wanted. Hollow stars: it's been reported, but nobody can describe you. Each symbol under the stars is something that ties you to it. Get out of the area on the radar and stay out of sight.",
+    wanted: "Wanted. Hollow stars: it's been reported, but nobody can describe you. Each symbol under the stars is something that ties you to it. Break their line of sight, then hide, change cars or get out of the area on the radar.",
     "lead:car": "They've linked the car to you. Leave it where nobody's looking and that symbol goes.",
     "lead:clothes": "They know what you're wearing. Change at home, or out of the trunk of a car you've driven: open it, then {V}.",
     "lead:face": "They've seen your face. Keep your distance from officers: up close they'll know you. A new haircut changes that.",
