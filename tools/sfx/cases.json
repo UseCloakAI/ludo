@@ -1,5 +1,5 @@
 [
- ["Pistol","shot",0,0],["Pump shotgun","boom",0,0],["Pump action","pump"],["Load shell","shellIn"],["Empty trigger","dry"],["Reload","reload"],["Casing","shell",1,0,"brass"],
+ ["Pistol","shot",0,0],["Pump shotgun","boom",0,0],["Pump action","pump"],["Load shell","shellIn"],["Empty trigger","dry","weapon"],["Reload","reload"],["Casing","shell",1,0,"brass"],
  ["Skull","gore","skull",1],["Neck","gore","neck",1],["Ribs","gore","ribs",1],["Limb","gore","limb",1],
  ["Entry","gore","entry",1],["Exit","gore","exit",1],["Arterial pulse","gore","pulse",1],["Droplet","gore","drop",1],["Sever","gore","sever",1],["Crush","gore","crush",1],["Gib","gore","gib",1],["Pool","gore","pool",1],
  ["Road","step",0.86,"road"],["Pavement","step",0.86,"stone"],["Pier","step",0.86,"wood"],["Sand","step",0.86,"sand"],["Grass","step",0.86,"grass"],["Water","step",0.86,"water"],["Wet ground","step",0.86,"wet"],["Tile","step",0.86,"tile"],["Carpet","step",0.86,"carpet"],["Plank","step",0.86,"plank"],["Concrete","step",0.86,"concrete"],["Metal","step",0.86,"metal"],

@@ -18,7 +18,7 @@ export function source(world,p,gun=false) {
   const pos={x,y,z,floor:floor(world,p)};
   if(gun && state) {
     const {ear,inside:i}=state;
-    pos.room=i && Math.abs(x-i.ox)<i.w+2 ? (i.w*i.d>155?"large":"small") :
+    pos.room=i && Math.abs(x-i.ox)<i.w+2 && Math.abs(z-i.oz)<i.d+2 ? (i.w*i.d>155?"large":"small") :
       ["water","sand"].includes(pos.floor)?"beach":"street";
     if(Math.hypot(ear.x-x,ear.z-z)>3) pos.blocked=world.grid.hit(pos,ear,true).t<.98;
   }
