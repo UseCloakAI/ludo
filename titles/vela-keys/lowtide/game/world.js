@@ -1286,7 +1286,11 @@ export async function buildWorld(scene, opts = {}) {
     if (beachY(x, z) < SEA + 0.2 || [-310, -180, -60, 125].some((tx) => Math.abs(x - tx) < 5 && Math.abs(z - (promenade(tx) + 28)) < 5)) continue;
     umbrellas.push({ x, y: beachY(x, z), z, a: R() * 6, c: [0x9A2E22, 0x264D73, 0xD2C8B4, 0xBD8A2A, 0x255A4A][(R() * 5) | 0] });
   }
-  instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
+  if (GFX.hd) {
+    const day = PROPS.beachDay(umbrellas, beachY), cloth = PROPS.cloth();
+    for (const u of umbrellas) u.c = [0xc23a2c, 0x2a6da0, 0xe3a23a, 0x2d8a78, 0xd86a86][u.c % 5];
+    for (const [k, l] of [["umbrella", umbrellas], ...Object.entries(day)]) { const im = instanced(scene, PROPS.BEACH[k](), cloth, l); if (im) { im.userData.reach = { umbrella: 400, lounger: 110 }[k] || 70; im.userData.noShadow = k === "towel"; } }
+  } else instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
   // Elevated Tideline Timber Boardwalk: smooth continuous curved ribbon flush with Tideline Avenue sidewalk (zero gap, zero blocks!)
   reserve(8+120*4);

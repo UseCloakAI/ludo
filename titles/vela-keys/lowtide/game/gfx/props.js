@@ -200,6 +200,32 @@ export const ALLEY = {
   aircon: () => prop("aircon"), meter: () => cluster([["utility1", 0, 0, 0]]), junk: () => cluster([["box", 0, 0, 0, .3, 1.2], ["box", .5, 0, .1, 1.1], ["crate", .1, .41, 0, .6]]),
   tyres: () => cluster([["tyre", 0, 0, 0], ["tyre", .1, 0, .35, 1]]), weeds: () => cluster([["shrub", 0, 0, 0, 0, 1.1]]), trash: () => SETS.trash(), crates: () => SETS.crates()
 };
+/* Beach things. They take the instance's colour, but for the parts marked with aMetal = 1 (white stripes, frames). */
+export function cloth() {
+  const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .86, side: THREE.DoubleSide });
+  m.onBeforeCompile = (s) => { s.vertexShader = "attribute float aMetal;\n" + s.vertexShader.replace("#include <color_vertex>", "#include <color_vertex>\n#ifdef USE_INSTANCING_COLOR\n vColor.rgb = mix(vColor.rgb, color.rgb, aMetal);\n#endif"); };
+  m.customProgramCacheKey = () => "hdcloth"; return m;
+}
+export const BEACH = {
+  umbrella: () => { const G = [part(cyl(.022, .022, 2.35, 0, 1.17, 0, 8), 0xd9d6cc, 1)], N = 8, w = new THREE.Color(0xf1ece0), k = new THREE.Color(0xffffff);
+    for (let i = 0; i < N; i++) for (const under of [0, 1]) { const pos = [], P = (f, t) => { const a = (i + f) / N * 6.2832, sag = Math.cos((f - .5) * Math.PI), R = 1.35 * t * (1 - .045 * sag * t); return [Math.cos(a) * R, 2.42 - .52 * t ** 1.7 - (t > 1 ? .13 : 0) - (under ? .006 : 0), Math.sin(a) * R]; };
+      const T = [0, .35, .7, 1], F = [0, .25, .5, .75, 1], q = (a, b, c, d) => pos.push(...(under ? [a, b, c, a, c, d] : [a, c, b, a, d, c]).flat());
+      for (let j = 0; j < 4; j++) { for (let t = 0; t < 3; t++) q(P(F[j], T[t]), P(F[j + 1], T[t]), P(F[j + 1], T[t + 1]), P(F[j], T[t + 1])); const A = P(F[j], 1), B = P(F[j + 1], 1), dn = (p, f) => [p[0] * 1.01, p[1] - .07 - .06 * Math.sin(f * Math.PI), p[2] * 1.01]; q(A, B, dn(B, F[j + 1]), dn(A, F[j])); }
+      const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3 * 2), 2)); g.computeVertexNormals(); g.setIndex([...Array(pos.length / 3).keys()]); G.push(part(g, (i % 2 ? w : k).getHex(), i % 2)); }
+    return mergeGeometries(G); },
+  towel: () => { const g = new THREE.PlaneGeometry(.85, 1.75, 8, 16).rotateX(-Math.PI / 2).toNonIndexed(), p = g.attributes.position, c = [], m = []; for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, .022 + .016 * Math.sin(x * 9 + z * 5) * Math.sin(z * 7) + (Math.abs(z) > .84 ? -.02 : 0)); const s = Math.abs(((z + 2) * 4.6) % 1 - .5) < .17 || Math.abs(z) > .76; c.push(...(s ? [.86, .84, .78] : [1, 1, 1])); m.push(s ? 1 : 0); } const q = part(g, 0xffffff); q.setAttribute("color", new THREE.Float32BufferAttribute(c, 3)); q.setAttribute("aMetal", new THREE.Float32BufferAttribute(m, 1)); q.computeVertexNormals(); return q; },
+  lounger: () => { const W = 0xe9e6dc, l = []; for (const s of [-1, 1]) { l.push(part(box(.035, .05, 1.25, s * .3, .3, .28), W, 1)); l.push(part(box(.035, .05, .74, 0, 0, 0).rotateX(.72).translate(s * .3, .53, -.6), W, 1)); for (const z of [-.25, .8]) l.push(part(box(.035, .3, .035, s * .3, .15, z), W, 1)); }
+    for (let i = 0; i < 13; i++) l.push(part(box(.58, .014, .07, 0, .325, -.3 + i * .096), 0xffffff)); for (let i = 0; i < 7; i++) l.push(part(box(.58, .07, .014, 0, 0, 0).rotateX(.72 - Math.PI / 2).translate(0, .36 + i * .066, -.38 - i * .075), 0xffffff)); return mergeGeometries(l); },
+  cooler: () => mergeGeometries([part(box(.52, .3, .32, 0, .17, 0), 0xffffff), part(box(.54, .07, .34, 0, .355, 0), 0xeeece4, 1), part(box(.36, .025, .025, 0, .43, 0), 0xd8d6ce), part(box(.02, .08, .025, .17, .4, 0), 0xd8d6ce), part(box(.02, .08, .025, -.17, .4, 0), 0xd8d6ce)])
+};
+/* Who has set up where: a towel or a pair of loungers in each umbrella's shade, some with a cool box. */
+export function beachDay(umbrellas, heightAt) {
+  const r = seeded(5150), HUE = [0xb8402f, 0x2c6c94, 0xe0b04a, 0x2f8273, 0xc9718a, 0x4b5a9c], out = { towel: [], lounger: [], cooler: [] }, pick = () => HUE[r() * HUE.length | 0];
+  for (const u of umbrellas) { const a = (r() - .5) * .5, ca = Math.cos(a), sa = Math.sin(a), at = (x, z, o) => { const X = u.x + x * ca + z * sa, Z = u.z - x * sa + z * ca; return { x: X, z: Z, y: heightAt(X, Z), a: a + (r() - .5) * .16, ...o }; }, c = pick();
+    if (r() < .45) { out.lounger.push(at(-.55, .2, { c })); if (r() < .8) out.lounger.push(at(.62, .15, { c })); } else { out.towel.push(at(-.6, .35, { c })); if (r() < .7) out.towel.push(at(.65, .2, { c: pick() })); }
+    if (r() < .5) out.cooler.push(at(.1, -1, { c: [0x2f6fa5, 0xb13a30, 0xe8e4d8][r() * 3 | 0] })); if (r() < .4) out.towel.push(at(2.4 + r() * 2, r() * 3 - 1, { c: pick() })); }
+  return out;
+}
 export const SETS = {
   cafe: () => cluster([["table", 0, 0, 0], ["chair", .72, 0, .05, -1.5], ["chair", -.7, 0, -.1, 1.75]]),
   planter: () => mergeGeometries([cluster([["planter", 0, 0, 0]]), ...[-.3, -.1, .12, .31].map((x, i) => cluster([["shrub", x, .3, (i % 2 - .5) * .1, i * 2.1, 1.35 + i % 2 * .3]]))]),

@@ -356,13 +356,20 @@ const STREET = {
   // trunks turn with their instance, so they map by their own height and angle
   bark: { layer: "bark", base: C("#7d6a56"), bump: 1.1, albedo: `
     Surf s=surf1(hM,hdL.x,hdL.y,hdMean); diffuseColor.rgb=hdBase*s.c*mix(.75,1.1,hdNoise(hM*1.7)); hNorm=normalize(hN+(hT*s.n.x+hB*s.n.y)*hdL.z); hRough=.95; hAO=s.ao;` },
-  sand: { layer: "sand", base: C("#d9c39a"), bump: 1, albedo: `
+  sand: { layer: "sand", base: C("#cbc2b0"), bump: 1, albedo: `
     Surf s=surf(hM,hdL.x,hdL.y,hdMean); float wet=1.-smoothstep(-.6,-.47,vWP.y+.04*(hdNoise(hM*.3)-.5));
-    float dune=hdNoise(hM*.35)*.7+hdNoise(hM*1.4)*.3; diffuseColor.rgb=hdBase*s.c*mix(.84,1.08,dune);
+    float dune=hdNoise(hM*.35)*.7+hdNoise(hM*1.4)*.3; diffuseColor.rgb=hdBase*mix(vec3(dot(s.c,vec3(.333))),s.c,.55)*mix(.9,1.06,dune); diffuseColor.rgb*=1.+.35*(hdNoise(hM*95.)-.5)*(1.-smoothstep(3.,14.,length(vViewPosition)));
     // wind ripples up the beach, trodden hollows everywhere people walk
     float e=.06; vec2 q=hM*vec2(.55,1.); float f0=sin((q.y*5.+hdNoise(q*.8)*7.)); float h1=hdNoise(hM*2.7), hx=hdNoise((hM+vec2(e,0.))*2.7), hy=hdNoise((hM+vec2(0.,e))*2.7);
     vec2 slope=vec2(h1-hx,h1-hy)/e*.16+vec2(.1,.35)*.22*cos(q.y*5.+hdNoise(q*.8)*7.)*smoothstep(.45,.7,hdNoise(hM*.11));
-    float flatten=1.-wet; hNorm=normalize(hN+hT*(s.n.x+slope.x)*flatten+hB*(s.n.y-slope.y)*flatten);
+    float flatten=1.-wet; // footprints: heel and sole, wandering the way the crowd does, thickest near the boardwalk's stairs
+    float fn=1.-smoothstep(10.,26.,length(vViewPosition)), crowd=smoothstep(.32,.62,hdNoise(hM*.09+11.))*(1.-smoothstep(.0,.25,wet)*.6);
+    if(fn*crowd>.01) for(int k=0;k<2;k++){ vec2 way=floor(hM/11.+float(k)*.5); float ang=hdHash(way+float(k)*17.)*6.283, ca=cos(ang), sa=sin(ang); mat2 M=mat2(ca,sa,-sa,ca); vec2 u=M*(hM-way*11.)/vec2(.62,.74)+float(k)*3.7, id=floor(u), f=(fract(u)-.5)*vec2(.62,.74);
+      float rnd=hdHash(id+float(k)*31.); if(rnd<crowd*.55){ f+=vec2(hdHash(id+5.)-.5,hdHash(id+9.)-.5)*vec2(.2,.24); vec2 a=(f-vec2(0.,.05))/vec2(.052,.092), b=(f+vec2(0.,.085))/vec2(.04,.048); float da=dot(a,a), db=dot(b,b), dd=min(da,db); vec2 gr=da<db?a:b;
+        float rim=smoothstep(.35,1.,dd)*(1.-smoothstep(1.,2.1,dd)); slope+=(gr*M)*rim*.9*fn; diffuseColor.rgb*=1.-.3*(1.-smoothstep(.5,1.2,dd))*fn; } }
+    hNorm=normalize(hN+hT*(s.n.x+slope.x)*flatten+hB*(s.n.y-slope.y)*flatten);
+    // the wrack line: weed and shell the last high tide left
+    float line=exp(-pow((vWP.y+.33+.05*(hdNoise(hM*.12)-.5))/.011,2.)), weed=line*smoothstep(.58,.68,hdNoise(hM*vec2(4.,11.))*.45+hdNoise(hM*vec2(23.,41.))*.4+hdNoise(hM*.7)*.15); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.045,.025),weed*.7); hRough=.9;
     diffuseColor.rgb*=1.-.5*wet; hRough=mix(.95,.16,smoothstep(.2,.95,wet)); hAO=mix(1.,s.ao,.6);
     float damp=smoothstep(.04,.75,coastRain); diffuseColor.rgb*=1.-.4*damp;` }
 };

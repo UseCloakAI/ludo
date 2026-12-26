@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade, waterline } from "./world.js?v=dev";
 import { daylight } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
-import { SKY_HD, SEA_HD, ENV_FRAG } from "./gfx/sky.js?v=dev";
+import { SKY_HD, SEA_HD, SWASH_HD, ENV_FRAG } from "./gfx/sky.js?v=dev";
 import { snapGLSL } from "./ps1.js?v=dev";
 
 const lin = (hex) => new THREE.Color(hex);
@@ -282,7 +282,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const swash = new THREE.Mesh(swG, new THREE.ShaderMaterial({
     uniforms: Object.assign({}, wu), fog: false, transparent: true, depthWrite: false,
     vertexShader: LOGV + BEACH_GLSL + PS1_SEA + `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=beachY(w.xz)+.03;vW=w.xyz;gl_Position=snap(projectionMatrix*viewMatrix*w);${LOGW}}`,
-    fragmentShader: LOGF + BEACH_GLSL + PS1_SEA + `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
+    fragmentShader: GFX.hd ? LOGF + BEACH_GLSL + SWASH_HD.replaceAll("SEA_Y", SEA.toFixed(2)).replace("void main(){", "void main(){" + LOGD) : LOGF + BEACH_GLSL + PS1_SEA + `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(vW.z<promenade(vW.x)+4.)discard;
       vec2 q=vW.xz;float lace=texture2D(uWindField,q*.29+uTime*.044).b;float h=beachY(q)+.04*(lace-.5);

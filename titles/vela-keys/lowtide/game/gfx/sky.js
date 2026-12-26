@@ -85,11 +85,35 @@ void main(){
   col+=uSun*gl*F*7.*(1.-uCloudCov*.9)*smoothstep(-.02,.1,uSunDir.y+.05);
   float lace=texture2D(uWindField,vW.xz*.23+uTime*.02).b, fine=texture2D(uWindField,vW.xz*.9-uTime*.03).b;
   float set=.5+.5*sin(vW.z*.42-uTime*.75+sin(vW.x*.05)*1.6+lace*2.4);
-  float surf=(1.-smoothstep(.05,1.15,depth))*smoothstep(.62,.98,set)+(1.-smoothstep(0.,.16,depth));
+  float surf=(1.-smoothstep(.05,1.15,depth))*smoothstep(.62,.98,set)+.5*(1.-smoothstep(.02,.1,depth));
   float foam=clamp(surf*1.2-(1.-lace)*.75,0.,1.)*smoothstep(.3,.62,fine+.18*surf);
   foam+=smoothstep(.69,.78,lace*.6+fine*.4)*.5*smoothstep(1.3,2.1,uSwellMul);
   col=mix(col,vec3(.86,.9,.9)*light*.95,clamp(foam,0.,.92));
-  float a=max(smoothstep(.0,.42,depth),foam*.9);
+  float a=max(smoothstep(.0,.42,depth),foam*.9)*smoothstep(0.,.05,depth);
   float f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,mix(uFogC,uHor,.4),f*.94);
   gl_FragColor=vec4(col,a);
+}`;
+
+/* The thin sheet of each wave running up the sand and draining back: a ragged lip of foam, clear water behind it, torn lace
+   left on the way out. It fades into the sea instead of ending where its strip of mesh does. */
+export const SWASH_HD = `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow,uHor;uniform float uFogD;varying vec3 vW;
+void main(){
+  if(vW.z<promenade(vW.x)+4.)discard;
+  vec2 q=vW.xz; float big=texture2D(uWindField,q*.045+.3).b,lace=texture2D(uWindField,q*.29+uTime*.02).b,fine=texture2D(uWindField,q*1.13-uTime*.015).b,grain=texture2D(uWindField,q*3.7).b;
+  float h=beachY(q)+.05*(big-.5)+.028*(lace-.5)+.012*(fine-.5);
+  float ph=uTime/7.+.35*sin(q.x*.013+.5)+.2*sin(q.x*.041+2.)+.12*(big-.5),set=floor(ph),p=fract(ph);
+  float run=p<.3?1.-pow(1.-p/.3,2.):1.-smoothstep(0.,1.,(p-.3)/.7),amp=.11+.05*sin(q.x*.027+set*2.1)+.03*sin(set*5.3);
+  float L=SEA_Y-.01+run*amp,d=L-h,deep=SEA_Y-beachY(q);
+  if(d<0.)discard;
+  float lip=(1.-smoothstep(.004,p<.3?.03:.014,d))*(p<.3?1.:.55*(1.-smoothstep(.75,1.,p)));
+  float web=smoothstep(.5,.62,lace*.55+fine*.45)*smoothstep(.35,.6,grain+.25)*(1.-smoothstep(.015,.12,d))*(p<.3?.9:.75*(1.-smoothstep(.45,.95,p)));
+  float foam=clamp(max(lip*smoothstep(.2,.5,fine+.2),web),0.,1.);
+  vec3 V=normalize(cameraPosition-vW); float F=.03+.97*pow(1.-max(V.y,0.),5.);
+  vec3 lit=mix(uLow,uHor,.5); vec3 col=mix(mix(vec3(.2,.24,.2)*lit*1.3,uHor,F*.8),vec3(.92,.93,.9)*mix(uHor,vec3(1.),.35),foam);
+  float a=mix(.16+.5*F,.9,foam)*smoothstep(0.,.006,d)*(1.-smoothstep(.02,.16,deep));
+  float dist=length(cameraPosition-vW),f=1.-exp(-uFogD*uFogD*dist*dist);col=mix(col,uFogC,f*.85);
+  a*=1.-smoothstep(18.,46.,cameraPosition.y); if(a<.012)discard;
+  gl_FragColor=vec4(col,a);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
 }`;
