@@ -90,9 +90,11 @@ Can't be checked here: W3, D1.
 - [x] Number plates were mirrored and all the same: one per model now
 - [x] The player's hedge on Low showed its box; hedges on High are planted everywhere
 - [x] Also: lawns round houses on High, containers, sacks, rain sky, Low's blue glass, old "PS1" names, basics tips wait while you're wanted
-- [x] The loading screen and the phone's Swell app: seven new pictures from the real game (`tools/loading/`)
+- [x] The loading screen and the phone's Swell app: seven slides in three layers each, inked over the real game (`tools/loading/`), hand-made poses
+- [x] Arms and hands going into bodies: `people/clear.js` measures each person in their clothes and keeps arms outside. Folded arms are gone from the street
 - [ ] People right up close: hair is stiff, some collars show the shirt through, dithered stubble looks patchy
-- [ ] Downtown's ground floors are big empty halls
+- [ ] **Asked for by the owner, to do later:** shop interiors seen through the windows look terrible (a night shot of a brick corner shop with a navy awning): blown-out white floor and walls, the people inside look drawn on (flat box figures in plain red and blue, beside a real character model outside): and never move: use real character models that are doing something, one dark counter, nothing on the walls or floor. They need proper fittings and stock, real people, and light that suits the hour
+- [ ] Downtown's ground floors are big empty halls (the same job)
 - [ ] The map: the destination panel covers the lower left, icons sit on labels
 - [ ] Panicking people slide 0.73 m/s on a planted foot (the reviewer's figure; the limit is 0.35 for calm people)
 - `play.mjs` needs a window of 640x360 or more: below that the menu has no Story Mode to click

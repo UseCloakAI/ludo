@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { shapeBody, easeHands, buildRig, wear, fringe, tuck, beardShape, normals, boneMap, addExpression, heightMeters, strangerFace } from "./shape.js?v=dev";
 import { loadPack, buildPerson, pictures, PICTURES, skinId, BEARDS, lin, ratio, skinTone, hairTone } from "./look.js?v=dev";
+import { Clearance } from "./clear.js?v=dev";
 import { crowdMaterial, loadStack, tile, dye, KIND } from "./crowd.js?v=dev";
 import { Clips } from "../../lge/pulse/graph.js?v=dev";
 import { Moves, stubs } from "./moves.js?v=dev";
@@ -133,6 +134,8 @@ export class Person {
       this.jaw = this.bones.find((o) => o.name === "jaw"); this.built = null;
     }
     this.clips ||= stubs(); if (!this.moves) this.moves = new Moves(this, this.people.clips); this.moves.fit(q); yield;
+    // arms go round this body, in these clothes
+    (this.clear ||= new Clearance(this)).measure(this.crowd ? [{ geometry: this.levels[1] }] : [this.body, this.parts.outfit?.mesh].filter(Boolean)); yield;
   }
   _mesh(name, geo, mat) { const o = new THREE.SkinnedMesh(geo, mat); o.name = name; o.bindMode = "attached"; o.skeleton = this.skeleton; o.frustumCulled = false; o.castShadow = true; this.group.add(o); return o; }
   // a part of the one mesh, for code that dyes a uniform or hides a hat: its colour is read back in sync()
@@ -142,6 +145,7 @@ export class Person {
     const at = (n) => this.bones.find((b) => b.name === n), list = []; for (const s of "LR") for (const [r, from, k, y] of [["lowerarmroll_", "wrist_", 0.5, 0], ["upperarmroll_", "upperarm01_", -0.5, 0], ["upperlegroll_", "upperleg01_", -0.5, 1]]) { const b = at(r + s); if (b) list.push([b, at(from + s), k, y]); }
     const up = this.skeleton.update, me = this; this.skeleton.update = function () {
       if (me.crowd) me.sync();
+      me.clear?.apply();
       for (const [b, f, k, y] of list) { const q = f.quaternion; let a = 2 * Math.atan2(y ? q.y : q.x, q.w); a -= Math.round(a / (2 * Math.PI)) * 2 * Math.PI; a *= k * 0.5; b.quaternion.set(y ? 0 : Math.sin(a), y ? Math.sin(a) : 0, 0, Math.cos(a)); b.updateMatrix(); b.matrixWorld.multiplyMatrices(b.parent.matrixWorld, b.matrix); }
       up.call(this);
     };

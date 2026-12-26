@@ -347,7 +347,7 @@
     "Tideline Avenue looks best from the pier. Most things do.",
     "Press Esc for the map. Vela Keys is smaller than it acts."
   ];
-  /* ---- the loading screen: the cast, pre-rendered in two layers (tools/loading) ---- */
+  /* ---- the loading screen: the cast, the street near them and the far city, pre-rendered as three layers (tools/loading) ---- */
   var LD = [
     { id: "pier", name: "Tideline Pier", role: "Ruelas Bait & Ice", line: "Last stop before open water." },
     { id: "downtown", name: "Downtown", role: "Ashby Boulevard", line: "The towers catch the last light." },
@@ -360,7 +360,7 @@
   var ldImg = {}, SHOW = { t: 0, i: -1, order: [] };
   function preloadSlides() {
     LD.forEach(function (s) {
-      [["bg", ".jpg"], ["fg", ".webp"]].forEach(function (l) { var im = new Image(); im.alt = ""; im.decoding = "async"; im.src = MEDIA + "loading/" + s.id + "-" + l[0] + l[1] + "?v=dev"; ldImg[s.id + l[0]] = im; });
+      [["bg", ".jpg"], ["mid", ".webp"], ["fg", ".webp"]].forEach(function (l) { var im = new Image(); im.alt = ""; im.decoding = "async"; im.src = MEDIA + "loading/" + s.id + "-" + l[0] + l[1] + "?v=dev"; ldImg[s.id + l[0]] = im; });
     });
   }
   function slideStart() {
@@ -373,13 +373,14 @@
     SHOW.i = (SHOW.i + 1) % SHOW.order.length;
     var s = LD[SHOW.order[SHOW.i]], box = $(".ld-slides"), d = document.createElement("div"), dir = SHOW.i % 2 ? 1 : -1;
     d.className = "ld-slide";
-    var bg = ldImg[s.id + "bg"].cloneNode(), fg = ldImg[s.id + "fg"].cloneNode(); d.appendChild(bg);
-    // letterbox: two parallel bars, tilted per slide, between the city and the cast
+    var bg = ldImg[s.id + "bg"].cloneNode(), mid = ldImg[s.id + "mid"].cloneNode(), fg = ldImg[s.id + "fg"].cloneNode(); d.appendChild(bg); d.appendChild(mid);
+    // letterbox: two parallel bars, tilted per slide, between the street and the cast
     var tilt = ((Math.random() * 2 - 1) * 3.5).toFixed(2), bars = document.createElement("div"); bars.className = "ld-bars"; bars.style.transform = "rotate(" + tilt + "deg)";
     bars.innerHTML = "<i></i><i></i>"; d.appendChild(bars); d.appendChild(fg); box.appendChild(d);
-    if (!RM && !document.body.classList.contains("low-ui")) {   // parallax: the cast drifts further than the city behind them
+    if (!RM && !document.body.classList.contains("low-ui")) {   // parallax: the nearer the layer, the further it drifts
       bg.animate([{ transform: "translateX(" + (-1.1 * dir) + "%) scale(1.02)" }, { transform: "translateX(" + (1.1 * dir) + "%) scale(1.05)" }], { duration: 9000, easing: "linear", fill: "both" });
-      bars.animate([{ transform: "rotate(" + tilt + "deg) translateX(" + (-1.8 * dir) + "%)" }, { transform: "rotate(" + tilt + "deg) translateX(" + (1.8 * dir) + "%)" }], { duration: 9000, easing: "linear", fill: "both" });
+      mid.animate([{ transform: "translateX(" + (-1.7 * dir) + "%) scale(1.025)" }, { transform: "translateX(" + (1.7 * dir) + "%) scale(1.062)" }], { duration: 9000, easing: "linear", fill: "both" });
+      bars.animate([{ transform: "rotate(" + tilt + "deg) translateX(" + (-2.2 * dir) + "%)" }, { transform: "rotate(" + tilt + "deg) translateX(" + (2.2 * dir) + "%)" }], { duration: 9000, easing: "linear", fill: "both" });
       fg.animate([{ transform: "translateX(" + (-2.8 * dir) + "%) scale(1.03)" }, { transform: "translateX(" + (2.8 * dir) + "%) scale(1.08)" }], { duration: 9000, easing: "linear", fill: "both" });
     }
     d.animate([{ opacity: 0 }, { opacity: 1 }], { duration: RM ? 300 : 1100, easing: "ease-out", fill: "forwards" });

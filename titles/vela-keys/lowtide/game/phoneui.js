@@ -240,7 +240,7 @@ export class PhoneUI {
     S.clips.forEach((c, j) => {
       const y = j * H - l.y.x; if (y <= -H || y >= H) return;
       g.save(); g.beginPath(); g.rect(0, y, W, H); g.clip();
-      for (const im of [this.image(c.art + "-bg.jpg"), this.image(c.art + "-fg.webp")]) if (im) { const z = Math.max(W / im.width, H / im.height), w = im.width * z; g.drawImage(im, (W - w) * c.at, y, w, im.height * z); }
+      for (const im of [this.image(c.art + "-bg.jpg"), this.image(c.art + "-mid.webp"), this.image(c.art + "-fg.webp")]) if (im) { const z = Math.max(W / im.width, H / im.height), w = im.width * z; g.drawImage(im, (W - w) * c.at, y, w, im.height * z); }
       const f = g.createLinearGradient(0, y + H - 120, 0, y + H); f.addColorStop(0, "rgba(0,0,0,0)"); f.addColorStop(1, "rgba(0,0,0,.82)"); g.fillStyle = f; g.fillRect(0, y + H - 120, W, 120);
       const ls = this.wrap(c.t, 12.5, 400, 109), y0 = y + H - 19 - (ls.length - 1) * 16; this.text(c.who, 9, y0 - 16, 12.5, 700, "#fff", "left", 109); ls.forEach((q, n) => this.text(q, 9, y0 + n * 16, 12.5, 400, "#fff"));
       g.save(); g.translate(95, y + 165); g.scale(0.92, 0.92); g.fillStyle = c.me ? "#FF3B4E" : "#fff"; g.fill(HEART); g.restore(); this.text(S.count(c.likes + (c.me ? 1 : 0)), 106, y + 196, 11, 600, "#fff", "center");

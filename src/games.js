@@ -20,7 +20,7 @@ const CATALOGUE = [
     beta: { private: true },
     // Cloud save: its localStorage keys. `local` fields stay per computer (graphics suit the machine).
     save: { prefix: 'lowtide_', skip: ['lowtide_ludo', 'lowtide_slow'], local: { lowtide_settings: ['quality', 'dynRes', 'pixels', 'fps', 'fpsLimit', 'padHDFmt'] } },
-    // Art: in-game shot of Tideline Pier, from the game's own loading-screen renderer (ink-and-paint pass)
+    // Art: straight from the game on High, nothing painted on (titles/vela-keys/tools/loading/render.js --store)
     icon: 'games/vela-keys/icon.svg', image: 'games/vela-keys/art.jpg', focus: '75% 46%', logo: 'games/vela-keys/wordmark.svg', logoThe: 'The', fade: '#07090C',
     cards: [
       { cap: 'Tideline Pier', img: 'games/vela-keys/pier.jpg' },

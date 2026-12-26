@@ -47,7 +47,7 @@ export function point(b, child, dir, w = 1) {
 // two-bone IK: put chain[2] (the hand) at target, elbow bending toward pole
 const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _C = new THREE.Vector3(), _D = new THREE.Vector3(), _P = new THREE.Vector3(), _E = new THREE.Vector3(), _T = new THREE.Vector3();
 export function ik(chain, target, pole, w = 1) {
-  const [a, b, c] = chain;
+  const [a, b, c] = chain; b.placed = true;   // put there on purpose, on a gun or a door: people/clear.js leaves it be
   wpos(a, _A); wpos(b, _B); wpos(c, _C);
   const l1 = _A.distanceTo(_B), l2 = _B.distanceTo(_C);
   _T.copy(_C).lerp(target, w);

@@ -712,7 +712,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const lead = st.lead ? st : st.mate?.st;
     if (st.lead && (st.turnT = (st.turnT || 0) - dt) <= 0) { st.turn = st.mate ? !st.turn : (R() * 4) | 0; st.turnT = st.mate ? 4 + R() * 6 : 7 + R() * 9; st.how = R(); }
     const talks = st.mate && lead && (st.lead ? lead.turn : !lead.turn), own = (pd.speed * 13) % 1, off = pd.stagger > 0 || pd.stare || pd.fear || pd.calling || pd.hands > 0;
-    doing(pd, off ? null : st.mate ? (talks ? (lead.how < 0.5 ? "talk" : "explain") : own < 0.36 ? "listen" : own < 0.7 ? "folded" : null) : ["phone_read", "phone_read", "folded", "idle_wait"][st.turn | 0]);
+    doing(pd, off ? null : st.mate ? (talks ? (lead.how < 0.5 ? "talk" : "explain") : own < 0.36 ? "listen" : own < 0.7 ? "idle_wait" : null) : ["phone_read", "phone_read", "listen", "idle_wait"][st.turn | 0]);
     if (pd.gT <= 0) {
       const talking = talks;
       const r = R();
