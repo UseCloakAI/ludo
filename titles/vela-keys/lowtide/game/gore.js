@@ -8,6 +8,7 @@
    - Exploded/charred bodies: scorches skin and clothing materials, spawns blast
      gibs, adds shrapnel wounds, and emits rising smoke from charred corpses.
    - Fully pooled/shared geometries & clean clearBody(pd) restoration on respawn. */
+import { GFX } from "./gfx/mode.js?v=dev";
 import * as THREE from "three";
 import { flat } from "./ps1.js?v=dev";
 import { clone as cloneRig } from "three/addons/utils/SkeletonUtils.js";
@@ -143,7 +144,7 @@ export class Gore {
     g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(N * 3).fill(-999), 3));
     g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(N * 3).fill(0.43), 3));
     this.drops = { N, k: 0, g, list: Array.from({ length: N }, () => ({ p: new THREE.Vector3(0, -999, 0), v: new THREE.Vector3(), life: 0, conf: false, ph: 0 })) };
-    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, map: dropTex(), size: 0.036, transparent: true, opacity: 0.95, depthWrite: false }));
+    const pts = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, vertexColors: true, map: dropTex(), size: GFX.hd ? 0.017 : 0.036, transparent: true, opacity: 0.95, depthWrite: false }));
     pts.frustumCulled = false; scene.add(pts); this.pts = pts;
     // confetti mode: its own splats (flecks) and piles (instead of blood pools)
     this.confSplats = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshLambertMaterial({ map: confettiTex(11, false), transparent: true, depthWrite: false, ...flat(-4) }), 110);

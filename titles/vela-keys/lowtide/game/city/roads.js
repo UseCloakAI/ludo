@@ -365,7 +365,7 @@ export function buildRoads(mask) {
       le.ccw.corner = next.cw; le.cw.corner = prev.ccw;
       le.ccw.cross = le.cw; le.cw.cross = le.ccw;
       le.ccw.lane.ends[le.ccw.end] = le.ccw; le.cw.lane.ends[le.cw.end] = le.cw;
-      le.ccw.node = le.cw.node = n; le.ccw.deadEnd = le.cw.deadEnd = n.deg === 1;
+      le.ccw.arm = le.cw.arm = le.d; le.ccw.node = le.cw.node = n; le.ccw.deadEnd = le.cw.deadEnd = n.deg === 1;
     });
   }
   const zebras = [];
@@ -381,7 +381,12 @@ export function linkPath(from, to, kind) {
   const ta = at(da, from.end ? da.L : 0), tb = at(db, to.end ? db.L : 0);
   const outA = from.end ? v2(ta.tx, ta.tz) : v2(-ta.tx, -ta.tz), outB = to.end ? v2(tb.tx, tb.tz) : v2(-tb.tx, -tb.tz);
   let pts;
-  if (kind === "cross") pts = [a, b];
+  if (kind === "cross") {
+    // over the stripes: where the pavement's end is off to one side of them, walk along to them first
+    const d = from.arm, h = d && d.e.w / 2 + 0.7, side = (p) => (p.x - d.p.x) * -d.dir.z + (p.z - d.p.z) * d.dir.x, away = (p) => Math.abs((p.x - d.p.x) * d.dir.x + (p.z - d.p.z) * d.dir.z);
+    const kerb = (p) => { const s = Math.sign(side(p)) * h; return v2(d.p.x - d.dir.z * s, d.p.z + d.dir.x * s); };
+    pts = d && d.e.kind !== "ring" && from.node.deg > 2 && Math.max(away(a), away(b)) > 0.4 ? [a, kerb(a), kerb(b), b] : [a, b];
+  }
   else if (from.deadEnd) {
     const n = from.node, r = Math.hypot(a.x - n.x, a.z - n.z) || 1, a0 = Math.atan2(a.z - n.z, a.x - n.x), a1 = Math.atan2(b.z - n.z, b.x - n.x);
     let da1 = a1 - a0; const back = Math.atan2(outA.z, outA.x), mid = a0 + da1 / 2;
