@@ -19,6 +19,8 @@ import { distantBody, distantWheel, MODELS, STYLE, buildModel, wheelGeometry, bo
 const _seat = new THREE.Matrix4(), _seatM = new THREE.Matrix4();
 import { flat } from "./ps1.js?v=dev";
 import { NIGHT } from "./nightlights.js?v=dev";
+import { GFX } from "./gfx/mode.js?v=dev";
+import { tailLens, hdTail } from "./gfx/cars.js?v=dev";
 
 const wheelEuler = new THREE.Euler(0,0,0,"YZX");
 const faceLeft = new THREE.Quaternion(0,1,0,0);
@@ -452,7 +454,7 @@ export class Fleet {
     this.nf = 0; this.player = null;
     // lamps that change: the brake lamps (dim, bright when braking), the indicators, the police lights
     const B = (o) => new THREE.MeshBasicMaterial(o), box = new THREE.BoxGeometry(1, 1, 1);
-    this.brakes = inst(box, B({ color: 0xffffff }), 2 * 256); this.brakes.setColorAt(0, _c.set(0xffffff)); this.brakes.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    this.brakes = GFX.hd ? inst(tailLens(), hdTail(), 2 * 256) : inst(box, B({ color: 0xffffff }), 2 * 256); this.brakes.setColorAt(0, _c.set(0xffffff)); this.brakes.instanceColor.setUsage(THREE.DynamicDrawUsage);
     this.inds = inst(box, B({ color: 0xffa020 }), 4 * 96);
     this.halos = inst(new THREE.PlaneGeometry(), B({
       map:lampTexture(), transparent:true, blending:THREE.AdditiveBlending,

@@ -47,7 +47,7 @@ export function point(b, child, dir, w = 1) {
 // two-bone IK: put chain[2] (the hand) at target, elbow bending toward pole
 const _A = new THREE.Vector3(), _B = new THREE.Vector3(), _C = new THREE.Vector3(), _D = new THREE.Vector3(), _P = new THREE.Vector3(), _E = new THREE.Vector3(), _T = new THREE.Vector3();
 export function ik(chain, target, pole, w = 1) {
-  const [a, b, c] = chain;
+  const [a, b, c] = chain; b.placed = true;   // put there on purpose, on a gun or a door: people/clear.js leaves it be
   wpos(a, _A); wpos(b, _B); wpos(c, _C);
   const l1 = _A.distanceTo(_B), l2 = _B.distanceTo(_C);
   _T.copy(_C).lerp(target, w);
@@ -101,6 +101,24 @@ const MINS = [
   ["knL", "knR", 0.14], ["anL", "anR", 0.12],
   ["elL", "spine", 0.18], ["elR", "spine", 0.18]
 ];
+// a body has some thickness: how near (metres, on a 0.42 m thigh) these may come before flesh is in the way. It also stops
+// a hip folding past what a hip can do, which is what sent people over their own heads
+const BULK = [
+  ["knL", "chest", 0.50], ["knR", "chest", 0.50], ["knL", "neck", 0.52], ["knR", "neck", 0.52], ["knL", "spine", 0.36], ["knR", "spine", 0.36],
+  ["anL", "chest", 0.50], ["anR", "chest", 0.50], ["anL", "spine", 0.36], ["anR", "spine", 0.36], ["anL", "hips", 0.27], ["anR", "hips", 0.27],
+  ["anL", "top", 0.42], ["anR", "top", 0.42], ["haL", "chest", 0.17], ["haR", "chest", 0.17], ["haL", "spine", 0.17], ["haR", "spine", 0.17], ["haL", "top", 0.15], ["haR", "top", 0.15],
+  ["elL", "chest", 0.19], ["elR", "chest", 0.19], ["knL", "anR", 0.13], ["knR", "anL", 0.13]
+];
+// how stiffly two joined parts move together, a second: skin, sinew and what's left of the muscle. Nobody is on ball bearings
+/* how people lie: [hip bend, knee bend, how far out] for the straighter leg and the bent one; arms as directions (out to the
+   side, up the body, forward) for the upper arm then the forearm */
+const LIE = {
+  front: { long: [0.05, 0.12, 0.12], bent: [0.45, 0.8, 0.45], arm: [0.7, 0.5, 0.2, 0.1, 1, 0.15], arm2: [0.55, -0.8, 0.1, 0.25, -0.9, 0.1] },
+  back: { long: [0.08, 0.15, 0.16], bent: [0.4, 0.75, 0.5], arm: [0.8, -0.45, 0, 0.6, 0.6, 0.15], arm2: [0.45, -0.85, 0, 0.1, -0.8, 0.45] },
+  left: { long: [0.25, 0.45, 0], bent: [0.65, 0.95, 0], arm: [0.1, -0.35, 0.9, -0.1, 0.3, 0.9], arm2: [0.1, -0.6, 0.7, 0, -0.1, 1] }
+};
+LIE.right = LIE.left;
+const NONE = [], STIFF = 13, STIFF_TRUNK = 13;
 const ZONE_NODES = {
   head: [I.top, I.neck],
   neck: [I.neck, I.top, I.chest],
@@ -112,7 +130,7 @@ const ZONE_NODES = {
   legR: [I.knR, I.thR, I.anR]
 };
 
-const H = 1 / 90, ITER = 8, MU_S = 0.76, MU_K = 0.52;
+const H = 1 / 90, GIVE = (2.2 * H) ** 2, ITER = 8, MU_S = 0.76, MU_K = 0.52;
 export const RAG_H = H;
 const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _up = new THREE.Vector3(), _l = new THREE.Vector3(), _w = new THREE.Vector3();
 
@@ -153,6 +171,7 @@ export class Ragdoll {
     this.sticks = STICKS.map(([a, b]) => [I[a], I[b], Math.max(0.04, this.p[I[a]].distanceTo(this.p[I[b]]))]);
     this.mins = MINS.map(([a, b, k]) => [I[a], I[b], Math.max(0.04, this.p[I[a]].distanceTo(this.p[I[b]]) * k)]);
     this.thigh = Math.max(0.2, this.p[I.thL].distanceTo(this.p[I.knL]));
+    this.bulk = []; for (const [a, b, L] of BULK) this.bulk.push([I[a], I[b], Math.min(L * this.thigh / 0.42, this.p[I[a]].distanceTo(this.p[I[b]]) * 0.97)]);
     this.armLen = Math.max(0.18, this.p[I.shL].distanceTo(this.p[I.elL]));
     this.gone = new Uint8Array(PTS.length); this.pin = []; this.cutBones = []; this.broken = {}; this.beh = null; this.gY = 0;
     // standing measurements, for the dying behaviours (kneel heights, torso length, facing)
@@ -239,7 +258,7 @@ export class Ragdoll {
     for (const q of this.pin) if (this.gone[q[1]]) q[1] = pv;   // older pins whose pivot just went
     for (const i of g) this.pin.push([i, pv]);
     const keep = ([a, b]) => !this.gone[a] && !this.gone[b];
-    this.sticks = this.sticks.filter(keep); this.mins = this.mins.filter(keep);
+    this.sticks = this.sticks.filter(keep); this.mins = this.mins.filter(keep); this.bulk = (this.bulk || NONE).filter(keep);
     this.sleep = 0;
   }
   /* ---- dying on their feet: active muscle behaviours before the body goes limp ----
@@ -277,6 +296,63 @@ export class Ragdoll {
     if (ty === ty) o.y -= (ty - p.y) * kp - (p.y - o.y) * kd + 9.8 * H * H * s;
     if (tz === tz) { const dv = (tz - p.z) * kp - ((p.z - o.z) - (P.z - A.z)) * kd; o.z -= dv; A.z += dv * m; }
   }
+  /* ---- how a body lies ----
+     Joints only rule out what can't happen; this says what does. Once someone is going down they go over one way (on
+     their front, back or a side) and their limbs relax toward how people lie that way: trunk straight, legs nearly
+     straight, a knee a little bent. It pushes part against part, never the whole body, and fades out as they come to rest */
+  lieDown(way) { this.lay = { way, t: 0, v: 0.75 + Math.random() * 0.5, m: Math.random() < 0.5 ? 1 : -1 }; this.sleep = 0; }
+  lying() {
+    const c = this.ctl?.on ? this.ctl : null, P = this.p;
+    if (this.mangled || this.wet > 0) return;
+    if (c && c.state !== "fall" && c.state !== "ground") { this.lay = null; if (this.sole) { this.rad[I.anL] = this.rad[I.anR] = this.sole; this.sole = 0; } return; }
+    if (!this.lay) {
+      if (!c && this.beh) return;
+      if (P[I.hips].y > this.gY + 0.62 * this.stand.hips) { this.held = (this.held || 0) + H; if (c || this.held < 1 || this.cars?.length) return; }   // (nobody dead stays balanced on their feet)
+      // whichever way they're already going
+      _a.copy(P[I.neck]).sub(P[I.hips]).setY(0); const x = _a.dot(this.fwd), z = _a.x * -this.fwd.z + _a.z * this.fwd.x;
+      this.lieDown(Math.abs(z) > Math.abs(x) || Math.random() < 0.25 ? (z > 0 ? "right" : "left") : x > 0 ? "front" : "back");
+    }
+    const L = this.lay; L.t += H; if (c) L.held = true; else if (L.held) { L.held = false; L.t = Math.min(L.t, 0.4); }   // the strength just left them: now they really go slack
+    // standing, an ankle rides as high as the heel is tall; lying down it rests on the ground
+    if (L.t > 0.3 && !this.sole) this.sole = this.rad[I.anL]; if (this.sole) this.rad[I.anL] = this.rad[I.anR] = Math.max(0.06, this.rad[I.anL] - 0.2 * H);
+    // a shin can balance on its knee like a broom handle: tip it over, away from the hips
+    if (!c && L.t > 0.5) for (const [kn, an] of [[I.knL, I.anL], [I.knR, I.anR]]) if (P[an].y > P[kn].y + 0.12) {
+      _a.copy(P[kn]).sub(P[I.hips]).setY(0); if (_a.lengthSq() > 1e-5) { _a.normalize().multiplyScalar(22 * H); this.kick(an, _a); this.kick(an + 1, _a); }
+    }
+    const k = Math.min(1, L.t / 0.35) * (L.t < 2 ? 1 : Math.max(0, 1 - (L.t - 2) / 1.2)) * (c && c.state === "ground" && L.t > 1.1 ? 0.35 : 1); if (k <= 0) { if (!c) this.drag = Math.max(0.6, 0.96 - (L.t - 3.2) * 0.1); return; }   // done: the last of the movement goes out of them
+    // the body's frame, from the hips and shoulders together
+    _up.copy(P[I.neck]).sub(P[I.hips]).normalize();
+    _r.copy(P[I.thR]).sub(P[I.thL]).add(_a.copy(P[I.shR]).sub(P[I.shL]).multiplyScalar(0.4)); _r.addScaledVector(_up, -_r.dot(_up)); if (_r.lengthSq() < 1e-5) return; _r.normalize();
+    _f.crossVectors(_up, _r).normalize();
+    const w = LIE[L.way] || LIE.front;
+    // over they go: a push on the top half against the bottom, until the trunk is down
+    const tall = P[I.neck].y - this.gY; if (tall > 0.24 && L.t < 1.8) {
+      if (L.way === "front") _a.copy(_f); else if (L.way === "back") _a.copy(_f).negate(); else _a.copy(_r).multiplyScalar(L.way === "right" ? 1 : -1);
+      _a.setY(0); if (_a.lengthSq() < 0.05) _a.copy(_up).setY(0); if (_a.lengthSq() > 1e-4) { _a.normalize().multiplyScalar(5.5 * H * Math.min(1, L.t / 0.25)); for (const n of [I.top, I.neck, I.chest, I.shL, I.shR]) this.kick(n, _a); _a.multiplyScalar(-0.35); this.kick(I.hips, _a); }
+    }
+    // nothing holds a knee up any more: it falls open
+    if (!c && L.t > 0.3) for (const [n, sd] of [[I.knL, -1], [I.knR, 1]]) if (P[n].y > this.gY + 0.2) {
+      _a.copy(_r).multiplyScalar(sd).setY(0); if (_a.lengthSq() < 0.15) _a.copy(_f).setY(0); if (_a.lengthSq() > 1e-4) this.kick(n, _a.normalize().multiplyScalar(9 * H));
+    }
+    // trunk straight, head in line
+    this.ease(I.spine, I.hips, 0, 1, 0, 0.012 * k, 1); this.ease(I.chest, I.spine, 0, 1, 0.05, 0.012 * k, 1); this.ease(I.neck, I.chest, 0, 1, 0, 0.012 * k, 1); this.ease(I.top, I.neck, 0, 0.95, 0.12, 0.008 * k, 1);
+    // legs and arms: hip and knee bend, then shoulder and elbow
+    for (let s = 0; s < 2; s++) {
+      const sd = s ? 1 : -1, bent = L.m === sd, [h, kn, out] = bent ? w.bent : w.long, a = h * L.v, b = a - kn * L.v, bk = this.broken, th = s ? I.thR : I.thL, sh = s ? I.shR : I.shL;
+      if (!bk[s ? "legR" : "legL"]) { this.ease(th + 1, th, sd * out, -Math.cos(a), Math.sin(a), 0.014 * k); this.ease(th + 2, th + 1, sd * out * 0.4, -Math.cos(b), Math.sin(b), 0.012 * k); }
+      if (!bk[s ? "armR" : "armL"] && !(this.beh && L.t < 1) && !c) { const A = bent ? w.arm : w.arm2; this.ease(sh + 1, sh, sd * A[0], A[1], A[2], 0.007 * k); this.ease(sh + 2, sh + 1, sd * A[3], A[4], A[5], 0.007 * k); }
+    }
+  }
+  // bring point i toward lying (x, y, z) in the body's frame from the point it hangs off, each taking its share
+  ease(i, a, x, y, z, kp) {
+    if (this.gone[i] || this.gone[a]) return;
+    const p = this.p[i], o = this.o[i], q = this.p[a], u = this.o[a], w = this.im, n = 1 / Math.sqrt(x * x + y * y + z * z), L = p.distanceTo(q) * n;
+    _a.set(0, 0, 0).addScaledVector(_r, x * L).addScaledVector(_up, y * L).addScaledVector(_f, z * L).add(q);
+    if (i >= I.shL && q.y < this.gY + 0.35) _a.y = Math.min(_a.y, Math.max(this.gY + this.rad[i], q.y - L * 0.5));   // limbs lie on the ground, they don't point up off it
+    _a.sub(p).multiplyScalar(kp);
+    const kd = Math.min(0.2, kp * 14); _a.x -= ((p.x - o.x) - (q.x - u.x)) * kd; _a.y -= ((p.y - o.y) - (q.y - u.y)) * kd; _a.z -= ((p.z - o.z) - (q.z - u.z)) * kd;
+    const t = 1 / (w[i] + w[a]); o.addScaledVector(_a, -t * w[i]); u.addScaledVector(_a, t * w[a]);
+  }
   muscle() {
     const b = this.beh, P = this.p, g = this.gY, S = this.stand, F = this.fwd; b.t += H; const t = b.t;
     // the body's own frame as it is now
@@ -288,6 +364,7 @@ export class Ragdoll {
       if (t > 2.6) { this.beh = null; return; }
       // hips held over the feet for a beat so they fold down rather than topple like a plank
       if (t < 0.3) { const hm = S.home; this.drive(I.hips, hm.x, NaN, hm.z, 0.5); for (const n of ["knL", "knR"]) this.driveOff(I[n], I.hips, P[I.hips].x + F.x * 0.3, NaN, P[I.hips].z + F.z * 0.3, 0.35); }
+      if (t > 0.3 && !this.lay) this.lieDown(Math.abs(b.dir.dot(F)) < 0.5 || Math.random() < 0.45 ? (b.side > 0 ? "right" : "left") : b.dir.dot(F) < 0 ? "back" : "front");
       // fencing response: one arm locks out stiff, the other curls in, fading as the tone goes
       if (b.fence && t > 0.08) {
         const s = t < 1.7 ? 0.55 : 0.55 * Math.max(0, 1 - (t - 1.7) / 0.9);
@@ -420,27 +497,37 @@ export class Ragdoll {
       // frame can contain several solver contacts with the same torso.
       const hipDrop = this.o[0].y - this.p[0].y;
       const chestDrop = this.o[2].y - this.p[2].y;
+      const drag = this.drag || 0.996; this.drag = 0;
+      this.dropV = Math.max(hipDrop, (this.dropV || 0) * 0.997);
+      const spent = this.energy();
       for (let i = 0; i < this.p.length; i++) {
-        const p = this.p[i], o = this.o[i], vx = (p.x - o.x) * 0.996, vy = (p.y - o.y) * 0.996, vz = (p.z - o.z) * 0.996;
+        const p = this.p[i], o = this.o[i], vx = (p.x - o.x) * drag, vy = (p.y - o.y) * drag, vz = (p.z - o.z) * drag;
         o.copy(p); p.x += vx; p.y += vy - 9.8 * H * H; p.z += vz;
         moved += vx * vx + vy * vy + vz * vz;
       }
+      this.settle();
       if (Ragdoll.water) Ragdoll.water(this);   // floats (LGE: Pulse)
       if (this.beh) this.muscle();
       if (this.ctl?.on) { this.ctl.sub(); arsaStep(this, H); }
+      this.lying();
       this.cars = Ragdoll.cars ? Ragdoll.cars(this.p[0].x, this.p[0].z, this) : null;
       this.pen.fill(0);
       const NI = Ragdoll.iter || this.iter;
       for (let it = 0; it < NI; it++) {
         for (const [a, b, L] of this.sticks) this.fix(a, b, L, 0);
         for (const [a, b, L] of this.mins) this.fix(a, b, L, 1);
+        for (const [a, b, L] of this.bulk || NONE) this.apart(a, b, L);
+        this.split(I.knL, I.knR, 1.45 * this.thigh); this.split(I.anL, I.anR, 2.1 * this.thigh);
         this.joints();
         for (let i = 0; i < this.p.length; i++) if (!this.gone[i]) this.collide(i, it === NI - 1);
       }
       if (this.t >= this.nextLanding && !(this.wet >= 4) && this.ctl?.state !== "rise") {
-        const drop = Math.max(this.pen[0] ? hipDrop : 0, this.pen[2] ? chestDrop : 0);
+        let drop = Math.max(this.pen[0] ? hipDrop : 0, this.pen[2] ? chestDrop : 0);
+        // a long drop is loud even when the legs take the worst of it
+        if (this.dropV > 4 * H && (drop > 2.05 * H || hipDrop < 0.4 * this.dropV)) { drop = Math.max(drop, this.dropV * 0.6); this.dropV = 0; this.long = true; }
         if (drop > 2.05 * H) this.landingSpeed = Math.max(this.landingSpeed, drop / H);
       }
+      this.tire(spent);
       // severed points ride on the stump they came off
       for (const [g, pv] of this.pin) { this.p[g].copy(this.p[pv]); this.o[g].copy(this.o[pv]); }
       // friction where they touch the ground: kinetic while sliding, caught and held once slow enough
@@ -453,9 +540,29 @@ export class Ragdoll {
     }
     if (!this.sane()) { for (let i = 0; i < this.p.length; i++) { if (this.good && this.good[i]) this.p[i].copy(this.good[i]); this.o[i].copy(this.p[i]); } this.sleep = 2; return false; }
     if (!this.good) this.good = this.p.map((p) => p.clone()); else for (let i = 0; i < this.p.length; i++) this.good[i].copy(this.p[i]);
-    if (this.landingSpeed) this.nextLanding = this.t + .32;
-    if (steps > 0) this.sleep = moved / steps < 2e-7 ? this.sleep + dt : 0;
+    if (this.landingSpeed) { this.nextLanding = this.t + (this.long ? 1 : .32); this.long = false; }
+    if (steps > 0) this.sleep = moved / steps < (this.lay && this.lay.t > 5 && !this.ctl?.on ? 4e-6 : 2e-7) ? this.sleep + dt : 0;
     return true;
+  }
+  // what is moving in the body, and (fall) what dropping gave it this step: joules
+  energy(fall = false) { let e = 0; for (let i = 0; i < this.p.length; i++) { if (this.gone[i]) continue; const p = this.p[i], o = this.o[i], x = p.x - o.x, y = p.y - o.y, z = p.z - o.z; e += (fall ? Math.max(0, -y) * 9.8 : (x * x + y * y + z * z) / (2 * H * H)) / this.im[i]; } return e; }
+  /* someone going down can't throw themselves about: past what the drop gives them and what tired muscle can put in,
+     the solver and the muscles may not speed them up. (On their feet, getting up, in water or against a car it's none
+     of our business) */
+  tire(before) {
+    const s = this.ctl?.on ? this.ctl.state : "limp"; if (s === "balance" || s === "stood" || s === "rise" || s === "swim" || s === "air" || this.wet > 0 || (this.cars && this.cars.length)) return;
+    if (this.p[0].y < this.gY + 0.45) for (let i = I.thL; i <= I.toR; i++) { const p = this.p[i], o = this.o[i]; if (p.y > this.gY + 0.4 && p.y > o.y) o.y += (p.y - o.y) * 0.5; }   // legs are heavy: they don't swing up over a body that's down
+    const ke = this.energy(), over = ke - before - this.energy(true) - (s === "limp" && !(this.lay && this.lay.t < 2) ? 12 : 90) * H; if (over <= 0) return;
+    const k = Math.sqrt(Math.max(0, 1 - over / (ke + 1e-6))); for (let i = 0; i < this.p.length; i++) this.o[i].lerp(this.p[i], 1 - k);
+  }
+  // joints resist: what moves differently on either side of one is evened out a little, momentum kept
+  settle() {
+    const P = this.p, O = this.o, w = this.im;
+    for (const [a, b] of this.sticks) {
+      const k = (a <= I.shR && b <= I.shR && a !== I.elL && b !== I.elL ? STIFF_TRUNK : STIFF) * H, A = P[a], B = P[b], Oa = O[a], Ob = O[b], m = k / (w[a] + w[b]);
+      const dx = (B.x - Ob.x) - (A.x - Oa.x), dy = (B.y - Ob.y) - (A.y - Oa.y), dz = (B.z - Ob.z) - (A.z - Oa.z), give = 1 / (1 + (dx * dx + dy * dy + dz * dz) / GIVE), p = m * w[a] * give, q = m * w[b] * give;
+      A.x += dx * p; A.y += dy * p; A.z += dz * p; B.x -= dx * q; B.y -= dy * q; B.z -= dz * q;
+    }
   }
   sane() {
     const h = this.p[0]; if (!isFinite(h.x + h.y + h.z) || Math.abs(h.y) > 500) return false;
@@ -468,16 +575,30 @@ export class Ragdoll {
     const wa = this.im[a], wb = this.im[b], k = (d - L) / d / (wa + wb);
     A.x += dx * k * wa; A.y += dy * k * wa; A.z += dz * k * wa; B.x -= dx * k * wb; B.y -= dy * k * wb; B.z -= dz * k * wb;
   }
+  // flesh in the way: moved apart without being thrown apart (the last place moves too, so no speed comes of it)
+  apart(a, b, L) {
+    const A = this.p[a], B = this.p[b], dx = B.x - A.x, dy = B.y - A.y, dz = B.z - A.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 >= L * L) return;
+    const d = Math.sqrt(d2) || 1e-6, wa = this.im[a], wb = this.im[b], k = 0.5 * (d - L) / d / (wa + wb), Oa = this.o[a], Ob = this.o[b];
+    A.x += dx * k * wa; A.y += dy * k * wa; A.z += dz * k * wa; B.x -= dx * k * wb; B.y -= dy * k * wb; B.z -= dz * k * wb;
+    Oa.x += dx * k * wa; Oa.y += dy * k * wa; Oa.z += dz * k * wa; Ob.x -= dx * k * wb; Ob.y -= dy * k * wb; Ob.z -= dz * k * wb;
+  }
   // anatomical joint constraints: one-way knee & elbow hinges, hip extension & shoulder cone limits, spine anti-hyperextension
+  // legs only part so far: nobody lands in the splits (eased back along the ground, so a long stride isn't snapped shut and a foot isn't hung in the air by the other)
+  split(a, b, L) {
+    if (this.gone[a] || this.gone[b]) return;
+    const A = this.p[a], B = this.p[b], d = A.distanceTo(B); if (d <= L) return;
+    const k = 0.25 * (d - L) / d * 0.5; _a.copy(B).sub(A).setY(0).multiplyScalar(k); A.add(_a); this.o[a].add(_a); B.sub(_a); this.o[b].sub(_a);
+  }
   joints() {
     const P = this.p;
     _r.copy(P[I.thR]).sub(P[I.thL]); if (_r.lengthSq() < 1e-6) _r.set(1, 0, 0); else _r.normalize();
     _up.copy(P[I.chest]).sub(P[I.hips]); if (_up.lengthSq() < 1e-6) _up.set(0, 1, 0); else _up.normalize();
     _f.crossVectors(_up, _r); if (_f.lengthSq() < 1e-6) _f.set(0, 0, 1); else _f.normalize();
 
-    const bk = this.broken;
-    if (!bk.legL) this.hinge(I.thL, I.knL, I.anL, 1);
-    if (!bk.legR) this.hinge(I.thR, I.knR, I.anR, 1);
+    // (which way a knee bends is judged from the trunk: with twisted hips that can prop a dead leg up, so it lets go then)
+    const bk = this.broken, slack = this.lay && this.lay.t > 0.8 && !this.ctl?.on;
+    if (!bk.legL && !(slack && P[I.anL].y > P[I.knL].y + 0.12)) this.hinge(I.thL, I.knL, I.anL, 1);
+    if (!bk.legR && !(slack && P[I.anR].y > P[I.knR].y + 0.12)) this.hinge(I.thR, I.knR, I.anR, 1);
     if (!bk.armL) this.hinge(I.shL, I.elL, I.haL, -1);
     if (!bk.armR) this.hinge(I.shR, I.elR, I.haR, -1);
     this.limitBack(I.thL, I.knL, .42 * this.thigh, .55);

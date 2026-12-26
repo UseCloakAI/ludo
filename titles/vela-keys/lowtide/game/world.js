@@ -13,7 +13,7 @@ import { CollisionGrid } from "../lge/grid.js?v=dev";
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { buildRoads, Mask, promenade, PROMENADE_GLSL, SIDEWALK, KERB, at, inPoly } from "./city/roads.js?v=dev";
-import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS } from "./city/build.js?v=dev";
+import { makeKit, Frame, geometry, ptex, canvas, speckle, setBuilding, resetZf, ROOMS, ROOFS } from "./city/build.js?v=dev";
 import * as TY from "./city/types.js?v=dev";
 import { streetTile, crossingPaint, surfaceSheen, timber } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
@@ -237,6 +237,11 @@ class Grid extends CollisionGrid {
 }
 
 /* ---------- instanced prop helper ---------- */
+// which front door goes with what's behind it; places of the same kind take turns by where they stand
+function doorFor(kind, x, z) {
+  const n = Math.abs(Math.round(x * 3 + z * 7)), of = { hotel: ["hotel"], club: ["club"], house: ["house", "panel", "house"], office: ["bronze"], bank: ["bronze"], precinct: ["bronze"], hospital: ["shop"], garage: ["steel"], ware: ["steel"], warehouse: ["steel"], cafe: ["cafe", "shop"], bar: ["panel"], liquor: ["shop"], barber: ["panel", "cafe"], pawn: ["shop", "steel"], lobby: ["bronze", "panel"], apartment: ["panel", "bronze"] }[kind] || ["shop", "bronze", "cafe"];
+  return of[n % of.length];
+}
 function instanced(scene, geo, mat, list, opt = {}) {
   if (!list.length) return null;
   const im = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
@@ -473,7 +478,7 @@ export async function buildWorld(scene, opts = {}) {
     platforms.push({ ob: true, cx: c[0], cz: c[2], hx: (u1 - u0) / 2, hz: (v1 - v0) / 2, cs: Math.cos(ang), sn: Math.sin(ang), y: F.o[1] + topY });
   };
   const platformBox = (x0, z0, x1, z1, y) => { platforms.push({ x0, z0, x1, z1, y }); };
-  let homeLot = null;
+  let homeLot = null; const lawns = new Set();
   const lotsToPaint = [], specials = new Set(), cars = [], entrances = [], roomRows = [];
   const ROOM_KIND = {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
@@ -542,6 +547,7 @@ export async function buildWorld(scene, opts = {}) {
 
     if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, base:F.o[1], d });
     else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, base:F.o[1], d });
+    if (c.t === "house") lawns.add(map.buildings[map.buildings.length - 1]);   // stands in grass on High
     if (r.lot) lotsToPaint.push({ F, ...r.lot, cars: true });
     if (r.pool) { const P = [F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })); map.pools.push(P); addPool(P, F.o[1] + (r.pool.y ?? 0.19)); }
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
@@ -555,8 +561,8 @@ export async function buildWorld(scene, opts = {}) {
     for (const dr of doors) {
       const { u, v } = dr;
       if (!dr.roller) {
-        const fc = new THREE.Color("#2e2925"), sc = new THREE.Color("#9e988c");
-        F.wall(B.entry, u - 0.6, v - 0.06, u + 0.6, v - 0.06, 0.06, 2.3, null, 1.2, 2.3);
+        const fc = new THREE.Color({ shop: "#8f9495", hotel: "#5c4a2a", house: "#d8d2c4", cafe: "#244f49" }[doorFor(dr.kind, F.o[0] + u, F.o[2])] || "#2e2925"), sc = new THREE.Color("#9e988c");
+        const look = doorFor(dr.kind, F.o[0] + u, F.o[2]); F.entry(B.entry, look, u, v - 0.06, 0.06, 2.3);
         // the frame: only the faces you can see (the backs sit in the wall; the jambs' tops sit under the header)
         F.box(B.plain, null, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
         F.box(B.plain, null, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
@@ -828,7 +834,7 @@ export async function buildWorld(scene, opts = {}) {
       grid.obb(x, z, 1.0, 0.65, 0, ty + 1.3, ty - 1);
     }
   }
-  instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), L({ color: 0xffffff }), containers);
+  instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), GFX.hd ? PROPS.containerMaterial() : L({ color: 0xffffff }), containers);
 
   const parking = [];
   // The renderer and parked cars share bay centers. Consume the same random
@@ -1116,7 +1122,14 @@ export async function buildWorld(scene, opts = {}) {
   groundT.userData.smoothTerrain = true;
   grit.magFilter = groundT.magFilter = THREE.LinearFilter;
   grit.minFilter = groundT.minFilter = THREE.LinearMipmapLinearFilter;
-  const soil = GFX.hd ? streetMaterial("soil", { map: groundT, ...flat(2) }) : L({ map: groundT, ...flat(2) });
+  let yard = null;
+  if (GFX.hd) {
+    yard = PROPS.yards({ X0, Z0, X1, Z1, buildings: map.buildings, lawns, lots: lotsToPaint.filter((l) => l.cars), bays, edges: roads.edges, at, districtAt: districtOf, heightAt: (x, z) => terrainY(x, z) + GROUND_Y });
+    yard.map = new THREE.CanvasTexture(yard.canvas); yard.map.flipY = false; yard.map.generateMipmaps = true; yard.map.minFilter = THREE.LinearMipmapLinearFilter; yard.map.anisotropy = 4;
+    const stone = new THREE.MeshStandardMaterial({ color: 0x9c978c, roughness: .92 }), low = instanced(scene, PROPS.kerbstone(), stone, yard.kerb), stops = instanced(scene, PROPS.kerbstone(), new THREE.MeshStandardMaterial({ color: 0xb8b2a2, roughness: .9 }), yard.stop);
+    for (const im of [low, stops]) if (im) { im.userData.reach = 110; im.userData.noShadow = im === low; }
+  }
+  const soil = GFX.hd ? streetMaterial("soil", { map: groundT, ...flat(2), userData: { yard: { yardMap: { value: yard.map }, yardAt: { value: new THREE.Vector4(X0, Z0, 1 / (X1 - X0), 1 / (Z1 - Z0)) } } } }) : L({ map: groundT, ...flat(2) });
   if (!GFX.hd) soil.onBeforeCompile = shader => {
     shader.uniforms.detailTile = { value: grit };
     shader.fragmentShader = 'uniform sampler2D detailTile;\n' + shader.fragmentShader.replace(
@@ -1279,7 +1292,11 @@ export async function buildWorld(scene, opts = {}) {
     if (beachY(x, z) < SEA + 0.2 || [-310, -180, -60, 125].some((tx) => Math.abs(x - tx) < 5 && Math.abs(z - (promenade(tx) + 28)) < 5)) continue;
     umbrellas.push({ x, y: beachY(x, z), z, a: R() * 6, c: [0x9A2E22, 0x264D73, 0xD2C8B4, 0xBD8A2A, 0x255A4A][(R() * 5) | 0] });
   }
-  instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
+  if (GFX.hd) {
+    const day = PROPS.beachDay(umbrellas, beachY), cloth = PROPS.cloth();
+    for (const u of umbrellas) u.c = [0xc23a2c, 0x2a6da0, 0xe3a23a, 0x2d8a78, 0xd86a86][u.c % 5];
+    for (const [k, l] of [["umbrella", umbrellas], ...Object.entries(day)]) { const im = instanced(scene, PROPS.BEACH[k](), cloth, l); if (im) { im.userData.reach = { umbrella: 400, lounger: 110 }[k] || 70; im.userData.noShadow = k === "towel"; } }
+  } else instanced(scene, mergeGeometries([new THREE.CylinderGeometry(0.04, 0.04, 2.4, 4).translate(0, 1.2, 0), new THREE.ConeGeometry(1.4, 0.6, 8).translate(0, 2.4, 0)]), L({ color: 0xffffff, flatShading: true }), umbrellas);
 
   // Elevated Tideline Timber Boardwalk: smooth continuous curved ribbon flush with Tideline Avenue sidewalk (zero gap, zero blocks!)
   reserve(8+120*4);
@@ -1359,7 +1376,7 @@ export async function buildWorld(scene, opts = {}) {
     F.sign3D(B.signs, B.plain, kit, kit.signs.index("RUELAS BAIT & ICE"), 0.4, W - 0.4, -0.18, 3.35, 4.5, new THREE.Color("#ffffff"));
     // Real door & entrance registration
     const du = W / 2;
-    F.wall(B.entry, du - 0.6, -0.06, du + 0.6, -0.06, 0.06, 2.3, null, 1.2, 2.3);
+    F.entry(B.entry, "cafe", du, -0.06, 0.06, 2.3);
     F.box(B.lamp, B.lamp, du - 0.14, du + 0.14, -0.3, -0.04, 2.6, 2.8, null, null, 4, 4);
     grid.box(PIER.x0 + 1.3, PIER.z1 - 11.5, PIER.x1 - 1.3, PIER.z1 - 11.5 + D, PIER.y + 3.8, PIER.y - 1);
     const ep = F.p(du, -1.4, 0);
@@ -1484,7 +1501,8 @@ export async function buildWorld(scene, opts = {}) {
     const D = PROPS.dress({ entrances, dumpsters, districtAt: district, heightAt: (x, z) => heightAt(x, z), roads: covers });
     for (const k in PROPS.SETS) { const im = instanced(scene, PROPS.SETS[k](), PROPS.propMaterial(), D[k]); if (im) { im.userData.reach = 75; if (k === "manhole") im.userData.noShadow = true; } };
     const lanes = []; for (const e of roads.edges) for (let t = e.s0; t < e.s1; t += 5) { const p = at(e.pl, t); lanes.push({ x: p.x, z: p.z, r: e.w / 2 + 3.4 }); }
-    const A = PROPS.alleys({ buildings: map.buildings, entrances, roads: lanes, lots: map.lots.concat(map.pools), surfaceAt, heightAt: (x, z) => heightAt(x, z) });
+    const A = PROPS.alleys({ buildings: map.buildings, lawns, entrances, roads: lanes, lots: map.lots.concat(map.pools), surfaceAt, heightAt: (x, z) => heightAt(x, z),
+      solidAt: (x, z, y) => { let hit = false; grid.forEachNear(x - .1, z - .1, x + .1, z + .1, (o) => { if (hit || o.r || o.h < y || (o.y0 ?? -1e9) > y) return; if (o.ob) { const dx = x - o.cx, dz = z - o.cz; hit = Math.abs(dx * o.cs + dz * o.sn) < o.hx && Math.abs(-dx * o.sn + dz * o.cs) < o.hz; } else hit = x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1; }); return hit; } });
     for (const k in PROPS.ALLEY) { const im = instanced(scene, PROPS.ALLEY[k](), k === "pipe" ? PROPS.drainMaterial() : PROPS.propMaterial(), A[k]); if (im) { im.userData.reach = { pipe: 160, aircon: 85, meter: 65, weeds: 34 }[k] || 48; im.userData.noShadow = k === "weeds" || k === "pipe"; } }
   }
   // Start at home: on the front walk of the player's house in Bellwether, looking at it.
@@ -1493,8 +1511,9 @@ export async function buildWorld(scene, opts = {}) {
   if (homeLot && homeLot.r.porch) { const F = homeLot.F, q = F.p(homeLot.r.porch.u, homeLot.r.porch.v, 0); spawn = { x: q[0], z: q[2], yaw: Math.atan2(F.n[0], F.n[2]) }; }
   const homeE = pickHome(entrances, spawn); if (homeE) homeFront(scene, grid, homeE, { house: !!homeE.homeLot });
 
+  const roofs = new Grid(16); for (const r of ROOFS) roofs.obb(...r);   // for the camera only
   return {
-    materials: kit.M, skyline:kit.skyline, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
+    roofs, materials: kit.M, skyline:kit.skyline, instances: scene.children.slice(firstWorldMesh).filter(m => m.isInstancedMesh),
     chunks, surfaces, shade, surfaceAt, entrances, grid, heightAt, waterAt, districtAt: districtOf, spawn, map, EDGE, PIER, SHORE,
     roads, lanes: roads.lanes, mask, outline, cars: { list: carList, meshes: carMeshes }, parking,
     // the garage at home, in the house's frame (o, t along the street, n into the lot): homegarage.js

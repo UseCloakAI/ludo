@@ -240,7 +240,9 @@ const facade = (style) => `
       vec3 wob=hN+(hT*(hdHash(cell+3.1)-.5)+hB*(hdHash(cell+9.4)-.5))*${style === 3 ? ".007" : ".035"}*(1.-far);
       vec3 ray=reflect(V,normalize(wob));
       float bld=floor(vBld+.5);
-      sheen=windowLight(ray,vWP,hN,bld,warmth)*${style === 3 ? "1.55" : "1.1"}*(1.-.35*shaded);
+      // by day the pane is mostly sky; edge on it already was
+      float gz=1.-abs(dot(ray,hN)); sheen=windowLight(ray,vWP,hN,bld,warmth)*mix(${style === 3 ? "3.4" : style === 6 ? "1.5" : "2.9"},1.25,gz*gz)*(1.-.25*shaded);
+      room*=1.-.3*(1.-coastNight);
       ${style === 3 ? "room*=.75;" : ""}
       diffuseColor.rgb*=1.-glass; hRough=mix(hRough,.12,glass);
     }
@@ -341,28 +343,45 @@ const STREET = {
     float edge=hdNoise(hM*1.3)*.7+hdNoise(hM*4.)*.3; green=smoothstep(.3,.7,green*.75+edge*.45-.1);
     Surf g=surf(hM,hdL.x,hdL.y,hdMean), d=surf(hM,LGRAVEL,1.6,MGRAVEL);
     vec3 turf=mix(tone,vec3(.085,.14,.04),.62)*mix(.7,1.25,hdNoise(hM*.3)); turf=mix(turf,vec3(.21,.18,.085),.55*smoothstep(.5,.85,hdNoise(hM*.17+20.)));
-    diffuseColor.rgb=mix(tone*.8*d.c,turf*g.c,green);
-    hNorm=normalize(hN+hT*mix(d.n.x,g.n.x,green)+hB*mix(d.n.y,g.n.y,green)); hRough=mix(d.r,.92,green); hAO=mix(d.ao,g.ao,green);` + PUDDLE.replace("streetPuddle(vWP.xz,coastRain)", ".35*streetPuddle(vWP.xz+90.,coastRain)") },
+    vec2 yuv=(vWP.xz+(vec2(hdNoise(hM*.9),hdNoise(hM*.9+7.))-.5)*.5-yardAt.xy)*yardAt.zw; vec3 yard=texture2D(yardMap,yuv).rgb; float ragged=hdNoise(hM*2.1)*.6+hdNoise(hM*7.)*.4;
+    // rough grass: thin where it's dry, gone where it's trodden
+    float rough=smoothstep(.36,.62,yard.b*(.3+.9*hdNoise(hM*.21+4.))+(ragged-.5)*.55)*(1.-green); vec3 scrub=mix(vec3(.17,.15,.075),vec3(.1,.135,.045),smoothstep(.3,.75,hdNoise(hM*.13+9.)))*mix(.75,1.2,hdNoise(hM*.8));
+    diffuseColor.rgb=mix(mix(tone*vec3(.66,.6,.52)*d.c,scrub*g.c,rough),turf*g.c,green); green=max(green,rough);
+    hNorm=normalize(hN+hT*mix(d.n.x,g.n.x,green)+hB*mix(d.n.y,g.n.y,green)); hRough=mix(d.r,.92,green); hAO=mix(d.ao,g.ao,green);
+    // poured concrete in three metre bays, stained along the joints; weeds at its edge
+    float slab=smoothstep(.42,.5,yard.r+(ragged-.5)*.16), tar=smoothstep(.42,.5,yard.g+(ragged-.5)*.1);
+    if(slab>.001){ Surf c=surf(hM,LSLAB,3.2,MSLAB); vec2 q=hM/3.,qf=min(fract(q),1.-fract(q))*3.; float aa=max(length(fwidth(hM)),.004), jt=(1.-smoothstep(.012,.012+aa,min(qf.x,qf.y)))*min(1.,.03/aa);
+      vec3 cc=vec3(.4,.385,.355)*c.c*(.84+.2*hdHash(floor(q)+.5))*(1.-.28*smoothstep(.45,.85,hdNoise(hM*.45+2.)))*(1.-.65*jt); cc*=1.-.35*smoothstep(.55,.8,hdNoise(hM*1.1+31.))*hdNoise(hM*.2);
+      float crack=smoothstep(.035,.0,abs(hdNoise(hM*.33+40.)-.5))*step(.55,hdNoise(hM*.07+3.)); cc*=1.-.45*crack;
+      diffuseColor.rgb=mix(diffuseColor.rgb,cc,slab); hNorm=normalize(mix(hNorm,hN+(hT*c.n.x+hB*c.n.y)*.7,slab)); hRough=mix(hRough,c.r,slab); hAO=mix(hAO,1.-.3*jt,slab); }
+    if(tar>.001){ vec4 o=texture(hdA,vec3(hM/6.5,LWORN)), on=texture(hdNR,vec3(hM/6.5,LWORN)); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.095,.096,.1)*o.rgb/MWORN*mix(.8,1.15,hdNoise(hM*.4)),tar); vec2 b=on.rg*2.-1.; hNorm=normalize(mix(hNorm,hN+hT*b.x+hB*b.y,tar)); hRough=mix(hRough,on.b,tar); hAO=mix(hAO,1.,tar); }` + PUDDLE.replace("streetPuddle(vWP.xz,coastRain)", ".35*streetPuddle(vWP.xz+90.,coastRain)") },
   // trunks turn with their instance, so they map by their own height and angle
   bark: { layer: "bark", base: C("#7d6a56"), bump: 1.1, albedo: `
     Surf s=surf1(hM,hdL.x,hdL.y,hdMean); diffuseColor.rgb=hdBase*s.c*mix(.75,1.1,hdNoise(hM*1.7)); hNorm=normalize(hN+(hT*s.n.x+hB*s.n.y)*hdL.z); hRough=.95; hAO=s.ao;` },
-  sand: { layer: "sand", base: C("#d9c39a"), bump: 1, albedo: `
+  sand: { layer: "sand", base: C("#cbc2b0"), bump: 1, albedo: `
     Surf s=surf(hM,hdL.x,hdL.y,hdMean); float wet=1.-smoothstep(-.6,-.47,vWP.y+.04*(hdNoise(hM*.3)-.5));
-    float dune=hdNoise(hM*.35)*.7+hdNoise(hM*1.4)*.3; diffuseColor.rgb=hdBase*s.c*mix(.84,1.08,dune);
+    float dune=hdNoise(hM*.35)*.7+hdNoise(hM*1.4)*.3; diffuseColor.rgb=hdBase*mix(vec3(dot(s.c,vec3(.333))),s.c,.55)*mix(.9,1.06,dune); diffuseColor.rgb*=1.+.35*(hdNoise(hM*95.)-.5)*(1.-smoothstep(3.,14.,length(vViewPosition)));
     // wind ripples up the beach, trodden hollows everywhere people walk
     float e=.06; vec2 q=hM*vec2(.55,1.); float f0=sin((q.y*5.+hdNoise(q*.8)*7.)); float h1=hdNoise(hM*2.7), hx=hdNoise((hM+vec2(e,0.))*2.7), hy=hdNoise((hM+vec2(0.,e))*2.7);
     vec2 slope=vec2(h1-hx,h1-hy)/e*.16+vec2(.1,.35)*.22*cos(q.y*5.+hdNoise(q*.8)*7.)*smoothstep(.45,.7,hdNoise(hM*.11));
-    float flatten=1.-wet; hNorm=normalize(hN+hT*(s.n.x+slope.x)*flatten+hB*(s.n.y-slope.y)*flatten);
+    float flatten=1.-wet; // footprints: heel and sole, wandering the way the crowd does, thickest near the boardwalk's stairs
+    float fn=1.-smoothstep(10.,26.,length(vViewPosition)), crowd=smoothstep(.32,.62,hdNoise(hM*.09+11.))*(1.-smoothstep(.0,.25,wet)*.6);
+    if(fn*crowd>.01) for(int k=0;k<2;k++){ vec2 way=floor(hM/11.+float(k)*.5); float ang=hdHash(way+float(k)*17.)*6.283, ca=cos(ang), sa=sin(ang); mat2 M=mat2(ca,sa,-sa,ca); vec2 u=M*(hM-way*11.)/vec2(.62,.74)+float(k)*3.7, id=floor(u), f=(fract(u)-.5)*vec2(.62,.74);
+      float rnd=hdHash(id+float(k)*31.); if(rnd<crowd*.55){ f+=vec2(hdHash(id+5.)-.5,hdHash(id+9.)-.5)*vec2(.2,.24); vec2 a=(f-vec2(0.,.05))/vec2(.052,.092), b=(f+vec2(0.,.085))/vec2(.04,.048); float da=dot(a,a), db=dot(b,b), dd=min(da,db); vec2 gr=da<db?a:b;
+        float rim=smoothstep(.35,1.,dd)*(1.-smoothstep(1.,2.1,dd)); slope+=(gr*M)*rim*.9*fn; diffuseColor.rgb*=1.-.3*(1.-smoothstep(.5,1.2,dd))*fn; } }
+    hNorm=normalize(hN+hT*(s.n.x+slope.x)*flatten+hB*(s.n.y-slope.y)*flatten);
+    // the wrack line: weed and shell the last high tide left
+    float line=exp(-pow((vWP.y+.33+.05*(hdNoise(hM*.12)-.5))/.011,2.)), weed=line*smoothstep(.58,.68,hdNoise(hM*vec2(4.,11.))*.45+hdNoise(hM*vec2(23.,41.))*.4+hdNoise(hM*.7)*.15); diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.055,.045,.025),weed*.7); hRough=.9;
     diffuseColor.rgb*=1.-.5*wet; hRough=mix(.95,.16,smoothstep(.2,.95,wet)); hAO=mix(1.,s.ao,.6);
     float damp=smoothstep(.04,.75,coastRain); diffuseColor.rgb*=1.-.4*damp;` }
 };
 
 export function streetMaterial(kind, opts = {}) {
-  const spec = STREET[kind], m = new THREE.MeshStandardMaterial(opts), w = GFX.layers.worn, gr = GFX.layers.gravel;
-  m.defines = { ...m.defines, HD_TWO: String(opts.side === THREE.DoubleSide), LWORN: w.i.toFixed(1), MWORN: `vec3(${w.mean})`, LGRAVEL: gr.i.toFixed(1), MGRAVEL: `vec3(${gr.mean})` };
+  const spec = STREET[kind], m = new THREE.MeshStandardMaterial(opts), w = GFX.layers.worn, gr = GFX.layers.gravel, sl = GFX.layers.concrete;
+  m.defines = { ...m.defines, HD_TWO: String(opts.side === THREE.DoubleSide), LWORN: w.i.toFixed(1), MWORN: `vec3(${w.mean})`, LGRAVEL: gr.i.toFixed(1), MGRAVEL: `vec3(${gr.mean})`, LSLAB: sl.i.toFixed(1), MSLAB: `vec3(${sl.mean})` };
   m.onBeforeCompile = (sh) => {
-    layerUniforms(sh, spec); Object.assign(sh.uniforms, daylight);
-    patch(sh, { pars: probe + puddleGLSL, albedo: spec.albedo });
+    layerUniforms(sh, spec); Object.assign(sh.uniforms, daylight, opts.userData?.yard);
+    patch(sh, { pars: probe + puddleGLSL + (kind === "soil" ? "uniform sampler2D yardMap; uniform vec4 yardAt;\n" : ""), albedo: spec.albedo });
   };
   m.customProgramCacheKey = () => "hd-street-" + kind;
   m.name = "street-" + kind;

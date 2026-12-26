@@ -186,6 +186,8 @@ export async function start(o) {
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
   player.onPlunge = (k) => { if (o.sfx && o.sfx.plunge) o.sfx.plunge(0.25 + k * 0.5); if (rig) rig.shake = Math.max(rig.shake || 0, k * 0.4); };
   player.onStroke = (v) => o.sfx && o.sfx.stroke && o.sfx.stroke(v);
+  player.canClimb = () => !interiors?.inside;   // rooms keep their counters and vault doors
+  player.onVault = (kind) => { o.sfx?.step?.(kind === "climb" ? .9 : .7, "wood", 0); if (kind === "climb") o.sfx?.grunt?.({ female: true, pitch: 1.1 }, 6, 0); };
   player.onClimb = () => o.sfx && o.sfx.splash && o.sfx.splash(2);
   await step(0.82);
   // Stage 2: the people of Vela Keys
@@ -507,7 +509,7 @@ export async function start(o) {
   let tipClock = 0;
   let tipFlip = false;
   const startTips = (dt) => {
-    const was = tipClock; tipClock += dt;
+    const was = tipClock; tipClock += police.wanted ? 0 : dt;
     if (was < 1.5 && tipClock >= 1.5) hud.tipOnce("move", TIPS.move);
     if (was < 14 && tipClock >= 14) hud.tipOnce("weapons", TIPS.weapons);
     if (was < 26 && tipClock >= 26) hud.tipOnce("phone", TIPS.phone);

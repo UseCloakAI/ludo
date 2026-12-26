@@ -281,6 +281,15 @@ function catSound(kind, sfxCtx) {
 }
 
 /* ---------------- streetlife ---------------- */
+// a tied rubbish bag: slumped, creased towards the knot
+function sack() {
+  const g = new THREE.SphereGeometry(1, GFX.hd ? 14 : 7, GFX.hd ? 9 : 5), p = g.attributes.position, c = new Float32Array(p.count * 3);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = Math.atan2(z, x), up = Math.max(0, y), crease = Math.sin(a * 7 + y * 2) * .06 * (0.4 + up) + Math.sin(a * 3 + 1) * .07;
+    const neck = y > .82 ? .5 : 1, k = (1 + crease) * neck; p.setXYZ(i, x * k, y > .97 ? 1.32 : y < -.45 ? -.45 : y * .95, z * k); const s = .8 + crease * 5 + up * .35; c.set([s, s, s * 1.04], i * 3);
+  }
+  g.setAttribute("color", new THREE.BufferAttribute(c, 3)); g.scale(1, .78, .94).translate(0, .36, 0); g.computeVertexNormals(); return g;
+}
 export class StreetLife {
   constructor(o) {
     Object.assign(this, o); this.t = 0; this.meshes = []; this.sfx = o.sfx || {}; this._timers = [];
@@ -430,7 +439,7 @@ export class StreetLife {
     // a spatial index of the cans (kicks), 8 m cells
     this.canGrid = new Map(); for (const c of cans) { const k = ((c.x / 8) | 0) + "," + ((c.z / 8) | 0); let a = this.canGrid.get(k); if (!a) this.canGrid.set(k, a = []); a.push(c); }
     // black bags
-    if (bags.length) { const bg = new THREE.IcosahedronGeometry(1, 0).scale(1, 0.75, 1).translate(0, 0.6, 0); const im = new THREE.InstancedMesh(bg, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), bags.length);
+    if (bags.length) { const bg = sack(); const im = new THREE.InstancedMesh(bg, new THREE[GFX.hd ? "MeshStandardMaterial" : "MeshLambertMaterial"]({ ...(GFX.hd ? { roughness: .38 } : {}), vertexColors: true, color: 0xffffff }), bags.length);
       bags.forEach((b, i) => { _m.compose(_p.set(b.x, W.heightAt(b.x, b.z), b.z), _q.setFromAxisAngle(UP, b.a), _s.set(b.s, b.s, b.s)); im.setMatrixAt(i, _m); im.setColorAt(i, new THREE.Color(b.c)); }); im.frustumCulled = false; this.scene.add(im); this.meshes.push(im); }
     // the loose pieces: spilled rubbish and anything kicked loose (a pool, drawn as extra flat instances)
     this.loose = Array.from({ length: 64 }, (_, i) => ({ i: quads.length + i, p: new THREE.Vector3(0, -99, 0), v: new THREE.Vector3(), a: 0, w: 0, life: 0, rest: true, cell: 0, s: 0.2 }));

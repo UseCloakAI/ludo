@@ -5,6 +5,7 @@
    (texture bays centred on each wall so no window is ever cut by a corner or the door). */
 import * as THREE from "three";
 import { emit, tri } from "./build.js?v=dev";
+import { GFX } from "../gfx/mode.js?v=dev";
 
 const C = (h, k = 0) => new THREE.Color(h).multiplyScalar(1 - k);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -315,12 +316,19 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
     }
   }
 
+  // High grows its hedges: a row of shrubs round a dark core
+  const plantRow = (a, b, v, y, s, y0, y1) => {
+    const n = Math.ceil((b - a) / .56);
+    for (let i = 0; i < n; i++) { const u = a + (b - a) * (i + .5) / n, p = F.p(u, v, y(u)); kit.shrubs.push({ x: p[0], y: p[1], z: p[2], a: i * 2.4 + a, s: s * (1 + .08 * Math.sin(i * 14 + a)), c: i % 4 ? 0xd1df99 : 0x9fcb9a }); }
+    F.box(B.plain, B.plain, a + .2, b - .2, v - .13, v + .13, y0, y1, C("#26391f"), null, 3, 3);
+  };
   // ---- foundation shrubs either side of the entry ----
   if (porch !== "full" && porch !== "shed") {
     const hh = 0.55 + r() * 0.2;
     for (const [a, b] of [[u0 + 0.35, pa - 0.45], [pb + 0.45, u1 - 0.35]]) if (b - a > 0.9) {
       const y0 = Math.min(0, yLocal(a, v0 - 0.8), yLocal(b, v0 - 0.8)) - 0.15;
-      F.box(B.plain, B.plain, a, b, v0 - 0.8, v0 - 0.12, y0, hh, hedge, hedge.clone().multiplyScalar(1.1), 3, 3, "flr");
+      if (GFX.hd) plantRow(a, b, v0 - 0.46, (u) => Math.min(0, yLocal(u, v0 - 0.46)) - .1, hh * 1.15, y0, hh - .3);
+      else F.box(B.plain, B.plain, a, b, v0 - 0.8, v0 - 0.12, y0, hh, hedge, hedge.clone().multiplyScalar(1.1), 3, 3, "flr");
     }
   }
 
@@ -346,7 +354,8 @@ export function suburbHouse(kit, F, W, D, q, o, PAL) {
       const yl = yLocal((x + y) / 2, (fv0 + fv1) / 2);
       const yBot = Math.min(yLocal(x, fv0), yLocal(y, fv0), yl) - 0.25;
       const yTop = yl + fh;
-      F.box(B.plain, B.plain, x, y, fv0, fv1, yBot, yTop, fc, kind === "wall" ? trim : fc, 3, 3, "fb");
+      if (GFX.hd && kind === "hedge") plantRow(x, y, (fv0 + fv1) / 2, (u) => yLocal(u, .55) - .1, .98, yBot, yl + .4);
+      else F.box(B.plain, B.plain, x, y, fv0, fv1, yBot, yTop, fc, kind === "wall" ? trim : fc, 3, 3, "fb");
       solid.push([x, y, fv0, fv1, yTop]);
     }
   }

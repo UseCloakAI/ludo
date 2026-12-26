@@ -18,6 +18,9 @@ import { walker } from "./acoustics.js?v=dev";
 import { poseDue } from "./crowdview.js?v=dev";
 import { Sight } from "./sight.js?v=dev";
 import { gait } from "./motion.js?v=dev";
+import { Stride, along, giveWay } from "./stride.js?v=dev";
+import { streetPhone } from "./people/idle.js?v=dev";
+import { CLOCK } from "./people/crowd.js?v=dev";
 import { startle, flinch, evadeTraffic } from "./reactions.js?v=dev";
 import * as THREE from "three";
 import { loadHumanData, Human, randomPerson } from "./human.js?v=dev";
@@ -79,6 +82,7 @@ const CROWD_SCORER = new UtilityScorer([
 
 const _hitRes = { t: 1, n: null, box: null };
 const _eye = new THREE.Vector3(), _to = new THREE.Vector3(), _splatPt = new THREE.Vector3(), _vUp = new THREE.Vector3(0, 1, 0);
+const _way = { side: null, most: Infinity }, _me = { x: 0, z: 0 }, _them = { x: 0, z: 0, vx: 0, vz: 0 }, _at = { x: 0, z: 0 };
 const _qPt = { x: 0, z: 0 }, _arriveOut = { x: 0, z: 0 };
 const _utilCtx = { dNorm: 0, d: 0, severity: 0, brave: 0.5, hpNorm: 1, allies: 0, armed: false, kind: "gun", aura: 0, canFight: false };
 import { findBones, Ragdoll, RAG_PTS, ik, turnWorld, wpos } from "./rig.js?v=dev";
@@ -95,7 +99,7 @@ function lean(g) {
 
 // people are drawn out to REACH[quality] metres (the small one-piece version of the same person past NEAR's detail)
 const NEAR = 70, REACH = [150, 125, 105], SPAWN_MIN = 45, SPAWN_MAX = 120, CROSS_CHANCE = 0.35;
-const PAIRS = 0.14, SOLO = 0.08;          // share of the crowd standing about, in pairs and alone
+const PAIRS = 0.14, SOLO = 0.08, STROLL = 0.14;          // share of the crowd standing about, in pairs and alone, and out walking in twos
 const GESTURES = ["agree", "headShake"];
 
 // a walk: a polyline with its running lengths; from/to are lane ends (where it starts and arrives)
@@ -212,10 +216,14 @@ export async function spawnPeds(scene, world, o = {}) {
   function place(pd, near) {
     pd.wit=null;
     pd.hornUntil = pd.hurryUntil = pd.dodgeUntil = 0;
-    pd.side = 0; const at = spot(pd, near);
+    pd.side = 0; const L = pd.buddy;
+    if (L && L.w && L.stride && !L.st && !L.fear && !L.dead && !(L.resting > 0) && !L.benched && L.h.group.visible) { const q = L.h.group.position; if (pd.first || !sight.sees(q.x, q.z, reach())) { pd.w = L.w; pd.s = L.s; pd.side = L.side + pd.gap; along(pd.w, pd.s, tmp); pd.h.group.position.set(tmp.x - tmp.dz * pd.side, world.heightAt(tmp.x, tmp.z), tmp.z + tmp.dx * pd.side); pd.h.group.rotation.y = L.h.group.rotation.y; (pd.stride ||= new Stride()).reset(); pd.stride.go = L.stride.go; pd.resting = pd.unseen = 0; return true; } }
+    const at = spot(pd, near);
     if (!at) { rest(pd); return false; }
     const { l, s } = at;
-    pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0;
+    pd.w = laneWalk(l.ends[R() < 0.5 ? 0 : 1], s); pd.s = 0; pd.lane = (R() - 0.35) * 0.9; pd.side = pd.lane;   // each keeps their own line along the pavement, mostly to the right
+    along(pd.w, 0, tmp); pd.h.group.position.set(tmp.x - tmp.dz * pd.side, world.heightAt(tmp.x, tmp.z), tmp.z + tmp.dx * pd.side); pd.h.group.rotation.y = Math.atan2(tmp.dx, tmp.dz);
+    (pd.stride ||= new Stride()).reset(); pd.stride.go = pd.stride.pace = pd.speed;
     pd.resting = pd.unseen = 0; return true;
   }
   // off the street until there's somewhere out of sight to come back from
@@ -253,7 +261,7 @@ export async function spawnPeds(scene, world, o = {}) {
   // turn round where they are (frightened the other way)
   function reverse(pd) {
     const w = pd.w, pts = w.pts.slice().reverse(), r = walk(pts, w.to, w.from, w.onLane);
-    r.kind = w.kind; pd.s = Math.max(0, w.L - pd.s); pd.w = r;
+    r.kind = w.kind; pd.s = Math.max(0, w.L - pd.s); pd.w = r; pd.side = -(pd.side || 0); if (pd.trail) pd.trail.gap *= -1; if (pd.stride) pd.stride.go = Math.min(pd.stride.go, 0.4);   // same spot on the pavement; they turn, then go
     if (!r.to && w.onLane) {   // started mid-lane: aim at the lane end behind them
       const l = w.onLane, a = laneEndPos(l.ends[0]), b = laneEndPos(l.ends[1]), e = pts[pts.length - 1];
       r.to = Math.hypot(a.x - e.x, a.z - e.z) < Math.hypot(b.x - e.x, b.z - e.z) ? l.ends[0] : l.ends[1];
@@ -452,7 +460,7 @@ export async function spawnPeds(scene, world, o = {}) {
       if (!q || !q.st) continue;
       const st = q.st; q.w = laneWalk(st.l.ends[R() < 0.5 ? 0 : 1], st.s); q.s = 0;
       pointOn(q.w, 0, tmp); q.side = (st.x - tmp.x) * -tmp.dz + (st.z - tmp.z) * tmp.dx;   // start where they stood
-      q.pause = R() * 1.5; q.st = null;
+      q.pause = (q === pd ? 0.2 : 0.7) + R() * 1.2; q.st = null; q.stride?.reset();
     }
   }
 
@@ -467,7 +475,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const pd = { voice: { female: p.sex < 0.5, pitch: 0.92 + R() * 0.16, age: p.age }, h, mixer, act, head, neck, w: null, s: 0, speed: spd, baseSpeed: spd, run: 4.3 + R() * 1.4, pause: 0, wW: 1, rW: 0, cW: 0, first: true, fear: null, cower: 0, hp: 100, dead: false, rag: null, vx: 0, vz: 0,
       side: 0, look: 0, stagger: 0, st: null, gW: 0, gT: 0, gest: null,
       brave: R(), anger: 0, bumpT: -9, down: 0, free: null };   // brave: who squares up, who shoves back, who runs
-    pd.localWalker = peds.length < 10;
+    pd.localWalker = peds.length < 10; pd.texts = R() < 0.12;
     place(pd, near); pd.first = false;
     act.run.setEffectiveWeight(0); act.idle.setEffectiveWeight(0); act.walk.setEffectiveWeight(1);
     act.walk.time = R() * act.walk.getClip().duration;
@@ -576,15 +584,19 @@ export async function spawnPeds(scene, world, o = {}) {
     const r = R(), a = peds[i], b = peds[i + 1];
     if (r < PAIRS && b) { a.st = { mate: b }; a.first = b.first = true; placeStand(a, o.near || world.spawn); a.first = b.first = false; i++; }
     else if (r < PAIRS + SOLO) { a.first = true; placeStand(a, o.near || world.spawn); a.first = false; }
+    else if (r < PAIRS + SOLO + STROLL && b) { b.buddy = a; a.trail = b; b.gap = R() < 0.5 ? 0.72 : -0.72; b.speed = b.baseSpeed = a.speed; a.lane = a.side = b.gap > 0 ? -0.35 : 0.35; b.first = true; place(b, o.near || world.spawn); b.first = false; i++; }
   }
 
   const look = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
   // head and neck turn toward the player when they're close and in front
-  function glance(pd, g, toPx, toPz, d, dt) {
+  function glance(pd, g, toPx, toPz, d, dt, mate = null) {
     const fx = Math.sin(g.rotation.y), fz = Math.cos(g.rotation.y);
     const facing = (toPx * fx + toPz * fz) / (d || 1);
-    const want = d < 6 && facing > -0.1 ? THREE.MathUtils.clamp(Math.atan2(toPx * fz - toPz * fx, toPx * fx + toPz * fz), -1.1, 1.1) : 0;
-    pd.look += (want - pd.look) * Math.min(1, dt * 3);
+    let want = d < 5 && facing > 0.1 ? THREE.MathUtils.clamp(Math.atan2(toPx * fz - toPz * fx, toPx * fx + toPz * fz), -1.1, 1.1) : 0;
+    if (mate) { const mx = mate.x - g.position.x, mz = mate.z - g.position.z; want = THREE.MathUtils.clamp(Math.atan2(mx * fz - mz * fx, mx * fx + mz * fz), -1.15, 1.15); }
+    else if (pd.h.moves?.over === "phone_read" || pd.h.moves?.doing === "phone_read") want *= 0.15;   // eyes on the screen
+    if (pd.fear || pd.cower > 0) want = 0;
+    pd.look += (want - pd.look) * Math.min(1, dt * (mate ? 4 : 3));
     if (Math.abs(pd.look) > 0.01) {
       if (pd.head) { look.setFromAxisAngle(up, pd.look * 0.55); pd.head.quaternion.premultiply(look); }
       if (pd.neck) { look.setFromAxisAngle(up, pd.look * 0.3); pd.neck.quaternion.premultiply(look); }
@@ -697,8 +709,12 @@ export async function spawnPeds(scene, world, o = {}) {
     }
     // in conversation: whoever's talking nods or shakes their head; the other mostly listens
     pd.gT -= dt;
+    const lead = st.lead ? st : st.mate?.st;
+    if (st.lead && (st.turnT = (st.turnT || 0) - dt) <= 0) { st.turn = st.mate ? !st.turn : (R() * 4) | 0; st.turnT = st.mate ? 4 + R() * 6 : 7 + R() * 9; st.how = R(); }
+    const talks = st.mate && lead && (st.lead ? lead.turn : !lead.turn), own = (pd.speed * 13) % 1, off = pd.stagger > 0 || pd.stare || pd.fear || pd.calling || pd.hands > 0;
+    doing(pd, off ? null : st.mate ? (talks ? (lead.how < 0.5 ? "talk" : "explain") : own < 0.36 ? "listen" : own < 0.7 ? "idle_wait" : null) : ["phone_read", "phone_read", "listen", "idle_wait"][st.turn | 0]);
     if (pd.gT <= 0) {
-      const talking = st.mate && (st.lead ? (st.turn = R() < 0.5) : !(st.mate.st && st.mate.st.turn));
+      const talking = talks;
       const r = R();
       pd.gest = st.mate ? (talking ? (r < 0.65 ? "agree" : r < 0.9 ? "headShake" : null) : (r < 0.25 ? "agree" : null)) : (r < 0.1 ? "headShake" : null);
       pd.gT = 2 + R() * 3.5;
@@ -707,6 +723,7 @@ export async function spawnPeds(scene, world, o = {}) {
     const gw = pd.gest && pd.act[pd.gest] ? (st.mate ? 0.8 : 0.5) : 0;
     pd.gW += (gw - pd.gW) * Math.min(1, dt * 3);
     pd.wW += (0 - pd.wW) * Math.min(1, dt * 6);
+    if (pd.h.moves?.did && pd.gest) pd.gW *= 0.4;   // the clip has its own nods
     pd.rW = pd.cW = 0;
     pd.act.run.setEffectiveWeight(0);
     pd.act.sneak_pose?.setEffectiveWeight(0);
@@ -715,8 +732,8 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - (pd.gest ? pd.gW : 0)));
     pd.mixer.update(dt); pd.mixed = true;
     // LGE: Pulse: breathing, weight shifts, a wandering eye, fidgets, hurt and scared posture, reactions
-    Pulse.animate(pd, g, dt, d, { speed: 0, fear: pd.fear ? 1 : 0, looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.gp || pd.gW > 0.15, busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
-    const facing = glance(pd, g, toPx, toPz, d, dt);
+    Pulse.animate(pd, g, dt, d, { speed: 0, fear: pd.fear ? 1 : 0, looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.gp || pd.gW > 0.15, busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 || !!pd.h.moves?.did });
+    const facing = glance(pd, g, toPx, toPz, d, dt, st.mate && !(d < 3) ? st.mate.h.group.position : null);
     // a gun on them: the hands go up (and when it's lowered they break off and run); a phone to the ear
     gunpoint(pd, g, px, pz, d, dt);
     if (pd.gp && pd.gp.mode !== "unaware" && pd.gp.mode !== "glance") { breakUp(st.lead ? pd : st.mate || pd); return; }   // the walking code takes it from here
@@ -742,7 +759,7 @@ export async function spawnPeds(scene, world, o = {}) {
     pd.h.group.updateMatrixWorld(true);
     const wasFighting = !!(pd.free && pd.free.mode === "fight");
     pd.react = null;
-    pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), hit);
+    pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), hit); pd.stride?.reset();
     pd.down = 2.3 + R() * 1.2; pd.free = null; pd.downT = 0;
     if (hit && hit.sweep) pd.rag.impulse(pd.rag.p[17].clone(), hit.sweep, 4.2, "legR");   // a takedown: the legs go out from under them
     // a fist fight's knockdown (a kick, a takedown, a tackle): down a moment, then the authored get-up (brawl.js), back into it
@@ -756,6 +773,7 @@ export async function spawnPeds(scene, world, o = {}) {
     if (pd.st) breakUp(pd.st.lead ? pd : pd.st.mate);
     pd.h.group.updateMatrixWorld(true);
     pd.rag = new Ragdoll(pd.B, world, new THREE.Vector3(pd.vx || 0, 0, pd.vz || 0), { calm: true });
+    pd.stride?.reset();
     Pulse.shove(pd, hit, zone);   // the hit's momentum on the part it struck: a round moves a limb, not the body; the flinch and stagger are the muscles'
     if (!Pulse.drive(pd, { state: "balance", hard: hit.car ? hit.speed || 0 : 0 })) { pd.rag = null; Pulse.react(pd, hit, zone); return false; }
     pd.down = 1.0; pd.downT = 0; pd.free = null; pd.stagger = 0;
@@ -905,6 +923,16 @@ export async function spawnPeds(scene, world, o = {}) {
       }
     }
   }
+  // something to do with themselves: a clip for the whole body while they stand, one for the top half on the move
+  function doing(pd, name, top = null) {
+    const M = pd.h.moves; if (!M) return false; if (M.doing !== name) M.act(name, 0.9 + (pd.speed * 7 % 1) * 0.2); if (M.over !== top) M.top(top);
+    const phone = name === "phone_read" || top === "phone_read"; if (phone && !pd.pocket) pd.pocket = streetPhone(M.byName.wrist_R); if (pd.pocket) pd.pocket.visible = phone && (top === "phone_read" || !!M.did); return true;
+  }
+  // the friend they're out with, if the two of them are still walking along together
+  function friend(pd) {
+    const L = pd.buddy; if (!L || L.dead || L.st || pd.st || L.fear || pd.fear || L.free || L.rag || L.down > 0 || L.incap || L.ko || L.held || L.getup || L.calling || pd.calling || L.gp || pd.gp || L.resting > 0 || L.benched || !L.w || !L.stride || pd.stagger > 0) return null;
+    const a = L.h.group.position, b = pd.h.group.position; return Math.hypot(a.x - b.x, a.z - b.z) < 5 ? L : null;
+  }
   // a step aside, away from (ax, az): a target across the pavement they walk to, not a jump
   function nudge(pd, ax, az, k) {
     if (!pd.w) return; pointOn(pd.w, pd.s, tmp); const rx = -tmp.dz, rz = tmp.dx, s = (ax * rx + az * rz) >= 0 ? 1 : -1;
@@ -1020,6 +1048,7 @@ export async function spawnPeds(scene, world, o = {}) {
     // how far people are drawn, and what the last picture showed (main.js notes every camera it draws with)
     get reach() { return reach(); }, sight,
     update(dt, player) {
+      CLOCK.value = (CLOCK.value + dt) % 3600;
       player0 = player;
       const px = player.pos.x, pz = player.pos.z, pv = player.speed || 0; ear = player.pos;
       Pulse.frame(dt, ear, peds);
@@ -1147,6 +1176,7 @@ export async function spawnPeds(scene, world, o = {}) {
           continue;
         }
         pd.anger = Math.max(0, pd.anger - dt * 0.08);
+        if (pd.free || pd.held || pd.getup || pd.down > 0 || pd.calling || pd.hands > 0 || (pd.gp && pd.gp.mode !== "unaware" && pd.gp.mode !== "glance")) doing(pd, null);
         if (pd.armHurt > 0) pd.armHurt = Math.max(0, pd.armHurt - dt);
         if (pd.leaving > 0) pd.leaving = Math.max(0, pd.leaving - dt);
         if (pd.helpCallT > 0) {
@@ -1194,7 +1224,7 @@ export async function spawnPeds(scene, world, o = {}) {
           if (st.mate && st.mate.benched) { breakUp(pd); continue; }   // their friend was culled: walk on
           x = st.x; z = st.z; hx = Math.sin(st.yaw); hz = Math.cos(st.yaw);
         } else {
-          pointOn(pd.w, pd.s, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz;
+          along(pd.w, pd.s, tmp); x = tmp.x; z = tmp.z; hx = tmp.dx; hz = tmp.dz;
         }
         let d = Math.hypot(x - px, z - pz);
         if (st) {
@@ -1214,10 +1244,9 @@ export async function spawnPeds(scene, world, o = {}) {
             evadeTraffic(pd, nearbyCars ??= refs.cars(), hx, hz, clock)) {
           reverse(pd);
           hx = -hx; hz = -hz;
-          pd.side = -pd.side;
         }
         // the player a step ahead: wait; sprinting / hostile memory / eerie mental aura: sidestep earlier
-        const rx = -hz, rz = hx;                                       // our right-hand side
+        let rx = -hz, rz = hx;                                         // our right-hand side
         const toPx = px - x, toPz = pz - z, ahead = toPx * hx + toPz * hz, lateral = toPx * rx + toPz * rz;
         const wary = (pd.mem && pd.mem.hostileUntil > clock) || aura < -0.45;
         const inPath = ahead > 0 && ahead < (wary ? 4.6 : 3.2) && Math.abs(lateral) < (wary ? 1.45 : 1.1);
@@ -1227,19 +1256,21 @@ export async function spawnPeds(scene, world, o = {}) {
         // O(1) SpatialHash2D crowd separation — works even while fleeing so panicking crowds spread instead of stacking single-file!
         let sepLat = 0;
         const gx0 = g.position.x, gz0 = g.position.z;
-        crowdHash.forEachNear(gx0, gz0, 2.5, (o2) => {
+        _way.side = null; _way.most = Infinity; _me.x = gx0; _me.z = gz0;
+        const legs = pd.stride || (pd.stride = new Stride());
+        crowdHash.forEachNear(gx0, gz0, 5.5, (o2) => {
           if (o2 === pd) return;
           const q2 = o2.h.group.position, ex = q2.x - gx0, ez = q2.z - gz0;
           const dd2 = ex * ex + ez * ez;
-          if (dd2 > 6.25 || dd2 < 1e-4) return;
+          if (dd2 > 30 || dd2 < 1e-4) return;
+          if (dd2 < 0.36 && Math.abs(q2.y - g.position.y) < 1) { const e = Math.sqrt(dd2), p = Math.min(1.1, (0.6 - e) * 3) * dt / e; legs.push(-ex * p, -ez * p); }   // nobody walks through anybody
           const ah = ex * hx + ez * hz, lat = ex * rx + ez * rz;
           if (pd.fear) {
             // Fleeing crowd spread: repel laterally away from shoulder-to-shoulder runners
             if (Math.abs(ah) < 1.3 && Math.abs(lat) < 0.85) sepLat += (lat >= 0 ? -0.55 : 0.55) * (1 - Math.abs(lat) / 0.85);
-          } else if (!wantSide && ah >= 0.25 && ah <= 2.4 && Math.abs(lat - pd.side) < 0.65) {
-            wantSide = Math.max(-0.9, Math.min(0.9, pd.side + (lat > pd.side ? -0.6 : 0.6)));
-          }
+          } else if (!wantSide && o2 !== pd.with && pd !== o2.with) { _them.x = q2.x; _them.z = q2.z; const still = o2.st || o2.pause > 0; _them.vx = still ? 0 : o2.vx; _them.vz = still ? 0 : o2.vz; giveWay(_me, _them, hx, hz, pd.side, _way); }
         });
+        if (_way.side !== null) wantSide = _way.side; else if (!pd.fear && !wantSide) wantSide = pd.lane || 0;
         if (pd.fear && Math.abs(sepLat) > 0.02) {
           wantSide = Math.max(-0.95, Math.min(0.95, pd.side + sepLat));
         }
@@ -1254,7 +1285,7 @@ export async function spawnPeds(scene, world, o = {}) {
               if (o2 === pd || o2.fear || o2.free || o2.gp || o2.calling || o2.homeless) return;
               if (o2.st) breakUp(o2.st.lead ? o2 : o2.st.mate || o2);
               if ((o2.brave ?? 0.5) < 0.65) {
-                o2.fear = { x: fx, z: fz, t: 6 + R() * 5 };
+                o2.fear = { x: fx, z: fz, t: Math.max(2, pd.fear.t * (0.5 + R() * 0.25)) };   // less each time it's passed on, so it dies out
                 o2.pause = 0.2 + R() * 0.3;
                 if (o2.w) { pointOn(o2.w, o2.s + 2, tmp); const a1 = Math.hypot(tmp.x - fx, tmp.z - fz); pointOn(o2.w, Math.max(0, o2.s - 2), tmp); if (a1 < Math.hypot(tmp.x - fx, tmp.z - fz)) reverse(o2); }
               } else if (!o2.stare) {
@@ -1266,7 +1297,7 @@ export async function spawnPeds(scene, world, o = {}) {
         }
 
         // across the pavement at a walk (or a run), never slid sideways: the body turns and steps into it (below)
-        { const rate = pd.fear ? (pd.limp ? 1.1 : 2.2) : 0.75, ds = wantSide - pd.side; pd.side += Math.max(-rate * dt, Math.min(rate * dt, ds)); }
+        if (!pd.with) { const rate = pd.fear ? (pd.limp ? 1.1 : 2.2) : 0.75, ds = wantSide - pd.side; pd.side += Math.max(-rate * dt, Math.min(rate * dt, ds)); }
         if (pd.fear && (pd.fear.t -= dt) <= 0) pd.fear = null;
         // a gun pointed at them: hands up, frozen; when it's lowered, they run
         const held = gunpoint(pd, g, px, pz, d, dt);
@@ -1281,7 +1312,7 @@ export async function spawnPeds(scene, world, o = {}) {
         if (pd.w.kind === "cross" && !pd.fear && refs.cars) {
           const eta = crossDanger(pd, x, z, hx, hz, nearbyCars ??= refs.cars());
           if (pd.s < 0.7 && eta < 5.5) { pd.pause = Math.max(pd.pause, 0.2); pd.waiting = true; }
-          else if (eta < 2.5) hurry = 2.4;
+          else if (eta < 2.5) pd.hurryUntil = Math.max(pd.hurryUntil || 0, clock + 1.6);   // and see it through: no trotting on and off
         }
         if (pd.cower > 0) { pd.cower -= dt; pd.pause = Math.max(pd.pause, 0.1); }
         if (pd.pause > 0) pd.pause -= dt;
@@ -1289,16 +1320,21 @@ export async function spawnPeds(scene, world, o = {}) {
         else if (inPath && pv <= 3 && ahead < 1.6) pd.pause = 0.5 + R() * 0.7;
         else if (pd.w.onLane && R() < dt * 0.015) pd.pause = 2 + R() * 4;          // stop and stand for a moment (not in the road)
         if (pd.stagger > 0) { pd.stagger -= dt; pd.pause = Math.max(pd.pause, 0.2); }
+        const pal = friend(pd); pd.with = pal; if (pal) { pd.pause = Math.max(0, pal.pause); pd.waiting = pal.waiting; }
         const moving = pd.pause <= 0;
 
-        if (moving) {   // along the walk; at its end, on to the next
-          let spd = pd.fear ? pd.run : pd.leaving > 0 ? pd.speed * 1.45 : pd.speed * (pd.w.kind === "cross" ? 1.15 : 1) * hurry;
+        if (pal) {   // in step with a friend: their walk, a shoulder away
+          pd.w = pal.w; pd.s = Math.max(0, pal.s - 0.12); legs.go = pal.stride.go; along(pd.w, pd.s, tmp); x = tmp.x; z = tmp.z;
+          hx = tmp.dx; hz = tmp.dz; const to = Math.max(-1.15, Math.min(1.15, pal.side + pd.gap)) - pd.side; pd.side += Math.max(-0.75 * dt, Math.min(0.75 * dt, to));
+        } else {   // along the walk; at its end, on to the next
+          let spd = !moving ? 0 : pd.fear ? pd.run * (0.6 + 0.4 * Math.min(1, pd.fear.t / 6)) : pd.leaving > 0 ? pd.speed * 1.45 : pd.speed * (pd.w.kind === "cross" ? 1.15 : 1) * hurry;
           if (pd.limp) spd = Math.min(spd * 0.5, pd.baseSpeed ? pd.baseSpeed * 1.15 : 1.5);
-          pd.s += spd * dt;
+          if (!pd.fear) spd = Math.min(spd, _way.most);
+          pd.s += legs.speed(dt, spd, Math.sin(g.rotation.y) * hx + Math.cos(g.rotation.y) * hz, !!pd.fear || pd.hurryUntil > clock) * dt;
           if (pd.s >= pd.w.L) { const over = pd.s - pd.w.L; arrived(pd); pd.s = Math.min(over, pd.w.L); }
         }
-        const gy = world.heightAt(x + rx * pd.side, z + rz * pd.side), nx = x + rx * pd.side, nz = z + rz * pd.side;
-        if (dt > 0) { pd.vx = (nx - g.position.x) / dt; pd.vz = (nz - g.position.z) / dt; if (Math.hypot(pd.vx, pd.vz) > 8) pd.vx = pd.vz = 0; }
+        rx = -hz; rz = hx; _at.x = g.position.x; _at.z = g.position.z; legs.follow(dt, x + rx * pd.side, z + rz * pd.side, _at, !!pd.fear, 0.8);
+        const nx = _at.x, nz = _at.z, gy = world.heightAt(nx, nz); pd.vx = legs.vx; pd.vz = legs.vz;
         g.position.set(nx, gy, nz);
         // blood trail droplets when limping
         if (pd.limp && gore && d < 35 && moving) {
@@ -1306,19 +1342,24 @@ export async function spawnPeds(scene, world, o = {}) {
           if (pd.limpDrip <= 0) { pd.limpDrip = 0.9 + R() * 0.6; _splatPt.set(nx, gy, nz); gore.splat(_splatPt, _vUp, 0.16 + R() * 0.14); }
         }
         // facing the way they're actually going (a step aside is a step, not a slide)
-        const vs = Math.hypot(pd.vx, pd.vz);
-        let yaw = vs > 0.25 ? Math.atan2(pd.vx, pd.vz) : Math.atan2(hx, hz);
+        const vs = legs.pace;
+        let yaw = moving && vs > 0.35 && (pd.vx * hx + pd.vz * hz) > 0 ? Math.atan2(pd.vx, pd.vz) : Math.atan2(hx, hz);
         if (pd.hands > 0 || (pd.gp && (pd.gp.mode === "grab" || pd.gp.mode === "shooter"))) yaw = Math.atan2(toPx, toPz);   // facing the gun (or you, with it)
         if (pd.stagger > 0) yaw = Math.atan2(toPx, toPz);                     // turn to see who did that
         else if (pd.cower > 0 && pd.fear) yaw = Math.atan2(x - pd.fear.x, z - pd.fear.z);   // duck, back to the danger
         else if (pd.stare && !moving) yaw = Math.atan2(pd.stare.x - x, pd.stare.z - z);   // watching it: a slow turn, not a snap
-        let dy = yaw - g.rotation.y; dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-        g.rotation.y += dy * Math.min(1, dt * (pd.stagger > 0 ? 10 : pd.stare ? 2.6 : 6));
+        g.rotation.y = legs.face(dt, g.rotation.y, yaw, pd.stagger > 0 || pd.fear ? 9 : pd.stare ? 2.4 : 3.6);
         g.visible = d < far + (g.visible ? 5 : 0);
         if (g.visible) {
           // the legs from how fast they're really going: walking, running, or standing
+          const down = pd.cower > 0 && !pd.gp, busy = pd.calling || pd.hands > 0 || pd.gp;
+          if (moving || pd.pause < 0.3) pd.spell = null; else if (!pd.spell && pd.pause > 1.6) pd.spell = pd.film ? "phone_read" : ["phone_read", "idle_wait", "listen", "idle_wait"][(R() * 4) | 0];
+          if (pd.film && !pd.stare) pd.film = false;
+          const chat = pd.with || (pd.trail && pd.trail.with === pd ? pd.trail : null); if (chat && !pd.with) { if ((pd.turnT = (pd.turnT || 0) - dt) <= 0) { pd.turnT = 4 + R() * 7; pd.turn = (R() * 4) | 0; } }
+          const says = !chat || pd.fear || busy ? null : pd.with ? (pd.with.turn === 1 ? "talk" : null) : pd.turn === 0 ? "talk" : null;
+          const lay = doing(pd, down ? "cower" : busy || pd.fear || pd.stagger > 0 ? null : chat ? null : pd.spell, busy || pd.fear || pd.stagger > 0 || pd.limp ? null : says || (pd.texts && moving && !pd.waiting && !chat && pd.w.onLane && d < 60 ? "phone_read" : null));
           const k = Math.min(1, dt * 6), running = !pd.limp && vs > 2.6, walking = vs > 0.15 && !running;
-          pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 ? 1 : 0) - pd.cW) * k * 1.5;
+          pd.wW += ((walking ? Math.min(1, vs / 1.1) : 0) - pd.wW) * k; pd.rW += ((running ? 1 : 0) - pd.rW) * k; pd.cW += ((pd.cower > 0 && !lay ? 1 : 0) - pd.cW) * k * 1.5;
           pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW);
           if (pd.act.sneak_pose) pd.act.sneak_pose.setEffectiveWeight(pd.cW);
           pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
@@ -1336,8 +1377,8 @@ export async function spawnPeds(scene, world, o = {}) {
           if (d >= NEAR) continue;
           Pulse.animate(pd, g, dt, d, { speed: vs, exert: pd.rW, fear: pd.fear || pd.cower > 0 ? 1 : 0,
             looking: Math.abs(pd.look) > 0.05 || !!pd.stare || !!pd.waiting || !!pd.gp || pd.stagger > 0 || pd.gW > 0.15,
-            busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 });
-          const facing = glance(pd, g, toPx, toPz, d, dt);
+            busy: pd.gunK > 0 || !!pd.calling || !!pd.gp || pd.hands > 0 || !!pd.h.moves?.did || !!pd.h.moves?.over });
+          const facing = glance(pd, g, toPx, toPz, d, dt, chat && (says || (chat.turnT || pd.turnT) % 3 < 1.4) ? chat.h.group.position : null);
           poseExtras(pd, g, dt);
           if (pd.flinch > 0) flinch(pd, dt, pd.mixed);
           if (pd.react) react(pd, g, dt, world, pd.mixed);
@@ -1829,6 +1870,8 @@ export async function spawnPeds(scene, world, o = {}) {
         const choice = CROWD_SCORER.evaluate(uctx);
         const actId = choice && choice.name ? choice.name : "flee";
         pd.aiIntent = actId;
+        // a bump or a scuffle over there is something to look at, not something to run from
+        if (kind !== "gun" && d > (kind === "car" ? 9 : 5) && fresh) { pd.stare = { x, z, t: 2.5 + R() * 4 }; pd.pause = Math.max(pd.pause || 0, pd.stare.t); pd.film = d > 8 && R() < 0.3; continue; }
 
         if (actId === "rubberneck" && fresh && d > 15) {
           // Safe distant bystander stops to watch rather than sprinting across town

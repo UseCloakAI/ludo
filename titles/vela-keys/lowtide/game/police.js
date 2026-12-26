@@ -2547,7 +2547,7 @@ export class Police {
 
       // Performance-scaled bone IK & weapon attachment (zero allocations!)
       const distPlayer = Math.hypot(g.position.x - P.x, g.position.z - P.z);
-      const runIK = distPlayer < prof.ikRange && (((this._frame + pd.k) % prof.ikSkip) === 0 || pd.swingT > 0);
+      const runIK = distPlayer < prof.ikRange && (((this._frame + pd.k) % prof.ikSkip) === 0 || pd.swingT > 0 || aiming || pd.aimW > .02 || pd.limp);
       if (runIK) {
         const B = pd.B || (pd.B = findBones(g)); g.updateMatrixWorld(true);
         if (B) {
@@ -2560,7 +2560,7 @@ export class Police {
             _lq.setFromAxisAngle(_vRT, 0.28 * st); turnWorld(leg[1], _lq);
           }
           const aimDir = _vA.set(targetX - _vC.x, (P.y + 1.1) - _vC.y, targetZ - _vC.z).normalize();
-          pd.aimW = (pd.aimW || 0) + ((aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8 * prof.ikSkip);
+          pd.aimW = (pd.aimW || 0) + ((aiming ? 1 : 0) - (pd.aimW || 0)) * Math.min(1, dt * 8 * (pd.aimW > .02 ? 1 : prof.ikSkip));
           if (pd.swingT > 0 && arrest && !usingTaser) {
             const sw = Math.sin((1 - pd.swingT / 0.42) * Math.PI);
             _vT.copy(_vC).addScaledVector(_vF, 0.35 + sw * 0.32).addScaledVector(_vU, 0.42 - sw * 0.58).addScaledVector(_vRT, -0.18 + sw * 0.22);
@@ -2624,12 +2624,14 @@ export class Police {
     return (g.hitInto ? g.hitInto(a, b, glass, _hitRes).t : g.hit(a, b, glass).t) >= 1;
   }
 
+  // people hear police guns too
+  heard(at) { if (this.t < (this._heardT || 0)) return; this._heardT = this.t + 0.8; this.peds.alarm?.(at.x, at.z, 50); }
   carShoot(c, d) {
     const P = this.player.pos;
     _vA.set(c.x, (c.y || 0) + 1.3, c.z);
     _vB.set(P.x, P.y + 1.15, P.z);
     if (!this._losClear(_vA, _vB, true)) return;
-    _vDir.set(P.x - c.x, 0, P.z - c.z).normalize();
+    _vDir.set(P.x - c.x, 0, P.z - c.z).normalize(); this.heard(c);
     if (this.sfx.shot) this.sfx.shot(d, 0, source(this.world,_vA,true));
     if (this.fx) this.fx.sparks(_vTmp.copy(_vA).addScaledVector(_vDir, 0.9), 4, _vDir, 2, 0xffd080, 0.08);
     const inCar = !!this.vehicles.car, odds = this.D.aim * 0.27 * Math.max(0.15, 1 - d / 32) * (inCar ? 0.8 : 1) * (this.player.speed > 3 ? 0.6 : 1);
@@ -2652,7 +2654,7 @@ export class Police {
     _vB.set(P.x, P.y + 1.15, P.z);
     if (!this._losClear(m, _vB, true)) return;
 
-    const sg = pd.arm === "shotgun", carb = pd.arm === "carbine";
+    const sg = pd.arm === "shotgun", carb = pd.arm === "carbine"; this.heard(m);
     if (sg ? this.sfx.boom : this.sfx.shot) (sg ? this.sfx.boom : this.sfx.shot)(Math.hypot(m.x - P.x, m.z - P.z), 0, source(this.world,m,true));
     if (this.fx) {
       this.fx.puff(m, _vTmp.set(0, 0.3, 0), 0.25, 0.6, 0xb8b2a8, 0.3);

@@ -123,7 +123,7 @@ export function playerHouse(kit, F, W, D, R, o = {}) {
       const u=a+(b-a)*(alongStreet ? t : .5),v=va+(vb-va)*(alongStreet ? .5 : t);
       plant(u,v,yLocal(u,v)-.095,i);
     }
-    F.box(B.plain,B.plain,a+.15,b-.15,va+.14,vb-.14,yBot,yl+.48,C("#385430"),hedge,4,4);
+    F.box(B.plain,B.plain,a+.27,b-.27,va+.25,vb-.25,yBot,yl+.36,C("#4c7436"),hedge,4,4);
     solid.push([a, b, va, vb, yTop]);
   };
   hed(0.3, door - 1.2, 0.1, 0.8); hed(door + 1.2, g0 - 0.2, 0.1, 0.8);

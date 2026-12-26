@@ -174,4 +174,26 @@ CLIPS.loosen = keyed({ dur: 3.6, base: STAND, lag: { armR: .13, head: .08 }, key
   [2.15, { armL: ARM({ flex: -4 }), armR: ARM({ flex: -3 }), handL: "open", handR: "open", head: { roll: -13, pitch: 1 } }],
   [3.6, STAND]
 ] });
+/* people standing about: arms folded, a hand on the hip, hearing somebody out, and making a point of their own */
+{
+  const nod = (t, y = 0, k = 1) => [[t, { head: { pitch: 1, yaw: y, roll: 0 } }], [t + 0.22, { head: { pitch: 8 * k, yaw: y } }], [t + 0.45, { head: { pitch: 0, yaw: y } }], [t + 0.66, { head: { pitch: 5 * k, yaw: y } }], [t + 0.95, { head: { pitch: 1, yaw: y } }]];
+  const FOLD = { armR: { hand: [0.065, -0.205, 0.165], elbowOut: 28, pron: 5, bendW: 30, shrug: 1 }, armL: { hand: [-0.045, -0.165, 0.215], elbowOut: 30, pron: 5, bendW: 34, shrug: 1 }, handR: "loose", handL: "loose" };
+  CLIPS.folded = keyed({ dur: 11, loop: true, base: { ...STAND, ...FOLD }, lag: { spine: 0.08, armL: 0.05, armR: 0.05 }, live: alive(11, 0.9, 3.67), keys: [
+    [0, { ...onRight, ...FOLD, head: { yaw: -3, pitch: 1, roll: 1 } }], ...nod(1.8, -2), [4.2, { ...onRight, head: { yaw: 12, pitch: 0, roll: 0 } }], [5.4, { ...onLeft, head: { yaw: 3, pitch: 2, roll: 2 } }], ...nod(7.2, 2, 0.8), [9.6, { ...onLeft, head: { yaw: -8, pitch: 1, roll: 0 } }], [10.5, { ...onRight }]] });
+  const HIP = { armL: { hand: [0.205, -0.375, 0.045], elbowOut: 74, pron: 40, bendW: -30, shrug: 2 }, handL: "loose" };
+  CLIPS.listen = keyed({ dur: 9, loop: true, base: { ...STAND, ...HANG, ...HIP }, lag: { spine: 0.07, armR: 0.14 }, live: alive(9, 0.9, 3), keys: [
+    [0, { ...onLeft, ...HIP, armR: HANG.armR, handR: "relaxed", head: { yaw: 2, pitch: 1, roll: 4 } }], ...nod(1.3, 2), [3.4, { head: { yaw: 0, pitch: 0, roll: -3 } }], ...nod(4.6, 0, 0.7), [6.1, { spine: { side: 4, twist: 2 }, head: { yaw: -10, pitch: 3, roll: 0 } }], [7.4, { ...onLeft, head: { yaw: 3, pitch: 1, roll: 3 } }]] });
+  const L0 = { armL: { hand: [0.17, -0.31, 0.20], elbowOut: 26, pron: 12, bendW: 0, shrug: 0 }, handL: "loose" };
+  CLIPS.explain = { ...keyed({ dur: 7.2, loop: true, base: { ...STAND, ...HANG }, lag: { handL: 0.06, handR: 0.06, head: 0.03 }, live: alive(7.2, 1, 3.6), keys: [
+    [0, { ...onRight, ...L0, armR: HANG.armR, handR: "relaxed", head: { yaw: 0, pitch: 1, roll: 0 } }],
+    [0.55, { armL: { hand: [0.15, -0.17, 0.32], elbowOut: 28, pron: -40, bendW: -10, shrug: 1 }, handL: "open", head: { yaw: -4, pitch: -1, roll: -3 } }], [0.95, { armL: { hand: [0.17, -0.225, 0.345], pron: -48, bendW: 5 }, head: { pitch: 5 } }], [1.35, { armL: { hand: [0.13, -0.19, 0.335], pron: -44, bendW: -7 }, head: { pitch: 1 } }], [1.75, { armL: { hand: [0.18, -0.235, 0.35], pron: -50, bendW: 5 }, head: { pitch: 5, yaw: -2 } }],
+    [2.5, { ...L0, head: { yaw: 7, pitch: 0, roll: 2 }, spine: { flex: 0, side: -3, twist: -5 } }], [3.0, { armR: { hand: [-0.22, -0.13, 0.30], elbowOut: 32, pron: 10, bendW: -10, shrug: 2 }, handR: "loose", head: { yaw: -22, pitch: -1, roll: 0 }, spine: { flex: 0, side: -2, twist: -9 } }], [3.35, { armR: { hand: [-0.33, -0.10, 0.31], elbowOut: 34, pron: 20, bendW: -6, shrug: 3 }, handR: "open", head: { yaw: -30, pitch: 0 } }], [3.95, { armR: { hand: [-0.325, -0.11, 0.31], pron: 20 }, head: { yaw: -8, pitch: 1, roll: 0 } }],
+    [4.7, { armR: { hand: [-0.17, -0.29, 0.22], elbowOut: 24, pron: 5, bendW: 0, shrug: 0 }, handR: "relaxed", ...onLeft, head: { yaw: 2, pitch: 3, roll: 3 } }], [5.3, { armR: { hand: [-0.13, -0.24, 0.30], pron: -20 }, armL: { hand: [0.13, -0.25, 0.30], elbowOut: 28, pron: -20, bendW: -4 }, handL: "loose", head: { pitch: -1 } }], [5.8, { armR: { hand: [-0.15, -0.28, 0.31], pron: -28 }, armL: { hand: [0.15, -0.29, 0.31], pron: -28 }, head: { pitch: 6 } }], [6.7, { ...L0, armR: HANG.armR, handR: "relaxed", head: { yaw: 0, pitch: 1, roll: 0 }, ...onRight }]] }), upper: true };
+}
+/* frightened: down on the balls of the feet, small, hands over the head, shaking a little */
+CLIPS.cower = keyed({ dur: 3.6, loop: true, base: { ...STAND, hips: { x: 0, y: -0.50, z: -0.10, tilt: 38, list: 0, yaw: 8 }, spine: { flex: 36, side: 0, twist: 0 }, head: { pitch: 22, yaw: 0, roll: 0 },
+    footL: { x: 0.13, z: 0.17, yaw: 10, pitch: 0, lift: 0 }, footR: { x: -0.12, z: -0.15, yaw: -10, pitch: 32, lift: 0 },
+    armL: { hand: [0.085, 0.235, 0.20], elbowOut: 42, pron: 60, bendW: 18, shrug: 10 }, armR: { hand: [-0.085, 0.245, 0.185], elbowOut: 42, pron: 60, bendW: 18, shrug: 10 }, handL: "loose", handR: "loose" },
+  live: (o, t) => { breathe(o, t, 1.2, 1.5); const q = Math.sin(TAU * t * 25 / 3.6), r = Math.sin(TAU * t * 32 / 3.6 + 1); o["spine.side"] += 0.35 * q; o["head.roll"] += 0.5 * r; o["armL.hand.0"] += 0.002 * r; o["armR.hand.0"] += 0.002 * q; },
+  keys: [[0, { head: { yaw: -5, pitch: 23 } }], [1.3, { head: { yaw: 4, pitch: 25 }, spine: { flex: 38 } }], [1.7, { head: { yaw: 13, pitch: 15 }, spine: { flex: 34 } }], [2.4, { head: { yaw: 15, pitch: 14 } }], [2.7, { head: { yaw: -3, pitch: 24 }, spine: { flex: 38 } }]] });
 for (const c of Object.values(CLIPS)) c.move ||= () => ({ x: 0, z: 0, yaw: 0 });

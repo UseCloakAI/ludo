@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { EDGE, SEA, BEACH_GLSL, islandOutline, promenade, waterline } from "./world.js?v=dev";
 import { daylight } from "./city/surfaces.js?v=dev";
 import { GFX } from "./gfx/mode.js?v=dev";
-import { SKY_HD, SEA_HD, ENV_FRAG } from "./gfx/sky.js?v=dev";
+import { SKY_HD, SEA_HD, SWASH_HD, ENV_FRAG } from "./gfx/sky.js?v=dev";
 import { snapGLSL } from "./ps1.js?v=dev";
 
 const lin = (hex) => new THREE.Color(hex);
@@ -282,7 +282,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   const swash = new THREE.Mesh(swG, new THREE.ShaderMaterial({
     uniforms: Object.assign({}, wu), fog: false, transparent: true, depthWrite: false,
     vertexShader: LOGV + BEACH_GLSL + PS1_SEA + `varying vec3 vW;void main(){vec4 w=modelMatrix*vec4(position,1.);w.y=beachY(w.xz)+.03;vW=w.xyz;gl_Position=snap(projectionMatrix*viewMatrix*w);${LOGW}}`,
-    fragmentShader: LOGF + BEACH_GLSL + PS1_SEA + `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
+    fragmentShader: GFX.hd ? LOGF + BEACH_GLSL + SWASH_HD.replaceAll("SEA_Y", SEA.toFixed(2)).replace("void main(){", "void main(){" + LOGD) : LOGF + BEACH_GLSL + PS1_SEA + `uniform sampler2D uWindField;uniform float uTime;uniform vec3 uFogC,uLow;uniform float uFogD;varying vec3 vW;
     void main(){${LOGD}
       if(vW.z<promenade(vW.x)+4.)discard;
       vec2 q=vW.xz;float lace=texture2D(uWindField,q*.29+uTime*.044).b;float h=beachY(q)+.04*(lace-.5);
@@ -311,7 +311,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
   scene.add(swash);
 
   // 3D GPU Rain-Streak Volume (camera-centered, 1 draw call, zero CPU per-drop cost)
-  const RAIN_N = GFX.hd ? 5200 : 900;
+  const RAIN_N = GFX.hd ? 9000 : 900;
   const rPos = new Float32Array(RAIN_N * 2 * 3);
   const rSeed = new Float32Array(RAIN_N * 2 * 3); // (rx, ry, rz) base offsets
   const rEnd = new Float32Array(RAIN_N * 2);      // 0 = top, 1 = bottom of streak
@@ -352,7 +352,7 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
         vec3 off = vec3(-uWind * 0.22, 0.82 + uRain * 0.48, 0.06) * aEnd${GFX.hd ? " * (.28+.45*fract(aSeed.x*7.7))" : ""};
         vec3 w = uCenter + p + off;
         float dist = length(p.xz);
-        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd))${GFX.hd ? " * smoothstep(.4,3.,dist) * (.3+.5*fract(aSeed.z*5.3))" : ""};
+        vAlpha = uRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (0.28 + 0.35 * (1.0 - aEnd))${GFX.hd ? " * smoothstep(.4,3.,dist) * (.45+.6*fract(aSeed.z*5.3))" : ""};
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: `
@@ -547,6 +547,11 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
       mixC(cur.low, a.low, b.low, wDark * 0.82);
       mixC(cur.hor, a.hor, b.hor, wDark * 0.84);
       mixC(cur.haze, a.haze, b.haze, wDark * 0.82);
+      // High: the violet between sunset and night is thinned to what a real sky does, deep blue overhead and amber low down
+      if (GFX.hd) for (const [c, r, g, bl] of [[cur.top, .62, .95, 1.6], [cur.high, .72, .95, 1.5], [cur.mid, .95, .95, 1.25], [cur.low, 1.4, .92, .72], [cur.hor, 1.45, .92, .55], [cur.haze, 1.15, .96, .95]]) {
+        const y = c.r * .2126 + c.g * .7152 + c.b * .0722, hot = Math.max(c.r, c.b), v = hot > 1e-4 ? Math.max(0, Math.min(c.r, c.b) - c.g) / hot : 0;
+        const k = Math.min(.88, v * 3); if (k > .01) c.lerp(_c2.setRGB(y * r, y * g, y * bl), k);
+      }
       cur.sun.copy(a.sun).lerp(b.sun, s).lerp(wOver, wDark * 0.55);
       cur.deep.copy(a.deep).lerp(b.deep, s).multiplyScalar(1 - wDark * 0.35);
 
@@ -598,12 +603,12 @@ gl_FragDepth=log2(vFragDepth)*logDepthBufFC*.5;
           // one sun and one sky: no fill light from nowhere
           const over = Math.min(1, wDark * 1.7);
           sun.intensity = lerp(sun.intensity * 2.3, sun.intensity * .85, night) * (1 - over * .72);
-          hemi.intensity *= lerp(1.5, .95, night) * (1 + over * .2);
+          hemi.intensity *= lerp(1.5, 1.35, night) * (1 + over * .2);
           // skylight in shade is cool, not violet: keep the hour's hue at half strength
           for (const c of [hemi.color, hemi.groundColor]) { const y = c.r * .2126 + c.g * .7152 + c.b * .0722; c.lerp(_c2.setRGB(y * .96, y, y * 1.08), .5); }
           // sunlit road and walls throw light back up into the shade
           hemi.groundColor.multiplyScalar(lerp(1 + .75 * Math.max(0, Math.min(1, sunDir.y * 1.6)) * (1 - over), 1, night));
-          amb.intensity *= lerp(.8, .5, night); fill.intensity = 0;
+          amb.intensity *= lerp(.8, .75, night); fill.intensity = 0;
           scene.environmentIntensity = 1;
         }
       }

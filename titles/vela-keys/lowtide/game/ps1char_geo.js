@@ -453,7 +453,7 @@ export const HAIR_STYLES = [
   { id: "short03",    label: "Slicked Back" },
   { id: "short02",    label: "Textured Crew" },
   { id: "medium01",   label: "Wavy Sweep" },
-  { id: "bob01",      label: "Classic PS1 Bob" },
+  { id: "bob01",      label: "Classic Bob" },
   { id: "bob02",      label: "Layered Chin Bob" },
   { id: "ponytail01", label: "High Ponytail" },
   { id: "braid01",    label: "Low Braid" },

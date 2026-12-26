@@ -1,17 +1,21 @@
 # Loading-screen art
 
-The loading screen's slides are pre-rendered: placeholder locals (seeded `randomPerson`),
-built with `lowtide/game/human.js`, posed in Vela Keys, shot through an
-ink-and-paint pass (ink from depth and normals, banded shading, halftone
-shadows, paper grain). Each slide is two layers with the same camera:
+Shot in the real game on High, then drawn over in ink: outlines, banded paint, dots in the shadows, a painted dusk sky. Each slide is three layers from one camera:
 
-- `<slide>-bg.jpg`: the city with the people invisible (their shadows stay)
-- `<slide>-fg.webp`: the people alone, matte pulled by rendering over black and white
+- `<slide>-bg.jpg`: the far city and the sky, with everything nearer than `cut` metres taken away
+- `<slide>-mid.webp`: the street nearer than that, without the people (their shadows stay)
+- `<slide>-fg.webp`: the people alone
 
-The game pans them at different speeds, with tilted letterbox bars between the two layers (`nextSlide` in `lowtide/js/intro.js`).
+The game drifts them at different speeds, with tilted letterbox bars behind the people (`nextSlide` in `lowtide/js/intro.js`). The phone's Swell app uses the same pictures.
 
-    node tools/loading/render.js [slide ...]   # PNGs into tools/loading/out/ (Playwright)
-    python3 tools/loading/pack.py              # -> lowtide/media/loading/
+    node tools/loading/render.js [slide ...]   # PNGs into tools/loading/out/ (Playwright), about 90 s each. --draft: small and quick
+    python3 tools/loading/pack.py [slide ...]  # -> lowtide/media/loading/
 
-Slides, cast looks, poses and cameras are all in `render.html`. Captions are in
-`LD` in `intro.js`.
+`slides.json` has the places, cameras and cast. `looks` is what each character always wears; `arms` is [left, right], each `hang`, `hip`, `phone`, `brim` or `open`; `lean` the leg they stand on (1 left, -1 right); `fill` the light on them. `curb` is [district, n-th longest street, side], `home` your own front walk, or give `at` and `yaw`. Poses and ink are in `stage.js`. Keep arms apart: folded arms never look right. Captions are in `LD` in `intro.js`.
+
+## Ludo's store pictures
+
+The same places with no ink: the game as it looks on High. Views are under `store` in `slides.json`.
+
+    node tools/loading/render.js --store
+    python3 tools/loading/store.py             # -> ../../games/vela-keys/ (art, tile, four cards)

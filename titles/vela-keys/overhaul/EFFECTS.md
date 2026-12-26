@@ -11,3 +11,7 @@ Tideline Avenue by day, 960x540, SwiftShader on 4 cores (no GPU here), median of
 | Anisotropy 8 on colour and normals | not known | | yes | Cutting it to 4 and 2 lost about 5% of road detail. One run said it saved 70 ms, a second said nothing, so the saving is unproven |
 | Motion blur | as before | | player's choice | Unchanged |
 | Depth of field, lens dirt, chromatic fringe | not built | | no | They cost clarity while driving |
+
+## Street people on High
+Skin, hair, eyes and cloth lit as what they are, in the same single material and draw. Software renderer, 800x480, before to after: 407 to 403, 319 to 318, 369 to 368, 485 to 491 ms (noise). Memory: about 24 MB for the face pictures. Kept.
+Windows mirror more of the sky by day: no extra work, same shader.

@@ -39,3 +39,19 @@ Alley junk, air conditioners, meters and weeds are gone 34 to 85 m out and drain
 
 ## Shop interiors are drawn in the window shader
 Shelves, menu boards, counters and one or two flat figures cost no draw calls. They are a street-side picture only: the real rooms are still the 0.22.0 interiors behind the doors.
+
+## People walk with momentum, not at their target speed
+The legs ran for single frames because someone eased back into line by a few centimetres, which at 80 fps reads as 3 to 4 m/s. Everyone now has a speed that builds and fades, and position follows from it, so what the legs show is what the body does.
+
+## Bodies fall toward a real lying pose
+Joint limits only rule poses out, so where a body ended was luck: folded in half, a leg in the air, feet over the head. Someone going down now goes over one way (front, back or side) and the limbs relax toward how people lie that way, part against part, fading as they rest. The solver and muscles may also add only a small, fixed amount of energy while they go down. Being thrown by a car or a blast keeps its force.
+
+- Car park kerbs, bay stops and beach loungers aren't solid, like the other small props: the shared map stays the same for every client.
+- Two hotels had the same name. The second takes the next unused one, without touching the city's random sequence.
+
+## Later passes
+- **Eyelids are painted, not modelled.** The street mesh has about eight points round an eye, too few to close. The lid slides down inside the eye's own shader; at pavement distance it reads as a blink. No new bones, no per-person uniforms.
+- **Clothes are drawn 3.5 cm nearer than they are.** Cheaper and surer than fitting every outfit to every body and pose.
+- **Overhead roofs block the camera but nothing else.** They go in a grid of their own (`world.roofs`), so walking, shooting and online play see the same solid map as before.
+- **Low is held to 5% over main on the total of 14 views**, not each view: which passers-by are in shot moves a single view by more than that.
+- **Seven busy textures are compressed harder** to fit 25 MB. They're ones you see from above or in motion.
