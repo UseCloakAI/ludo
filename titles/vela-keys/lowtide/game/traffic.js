@@ -113,6 +113,34 @@ export function shoulderOffset(c, obs) {
   return room;
 }
 
+/* You've gone past and they're facing the wrong way: a handbrake turn, not a three-point one.
+   Returns true if the car's now in one. */
+export function spinRound(T,c,x,z,d) {
+  if (c.swat || c.flats || c.speed<3 || c.speed>25 || d<7 || d>95 || (c.hbNext || 0)>T.t) return false;
+  const fx=Math.sin(c.a), fz=Math.cos(c.a), ax=x-c.x, az=z-c.z, alpha=Math.atan2(ax*fz-az*fx,ax*fx+az*fz);
+  if (Math.abs(alpha)<2) return false;
+  c.hb={x,z,d:Math.sign(alpha),t:0,mode:c.mode}; c.hbNext=T.t+4;
+  c.mode="direct"; c.next=null; c.passing=null; c.off=c.offT=0;
+  if (T.sfx?.brakeSkid && T.P) {
+    const dx=c.x-T.P.x, dz=c.z-T.P.z, dist=Math.hypot(dx,dz), right=T.V?.camera?.matrixWorld.elements;
+    if (dist<70) T.sfx.brakeSkid(Math.max(9,c.speed),dist,right ? (dx*right[0]+dz*right[2])/Math.max(5,dist) : 0,T.wetness || 0);
+  }
+  return true;
+}
+
+// is there a car's width free at `lat` metres across, as far as `far`?
+function gapBeside(obs,c,lat,far,fx,fz) {
+  const hw=(c.S?.hw ?? 1)+.3;
+  for (const o of obs) {
+    if (o.key===c || o.player || Math.abs((o.y ?? o.car?.y)-c.y)>2.3) continue;
+    const dx=o.x-c.x, dz=o.z-c.z, ahead=dx*fx+dz*fz;
+    if (ahead<-2 || ahead>far+Math.max(0,-(o.v || 0)*Math.cos((o.a || 0)-c.a))*1.6) continue;
+    const w=o.foot ? 1 : o.hw+Math.abs(Math.sin(o.a-c.a))*o.hl;
+    if (Math.abs(-dx*fz+dz*fx-lat)<w+hw) return false;
+  }
+  return true;
+}
+
 const POOL = 44, NEAR_SPAWN = 80, FAR_SPAWN = 190, RECYCLE = 245, WB = 2.6, STEP = 2;
 const CRUISE = { avenue: 13.5, ring: 8.5, street: 10, port: 8.5 };
 const PHASE = [14, 9], CLEAR = 2, AMBER = 2.6;   // green for the through road and for the side road (its last seconds amber), all-red between
@@ -707,7 +735,7 @@ export class Traffic {
     const hw = c.S ? c.S.hw : 0.95, hl = c.S ? c.S.hl : 2.2, wb = c.S ? c.S.L : WB;
     if (!c.w.turn && !c.next) c.next = this.chooseNext(c);
     const grip = roadGrip(c,this.wetness || 0);
-    const v = Math.max(0, c.speed), bc = (em ? 5 : c.brk)*grip, amax = (em ? 4.5 : c.acc * (panic ? 1.6 : 1))*grip;
+    const v = Math.max(0, c.speed), bc = (em ? 6.5 : c.brk)*grip, amax = (em ? 6 : c.acc * (panic ? 1.6 : 1))*grip;
     const H = this.horizon(c, Math.max(50, Math.min(90, v * v / (2 * bc) + v * 2.2 + 18)));
     // where we want to be across the road: our lane (0), out to pass (the other lane), over to the right (a siren, someone at the kerb)
     c.off += (c.offT - c.off) * Math.min(1, dt * 1.6);
@@ -719,12 +747,12 @@ export class Traffic {
     c.steer += (want - c.steer) * Math.min(1, dt * (em ? 7 : 6));
     // the speed we'd like on an open road, and what the bends ahead allow
     if (c.yieldT > 0) c.yieldT = c.w.turn || c.go || panic ? 0 : c.yieldT-dt;
-    let v0 = em ? Math.min(c.swat ? 23 : 30, c.w.cruise * (c.swat ? 1.85 : 2.2)) : c.w.cruise * c.v0 * (panic ? 1.35 : 1) * (c.yieldT > 0 ? 0.35 : 1);
+    let v0 = em ? Math.min(c.swat ? 27 : 37, c.w.cruise * (c.swat ? 2.1 : 2.8)) : c.w.cruise * c.v0 * (panic ? 1.35 : 1) * (c.yieldT > 0 ? 0.35 : 1);
     if (em && c.roadCap > 0) v0 = Math.min(v0, c.roadCap);
     if (!em) v0 *= 1-.12*(this.wetness || 0);
     if (c.flats) v0 *= 0.35;
     if (c.stalled) v0 = 0; else if (c.pwr < 1) v0 *= Math.max(0.35, c.pwr);   // a shot-up engine: limps along, or dies and rolls to a stop
-    const bend = bends(H, v, grip*(em ? 6.5 : c.alat * (panic ? 1.25 : 1)));
+    const bend = bends(H, v, grip*(em ? 8 : c.alat * (panic ? 1.25 : 1)));
     // the leader: the nearest thing whose footprint overlaps the strip we're driving down
     const lc = c.offT - c.off;
     let gap = Infinity, lv = 0, byPlayer = false, lead = null, edge = 0;
@@ -786,7 +814,7 @@ export class Traffic {
       if (uLine < 12 && c.arrT == null) c.arrT = this.t;
       if (ctrl && em) {   // through on the siren, but not into anyone already crossing
         if (uLine < 40 && this.busy(c)) v0 = Math.min(v0, 6 + uLine * 0.35);
-        else if (uLine < 40 && this.signalled(node) && this.greenLeft(node, c.w.endIdx) <= 0) v0 = Math.min(v0, 11 + uLine * 0.3);
+        else if (uLine < 40 && this.signalled(node) && this.greenLeft(node, c.w.endIdx) <= 0) v0 = Math.min(v0, 14 + uLine * 0.35);
       } else if (ctrl && uLine < Math.max(25, v * v / bc + 14)) {
         if (!c.go) { if (this.mayEnter(c)) this.commit(c); }
         else if (!c.hard && !panic && this.signalled(node)) {   // the light's changed since we decided: stop if we comfortably can
@@ -843,6 +871,11 @@ export class Traffic {
     if (gap < Infinity) { const sStar = s0 + Math.max(0, v * T0 + v * (v - lv) / (2 * Math.sqrt(amax * bc))); a = Math.min(a, amax * (1 - (sStar / Math.max(0.1, gap)) ** 2)); }
     c.why = a < aF - 0.05 ? (lead?.foot ? "crossing" : "lead") : vf < v0 - 0.3 ? "bend" : "free";
     if (lineA < a) { a = lineA; c.why = "line"; }
+    // on a call and stuck behind someone who won't move: push through
+    if (em) {
+      if (c.still > 0.9 && lead?.car?.ai && !lead.car.cop) c.shove = this.t + 1.8;
+      if (c.shove > this.t && lead && !lead.foot && !byPlayer) { a = v < 4.5 ? 2.5 : -1; c.why = "shove"; }
+    }
     if (bend.need > 0.3 && -Math.min(bc * 1.6, bend.need * 1.1) < a) { a = -Math.min(bc * 1.6, bend.need * 1.1); c.why = "bend"; }
     a = Math.max(-9*grip, a);
     // feet move at a human rate: easing on and off the pedals (and not twitching at every small change in what
@@ -1005,7 +1038,7 @@ export class Traffic {
   }
   /* ---- police cars ---- */
   get sirens() { return this._sir || (this._sir = []); }
-  uncop(c) { c.crew = 0; c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.chaseTarget = null; c.yieldT = 0; c.croute = null; c.roadCap = 0; c.investigateSpot = null; c.pullUp = c.urgent = false; c.lastSight = null; c.maneuver = null; c.stopT = 0; }
+  uncop(c) { c.crew = 0; c.cop = false; c.swat = false; c.patrol = false; c.role = null; c.pursue = false; c.siren = false; c.deployed = false; c.target = null; c.chaseTarget = null; c.yieldT = 0; c.croute = null; c.roadCap = 0; c.investigateSpot = null; c.pullUp = c.urgent = false; c.lastSight = null; c.maneuver = null; c.stopT = 0; c.rank = 0; c.hb = null; c.roadT = c.shove = 0; }
   // a patrol car (or SWAT van) out of sight around `near`, sent after `target` ({x, z}); returns the car or null
   spawnCop(near, target, opt = {}) {
     const lo = opt.min ?? 70, hi = opt.max ?? 140;
@@ -1054,7 +1087,7 @@ export class Traffic {
         for (const m of pool) { r-=m.L; if (r<=0) { l=m; break; } }
         s=this.R()*l.L; p=pointOn(l,s);
         const d=Math.hypot(p.x-near.x,p.z-near.z);
-        if (d<lo || d>hi || (opt.ok && tries<42 && !opt.ok(p)) || !clear(p)) continue;
+        if (d<lo || d>hi || (opt.ok && (tries<42 || d<90) && !opt.ok(p)) || !clear(p)) continue;
         if (trail && Math.hypot(p.x-trail.x,p.z-trail.z)<30) continue;
         if ((trail || opt.toward) && tries<35 && (near.x-p.x)*p.dx+(near.z-p.z)*p.dz<.35*d) continue;   // already driving this way
       }
@@ -1064,7 +1097,7 @@ export class Traffic {
         wait: 0, still: 0, honk: 0, stun: 0, panic: 0, health: opt.swat ? 210 : 115, wreck: false, go: false, bend: 0, lift: 0, taken: false });
       c.vx=p.dx*c.speed; c.vz=p.dz*c.speed; c.om=0;
       this.driver(c); c.v0 = opt.patrol ? 0.92 : (opt.swat ? 1.12 : 1.24); c.patience = 0.55;
-      Object.assign(c, { cop: true, swat: !!opt.swat, patrol: !!opt.patrol, role: opt.role || "lead", pursue: !opt.patrol, siren: !opt.patrol, deployed: false, target, mode: "road", ramSide: 0, regroup: 0, losT: 0, slow: 0, chaseTarget: null, roadCap: 0, stopT: 0, investigateSpot: null, lastSight: null, maneuver: null, occ: { own: true } });
+      Object.assign(c, { cop: true, swat: !!opt.swat, patrol: !!opt.patrol, role: opt.role || "lead", pursue: !opt.patrol, siren: !opt.patrol, deployed: false, target, mode: "road", ramSide: 0, regroup: 0, losT: 0, slow: 0, chaseTarget: null, roadCap: 0, stopT: 0, investigateSpot: null, lastSight: null, maneuver: null, rank: 0, hb: null, occ: { own: true } });
       this.place(c);
       return c;
     }
@@ -1158,6 +1191,7 @@ export class Traffic {
     if (c.regroup>0) c.regroup-=dt;
     if (c.stun > 0) { c.stun -= dt; c.speed *= 1 - Math.min(1, dt * 3.5); c.brake = true; this.move(c, dt, 0); return; }
     if (c.rev > 0) { this.reverse(c,dt,true); return; }
+    if (c.hb) { this.handbrake(c,dt,vehicles); return; }
 
     // Local reaction when THIS cruiser just spotted a suspicious suspect (? or !) before dispatch broadcasts
     if (c.investigateSpot && !c.investigateSpot.moving) {
@@ -1184,7 +1218,8 @@ export class Traffic {
 
     // while searching (player unseen), stay strictly on the road network sweeping LKP search cells at alert patrol speed
     if (searching) {
-      c.roadCap = c.pullUp ? 0.6 : c.patrol ? 13 : c.urgent && d > 42 ? 24 : 15;   // pullUp: stopping here to go round on foot. urgent: first to the scene
+      if (T.trail && spinRound(this,c,tx0,tz0,d)) return;
+      c.roadCap = T.trail ? 0 : c.pullUp ? 0.6 : c.patrol ? 13 : c.urgent && d > 42 ? 24 : 15;   // pullUp: stopping here to go round on foot. urgent: first to the scene
       if (c.mode !== "road") { c.mode = "road"; this.snapCop(c); }
       if ((c.planT = (c.planT || 0) - dt) <= 0) this.planCop(c, tx0, tz0, null);
       if (!c.w.turn && !c.next) c.next = this.chooseNext(c, this.nextLane(c) || this.towards(c, tx0, tz0));
@@ -1197,7 +1232,7 @@ export class Traffic {
       c.losT = this.perfTier >= 2 ? 0.25 : 0.16;
       _cA.set(c.x, (c.y || 0) + 1.2, c.z);
       _cB.set(tx0, ty0, tz0);
-      c.los = d < (driving ? 78 : 62) && (W.grid.hitInto ? W.grid.hitInto(_cA, _cB, true, _hitTmp).t : W.grid.hit(_cA, _cB, true).t) >= 1;
+      c.los = d < (driving ? 100 : 62) && (W.grid.hitInto ? W.grid.hitInto(_cA, _cB, true, _hitTmp).t : W.grid.hit(_cA, _cB, true).t) >= 1;
       if (c.los) {
         if (!c.lastSight) c.lastSight = { x: tx0, z: tz0, t: this.t };
         else { c.lastSight.x = tx0; c.lastSight.z = tz0; c.lastSight.t = this.t; }
@@ -1206,7 +1241,7 @@ export class Traffic {
 
     // Corner memory: stay in direct pursuit for up to 1.8s after losing sight around a corner
     const hasCornerMem = c.mode === "direct" && c.lastSight && (this.t - c.lastSight.t) < 1.8 && Math.hypot(c.lastSight.x - c.x, c.lastSight.z - c.z) > 4;
-    const wantDirect = (c.los && d < (driving ? 74 : 52)) || hasCornerMem;
+    const wantDirect = !(c.roadT > this.t) && ((c.los && d < (driving ? 78 : 52)) || hasCornerMem);
 
     if (!wantDirect) {
       // A* road network approach — decelerate smoothly when closing on an on-foot suspect so we NEVER fly past!
@@ -1215,12 +1250,13 @@ export class Traffic {
       if ((c.planT = (c.planT || 0) - dt) <= 0) this.planCop(c, tx0, tz0, driving);
       if (!c.w.turn && !c.next) c.next = this.chooseNext(c, this.nextLane(c) || this.towards(c, tx0, tz0));
       this.drive(c, dt, true);
-      if (c.los && d < 46) c.mode = "direct";
+      if (c.los && d < 46 && !(c.roadT > this.t)) c.mode = "direct";
       return;
     }
 
     // ---- Direct tactical intercept ----
     c.mode = "direct"; c.ac = 0; c.roadCap = 0;
+    if (driving && spinRound(this,c,tx0+(driving.vx || 0)*.6,tz0+(driving.vz || 0)*.6,d)) return;
     const aimX = c.los ? tx0 : c.lastSight.x;
     const aimZ = c.los ? tz0 : c.lastSight.z;
     const aimD = Math.hypot(aimX - c.x, aimZ - c.z);
@@ -1253,7 +1289,9 @@ export class Traffic {
         const pinD = Math.hypot(tx - c.x, tz - c.z);
         want = pinD < 3.5 ? 0 : Math.min(14, Math.sqrt(2 * 13 * Math.max(0, pinD - 2.5)));
         c.stopT = (c.stopT || 0) + dt;
-        if (c.stopT > 1.05 && (c.speed < 2.4 || c.stopT > 1.8)) { want = 0; c.deployed = true; }
+        // the first crew gets out; the others stay at the wheel for a while in case you pull away
+        const stay = c.rank ? 2 + Math.min(3, c.rank) : 0.4;
+        if (c.stopT > 1.05 + stay && (c.speed < 2.4 || c.stopT > 1.8 + stay)) { want = 0; c.deployed = true; }
       } else {
         c.stopT = Math.max(0, (c.stopT || 0) - dt * 2);
         // Line up while there is still room to steer. At the bumper a
@@ -1263,6 +1301,13 @@ export class Traffic {
         const behind=along<-.4 && along>-27 && Math.abs(lat)<4.6;
         if (c.regroup>0 && behind) {
           want=Math.max(4,sp-3);
+          c.ramSide=0;
+        } else if (sp>5 && c.rank>=(c.role==="tail" ? 1 : 2) && aligned && along<-.4 && along>-60 && Math.abs(lat)<9) {
+          // Second line: hold a place behind, off to one side, ready to take over the moment the first car is out of it.
+          const place=9+(c.rank-1)*7.5, off=(c.rank%2 ? 1 : -1)*1.5, reach=Math.max(8,c.speed*.55);
+          tx=c.x+bx*reach+bz*(off-lat)*.6;
+          tz=c.z+bz*reach-bx*(off-lat)*.6;
+          want=Math.min(maxV,Math.max(3,sp+Math.max(-7,Math.min(14,(-along-place)*.7))));
           c.ramSide=0;
         } else if (sp>4 && aligned && behind && c.role!=="box") {
           if (!c.ramSide) c.ramSide=Math.abs(lat)>.45 ? Math.sign(lat) : (c.i%2 ? 1 : -1);
@@ -1340,12 +1385,12 @@ export class Traffic {
     const ax = tx - c.x, az = tz - c.z;
     const alpha = Math.atan2(ax * fz - az * fx, ax * fx + az * fz);
     const Ld2 = Math.max(3, Math.hypot(ax, az));
-    const st = Math.max(-0.68, Math.min(0.68, Math.atan(2 * WB * Math.sin(alpha) / Ld2) + steerBias));
+    let st = Math.max(-0.68, Math.min(0.68, Math.atan(2 * WB * Math.sin(alpha) / Ld2) + steerBias));
 
 
     // Match a slower vehicle before reaching its bumper. The previous
     // fixed 11 m cutoff was shorter than one second at pursuit speed.
-    let blockedFront = false;
+    let blockedFront = false, wb = Infinity, bA = 0, bSide = 0, bW = 0, bCar = null;
     const brake = (c.swat ? 6 : 7.5) * (1-.22*(vehicles?.env?.wetness || 0)) * (c.flats ? .55 : 1);
     const horizon = Math.min(64, 9 + c.speed*.4 + c.speed*c.speed/(2*brake));
     for (const o of this.obs) {
@@ -1364,8 +1409,28 @@ export class Traffic {
       if (Math.abs(side) > width + (c.S?.hw ?? 1) + .18) continue;
       const gap = ahead - (c.S?.hl ?? 2.2) - o.hl - 1.1;
       const leadSpeed = Math.max(0,o.v*alignment);
-      want = Math.min(want,Math.sqrt(leadSpeed*leadSpeed + 2*brake*Math.max(0,gap)));
+      const cap = Math.sqrt(leadSpeed*leadSpeed + 2*brake*Math.max(0,gap));
+      if (cap < wb) { wb = cap; bA = ahead; bSide = side; bW = width; bCar = o.car; }
       if (gap < 1) blockedFront = true;
+    }
+    // Somebody's in the way: go round them, on whichever side has room, instead of sitting behind them.
+    if (wb < want) {
+      want = wb;
+      if (driving && bA + 4 < aimD && bA < 34) {
+        const hw = c.S?.hw ?? 1, room = bW + hw + .55, first = bSide > 0 ? bSide - room : bSide + room, second = bSide > 0 ? bSide + room : bSide - room;
+        const reach = Math.max(6, bA);
+        for (const lat of [first, second]) {
+          if (Math.abs(lat) > 6.5 || !gapBeside(this.obs, c, lat, bA + 5, fx, fz)) continue;
+          _cA.set(c.x, (c.y || 0) + 0.9, c.z);
+          _cB.set(c.x + fx * reach - fz * lat, (c.y || 0) + 0.9, c.z + fz * reach + fx * lat);
+          if ((W.grid.hitInto ? W.grid.hitInto(_cA, _cB, false, _hitTmp) : W.grid.hit(_cA, _cB, false)).t < 1) continue;
+          st = Math.max(-0.6, Math.min(0.6, Math.atan(2 * WB * Math.sin(Math.atan2(-lat, reach)) / Math.hypot(reach, lat))));
+          want = Math.max(want, Math.min(12, 5 + bA * .45)); blockedFront = false; bCar = null;
+          break;
+        }
+        // hemmed in by stopped traffic: lean on them until they move
+        if (bCar?.ai && !bCar.cop && Math.abs(bCar.speed) < 1.5) { want = Math.max(want, 4.5); blockedFront = false; }
+      }
     }
     if (Math.abs(alpha) > 1.05) want = Math.min(want, 6.5);   // sharp turn: slow cleanly
     if (c.flats) want = Math.min(want, 11);
@@ -1382,8 +1447,23 @@ export class Traffic {
     if (!memory && !driving && c.los && aimD < 22 && c.still > 0.9) {
       c.speed = 0; c.deployed = true; return;
     }
-    if (c.still > 1.35) { c.rev = 0.95; c.revSteer = alpha > 0 ? -0.6 : 0.6; c.still = 0; }
+    if (c.still > 1.35) { if (driving && aimD > 25) c.roadT = this.t + 3.5; c.rev = 0.95; c.revSteer = alpha > 0 ? -0.6 : 0.6; c.still = 0; }
     this.move(c, dt, c.steer);
+  }
+  handbrake(c,dt,vehicles) {
+    const h=c.hb, fx=Math.sin(c.a), fz=Math.cos(c.a), ax=h.x-c.x, az=h.z-c.z;
+    const alpha=Math.atan2(ax*fz-az*fx,ax*fx+az*fz);
+    h.t+=dt;
+    if (h.t>1.7 || Math.abs(alpha)<.4) { c.hb=null; c.still=0; if (h.mode==="road") c.planT=0; return; }
+    c.speed=Math.max(4.5,c.speed-13*dt);
+    c.a+=h.d*Math.min(2.7,h.t*12)*dt;      // the tail comes round
+    c.brake=true; c.ind=0;
+    this.move(c,dt,h.d*.3);
+    const fx3=this.V?.fx;
+    if (fx3 && this.perfTier<2 && Math.random()<dt*14) {
+      const k=Math.random()<.5 ? -1 : 1, hl=c.S?.hl ?? 2.2, hw=c.S?.hw ?? .95;
+      fx3.puff(_cA.set(c.x-fx*hl*.65+fz*hw*k,(c.y || 0)+.2,c.z-fz*hl*.65-fx*hw*k),_cB.set(0,.6,0),1.2,1.6,0xb8b4ac,.28);
+    }
   }
   // is the other side of the road clear far enough ahead to pull out and pass? (measured along the road, so bends count)
   clear(c, across, H = c.H, far = 60) {

@@ -2,9 +2,7 @@
   "name": "The Vela Keys",
   "unreleased": {
     "notes": [
-      "Reverse a run or sprint and your character skids, catches their weight and pushes off. On a curve they lean in, shorten their stride and pick up speed as they straighten out.",
-      "Steps follow the slope and height under each shoe. The camera stays steadier over curbs and during a run.",
-      "Every sound effect is new and recorded from the real thing: guns, crashes, engines, sirens, doors, footsteps, weather, voices, cats and menus.",
+      "Nearly every sound effect is new and made from real recordings: guns, crashes, engines, sirens, doors, footsteps, weather, voices, cats and menus.",
       "Sounds that repeat have several takes, and each one plays a little differently, so ten shots or fifty footsteps never sound copied.",
       "The whole mix is rebalanced to how loud things really are. Gunfire and wrecks hit hard, steps and cloth sit low, and far-off sounds get quieter and duller.",
       "Crashes, car doors and horns now come from where they happen.",
@@ -12,6 +10,19 @@
     ]
   },
   "releases": [
+    {
+      "version": "0.25.0",
+      "date": "2026-12-26",
+      "title": "Hot Pursuit",
+      "notes": [
+        "Reverse a run or sprint and your character skids, catches their weight and pushes off. On a curve they lean in, shorten their stride and pick up speed as they straighten out.",
+        "Steps follow the slope and height under each shoe. The camera stays steadier over curbs and during a run.",
+        "Police chases are rebuilt. Cruisers keep up with you, swing round with a handbrake turn when you pass them, steer round traffic and work as a team: one strikes, others box you in, cut you off or wait their turn.",
+        "Losing sight of you is no longer the end of it. They keep coming at full speed along the way you were heading and split up at junctions, and only then start searching.",
+        "Getting away takes more: break their line of sight, then hide, change cars or leave the area. The bar under the words Police searching shows how close you are. Racing about in a car they know gets you called in.",
+        "Keep running with police on your tail and your wanted level climbs, up to three stars. How hard they push follows the Police setting: Easy, Normal or Hard."
+      ]
+    },
     {
       "version": "0.24.0",
       "date": "2026-12-26",

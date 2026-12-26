@@ -30,6 +30,6 @@ if (part !== "camera") for (const stars of flag("stars", "1,2,3,4,5").split(",")
     // round enough corners that nobody can see: across town, then stay put
     SHOT.place({ x: -120, z: -20, yaw: 0, time: 720 }); let t = 0; for (; t < 240 && c.level > 0; t += 1 / 30) { SHOT.g.tick(1 / 30); a.life.hp = 100; if (a.life.health !== undefined) a.life.health = 100; } return { got, left: c.level, t };
   }, stars);
-  need(r.got >= stars && r.left === 0, `${stars} star${stars > 1 ? "s" : ""}: ${r.left ? "still hunted after " : "shaken off in "}${r.t.toFixed(0)} s`);
+  need(r.got >= stars && r.left === 0 && r.t > 12, `${stars} star${stars > 1 ? "s" : ""}: ${r.left ? "still hunted after " : "shaken off in "}${r.t.toFixed(0)} s`);
 }
 await b.close(); srv.close(); process.exit(bad ? 1 : 0);
