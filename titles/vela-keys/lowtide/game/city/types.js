@@ -28,6 +28,8 @@ export const SIGNS = {
   hotel: ["HOTEL MARISOL", "THE SANDPIPER", "CASA LUNA", "HOTEL CORALINE", "THE GULF ARMS"],
   shop: ["KEYS LIQUOR", "LAVANDERIA", "PHARMACY", "TACOS EL FARO", "SALT & PEPPER DELI", "PAWN & LOAN", "CHECKS CASHED", BRANDS.brinebird.sign, "SEABREEZE CAFE", "BODEGA", "HARDWARE", "BARBER", "BAR OPEN", BRANDS.moonwake.sign, BRANDS.sunspoke.sign]
 };
+// a hotel's name, or the next one nobody has while there are any left (the city's dice are left alone)
+const fresh = (kit, name, all) => { const used = kit.named ||= new Set(); for (let i = 0, k = all.indexOf(name); i < all.length; i++) { const n = all[(k + i) % all.length]; if (!used.has(n)) { used.add(n); return n; } } return name; };
 const sign = (kit, name) => Math.max(0, kit.signs.index(name));
 
 export const SHOP_KIND = {
@@ -107,7 +109,8 @@ export function decoHotel(kit, F, W, D, R, o = {}) {
   F.box(B.plain, null, rc, W, 0, 0.3, H, H + 0.8, wall, null, 4, 4, rc ? "fbr" : "fblr"); F.top(B.plain, rc, W, -0.06, 0.3, H + 0.8, trim);
   F.wall(B.plain, W, 0.3, W, D, H, H + 0.8, wall); F.wall(B.plain, W, D, 0, D, H, H + 0.8, wall); F.wall(B.plain, 0, D, 0, rc || 0.3, H, H + 0.8, wall);
   if (rc) F.arc(B.plain, rc, rc, rc, Math.PI, Math.PI * 1.5, H, H + 0.8, wall, null, null, 6);
-  const hotel = o.name || pick(R, SIGNS.hotel);
+  if (o.name) (kit.named ||= new Set()).add(o.name);
+  const hotel = o.name || fresh(kit, pick(R, SIGNS.hotel), SIGNS.hotel);
   // vertical neon blade on the tower face (1:6 atlas cell, so the letters keep their proportions)
   const hb = Math.min(H + 1.5 - 5.3, 8.4), out = Math.max(0.95, Math.min(1.4, hb / 6)), by1 = H + 1.5, by0 = by1 - hb;
   F.box(B.plain, B.plain, pm - 0.14, pm + 0.14, -bd - out - 0.05, -bd, by0, by1, S.dark, S.dark, 4, 4, "flr");

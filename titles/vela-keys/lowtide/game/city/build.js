@@ -16,6 +16,29 @@ export function ptex(c, rep = true) {
   if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping;
   return t;
 }
+/* Front doors, eight to a sheet (DOORS in order, 4 across). Drawn once at this size for High and Low alike. */
+export const DOORS = ["shop", "bronze", "panel", "club", "hotel", "steel", "house", "cafe"];
+function doorAtlas() {
+  const W = 256, H = 512, draw = (lit) => canvas(W * 4, H * 2, (g) => {
+    g.fillStyle = "#000"; g.fillRect(0, 0, W * 4, H * 2);
+    DOORS.forEach((k, i) => {
+      g.save(); g.translate(i % 4 * W, (i >> 2) * H); g.beginPath(); g.rect(0, 0, W, H); g.clip(); const R = (c, x, y, w, h) => { g.fillStyle = c; g.fillRect(x, y, w, h); }, fade = (x, y, w, h, a, b, side) => { const q = side ? g.createLinearGradient(x, y, x + w, y) : g.createLinearGradient(x, y, x, y + h); q.addColorStop(0, a); q.addColorStop(1, b); g.fillStyle = q; g.fillRect(x, y, w, h); };
+      // glass: what's behind it, dim, with the sky's streak across; at night only this glows
+      const glass = (x, y, w, h, warm = "#6a5232") => { if (lit) { fade(x, y, w, h, warm, "#2a2016"); return; } fade(x, y, w, h, "#33434a", "#141a1d"); g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.fillStyle = "rgba(190,215,225,.16)"; g.beginPath(); g.moveTo(x, y + h * .55); g.lineTo(x + w * .75, y); g.lineTo(x + w, y); g.lineTo(x + w, y + h * .08); g.lineTo(x, y + h * .8); g.fill(); R("rgba(0,0,0,.35)", x, y, w, 7); R("rgba(0,0,0,.3)", x, y, 5, h); g.restore(); };
+      const panel = (x, y, w, h, c) => { R(c, x, y, w, h); R("rgba(0,0,0,.4)", x, y, w, 5); R("rgba(0,0,0,.28)", x, y, 5, h); R("rgba(255,255,255,.2)", x, y + h - 4, w, 4); R("rgba(255,255,255,.12)", x + w - 4, y, 4, h); }, plate = (t, x, y, w, h, bg, ink) => { R(bg, x, y, w, h); g.fillStyle = ink; g.textAlign = "center"; g.textBaseline = "middle"; g.font = `bold ${h * .55 | 0}px Arial, sans-serif`; g.fillText(t, x + w / 2, y + h / 2 + 1, w - 8); };
+      const wear = () => { fade(0, H - 90, W, 90, "rgba(30,24,16,0)", "rgba(30,24,16,.5)"); for (let n = 0; n < 34; n++) { const a = n * 97 % W, b = H - 12 - n * 53 % 120; R("rgba(20,16,12,.18)", a, b, 8 + n % 5 * 7, 2); } }, rod = (x, y, w, h) => { fade(x, y, w, h, "#e4e6e6", "#6a6f72", w < h); };
+      if (k === "shop" || k === "bronze") { const al = k === "shop"; if (!lit) R(al ? "#a9adae" : "#3a2f26", 0, 0, W, H); glass(24, 26, W - 48, H - 116); if (!lit) { R(al ? "#8d9293" : "#2b221b", 24, 268, W - 48, 20); rod(30, 262, W - 60, 13); R(al ? "#7f8485" : "#54422f", 0, H - 74, W, 74); plate("PUSH", W - 92, 290, 56, 22, "#d8d5cc", "#2a2a2a"); if (al) { plate("OPEN", 52, 88, 112, 48, "#b3261e", "#fff6e6"); plate("NO SHIRT NO SHOES NO SERVICE", 40, 208, 110, 20, "#ece8db", "#333"); for (const [x, c] of [[44, "#2a5ea8"], [78, "#d8a020"], [112, "#c23a2a"]]) R(c, x, 300, 28, 18); } } }
+      else if (k === "cafe") { if (!lit) R("#2e6b62", 0, 0, W, H); glass(34, 34, W - 68, 288, "#8a6232"); if (!lit) { R("#2e6b62", 34, 170, W - 68, 12); R("#2e6b62", W / 2 - 6, 34, 12, 288); panel(34, 350, W - 68, 120, "#28605a"); rod(W - 30, 250, 11, 90); plate("COME IN", 74, 104, 108, 40, "#f1e6c8", "#7a2c20"); } }
+      else if (k === "panel") { if (!lit) R("#7c2f28", 0, 0, W, H); glass(44, 40, W - 88, 120); if (!lit) { for (const y of [186, 336]) { panel(36, y, 84, 128, "#6d2822"); panel(136, y, 84, 128, "#6d2822"); } R("#c79a45", 206, 262, 20, 52); g.fillStyle = "#e6c068"; g.beginPath(); g.arc(216, 290, 13, 0, 7); g.fill(); R("#b98f40", 96, 322, 64, 11); } }
+      else if (k === "club") { if (!lit) { R("#17131b", 0, 0, W, H); for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) { const X = 12 + x * 58, Y = 14 + y * 60; const q = g.createRadialGradient(X + 24, Y + 20, 4, X + 29, Y + 30, 42); q.addColorStop(0, "#4a2540"); q.addColorStop(1, "#1c1019"); g.fillStyle = q; g.fillRect(X, Y, 56, 58); g.fillStyle = "#c39a4a"; g.beginPath(); g.arc(X, Y, 4, 0, 7); g.fill(); } rod(W - 40, 180, 14, 170); } R(lit ? "#8a1f58" : "#241a20", 92, 92, 72, 22); }
+      else if (k === "hotel") { if (!lit) R("#8d7140", 0, 0, W, H); for (const x of [14, 134]) glass(x, 22, 108, 396, "#a07a40"); if (!lit) { R("#6b5530", 122, 0, 12, H); for (const x of [14, 134]) { R("#b8985c", x, 236, 108, 7); fade(x, 430, 108, 66, "#c4a25e", "#7a6236"); } rod(104, 200, 11, 120); rod(141, 200, 11, 120); g.strokeStyle = "rgba(226,196,130,.75)"; g.lineWidth = 3; for (const x of [68, 188]) for (let r = 0; r < 4; r++) { g.beginPath(); g.arc(x, 140, 14 + r * 11, Math.PI, 0); g.stroke(); } } }
+      else if (k === "steel") { if (!lit) { fade(0, 0, W, H, "#6f7a80", "#59636a"); R("rgba(0,0,0,.3)", 10, 10, W - 20, 4); for (const y of [70, 250, 430]) R("#454c51", 0, y, 12, 40); R("#3c4246", 176, 236, 56, 76); rod(182, 266, 44, 12); plate("DELIVERIES", 58, 112, 140, 34, "#d6cfb8", "#40392c"); } else R("#241c10", 96, 40, 64, 40); }
+      else { if (!lit) R("#dcd6c6", 0, 0, W, H); g.save(); glass(52, 36, W - 104, 88, "#9a7440"); g.restore(); if (!lit) { for (const x of [100, 146]) R("#dcd6c6", x, 36, 8, 88); for (const y of [152, 330]) { panel(34, y, 86, 148, "#cfc8b6"); panel(136, y, 86, 148, "#cfc8b6"); } g.fillStyle = "#b08a42"; g.beginPath(); g.arc(222, 286, 14, 0, 7); g.fill(); R("#8f6f34", 214, 244, 16, 16); } }
+      if (!lit) { wear(); g.strokeStyle = "rgba(0,0,0,.55)"; g.lineWidth = 5; g.strokeRect(2, 2, W - 4, H - 4); } g.restore();
+    });
+  });
+  return { map: ptex(draw(false), false), emissiveMap: ptex(draw(true), false) };
+}
 export function speckle(g, w, h, n, a, R) { for (let i = 0; i < n; i++) { g.fillStyle = `rgba(${R() < .5 ? "0,0,0" : "255,255,255"},${a * R()})`; g.fillRect((R() * w) | 0, (R() * h) | 0, 1, 1); } }
 
 // grime & water-stain streaks under windows/sills (Florida coastal humidity & salt rot)
@@ -569,14 +592,7 @@ export function makeKit(R) {
   T.plain = { map: ptex(canvas(16, 16, (g) => { g.fillStyle = "#dcd8ce"; g.fillRect(0, 0, 16, 16); speckle(g, 16, 16, 55, 0.16, R); })) };
   T.concrete = { map: ptex(canvas(32, 32, (g) => { g.fillStyle = "#aba69c"; g.fillRect(0, 0, 32, 32); speckle(g, 32, 32, 180, 0.18, R); g.fillStyle = "rgba(0,0,0,.16)"; g.fillRect(0, 31, 32, 1); g.fillRect(31, 0, 1, 32); })) };
   T.wood = { map: ptex(canvas(32, 32, (g) => { g.fillStyle = "#7a5e44"; g.fillRect(0, 0, 32, 32); for (let y = 0; y < 32; y += 4) { g.fillStyle = "rgba(0,0,0,.22)"; g.fillRect(0, y, 32, 1); } speckle(g, 32, 32, 120, 0.16, R); })) };
-  T.entry = {
-    map: ptex(canvas(32, 48, (g) => {
-      g.fillStyle = "#26221e"; g.fillRect(0, 0, 32, 48); g.fillStyle = "#5c3e28"; g.fillRect(3, 3, 26, 45);
-      g.fillStyle = "#182634"; g.fillRect(6, 6, 20, 20); g.fillStyle = "rgba(255,255,255,.16)"; g.fillRect(6, 6, 20, 2);
-      g.fillStyle = "#4d3220"; g.fillRect(6, 30, 20, 14); g.fillStyle = "#d4a438"; g.fillRect(23, 27, 3, 2);
-    }), false),
-    emissiveMap: ptex(canvas(32, 48, (g) => { g.fillStyle = "#000"; g.fillRect(0, 0, 32, 48); g.fillStyle = "#6a4a20"; g.fillRect(6, 6, 20, 20); }), false, false)
-  };
+  T.entry = doorAtlas();
   const signs = signAtlas(R); T.signs = signs;
   const blades = bladeAtlas(); T.blades = blades;
 
@@ -598,6 +614,7 @@ export function makeKit(R) {
   }
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });
+  if (GFX.hd) M.entry = new THREE.MeshStandardMaterial({ map: T.entry.map, emissiveMap: T.entry.emissiveMap, emissive: 0xffffff, emissiveIntensity: .9, vertexColors: true, roughness: .28, metalness: .1 });
   M.glass = GFX.hd ? glassPane() : new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
   M.lamp = new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true });
   M.water = GFX.hd ? waterMaterial(breeze) : new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
@@ -782,6 +799,11 @@ export class Frame {
   sign(B, kit, k, u0, u1, v, y0, y1, col) {
     const [x0, ty0, x1, ty1] = kit.signs.uv(k), a = this.p(u0, v, y0), b = this.p(u1, v, y0), c = this.p(u1, v, y1), d = this.p(u0, v, y1);
     emit(B, a, b, c, d, this.d(0, -1), [[x0, ty0], [x1, ty0], [x1, ty1], [x0, ty1]], col);
+  }
+  // a front door off the sheet: 1.2 m wide, centred on u
+  entry(B, kind, u, v, y0, y1) {
+    const k = Math.max(0, DOORS.indexOf(kind)), x = k % 4 / 4, y = 1 - ((k >> 2) + 1) / 2, a = this.p(u - .6, v, y0), b = this.p(u + .6, v, y0), c = this.p(u + .6, v, y1), d = this.p(u - .6, v, y1);
+    emit(B, a, b, c, d, this.d(0, -1), [[x + .001, y + .001], [x + .249, y + .001], [x + .249, y + .499], [x + .001, y + .499]], null);
   }
   // 3D neon sign lightbox with dark metal housing
   sign3D(B, Bframe, kit, k, u0, u1, v, y0, y1, col) {

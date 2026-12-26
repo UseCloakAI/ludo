@@ -237,6 +237,11 @@ class Grid extends CollisionGrid {
 }
 
 /* ---------- instanced prop helper ---------- */
+// which front door goes with what's behind it; places of the same kind take turns by where they stand
+function doorFor(kind, x, z) {
+  const n = Math.abs(Math.round(x * 3 + z * 7)), of = { hotel: ["hotel"], club: ["club"], house: ["house", "panel", "house"], office: ["bronze"], bank: ["bronze"], precinct: ["bronze"], hospital: ["shop"], garage: ["steel"], ware: ["steel"], warehouse: ["steel"], cafe: ["cafe", "shop"], bar: ["panel"], liquor: ["shop"], barber: ["panel", "cafe"], pawn: ["shop", "steel"], lobby: ["bronze", "panel"], apartment: ["panel", "bronze"] }[kind] || ["shop", "bronze", "cafe"];
+  return of[n % of.length];
+}
 function instanced(scene, geo, mat, list, opt = {}) {
   if (!list.length) return null;
   const im = new THREE.InstancedMesh(geo, mat, list.length), m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
@@ -555,8 +560,8 @@ export async function buildWorld(scene, opts = {}) {
     for (const dr of doors) {
       const { u, v } = dr;
       if (!dr.roller) {
-        const fc = new THREE.Color("#2e2925"), sc = new THREE.Color("#9e988c");
-        F.wall(B.entry, u - 0.6, v - 0.06, u + 0.6, v - 0.06, 0.06, 2.3, null, 1.2, 2.3);
+        const fc = new THREE.Color({ shop: "#8f9495", hotel: "#5c4a2a", house: "#d8d2c4", cafe: "#244f49" }[doorFor(dr.kind, F.o[0] + u, F.o[2])] || "#2e2925"), sc = new THREE.Color("#9e988c");
+        const look = doorFor(dr.kind, F.o[0] + u, F.o[2]); F.entry(B.entry, look, u, v - 0.06, 0.06, 2.3);
         // the frame: only the faces you can see (the backs sit in the wall; the jambs' tops sit under the header)
         F.box(B.plain, null, u - 0.78, u - 0.6, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
         F.box(B.plain, null, u + 0.6, u + 0.78, v - 0.2, v, 0, 2.3, fc, null, 8, 8, "flr");
@@ -1370,7 +1375,7 @@ export async function buildWorld(scene, opts = {}) {
     F.sign3D(B.signs, B.plain, kit, kit.signs.index("RUELAS BAIT & ICE"), 0.4, W - 0.4, -0.18, 3.35, 4.5, new THREE.Color("#ffffff"));
     // Real door & entrance registration
     const du = W / 2;
-    F.wall(B.entry, du - 0.6, -0.06, du + 0.6, -0.06, 0.06, 2.3, null, 1.2, 2.3);
+    F.entry(B.entry, "cafe", du, -0.06, 0.06, 2.3);
     F.box(B.lamp, B.lamp, du - 0.14, du + 0.14, -0.3, -0.04, 2.6, 2.8, null, null, 4, 4);
     grid.box(PIER.x0 + 1.3, PIER.z1 - 11.5, PIER.x1 - 1.3, PIER.z1 - 11.5 + D, PIER.y + 3.8, PIER.y - 1);
     const ep = F.p(du, -1.4, 0);
