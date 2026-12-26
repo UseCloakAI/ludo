@@ -172,20 +172,25 @@ function moveFor(p, fps, seconds, ...keys) {
   for(let i=0;i<Math.round(fps*seconds);i++) p.update(1/fps,input,0);
 }
 
-test("starts, stops and reversals stay responsive at 30, 60 and 120 Hz",()=>{
+test("a run reversal spends momentum before accelerating the other way at 30, 60 and 120 Hz",()=>{
   for(const fps of [30,60,120]) {
     const p = scene().player;
     moveFor(p,fps,.1,"KeyS");
-    close(p.speed,2.191,.005);
+    close(p.speed,2.035,.005);
     moveFor(p,fps,.9,"KeyS");
-    close(p.pos.z,5-10/28-2.15*.42,.001);
+    close(p.pos.z,3.718,.002);
+    const cut=p.pos.z;
     moveFor(p,fps,.1,"KeyW");
-    close(p.vel.z,-3.72,.07);
-    assert.ok(Math.abs(p.yaw) > 1 && Math.abs(p.yaw) < Math.PI);
-    moveFor(p,fps,.4,"KeyW");
+    close(p.vel.z,4.73,.02);
+    close(Math.abs(p.yaw),0,.01);
+    moveFor(p,fps,.6,"KeyW");
+    close(p.pos.z-cut,1.786,.002);
+    close(p.speed,0,.01);
+    moveFor(p,fps,.9,"KeyW");
+    close(p.vel.z,-4.56,.02);
     const start = p.pos.z;
     moveFor(p,fps,.5);
-    close(start-p.pos.z,.673,.003);
+    close(start-p.pos.z,.578,.003);
     close(p.speed,0);
     assert.ok(p.wt[0]>.95);
     const phase = p.lastPh;
@@ -202,7 +207,9 @@ test("a wall cancels pressure without stealing the tangential stride",()=>{
   close(p.vel.x,0);
   close(p.vel.z,5/Math.SQRT2,.003);
   moveFor(p,60,.1,"KeyA");
-  assert.ok(p.vel.x < -3.7);
+  assert.ok(p.vel.x < -2.3 && p.vel.z > 1);
+  moveFor(p,60,.5,"KeyA");
+  assert.ok(p.vel.x < -4.7);
 });
 
 test("aimed steps follow travel while the player keeps facing the target",()=>{
@@ -238,13 +245,15 @@ test("Cole and Hollis build pace, bank through a corner and recover stride",()=>
     close(p.speed,7.4,.01);
     const z = p.pos.z;
     moveFor(p,fps,.1,"KeyD","ShiftLeft");
-    assert.ok(p.vel.z > p.vel.x && p.vel.x > 1 && p.lean < -.05);
+    assert.ok(p.vel.z > p.vel.x && p.vel.x > .20 && p.lean < -.10);
     moveFor(p,fps,.5,"KeyD","ShiftLeft");
-    close(p.pos.z-z,1.367,.015);
-    close(p.vel.x,7.36,.01);
+    close(p.pos.z-z,3.08,.04);
+    close(p.vel.x,4.51,.08);
+    moveFor(p,fps,1.1,"KeyD","ShiftLeft");
+    close(p.vel.x,7.4,.03);
     close(p.lean,0,.01);
     moveFor(p,fps,1/fps,"KeyA");
-    assert.ok(p.pivot > .9);
+    assert.ok(p.locomotion.skid.active && p.vel.x>7);
   }
 });
 
@@ -300,13 +309,13 @@ test("analog sprint preserves walking precision and fades back to a walk",()=>{
 test("a one-degree change near the pivot never adds a full step",()=>{
   for(const fps of [30,60,120]) for(const side of [-1,1]) {
     let previous;
-    for(const degrees of [133,134,135,136]) {
+    for(const degrees of [133,134,135,136,137,138,139,140]) {
       const p = scene().player;
       moveFor(p,fps,2,"KeyS","ShiftLeft");
       const start = p.pos.z;
       let distance = 0;
       const input = {down:(...codes)=>codes.includes("KeyS") || codes.includes("ShiftLeft")};
-      for(let i=0;i<fps*.6;i++) {
+      for(let i=0;i<fps*1.4;i++) {
         p.update(1/fps,input,side*degrees*Math.PI/180);
         distance = Math.max(distance,p.pos.z-start);
       }
@@ -378,7 +387,9 @@ test("hips follow travel through both bends while the eyes lead",()=>{
       assert.ok(Math.abs(p.yaw-travel)<.24);
       if(i<fps*.15) assert.ok(p.turnLead*side>0 && p.lean*side<0);
     }
-    close(p.yaw,side*Math.PI/2,.05);
+    close(p.yaw,side*.64,.03);
+    moveFor(p,fps,.6,side>0?"KeyD":"KeyA","ShiftLeft");
+    close(p.yaw,side*Math.PI/2,.02);
   }
 });
 

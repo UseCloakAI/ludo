@@ -101,3 +101,19 @@ The controller computes impact speed at ground contact. On pavement a normal jum
 On a straight road, watch a driver approach a crossing from the curb. A walker headed into the lane should prompt earlier braking than one headed away. A person standing in front of the car should hold the queue. Once they clear the lane, the cars should move again. During a hard stop from speed, check both indicators and listen for a single short tyre sound. Rain increases the following distance.
 
 The game uses the same prediction on every tier. The tests in `tools/traffic.test.mjs` cover approaching pedestrians, emergency braking, passing, reversing and parking. Crossing tests use dry and wet roads at 30, 60 and 120 simulated frames per second.
+
+## Locomotion
+
+The [reference study and tuning notes](tools/anim/LOCOMOTION.md) cover the six authored gaits and player-only corrections. Hold Alt or left Control to walk, use normal movement to run and hold Shift to sprint. Analog stick travel sets the pace. With a weapon aimed, movement changes the step direction independently of facing.
+
+Add `&locomotion` to the development menu URL and enter Story Mode. The overlay shows velocity, the trajectory, balance and foot targets, plus contact weights, phase, gait, blend and timings. It lives under Director Mode and is omitted from private builds. Only the local player pays the cost of the terrain and lock passes.
+
+To reproduce the checks, serve the checkout from the Ludo root on a free loopback port. The browser check needs Playwright and Chromium. Set `CHROME` to a local executable if needed. The first command starts the server. Run the other two in a separate terminal from the same directory.
+
+```sh
+python3 -m http.server 4310 --bind 127.0.0.1
+node titles/vela-keys/tools/locomotion-browser.mjs http://127.0.0.1:4310
+node titles/vela-keys/tools/locomotion-browser.mjs http://127.0.0.1:4310 _director/steps
+```
+
+The first browser run drives the city simulation, checks the overlay, runs the movement scenarios on the loaded rig and times the player in isolation. The capture run saves a city frame and a fixed-input sequence on a grid. Numbered images are at 30 fps. The shoe close-ups and `samples.json` use 60 simulation steps per second. The lowest vertex is relative to a level floor in metres. Positive values during a running flight or jump are expected. Compare the same input frames across builds, allowing for different step phases and supporting legs.

@@ -84,6 +84,13 @@ export class Graph {
     this.out = new Pose(); this.base = new Pose(); this.a = new Pose(); this.b = new Pose(); this.w1 = new Pose(); this.w2 = new Pose(); this.hang = clips.sample(this.idle, 0, new Pose());
     this.x0 = new Float32Array(NB * 3 + 3); this.v0 = new Float32Array(NB * 3 + 3); this.age = 9; this.dt = 1 / 60;
     this.speed = this.near = 0; this.phase = 0; this.rest = (seed * 0.618034) % 1; this.running = false; this.sneaking = false; this.one = null; this.u = 0; this.rate = 1; this.flip = false; this.done = null; this.hold = false;
+    // Optional controller sample. A collision-resolved distance drives the
+    // clock independently of the speed used to choose a pose.
+    this.travel = null;
+    this.stride = this.blend = 0;
+    this.duty = 1;
+    this.from = this.to = this.idle;
+    this.decay = this.legDecay = RATE;
     this.layers = [0, 1].map(() => ({ clip: null, u: 0, w: 0, to: 0, rate: 1, fade: 8, mask: MASKS.upper, flip: false, loop: false }));
     this.style = new Float32Array(NB * 4); for (let i = 3; i < NB * 4; i += 4) this.style[i] = 1; this.styled = false; this.loose = 1; this.pace = 1; this.mv = new Float32Array(3); this.m1 = new Float32Array(3); this.step = new Float32Array(3); this.fresh = true; this.cut = false; this.moving = false;
   }
@@ -102,17 +109,50 @@ export class Graph {
   _move(dt, speed, sneak) {   // standing, walking and running
     const C = this.clips, was = this.running; this.speed = speed; if (sneak !== this.sneaking) { this.sneaking = sneak; this.age = -1; }
     this.running = !sneak && (was ? speed > 2.05 : speed > 2.35); if (was !== this.running) this.age = -1;
-    if (speed < 0.05 && !sneak) { this.rest = (this.rest + dt * this.pace / this.idle.dur) % 1; if (this.moving) { this.moving = false; this.age = -1; } this.phase = 0; return C.sample(this.idle, this.rest, this.base); }
+    const travel = this.travel;
+    if (speed < 0.05 && !sneak) {
+      this.rest = (this.rest + dt * this.pace / this.idle.dur) % 1;
+      if (this.moving) { this.moving = false; this.age = -1; }
+      this.stride = this.blend = 0;
+      this.duty = 1;
+      this.from = this.to = this.idle;
+      // Retain phase on a tap. A controller can choose the supporting
+      // foot again after both feet have settled.
+      if (travel && this.age < 0) C.sample(this.idle, this.rest - dt * this.pace / this.idle.dur, this.a);
+      return C.sample(this.idle, this.rest, this.base);
+    }
     if (!this.moving) { this.moving = true; if (speed >= 0.05) this.age = -1; }
-    // clips are picked by a speed that can't leap: a small jump is caught up with, a big one is a switch
-    const gap = speed - this.near; if (Math.abs(gap) > 1.2) { this.near = speed; this.age = -1; } else this.near += clamp(gap, -14 * dt, 14 * dt); const near = this.near;
-    const S = sneak ? null : this.running ? this.runs : this.walks; let a = sneak ? this.sneak : S[0], b = a, k = 0; if (S) for (let i = 0; i + 1 < S.length; i++) if (near > S[i].speed) { a = S[i]; b = S[i + 1]; k = clamp((near - a.speed) / (b.speed - a.speed), 0, 1); }
-    // slower than the slowest clip: partly shorter steps, partly slower ones
-    const slow = Math.min(1, near / a.speed), short = k > 0 ? 1 : Math.max(0.72, Math.sqrt(slow)), stride = (a.stride + (b.stride - a.stride) * k) * short; this.phase = (this.phase + dt * (sneak && speed < 0.05 ? 0 : speed) / Math.max(0.2, stride)) % 1;
-    const ea = split(a), eb = split(b), e = ea + (eb - ea) * k; C.sample(a, warp(this.phase, e, ea), this.base); if (k > 0) mix(this.base, C.sample(b, warp(this.phase, e, eb), this.b), k, null, this.base);
-    if (short < 1 && !sneak) { this.rest = (this.rest + dt / this.idle.dur) % 1; mix(this.base, this.hang, 1 - short, null, this.base); }
+    const gap = speed - this.near;
+    if (Math.abs(gap) > 1.2) { this.near = speed; this.age = -1; }
+    else this.near += clamp(gap, -14 * dt, 14 * dt);
+    const near = this.near, S = sneak ? null : this.running ? this.runs : this.walks;
+    let a = sneak ? this.sneak : S[0], b = a, k = 0;
+    if (S) for (let i = 0; i + 1 < S.length; i++) if (near > S[i].speed) {
+      a = S[i]; b = S[i + 1]; k = clamp((near - a.speed) / (b.speed - a.speed), 0, 1);
+    }
+    this.from = a; this.to = b; this.blend = k;
+    this.duty = a.duty + (b.duty - a.duty) * k;
+    const short = k > 0 ? 1 : Math.max(travel ? 0.44 : 0.72, Math.sqrt(Math.min(1, near / a.speed)));
+    this.stride = (a.stride + (b.stride - a.stride) * k) * short * (travel ? travel.scale : 1);
+    const distance = travel ? travel.distance : dt * (sneak && speed < 0.05 ? 0 : speed);
+    const ea = split(a), eb = split(b), e = ea + (eb - ea) * k;
+    // Only on a switch, sample the incoming trajectory one tick back.
+    // The outgoing velocity alone would be added to the new swing twice.
+    if (travel && this.age < 0) this._pair(a,b,k,e,ea,eb,this.phase,this.a);
+    this.phase = (this.phase + distance / Math.max(0.2, this.stride)) % 1;
+    this._pair(a,b,k,e,ea,eb,this.phase,this.base);
+    if (short < 1 && !sneak) {
+      this.rest = (this.rest + dt / this.idle.dur) % 1;
+      mix(this.base, this.hang, 1 - short, null, this.base);
+      if (travel && this.age < 0) mix(this.a, this.hang, 1 - short, null, this.a);
+    }
     if (this.loose < 1) mix(this.base, this.hang, 1 - this.loose, MASKS.arms, this.base);
     return this.base;
+  }
+
+  _pair(a,b,k,e,ea,eb,phase,out) {
+    this.clips.sample(a, warp(phase,e,ea), out);
+    if (k > 0) mix(out, this.clips.sample(b, warp(phase,e,eb), this.b), k, null, out);
   }
 
   /* every tick. speed: how fast they are going (m/s), sneak: crouched. Returns the pose; .step is how far a one-shot moved
@@ -121,6 +161,7 @@ export class Graph {
     const C = this.clips; let P; this.step.fill(0); if (dt <= 0) return this.out; if (this.cut) { this.cut = false; this.age = -1; }
     if (this.one) {
       const c = this.one, was = this.u; this.u += dt * this.rate / c.dur; if (c.loop) this.u %= 1; const u = Math.min(1, this.u);
+      if (this.travel && this.age < 0) C.sample(c, was, this.a, this.flip);
       C.sample(c, u, this.base, this.flip); P = this.base; C.moved(c, u, this.mv, this.flip); C.moved(c, was, this.m1, this.flip); for (let i = 0; i < 3; i++) this.step[i] = this.mv[i] - this.m1[i];
       if (!c.loop && this.u >= 1 && !this.hold) { const f = this.done, to = c.to; this.one = null; this.done = null; this.cut = true; if (to) { this.moving = true; this.running = false; this.phase = to[1] + (this.flip ? 0.5 : 0); } if (f) f(this); }
     } else P = this._move(dt, speed, sneak);
@@ -136,15 +177,40 @@ export class Graph {
   _settle(P, dt) {
     const X = this.x0, V = this.v0, Q = P.q, A = this.w1.q, B = this.w2.q, n = NB * 3; if (this.fresh) { this.fresh = false; this.age = 9; this.w1.copy(P); this.w2.copy(P); return; }
     if (this.age === -1) {
-      for (let s = 0, i = 0, o = 0; s < NB; s++, i += 4, o += 3) { rot(A, Q, i, X, o); rot(B, Q, i, V, o); for (let a = 0; a < 3; a++) V[o + a] = clamp((X[o + a] - V[o + a]) / this.dt, -12, 12); }
-      for (let a = 0; a < 3; a++) { X[n + a] = this.w1.p[a] - P.p[a]; V[n + a] = clamp((this.w1.p[a] - this.w2.p[a]) / this.dt, -1.5, 1.5); } this.age = 0;
+      const tracked = this.travel;
+      this.decay = tracked ? (this.one ? 21 : this.moving ? 19 : 16) : RATE;
+      this.legDecay = tracked ? (this.running ? 34 : 27) : RATE;
+      for (let i = 0, o = 0; i < NB*4; i += 4, o += 3) {
+        rot(A, Q, i, X, o);
+        rot(A, B, i, V, o);
+        if (tracked) rot(Q, this.a.q, i, this.mv, 0);
+        for (let j = 0; j < 3; j++) {
+          const incoming = tracked ? this.mv[j] / dt : 0;
+          V[o+j] = clamp(V[o+j] / this.dt - incoming, -18, 18);
+          X[o+j] += incoming * dt;
+        }
+      }
+      for (let j = 0; j < 3; j++) {
+        const incoming = tracked ? (P.p[j] - this.a.p[j]) / dt : 0;
+        X[n+j] = this.w1.p[j] - P.p[j] + incoming * dt;
+        V[n+j] = clamp((this.w1.p[j] - this.w2.p[j]) / this.dt - incoming, -1.5, 1.5);
+      }
+      this.age = 0;
     }
-    this.age += dt; const t = this.age; if (t > 0.6) return; const e = Math.exp(-RATE * t);
+    this.age += dt;
+    const t = this.age, rate = this.decay;
+    if (t * rate > 8) return;
+    const e = Math.exp(-rate*t), leg = this.legDecay === rate ? e : Math.exp(-this.legDecay*t);
     for (let s = 0, i = 0, o = 0; s < NB; s++, i += 4, o += 3) {
-      const x = (X[o] + (V[o] + RATE * X[o]) * t) * e, y = (X[o + 1] + (V[o + 1] + RATE * X[o + 1]) * t) * e, z = (X[o + 2] + (V[o + 2] + RATE * X[o + 2]) * t) * e, a = Math.sqrt(x * x + y * y + z * z); if (a < 1e-5) continue;
+      const r = s >= L_LEG ? this.legDecay : rate, fade = s >= L_LEG ? leg : e;
+      const x = (X[o] + (V[o] + r * X[o]) * t) * fade;
+      const y = (X[o+1] + (V[o+1] + r * X[o+1]) * t) * fade;
+      const z = (X[o+2] + (V[o+2] + r * X[o+2]) * t) * fade;
+      const a = Math.sqrt(x*x + y*y + z*z);
+      if (a < 1e-5) continue;
       const h = Math.sin(a / 2) / a, bx = x * h, by = y * h, bz = z * h, bw = Math.cos(a / 2), ax = Q[i], ay = Q[i + 1], az = Q[i + 2], aw = Q[i + 3]; Q[i] = bw * ax + bx * aw + by * az - bz * ay; Q[i + 1] = bw * ay - bx * az + by * aw + bz * ax; Q[i + 2] = bw * az + bx * ay - by * ax + bz * aw; Q[i + 3] = bw * aw - bx * ax - by * ay - bz * az;
     }
-    for (let a = 0; a < 3; a++) P.p[a] += (X[n + a] + (V[n + a] + RATE * X[n + a]) * t) * e;
+    for (let a = 0; a < 3; a++) P.p[a] += (X[n + a] + (V[n + a] + rate * X[n + a]) * t) * e;
   }
 }
 // the turn from b to a as a rotation vector: a * inverse(b)

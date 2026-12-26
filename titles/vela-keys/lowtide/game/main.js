@@ -171,6 +171,12 @@ export async function start(o) {
   const island = scene.children.slice(beforeWorld).filter((m) => m.isMesh || m.isLine || m.isPoints);   // the town's own meshes (not its lights)
   await step(0.7);
   const charM = await charP, player = new Player(scene, world, charM); player.human = charM && charM.human;
+  let showMotion;
+  if (new URL(import.meta.url).searchParams.get("v") === "dev" &&
+      new URLSearchParams(location.search).has("locomotion")) {
+    const { locomotionDebug } = await import("../director/locomotion.js?v=dev");
+    showMotion = locomotionDebug(player,scene);
+  }
   const input = new Input(renderer.domElement);
   const rig = new CamRig(camera, world, player.yaw);
   const hud = new Hud(o.hud, world, o.sfx);
@@ -995,6 +1001,7 @@ export async function start(o) {
       if (player.farT > 0 && !player._farTold) { player._farTold = true; hud.tip("The current's too strong out here. It's turning you back.", 4200); }
     } else if (player.farT) { player.farT = 0; player._farTold = false; }
     { const m = Math.hypot(player.pos.x - px0, player.pos.z - pz0); if (m < 20) stats[inCar ? "drive" : "foot"] += m; }
+    showMotion?.(dt);
     if (D?.beforeDraw) D.beforeDraw(dt);
     if (!D?.skipDraw) draw();
     const workTime = performance.now() - w0; work.ms += workTime; work.n++;
