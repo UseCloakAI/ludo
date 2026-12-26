@@ -1,3 +1,4 @@
+import { source, material } from "./acoustics.js?v=dev";
 /* Stage 3: weapons. The pistol first: an original compact 9 mm built from a
    handful of shapes. 1 holsters, 2 draws (or the wheel); hold right mouse to aim
    over the shoulder, left mouse fires (from the hip it snaps up first), R
@@ -607,7 +608,7 @@ export class Arsenal {
     }
     this.bloom *= 1 - Math.min(1, dt * 5); this.kick *= 1 - Math.min(1, dt * 10);
     if (this.flashT > 0 && (this.flashT -= dt) <= 0) for (const m of Object.values(this.models)) m.userData.flash.visible = false;
-    this.fx.update(dt, this.world, (v, p, kind) => this.sfx.shell && this.sfx.shell(v * 0.8, 0, kind));
+    this.fx.update(dt, this.world, (v, p, kind) => this.sfx.shell && this.sfx.shell(v * 0.8, 0, kind, source(this.world,p)));
     if (this.hud.reticle) {
       if (w0 && w0.blade && !this.wheelOpen) {   // the machete: a reticle so you can pick the neck (or a limb)
         const g = hit.ped ? (hit.ped.rag ? hit.ped.rag.p[0] : hit.ped.h.group.position) : null, near = g && Math.hypot(g.x - this.player.pos.x, g.z - this.player.pos.z) < 3.2;
@@ -1195,7 +1196,7 @@ export class Arsenal {
     }
     this.kick = 1; this.bloom = Math.min(0.03, this.bloom + 0.012);
     this.rig.recoil += w.recoil + Math.random() * w.recoil * 0.5; this.rig.yaw += (Math.random() - 0.5) * w.recoil * 0.4;
-    if (w.pellets > 1 ? this.sfx.boom : this.sfx.shot) (w.pellets > 1 ? this.sfx.boom : this.sfx.shot)(0, 0);
+    if (w.pellets > 1 ? this.sfx.boom : this.sfx.shot) (w.pellets > 1 ? this.sfx.boom : this.sfx.shot)(0, 0, source(this.world,muzzle,true));
     this.hudSync();
 
     // count shotgun head pellets per ped so close/mid shotgun blasts cleanly decapitate
@@ -1213,14 +1214,14 @@ export class Arsenal {
     let marked = null, sounds = 0, cine = false, headMark = false;
     const markPri = { hurt: 1, incap: 2, dead: 3 };
     for (const [hit, to] of shots) {
-      if (hit.obj) { hit.obj.hit(w.damage, hit.point); this.fx.sparks(hit.point, 5, hit.normal, 3, 0xffc070, 0.2); marked = marked || "hurt"; continue; }
+      if (hit.obj) { this.sfx.impact?.("metal",hit.t,0,source(this.world,hit.point)); hit.obj.hit(w.damage, hit.point); this.fx.sparks(hit.point, 5, hit.normal, 3, 0xffc070, 0.2); marked = marked || "hurt"; continue; }
       // a headshot with a single round: maybe the bullet cam (main.js decides); it lands the shot when the round arrives
       if (hit.ped && hit.head && w.pellets === 1 && !hit.ped.dead && this.onHeadshot && !cine) {
         const pd = hit.ped, pt = hit.point.clone(), dd = to.clone(), nrm = hit.normal.clone(), bone = hit.bone, from = this.player.pos.clone();
         const apply = () => {
           const r = this.peds.damage(pd, { point: pt, dir: dd, normal: nrm, damage: w.damage, head: true, zone: "head", bone, from, byPlayer: true, force: 6.5 });
           if (this.hud.hitmark) this.hud.hitmark(r === "dead", true, false);
-          if (this.sfx.impact) this.sfx.impact("flesh", 0, 0);
+          if (this.sfx.impact) this.sfx.impact("flesh", 0, 0, source(this.world,pt));
           if (this.fun) this.fx.sparks(pt, 12, dd, 3, 0x8fd8ff, 0.5);
           else { this.fx.puff(pt, dd.clone().multiplyScalar(1.4), 0.55, 0.9, 0x5a0808, 0.75); this.fx.sparks(pt, 10, dd, 3, 0x4a0606, 0.5); }
         };
@@ -1253,7 +1254,7 @@ export class Arsenal {
           this.fx.puff(hit.point, to.clone().multiplyScalar(0.6), decap ? 0.55 : 0.24, decap ? 0.8 : 0.45, 0x4a0c0c, 0.6);
           this.fx.sparks(hit.point, decap ? 10 : 4, to, decap ? 3.2 : 1.6, 0x3a0606, 0.4);
         }
-        if (sounds++ < 2 && this.sfx.impact) this.sfx.impact("flesh", hit.t, 0);
+        if (sounds++ < 2 && this.sfx.impact) this.sfx.impact("flesh", hit.t, 0, source(this.world,hit.point));
         if (r !== "body" && (markPri[r] || 0) > (markPri[marked] || 0)) marked = r;
       } else if (hit.t < w.range) {
         const n = hit.normal, sand = hit.kind === "sand";
@@ -1261,7 +1262,7 @@ export class Arsenal {
         if (!sand) this.fx.hole(hit.point, n);
         this.fx.puff(hit.point.clone().addScaledVector(n, 0.05), n.clone().multiplyScalar(0.8), sand ? 0.5 : 0.35, sand ? 1.1 : 0.8, sand ? 0xcdb48a : 0x9a948a, w.pellets > 1 ? 0.3 : 0.5);
         this.fx.sparks(hit.point, sand ? 8 : 5, n, sand ? 1.4 : 2.4, sand ? 0x5a4a30 : 0xffb050, sand ? 0.5 : 0.18);
-        if (sounds++ < 2 && this.sfx.impact) this.sfx.impact(sand ? "sand" : "hard", hit.t, 0);
+        if (sounds++ < 2 && this.sfx.impact) this.sfx.impact(material(this.world,hit), hit.t, 0, source(this.world,hit.point));
       }
     }
     if (marked && this.hud.hitmark) this.hud.hitmark(marked === "dead", headMark, marked === "incap");
