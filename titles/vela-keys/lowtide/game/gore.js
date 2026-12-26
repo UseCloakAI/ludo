@@ -200,9 +200,14 @@ export class Gore {
   get confetti() { return !!this.M.conf; }
 
   // blood burst at impact point (or confetti, or less blood, or nothing: see GORE_MODES)
+  sound(kind,p,level=1) {
+    if (!this.sfx?.gore || this.M.off || this.M.conf || !p) return;
+    this.sfx.gore(kind, level, {x:p.x,y:p.y,z:p.z});
+  }
   hit(point, dir, amount = 1, fx) {
     const M = this.M; if (M.off) return;
     amount *= M.blood;
+    this.sound("entry",point,Math.min(1.25,amount));
     const D = this.drops, n = Math.round(16 * amount * (M.conf ? 1.6 : 1)), d = dir.clone().setY(Math.max(dir.y, 0)).normalize(), ca = D.g.attributes.color;
     for (let i = 0; i < n; i++) {
       const idx = D.k++ % D.N, q = D.list[idx];
@@ -256,6 +261,11 @@ export class Gore {
   wound(pd, bone, worldPos, worldNormal, kind = "body") {
     if (!pd || !bone || !worldPos || !this.M.wounds) return;
     if (kind === "head" && pd.headless) return;
+    if (kind !== "slash") {
+      const B=pd.B || {};
+      this.sound(kind==="head" || bone===B.head ? "skull" : bone===B.neck ? "neck" :
+        bone===B.chest || bone===B.spine ? "ribs" : "limb",worldPos,.8);
+    }
     pd.wounds = pd.wounds || [];
     if (pd.wounds.length >= 6) {
       const old = pd.wounds.shift();
@@ -288,6 +298,8 @@ export class Gore {
   decapitate(pd, dir, point, fx, whole = false) {
     if (!pd || pd.headless || !pd.B) return;
     if (!this.M.dis) { if (point) this.hit(point, dir || new THREE.Vector3(0, 1, 0), 2, fx); return; }
+    this.sound("sever",point);
+    this.sound("neck",point);
     pd.headless = true;
     if (pd.rag && pd.rag.cut) pd.rag.cut(["top"], "neck");
     // collapse head bone so skinned head geometry shrinks cleanly inside the neck stump
@@ -350,6 +362,7 @@ export class Gore {
     // the piece, before anything on the body changes
     if (!o.noPiece) this.piece(pd, bone, spec, cutAt, dir, Object.assign({ part }, o));
     if (part === "head") { this.decapitate(pd, dir, cutAt, fx, true); pd.hackCount = (pd.hackCount || 0) + 1; return true; }
+    this.sound(o.crush ? "crush" : "sever",cutAt);
     pd.cuts[part] = at;
     pd.hackCount = (pd.hackCount || 0) + 1;
     if (part === "torso") {
@@ -488,6 +501,7 @@ export class Gore {
   crushHead(pd, dir, fx) {
     if (!pd || pd.headless || !pd.B) return;
     const at = new THREE.Vector3().setFromMatrixPosition(pd.B.head.matrixWorld);
+    this.sound("crush",at);
     this.decapitate(pd, dir, at, fx);
     const g = this.world.heightAt(at.x, at.z), up = new THREE.Vector3(0, 1, 0);
     for (let i = 0; i < 6; i++) { const a = Math.random() * 6.28, r = 0.2 + Math.random() * 0.7; this.splat(new THREE.Vector3(at.x + Math.cos(a) * r + dir.x * r, g, at.z + Math.sin(a) * r + dir.z * r), up.clone(), 0.4 + Math.random() * 0.4); }
@@ -505,6 +519,7 @@ export class Gore {
       pd.squashed = pd.squashed || []; pd.squashed.push(bone); bone.scale.set(1.25, 1, 0.5);
       if (pd.rag) pd.rag.broken[limb] = true;
       const p = new THREE.Vector3().setFromMatrixPosition(bone.matrixWorld);
+      this.sound("crush",p);
       this.wound(pd, bone, p, new THREE.Vector3(0, 1, 0), "body");
       this.wound(pd, spec.bone(pd.B).parent, p, new THREE.Vector3(0, 1, 0), "body");
       this.hit(p, dir, 1.6, fx);
@@ -517,6 +532,7 @@ export class Gore {
   crushTorso(pd, at, dir, fx) {
     if (!pd || !pd.B) return;
     const g = this.world.heightAt(at.x, at.z), up = new THREE.Vector3(0, 1, 0);
+    this.sound("crush",at);
     this.hit(at, dir.clone().setY(0.2), 2.6, fx);
     for (let i = 0; i < 3; i++) this.splat(new THREE.Vector3(at.x + dir.x * (0.4 + i * 0.5), g, at.z + dir.z * (0.4 + i * 0.5)), up.clone(), 0.55 + Math.random() * 0.4);
     this.spawnGibs(at, dir.clone().setY(0.15), 6, "flesh");
@@ -659,7 +675,7 @@ export class Gore {
 
   update(dt) {
     // 1. airborne blood droplets (only upload GPU buffer when active)
-    let dropDirty = false;
+    let dropDirty = false, dropSound = false, gibSound = false;
     const D = this.drops, pa = D.g.attributes.position, ca = D.g.attributes.color;
     for (let i = 0; i < D.N; i++) {
       const q = D.list[i];
@@ -670,6 +686,7 @@ export class Gore {
         else q.v.y -= 9.8 * dt;
         q.p.addScaledVector(q.v, dt);
         const g = this.world.heightAt(q.p.x, q.p.z);
+        if (q.p.y <= g && !dropSound && !q.conf) { this.sound("drop",q.p); dropSound=true; }
         if (q.p.y <= g) { if (Math.random() < (q.conf ? 0.12 : 0.22)) this.splat(new THREE.Vector3(q.p.x, g, q.p.z), new THREE.Vector3(0, 1, 0), 0.18 + Math.random() * 0.24, q.v); q.life = 0; }
         if (q.life <= 0) q.p.y = -999;
         pa.setXYZ(i, q.p.x, q.p.y, q.p.z);
@@ -693,6 +710,7 @@ export class Gore {
         const gy = this.world.heightAt(q.p.x, q.p.z) + 0.035;
         if (q.p.y < gy) {
           q.p.y = gy;
+          if (!gibSound && q.v.y < -1) { this.sound("gib",q.p,q.s.length()*.55); gibSound=true; }
           if (q.v.y < -1.0 && Math.random() < 0.65) this.splat(new THREE.Vector3(q.p.x, gy - 0.02, q.p.z), new THREE.Vector3(0, 1, 0), 0.22 + Math.random() * 0.22);
           q.v.y *= -0.32; q.v.x *= 0.48; q.v.z *= 0.48; q.w.multiplyScalar(0.45); q.bounces++;
           if (q.bounces > 3 || (Math.abs(q.v.y) < 0.25 && Math.hypot(q.v.x, q.v.z) < 0.25)) q.rest = true;
@@ -716,6 +734,8 @@ export class Gore {
         _wPos.setFromMatrixPosition(f.bone.matrixWorld);
         f.bone.getWorldQuaternion(_wQuat);
         const upDir = _lNorm.set(0, 1, 0).applyQuaternion(_wQuat).normalize();
+        if (pulse>.74 && !f.sounding) this.sound("pulse",_wPos,pulse*Math.min(1,f.t/1.5));
+        f.sounding=pulse>.74;
         const cnt = Math.max(1, Math.round((f.weak ? 2 : 3) * pulse * Math.min(1, f.t / 1.2)));
         for (let k = 0; k < cnt; k++) {
           const idx = D.k++ % D.N, q = D.list[idx];
@@ -758,7 +778,7 @@ export class Gore {
             if (p.y < gy) {
               const vy = p.y - o.y; p.y = gy; o.y = p.y + vy * 0.35;   // bounce a little
               o.x = p.x - (p.x - o.x) * 0.8; o.z = p.z - (p.z - o.z) * 0.8;   // and scrape
-              if (!P.splat && vy < -0.03) { P.splat = true; this.splat(new THREE.Vector3(p.x, gy - r, p.z), new THREE.Vector3(0, 1, 0), 0.4); }
+              if (!P.splat && vy < -0.03) { P.splat = true; this.sound("gib",p,1.5); this.splat(new THREE.Vector3(p.x, gy - r, p.z), new THREE.Vector3(0, 1, 0), 0.4); }
             }
             _wPos.copy(p); this.world.grid.resolve(_wPos, r, p.y, 0.1); p.x = _wPos.x; p.z = _wPos.z;
           }

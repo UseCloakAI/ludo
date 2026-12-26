@@ -1,3 +1,4 @@
+import { listen, floor, poolStep } from "./acoustics.js?v=dev";
 import { breeze } from "./city/garden.js?v=dev";
 import { updateMouths } from "./speechpose.js?v=dev";
 /* The Vela Keys. One WebGL2 scene, a linear render target and a single display pass. */
@@ -175,10 +176,11 @@ export async function start(o) {
   const hud = new Hud(o.hud, world, o.sfx);
   let leftFoot=false, streetWet=0;
   player.onStep = (n, surface) => {
-    if(surface==="water") o.sfx?.splash?.(6-n*3);
+    if(surface==="water") o.sfx?.step?.(.45+n*.55,"water",0,false);
     else {
       leftFoot=!leftFoot;
-      o.sfx?.step?.(.45+n*.55,surface,leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
+      poolStep(world,o.sfx,player.pos);
+      o.sfx?.step?.(.45+n*.55,floor(world,player.pos,surface),leftFoot ? -.13 : .13,!interiors?.inside && streetWet>.32);
     }
   };
   // the water: a plunge going in, strokes while swimming, a splash climbing out; a tip the first time
@@ -191,6 +193,7 @@ export async function start(o) {
   // Stage 2: the people of Vela Keys
   let peds = null;
   const gore = new Gore(scene, world);
+  gore.sfx = o.sfx;
   const voice = makeVoice(o.sfx);   // eSpeak reads the lines (and does the screaming)
   { const sp = voice.speak.bind(voice), sub = hud.subtitle.bind(hud);   // strong language on or off, for every line said or shown
     voice.speak = (t, ...a) => sp(lang(t), ...a); hud.subtitle = (t, ...a) => sub(lang(t), ...a); }
@@ -229,7 +232,7 @@ export async function start(o) {
   customs.say = (t, pd) => { if (pd) voice.speak(t, pd.voice, heard(pd), "calm", { pan: panOf(pd), priority: true, speaker: pd, onPlay: () => hud.subtitle(t) }); else hud.subtitle(t); };
   // your health; cars and blasts take it
   const life = new Life({ player, world, rig, hud, root: o.hud, blit, sfx: o.sfx, vehicles });
-  player.onLand = (v, surface) => life.land(v, surface, !interiors?.inside && streetWet > .32);
+  player.onLand = (v, surface) => life.land(v, floor(world,player.pos,surface), !interiors?.inside && streetWet > .32);
   const mental = new MentalState({ root: o.hud, hud, sfx: o.sfx, rig, scene, world, player, camera, voice, peds, vehicles, life, canvas: renderer.domElement });
   const threats = new ThreatBus(16);
   carry.vehicles = vehicles;
@@ -888,6 +891,7 @@ export async function start(o) {
   }
   // one frame of the game: Director Mode calls this itself with a fixed step
   function tick(now, dt, elapsed, manual) {
+    listen(world,o.sfx,player,camera,interiors?.inside,low,gore,!interiors?.inside && streetWet>.32);
     if (window.LT_PAD) window.LT_PAD.poll();   // fresh sticks and buttons for this frame
     if (!catchUp) fpsTick(now); const w0 = performance.now();
     phone.update(dt);

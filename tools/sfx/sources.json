@@ -1,0 +1,47 @@
+[
+  {
+    "url": "https://opengameart.org/sites/default/files/Prepared%20SFX%20Library.7z",
+    "sha256": "cc1ab5a99a0a365105c7c5dd783f4b0b1fe90938114d3ceec53856bfe005f7d6",
+    "size": 193954738
+  },
+  {
+    "url": "https://opengameart.org/sites/default/files/sfx_breaking_and_falling.zip",
+    "sha256": "e6ee04d91c5f4d30cfda1260d2c9d1faf96fda36319287215fbd07bcb1a80451"
+  },
+  {
+    "url": "https://opengameart.org/sites/default/files/deep_breaks.zip",
+    "sha256": "e32167af3ad9d27c284e91b4cecd4d5e112539dac7584c8e814696d84a6882ca"
+  },
+  {
+    "url": "https://opengameart.org/sites/default/files/wet_breaks.zip",
+    "sha256": "56c1690b3f6dc231c5e5ea6f651182ecb8f0a43a087f3c864d6f8dc9ec5280cd"
+  },
+  {
+    "url": "https://opengameart.org/sites/default/files/%5Bkdd%5DDifferentSteps_0.zip",
+    "sha256": "987d072b7deaa65177e005ddd8185f2351be7c9a76cd7575dea560549c39b33b"
+  },
+  {
+    "url": "https://opengameart.org/sites/default/files/water%20drops.mp3",
+    "sha256": "db8a707befc26610ea2b176220e7c3387d54d6d2a7b9f7047438148f70f7ae60"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/UseCloakAI/ludo/9b7c400bfa79d0585f62ab418dfe6cffc2176a93/titles/vela-keys/lowtide/media/sfx/clothes.mp3",
+    "sha256": "8261abff9e9656936cb6a4dfb599857bc6579787b3225506fa4188bf3dd38cc0",
+    "local": "clothes.mp3"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/UseCloakAI/ludo/9b7c400bfa79d0585f62ab418dfe6cffc2176a93/titles/vela-keys/lowtide/media/sfx/fabric.mp3",
+    "sha256": "4dc815dbf5bd8464e96b838c5f072e8e21a0d5edaeeff133b7e8ca99341df79c",
+    "local": "fabric.mp3"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/UseCloakAI/ludo/9b7c400bfa79d0585f62ab418dfe6cffc2176a93/titles/vela-keys/lowtide/media/sfx/tap.mp3",
+    "sha256": "0bd2b63eebd8d699b33c12d009558fee581f17ea06ae4645673681d67ae40b90",
+    "local": "tap.mp3"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/UseCloakAI/ludo/9b7c400bfa79d0585f62ab418dfe6cffc2176a93/titles/vela-keys/lowtide/media/sfx/spit.mp3",
+    "sha256": "5f9c85947a00dd830ad9e76cc5f89ded49cab1c37161fb188581c6b9764ae40f",
+    "local": "spit.mp3"
+  }
+]

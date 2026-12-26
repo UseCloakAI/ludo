@@ -1,3 +1,4 @@
+import { source, walker } from "./acoustics.js?v=dev";
 /* The Vela Keys PD and the wanted level.
 
    0★ Ambient Patrols: 1-2 cruisers patrol Vela Keys calmly (lights off, obeying signals)
@@ -2542,6 +2543,7 @@ export class Police {
       pd.act.walk.setEffectiveWeight(pd.wW); pd.act.run.setEffectiveWeight(pd.rW); pd.act.idle.setEffectiveWeight(Math.max(0, 1 - pd.wW - pd.rW - pd.cW));
       pd.act.walk.timeScale = pd.limp ? 0.85 : 1.2; pd.act.run.timeScale = pd.run / 4.8;
       pd.mixer.update(dt);
+      walker(this.world,this.sfx,pd);
 
       // Performance-scaled bone IK & weapon attachment (zero allocations!)
       const distPlayer = Math.hypot(g.position.x - P.x, g.position.z - P.z);
@@ -2628,7 +2630,7 @@ export class Police {
     _vB.set(P.x, P.y + 1.15, P.z);
     if (!this._losClear(_vA, _vB, true)) return;
     _vDir.set(P.x - c.x, 0, P.z - c.z).normalize();
-    if (this.sfx.shot) this.sfx.shot(d, 0);
+    if (this.sfx.shot) this.sfx.shot(d, 0, source(this.world,_vA,true));
     if (this.fx) this.fx.sparks(_vTmp.copy(_vA).addScaledVector(_vDir, 0.9), 4, _vDir, 2, 0xffd080, 0.08);
     const inCar = !!this.vehicles.car, odds = this.D.aim * 0.27 * Math.max(0.15, 1 - d / 32) * (inCar ? 0.8 : 1) * (this.player.speed > 3 ? 0.6 : 1);
     if (Math.random() < odds) {
@@ -2651,7 +2653,7 @@ export class Police {
     if (!this._losClear(m, _vB, true)) return;
 
     const sg = pd.arm === "shotgun", carb = pd.arm === "carbine";
-    if (sg ? this.sfx.boom : this.sfx.shot) (sg ? this.sfx.boom : this.sfx.shot)(Math.hypot(m.x - P.x, m.z - P.z), 0);
+    if (sg ? this.sfx.boom : this.sfx.shot) (sg ? this.sfx.boom : this.sfx.shot)(Math.hypot(m.x - P.x, m.z - P.z), 0, source(this.world,m,true));
     if (this.fx) {
       this.fx.puff(m, _vTmp.set(0, 0.3, 0), 0.25, 0.6, 0xb8b2a8, 0.3);
       this.fx.sparks(m, 3, _vTmp.set(Math.sin(pd.h.group.rotation.y), 0, Math.cos(pd.h.group.rotation.y)), 2, 0xffd080, 0.08);
@@ -2670,7 +2672,8 @@ export class Police {
     } else if (this.fx) {
       _vTmp.set(P.x + (Math.random() - 0.5) * 3, 0, P.z + (Math.random() - 0.5) * 3); _vTmp.y = this.world.heightAt(_vTmp.x, _vTmp.z);
       this.fx.puff(_vTmp, _vE.set(0, 0.6, 0), 0.25, 0.6, 0x9a948a, 0.5); this.fx.sparks(_vTmp, 4, _vU, 2, 0xffb050, 0.15);
-      if (this.sfx.impact) this.sfx.impact("hard", 2 + Math.random() * 3, 0);
+      if (this.sfx.impact) this.sfx.impact("hard", 2 + Math.random() * 3, 0, source(this.world,_vTmp));
+      this.sfx.miss?.(source(this.world,_vTmp));
     }
   }
 
@@ -2744,7 +2747,7 @@ export class Police {
       this.gunT = 1.1 + Math.random() * 0.8;
       // Honest LOS check: chopper gunner never shoots through roofs or buildings!
       if (this._losClear(_vA.set(h.position.x, h.position.y - 1.2, h.position.z), _vB, true)) {
-        if (this.sfx.shot) this.sfx.shot(Math.hypot(h.position.x - P.x, h.position.z - P.z), 0);
+        if (this.sfx.shot) this.sfx.shot(Math.hypot(h.position.x - P.x, h.position.z - P.z), 0, source(this.world,h.position,true));
         if (this.fx) this.fx.sparks(_vA.set(h.position.x, h.position.y - 0.8, h.position.z), 4, _vC.set(0, -1, 0), 2, 0xffd080, 0.1);
         _vDir.set(P.x - h.position.x, 0, P.z - h.position.z).normalize();
         if (Math.random() < this.D.aim * 0.24 * Math.max(0.2, 1 - hd / 95) * (this.player.speed > 3 ? 0.6 : 1)) {
@@ -2808,7 +2811,7 @@ export class Police {
     const flame = new THREE.Mesh(S.rkFlame, S.rkFlameMat); flame.position.z = -0.65;
     m.add(body, fin, fin2, flame); m.position.copy(from); this.scene.add(m);
     this.rockets.push({ m, v: aim.sub(from).normalize().multiplyScalar(48).clone(), t: 0, err });
-    if (this.sfx.boom) this.sfx.boom(Math.hypot(from.x - P.x, from.z - P.z) * 0.6, 0);
+    this.sfx.rocket?.(Math.hypot(from.x - P.x, from.z - P.z), 0, source(this.world,from,true));
   }
 
   tickRockets(dt) {

@@ -25,3 +25,14 @@ All from Freesound, released under CC0 1.0 (public domain). Trimmed, faded and l
 `feedback.mp3` contains resynthesized cues based on the supplied “Grand Theft Auto VI SFX 1” video with synthesized layers and processed keys, door and zipper recordings from the home sound library. The CC0 attribution above covers the home recordings only.
 
 The six cues in `mental.mp3` are synthesized from oscillators and generated noise by `tools/mental_audio.py`. No input recordings are used.
+
+## Combat and movement
+
+The recordings used in foley.flac are CC0 1.0. Each linked license was checked on the source page. The archive hashes and file URLs are in tools/sfx/sources.json.
+
+- [The Free Firearm Sound Library](https://opengameart.org/content/the-free-firearm-sound-library) by Ben Jaszczak, Brian Nelson, Kevin Heras and Matthew Nanney. Near and mid 1911, Walther PPQ, Winchester Model 12 and Benelli Nova. Overloaded transients removed, pressure fronts and low layers rebuilt. Far perspective filtered from mid takes.
+- [Fleshy Bone Break/Snap](https://opengameart.org/content/fleshy-bone-breaksnap-sfx) and [Deep Bone Crack/Break](https://opengameart.org/content/deep-bone-crackbreak-sfx) by Zane Little Music.
+- [75 breaking, falling and hit effects](https://opengameart.org/content/75-cc0-breaking-falling-hit-sfx) by rubberduck.
+- [Different steps](https://opengameart.org/content/different-steps-on-wood-stone-leaves-gravel-and-mud) by TinyWorlds.
+- [Water drops](https://opengameart.org/content/water-drops) by CeoxBlackj.
+- Additional cuts from clothes, fabric, tap and spit credited above.
