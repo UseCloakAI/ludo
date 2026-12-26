@@ -1156,7 +1156,7 @@ export class Arsenal {
   fire() {
     const w = this.weapon; if (!w || this.cool > 0) return;
     if (this.reloading > 0) { if (w.perShell && w.ammo > 0) this.reloading = 0; else return; }   // a shotgun can stop loading to shoot
-    if (w.ammo <= 0) { if (this.sfx.dry) this.sfx.dry(); this.cool = 0.25; this.startReload(); this.hudSync(); return; }
+    if (w.ammo <= 0) { if (this.sfx.dry) this.sfx.dry("weapon"); this.cool = 0.25; this.startReload(); this.hudSync(); return; }
     w.ammo--; this.cool = this.rapid && w.id === "pistol" ? 0.045 : w.rate; if (this.rapid && w.id === "pistol") w.ammo++; if (!w.ammo) { this.emit("empty"); this.autoT = 0.22; }
     const g = this.gun, muzzle = g.localToWorld(g.userData.muzzle.clone());
     this.camera.getWorldDirection(_dir); const base = _dir.clone(), sp = this.spread();
