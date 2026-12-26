@@ -44,6 +44,15 @@ function handset(wrist) {
   return {body,screen};
 }
 
+// the one people on the street hold: a slab and a lit screen, shared by everybody
+let slab = null, lit = null, slabMat = null, litMat = null;
+export function streetPhone(wrist) {
+  slab ||= new T.BoxGeometry(.076,.151,.01); lit ||= new T.PlaneGeometry(.068,.138).translate(0,0,.0056);
+  slabMat ||= new T.MeshLambertMaterial({color:0x1b2430}); litMat ||= new T.MeshBasicMaterial({color:0x9fb9c9});
+  const body = new T.Mesh(slab,slabMat); body.add(new T.Mesh(lit,litMat)); body.name = "phone";
+  body.position.set(-.089,-.033,.036); body.quaternion.set(.4555,-.1221,.455,.7554).normalize(); wrist.add(body); return body;
+}
+
 export class PlayerIdle {
   constructor(moves) {
     this.moves = moves;

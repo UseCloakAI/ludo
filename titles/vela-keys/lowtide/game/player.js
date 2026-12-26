@@ -6,6 +6,8 @@ import { JumpPose } from "./people/jump.js?v=dev";
 import { PlayerIdle } from "./people/idle.js?v=dev";
 import { Footing } from "./footing.js?v=dev";
 import { Motion, syncStride } from "./motion.js?v=dev";
+import { climbTime, pathAt, planClimb } from "./climb.js?v=dev";
+import { Body } from "./body.js?v=dev";
 import * as THREE from "three";
 
 /* ---------- input ---------- */
@@ -114,6 +116,7 @@ export class Player {
     }
   }
   resetLanding() {
+    this.over = null;
     this.drive = this.burst = this.pivot = this.climb = 0;
     this.heading = this.lastIntent = null;
     this.releaseAge = 1;
@@ -125,7 +128,39 @@ export class Player {
     this._queuedJump = this._grace = 0;
     this.footing?.reset();
   }
+  // over a wall or onto a ledge (climb.js): the plan is fixed at the press, the body follows it
+  startClimb(plan) {
+    this.over = { c: plan, t: 0, len: climbTime(plan, this.speed), out: {}, speed: Math.min(this.speed, plan.kind === "vault" ? 5.2 : 1.2) };
+    this.jumpPose?.launch(this, JUMP); this.ground = false; this._queuedJump = this._grace = 0; this.drive = this.burst = 0; this.heading = this.lastIntent = null; this.stopDuration = 0;
+    if (this.idles?.active) this.idles.cancel();
+    this.onVault?.(plan.kind);
+  }
+  climbStep(dt) {
+    const o = this.over, c = o.c, y = this.pos.y; o.t += dt; const u = Math.min(1, o.t / o.len), p = pathAt(c, u, o.out);
+    this.pos.set(p.x, p.y, p.z); this.yaw += ang(c.yaw - this.yaw) * (1 - Math.exp(-18 * dt));
+    this.vel.y = dt > 0 ? THREE.MathUtils.clamp((p.y - y) / dt, -JUMP, JUMP) : 0; this.swim = this.sprinting = false; this.wade = 0; this.lean *= Math.exp(-12 * dt); this.climb = 0;
+    if (u >= 1) {
+      const drop = Math.sqrt(2 * GRAV * Math.max(0, c.top - c.ground)); this.over = null; this.ground = true;
+      this.vel.set(Math.sin(c.yaw) * o.speed, 0, Math.cos(c.yaw) * o.speed); this.speed = o.speed; this.impactSpeed = Math.min(drop, 6.5); this.landingAge = 0;
+      this.surface = this.w.surfaceAt?.(this.pos.x, this.pos.z) || "stone"; this.onStep?.(.8, this.surface);
+    }
+    this.animate(dt);
+  }
+  // the hands on the edge, the knees coming up between them
+  climbPose() {
+    const o = this.over, c = o.c, B = Body.of(this.model); if (!B?.ok) return;
+    const { hands, tuck } = o.out, f = new THREE.Vector3(Math.sin(c.yaw), 0, Math.cos(c.yaw)), r = new THREE.Vector3(-f.z, 0, f.x), high = c.kind === "climb";
+    this.model.updateMatrixWorld(true);
+    B.lean((high ? .3 : .42) * tuck);
+    for (const [s, side] of [["R", 1], ["L", -1]]) {
+      const lead = (side > 0) === (this.jumpPose?.mirror ?? true) ? 1 : .8, k = tuck * lead;
+      B.turn("upperleg01_" + s, _AX, -1.25 * k); B.turn("lowerleg01_" + s, _AX, 1.55 * k);
+      const grab = new THREE.Vector3(c.grab.x, c.top + .05, c.grab.z).addScaledVector(r, side * .24);
+      B.arm(s, grab, B.armPole(s, high ? .8 : .2), hands * (high || side < 0 ? 1 : .55));
+    }
+  }
   update(dt, input, camYaw) {
+    if (this.over) { this._jumpHeld = input.down("Space"); return this.climbStep(dt); }
     let f = (input.down("KeyW") ? 1 : 0) - (input.down("KeyS") ? 1 : 0);
     let s = (input.down("KeyD") ? 1 : 0) - (input.down("KeyA") ? 1 : 0);
     // a stick: direction from the stick, and how far it's pushed sets the pace (a nudge walks, all the way runs)
@@ -280,6 +315,10 @@ export class Player {
     this._grace=this.ground ? .085 : Math.max(0,(this._grace||0)-dt);
     this._queuedJump=jumpNow ? .116 : Math.max(0,(this._queuedJump||0)-dt);
     if(this.swim || this.burden || this.wade>=.6)this._queuedJump=0;
+    if (jumpNow && this.ground && !aiming && !this.bag && !this.burden && !this.swim && !this.wade && this.canClimb?.() !== false) {
+      const plan = planClimb(this.w, this.pos, wl ? requestedYaw : this.yaw);
+      if (plan) { this._jumpHeld = true; this.startClimb(plan); return this.climbStep(dt); }
+    }
     if(this._grace && this._queuedJump) {
       this._grace=this._queuedJump=0;
       this.jumpPose?.launch(this,JUMP);
@@ -445,7 +484,8 @@ export class Player {
     if (this.swimLay > 0.01) { this.model.position.y += this.swimLay * 0.85; }
     this.model.rotation.set(this.swimLay * 1.15, this.yaw, this.lean * 0.6, "YXZ");
     this.footing?.apply(this, dt, phase, this.wt[2]);
-    if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
+    if (this.over) this.climbPose();
+    else if (this.afterPose) { this.model.updateMatrixWorld(true); this.afterPose(dt); }
   }
   animate(dt) {
     // A short compression followed by a slower push back to standing.
@@ -482,6 +522,7 @@ export class Player {
 }
 
 /* ---------- camera rig ---------- */
+const _AX = new THREE.Vector3(1, 0, 0);
 const _tmpA = new THREE.Vector3(), _tmpB = new THREE.Vector3(), _tmpC = new THREE.Vector3();
 const _sv = new THREE.Vector3(), _sr = new THREE.Vector3(), _su = new THREE.Vector3(), _cOff = new THREE.Vector3(), _cEnd = new THREE.Vector3();
 export class CamRig {
