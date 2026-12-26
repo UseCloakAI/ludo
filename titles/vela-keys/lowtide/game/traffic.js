@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 /* Stage 5: traffic. Vela Keys drives on the right.
 
    Every car is a little physical car (the same bicycle model as yours): it steers
@@ -484,7 +485,7 @@ export class Traffic {
   // shooter: the player's the one shooting (drivers won't stop for them for a while)
   panic(x, z, r = 70, shooter = false) {
     if (shooter) this.threat = 10;
-    for (const c of this.cars) if (c.active && c.ai && Math.hypot(c.x - x, c.z - z) < r) { c.panic = 10 + this.R() * 6; if (this.R() < 0.3 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - x, c.z - z)); }
+    for (const c of this.cars) if (c.active && c.ai && Math.hypot(c.x - x, c.z - z) < r) { c.panic = 10 + this.R() * 6; if (this.R() < 0.3 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - x, c.z - z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); }
   }
 
   // a pool car made over as a new one: a model, a paint, no dents, nobody's yet
@@ -623,12 +624,12 @@ export class Traffic {
     if (driver?.siren && driver.speed > 3) this.sirens.push(driver);
     for (const c of this.cars) {
       if (!c.active || !c.ai || c.held || (V && V.dyn.has(c))) continue;
-      if (c.honk2 > 0) { c.honk2 -= dt; if (c.honk2 <= 0 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); }
+      if (c.honk2 > 0) { c.honk2 -= dt; if (c.honk2 <= 0 && this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); }
       if (c.unpark) { this.unparking(c, dt, c.unpark.s < 2 && this.traffic(c)); continue; }
       if (c.park && c.park.w) { this.parking(c, dt); continue; }
       if (c.stun > 0) {   // just been hit: sit there, then lean on the horn
         c.stun -= dt; c.speed *= 1 - Math.min(1, dt * 2.5); c.brake = true; c.ind = 0; this.move(c, dt, 0);
-        if (c.stun <= 0 && this.sfx.horn) { const d = Math.hypot(c.x - P.x, c.z - P.z); this.sfx.horn(d); if (c.style !== "calm") c.honk2 = 0.38; }
+        if (c.stun <= 0 && this.sfx.horn) { const d = Math.hypot(c.x - P.x, c.z - P.z); this.sfx.horn(d, c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); if (c.style !== "calm") c.honk2 = 0.38; }
         continue;
       }
       if (c.cop && c.pursue) { this.pursue(c, dt, P, vehicles); continue; }
@@ -642,7 +643,7 @@ export class Traffic {
           if (losOk) {
             c.aimed = true;
             if (c.speed < 3.5 && c.occ.pd && this.V && this.R() < 0.6) { c.ai = false; c.held = true; c.speed = 0; this.V.npcExit(c, true); continue; }
-            c.panic = 12; if (this.sfx.horn) this.sfx.horn(dd);
+            c.panic = 12; if (this.sfx.horn) this.sfx.horn(dd, c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z }));
           }
         }
       }
@@ -754,7 +755,7 @@ export class Traffic {
           c.offT = shoulderOffset(c,obs);
           c.nudge = c.swerve = 1.5;
           if (c.honk >= 0 && this.sfx.horn) {
-            this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z));
+            this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z }));
             c.honk = -3;
           }
         }
@@ -831,7 +832,7 @@ export class Traffic {
       if (c.blocked > c.patience) {
         const across = -2 * (c.w.off || 3);   // the oncoming lane's centre
         if (this.clear(c, across, H, em ? roomLeft + 6 : 60)) { c.passing = { x: lead.x, z: lead.z }; c.offT = across; c.blocked = 0; }
-        else if (!em && (byPlayer || c.style !== "calm")) { if (c.honk >= 0 && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); c.honk = -3 - this.R() * 3; } }
+        else if (!em && (byPlayer || c.style !== "calm")) { if (c.honk >= 0 && this.sfx.horn) { this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); c.honk = -3 - this.R() * 3; } }
       }
     } else { c.blocked = Math.max(0, c.blocked - dt * 2); }
     if (c.swerve > 0) c.swerve -= dt;
@@ -867,7 +868,7 @@ export class Traffic {
     }
     // the horn: stuck behind you on foot or in a car
     if (!em) {
-      if (byPlayer && c.speed < 0.4 && gap < 8) { c.honk += dt; if (c.honk > c.patience * 0.6) { c.honk = -4 - this.R() * 3; if (this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z)); } } else if (c.honk > 0) c.honk = 0;
+      if (byPlayer && c.speed < 0.4 && gap < 8) { c.honk += dt; if (c.honk > c.patience * 0.6) { c.honk = -4 - this.R() * 3; if (this.sfx.horn) this.sfx.horn(Math.hypot(c.x - P.x, c.z - P.z), c.m?.phys?.mass, source(this.world, { x: c.x, y: 0.9, z: c.z })); } } else if (c.honk > 0) c.honk = 0;
       if (c.honk < 0) c.honk = Math.min(0, c.honk + dt);
     }
     c.still = c.speed < 0.3 && !atLine ? c.still + dt : 0;

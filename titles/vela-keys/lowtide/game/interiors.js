@@ -1007,13 +1007,13 @@ export class Interiors {
     // the bank: the door gets breached and they come through it one after another
     if (I.kind === "bank") {
       const first = !I.doorBreached;
-      if (first) this.breachDoor(); else if (this.sfx.door) this.sfx.door();
+      if (first) this.breachDoor(); else if (this.sfx.door) this.sfx.door("slam");
       if (this.hud) this.hud.subtitle(first ? "MKPD: Breach, breach, breach! Police! Hands up!" : "MKPD: Second team coming in!", { priority: true });
       I.breachQueue = avail.map((cop, idx) => ({ cop, idx, t: (first ? 0.7 : 0.2) + idx * (0.45 + Math.random() * 0.3) }));
       for (const c of avail) c.breachCop = true;   // spoken for while they wait at the door
       return;
     }
-    if (this.sfx.door) this.sfx.door();
+    if (this.sfx.door) this.sfx.door("slam");
     if (this.hud) this.hud.subtitle("MKPD: Police! Hands up! Drop the weapon!", { priority: true });
     avail.forEach((cop, idx) => this.enterBreachCop(cop, idx, false));
   }
@@ -1374,7 +1374,7 @@ export class Interiors {
       try { fn(); }
       finally { setTimeout(()=>this.fadeEl.classList.remove("on"),60); }
     };
-    if(this.sfx.door)this.sfx.door();
+    if(this.sfx.door)this.sfx.door("house");
   }
 
   enter(e) {

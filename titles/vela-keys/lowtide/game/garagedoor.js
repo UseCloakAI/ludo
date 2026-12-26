@@ -37,7 +37,7 @@ export class TiltDoor {
     this.g.add(this.panel); this.g.updateMatrixWorld(true); scene.add(this.g);
   }
   get isOpen() { return this.k > 0.9; }
-  open() { if (this.want !== 1 && this.k < 0.5 && this.sfx && this.sfx.door) this.sfx.door(); this.want = 1; }
+  open() { if (this.want !== 1 && this.k < 0.5 && this.sfx && this.sfx.door) this.sfx.door("garage"); this.want = 1; }
   shut() { this.want = 0; }
   // cheap: does nothing once it has arrived
   update(dt) {

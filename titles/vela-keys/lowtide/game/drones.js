@@ -1,3 +1,4 @@
+import { source } from "./acoustics.js?v=dev";
 /* Five stars: the city turns on you.
 
    - A city-wide siren winds up and down over the whole island.
@@ -594,7 +595,7 @@ export class Drones {
   firePulse(h) {
     const at = h.at; if (!at) return;
     const ring = pulseRing(); ring.position.copy(at); this.scene.add(ring); this.rings.push({ m: ring, t: 0 });
-    if (this.sfx.crash) this.sfx.crash(0.25);
+    if (this.sfx.crash) this.sfx.crash(0.25, source(this.world, at));
     if (this.rig) this.rig.shake = Math.max(this.rig.shake || 0, 0.4);
     const cars = this.vehicles.all ? this.vehicles.all() : (this.vehicles.cars || []).concat(this.vehicles.car ? [this.vehicles.car] : []);   // traffic and cruisers too
     let hit = false;

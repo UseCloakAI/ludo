@@ -92,6 +92,18 @@
   }
 
   /* ---------------- graph ---------------- */
+  // where the recorded effects go when it isn't straight to the effects bus, and the rooms they ring in
+  var foleyRoutes = {
+    get loop() { return B.loop; }, get under() { return B.under; }, get ui() { return B.ui; }, get vox() { return B.vox; }, get cine() { return B.cine; },
+    get horror() { if (!B.horror) { B.horror = G(1); B.horror.connect(B.sfx); send(B.horror, bigRoom(), 0.45); } return B.horror; },
+    space: function (node, room, amount) { send(node, room === "small" ? smallRoom() : room === "large" ? bigRoom() : street(), amount); },
+    duck: function (sec) { duck(sec, 0.6); }
+  };
+  function smallRoom() { return sample.room || (sample.room = verb(0.55, 3.2, 0.004, 5200, 0.55, B.sfx)); }
+  function bigRoom() { return bigVerb || (bigVerb = verb(1.9, 2.4, 0.018, 4200, 0.55, B.sfx)); }
+  var bigVerb = null;
+  function rec(name, opt) { return foley ? foley("loop", [name, opt || {}]) : null; }
+  function vol(db) { return Math.pow(10, db / 20); }
   function init(given) {
     if (ctx) { if (ctx.resume && ctx.state === "suspended") ctx.resume(); return ctx; }
     ctx = given || new (window.AudioContext || window.webkitAudioContext)({ latencyHint: "interactive" });
@@ -113,8 +125,8 @@
 
     B.sfx = G(1); B.sfx.connect(B.world);
     if (foleyURL) foleyReady = import(foleyURL)
-      .then(m => m.createFoley(ctx, B.sfx, () => slowRate))
-      .then(play => { foley = play; return true; })
+      .then(m => m.createFoley(ctx, B.sfx, () => slowRate, foleyRoutes))
+      .then(play => { foley = play; ambRecorded(); return true; })
       .catch(() => false);
     B.seq = G(1); B.seq.connect(B.sfx);          // intro cues live here so a skip can cut them
     B.ui = G(0.75); B.ui.connect(out); send(B.ui, plate, 0.16);
@@ -148,8 +160,6 @@
 
     if (!given) timer = setInterval(function () { pump(ctx.currentTime + 0.25); }, 25);
     if (window.LT_SET && !given) LT_SET.on(function (k, v, S) { mix(S); });
-    if (!given) loadBaked({ mental: "media/sfx/mental.mp3?v=dev", feedback: "media/sfx/feedback.mp3?v=dev" })
-      .catch(function (err) { console.warn("Using synthesized feedback", err); });
     return ctx;
   }
 
@@ -305,10 +315,22 @@
     chain(lfo, lg); lg.connect(wb.frequency); chain(pk, wb, wg, W.landG); lfo.start(t);
     var cb = noise("brown", t, 0, true), cg = G(0.1); chain(cb, F("lowpass", 140, 0.5), cg, W.landG);
     W.nodes.push(pk, lfo, cb);
-    W.surf = sl; W.surfG = sg; W.fizz = fg;
+    W.surf = sl; W.surfG = sg; W.fizz = fg; W.synth = [sg, fg, wg, cg]; W.rec = null; ambRecorded();
     B.amb.gain.cancelScheduledValues(t); B.amb.gain.setValueAtTime(0, t); B.amb.gain.linearRampToValueAtTime(W.level, t + 2.6);
   }
+  // once the recordings are in, real surf and wind take over from the noise
+  function ambRecorded() {
+    if (!foley || !W.on || W.rec) return;
+    W.rec = [
+      rec("surf", { dest: W.seaG, gain: vol(-27), pan: -0.55 }), rec("surf2", { dest: W.seaG, gain: vol(-28), pan: 0.55 }),
+      rec("wind", { dest: W.landG, gain: vol(-41), pan: -0.4, cutoff: 1800 }), rec("wind", { dest: W.landG, gain: vol(-42), pan: 0.45, pitch: 0.82, cutoff: 1500 })
+    ];
+    var t = now();
+    W.synth.forEach(function (g) { g.gain.cancelScheduledValues(t); g.disconnect(); });
+    W.nodes.forEach(function (n) { n.stop(t + 0.05); }); W.nodes = [];
+  }
   function wave() {
+    if (W.rec) { W.next += 30; return; }
     var t = W.next, L = 5.8 + rnd() * 3.2, a = 0.6 + rnd() * 0.4, f = W.surf.frequency, g = W.surfG.gain, z = W.fizz.gain;
     f.setValueAtTime(380, t); f.linearRampToValueAtTime(900 + 900 * a, t + L * 0.36); f.exponentialRampToValueAtTime(520, t + L * 0.62); f.linearRampToValueAtTime(380, t + L);
     g.setValueAtTime(0.14, t); g.linearRampToValueAtTime(0.3 + 0.3 * a, t + L * 0.36); g.linearRampToValueAtTime(0.2, t + L * 0.7); g.linearRampToValueAtTime(0.14, t + L);
@@ -319,6 +341,7 @@
     if (!ctx || !W.on) return; t = t || now(); W.on = false;
     B.amb.gain.cancelScheduledValues(t); B.amb.gain.setTargetAtTime(0, t, 0.3);
     W.nodes.forEach(function (n) { n.stop(t + 2); });
+    if (W.rec) { var old = W.rec; W.rec = null; setTimeout(function () { old.forEach(function (h) { h.stop(0.8); }); }, 1200); }
   }
 
   /* ---------------- the neighbourhood ----------------
@@ -354,6 +377,15 @@
     }
     return b;
   }
+  // the beds from recordings: [loop, dB at a district's full 1.0, pan, pitch, low-pass], in AMB_P's order
+  var AMB_REC = [
+    [["traffic", -40, -0.45, 0.9, 1500], ["town", -42, 0.45, 0.94, 1200]],
+    [["town", -42, 0.2, 1.06, 5200]],
+    [["aircon", -46, -0.3, 0.9, 2400]],
+    [["leaves", -44, -0.5, 1, 9000], ["leaves", -45, 0.5, 0.88, 8000]],
+    [["crickets", -47, -0.6, 1, 12000], ["crickets2", -48, 0.6, 0.97, 12000]]
+  ];
+  var AMB_NAMES = [null, null, null, null, null, "bird", "horn", "dog", "gull", "clank", "ship"];
   function buildAmb(t) {
     var bus = G(1); bus.connect(B.under); AMB.bus = bus;
     // traffic rumble: low brown noise
@@ -446,9 +478,22 @@
       AMB.mix[i] += (tgt - AMB.mix[i]) * k;
     }
     var gate = ind ? 0 : 1;
-    for (var j = 0; j < 5; j++) AMB.g[j].gain.setTargetAtTime(AMB.mix[j] * AMB.lvl[j] * gate, t, 0.4);
+    if (foley && !AMB.rec) {
+      AMB.rec = AMB_REC.map(function (layer) { return layer.map(function (q) { return { h: null, q: q }; }); });
+      AMB.g.forEach(function (g) { g.gain.cancelScheduledValues(t); g.gain.setTargetAtTime(0, t, 0.4); });
+    }
+    if (AMB.rec) {
+      if (!(t - (AMB.at || 0) < 0.12) || !gate !== !AMB.gate) {        // eight times a second is plenty for a bed
+        AMB.at = t; AMB.gate = gate;
+        AMB.rec.forEach(function (layer, j) { layer.forEach(function (v) {
+          var want = AMB.mix[j] * gate;
+          if (!v.h && want > 0.02) v.h = rec(v.q[0], { route: "under", pan: v.q[2], pitch: v.q[3], cutoff: v.q[4] });
+          if (v.h) v.h.set(want * vol(v.q[1]), v.q[3] * slowRate, null, null, 0.4);
+        }); });
+      }
+    } else for (var j = 0; j < 5; j++) AMB.g[j].gain.setTargetAtTime(AMB.mix[j] * AMB.lvl[j] * gate, t, 0.4);
     if (ind || !dt) return;
-    for (var e = 5; e < AMB_FX.length; e++) if (rnd() < AMB.mix[e] * dt) AMB_FX[e](t + 0.02);
+    for (var e = 5; e < AMB_FX.length; e++) if (rnd() < AMB.mix[e] * dt && !(foley && foley("ambient", [AMB_NAMES[e]]))) AMB_FX[e](t + 0.02);
   }
 
   function pump(until) {
@@ -527,50 +572,6 @@
     rumble.frequency.exponentialRampToValueAtTime(95, t + .58);
     perc(tail, t, .032, .86, 1.45);
     chain(noise("brown", t, 1.5), rumble, tail, bus);
-  }
-
-  // Offsets and lengths in seconds. Keep UI cues at normal speed during slow motion.
-  var feedbackClips = {
-    violent: [0, 3], unstable: [3, 3], psycho: [6, 3],
-    professional: [9, 3], composed: [12, 3], lucid: [15, 3],
-    report: [0, 3.4], open: [3.6, 0.2], move: [4, 0.15], close: [4.4, 0.18]
-  };
-  var mentalVoice, reportUntil = 0;
-  function tuckMental(voice, t) {
-    var level = voice.gain.gain;
-    level.cancelScheduledValues(t);
-    level.setTargetAtTime(voice.volume * 0.45, t, 0.012);
-    level.setTargetAtTime(voice.volume, reportUntil, 0.2);
-  }
-  function feedback(name, volume, mental) {
-    var bank = mental ? BAKE.mental : BAKE.feedback;
-    if (!bank) return false;
-    var t = now(), clip = feedbackClips[name], src = ctx.createBufferSource(), gain = G(volume);
-    if (mental) {
-      if (mentalVoice) {
-        mentalVoice.gain.gain.cancelScheduledValues(t);
-        mentalVoice.gain.gain.setTargetAtTime(0, t, 0.012);
-        mentalVoice.src.stop(t + 0.06);
-      }
-      mentalVoice = { src: src, gain: gain, volume: volume };
-      if (t < reportUntil) tuckMental(mentalVoice, t);
-      src.onended = function () { if (mentalVoice && mentalVoice.src === src) mentalVoice = null; };
-    }
-    src.buffer = bank;
-    if (name === "report") {
-      reportUntil = t + 0.9;
-      if (mentalVoice) tuckMental(mentalVoice, t);
-    }
-    // Share the world fade and effects slider. Keep sub-bass out of the street reflections.
-    var tone = F("lowpass", mental || name === "report" ? 8600 : 6200, 0.65);
-    chain(src, gain, tone, B.sfx);
-    if (mental || name === "report") {
-      var reflections = F("highpass", 240, 0.65);
-      tone.connect(reflections);
-      send(reflections, street(), 0.09);
-    }
-    src.start(t, clip[0], clip[1]);
-    return true;
   }
 
   var sfx = {
@@ -827,11 +828,10 @@
     },
     // the weapon wheel: air in on open, a soft close; a dry tick per segment
     wheel: function (open) {
-      if (feedback(open ? "open" : "close", 0.18)) return;
       if (!ctx) return; var t = now(), n = noise("pink", t, 0.3), bp = F("bandpass", open ? 900 : 1400, 0.9), g = G(0);
       bp.frequency.exponentialRampToValueAtTime(open ? 1800 : 600, t + 0.25); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(0.05, t + 0.06); g.gain.linearRampToValueAtTime(0, t + 0.28); chain(n, bp, g, B.ui);
     },
-    tick: function () { if (!feedback("move", 0.15)) ui.move(); },
+    tick: function () { ui.move(); },
     // an explosion: a sub drop you feel, a wide burst, a crack on top, the street throwing it back, then debris
     explosion: function (dist) {
       if (!ctx) return; var t = now(), d = dist || 0, v = 1.25 / (1 + d / 30), bus = G(v), lp = F("lowpass", 9000 / (1 + d / 40), 0.4); chain(bus, lp, B.sfx); send(lp, street(), 0.8); send(lp, hall, 0.25);
@@ -1095,7 +1095,6 @@
     },
     // a star gained: a short, tense two-note sting
     wantedUp: function (n, firstReport) {
-      if (firstReport && feedback("report", 0.22)) return;
       if (!ctx) return; var t = now();
       [[52, 0], [55 + Math.min(4, n), 0.11]].forEach(function (k) { var o = O("sawtooth", mtof(k[0]), t + k[1]), lp = F("lowpass", 1400, 2), g = G(0); perc(g, t + k[1], 0.005, 0.1, 0.35); chain(o, lp, g, B.ui); o.start(t + k[1]); o.stop(t + k[1] + 0.5); });
     },
@@ -1115,8 +1114,9 @@
       slowRate = on ? 0.4 : 1;
       B.slowLP.frequency.cancelScheduledValues(t); B.slowLP.frequency.setTargetAtTime(on ? 850 : 20000, t, on ? 0.06 : 0.3);
       if (W.nodes) W.nodes.forEach(function (n) { if (n.playbackRate) n.playbackRate.setTargetAtTime(on ? 0.45 : 1, t, 0.1); });
+      if (W.rec) W.rec.forEach(function (h, i) { h.set([vol(-27), vol(-28), vol(-41), vol(-42)][i], (i === 3 ? 0.82 : 1) * (on ? 0.45 : 1)); });
       clearInterval(beatT);
-      if (on) { var beat = function () { var t2 = now(); [0, 0.22].forEach(function (d, i) { var o = O("sine", 58, t2 + d), g = G(0); o.frequency.exponentialRampToValueAtTime(34, t2 + d + 0.18); perc(g, t2 + d, 0.01, i ? 0.35 : 0.55, 0.22); chain(o, g, B.cine); o.start(t2 + d); o.stop(t2 + d + 0.3); }); }; beat(); beatT = setInterval(beat, 1050); }
+      if (on) { var beat = function () { if (foley && foley("heartbeat", [0.9, "cine"])) return; var t2 = now(); [0, 0.22].forEach(function (d, i) { var o = O("sine", 58, t2 + d), g = G(0); o.frequency.exponentialRampToValueAtTime(34, t2 + d + 0.18); perc(g, t2 + d, 0.01, i ? 0.35 : 0.55, 0.22); chain(o, g, B.cine); o.start(t2 + d); o.stop(t2 + d + 0.3); }); }; beat(); beatT = setInterval(beat, 1050); }
     },
     // the shot, stretched: a long sub drop and a smeared crack, ringing off the street; the round's whoosh panned past
     cineShot: function (T, side) {
@@ -1153,7 +1153,7 @@
         var src = ctx.createBufferSource(); src.buffer = buf; src.loop = !!opt.loop; src.playbackRate.value = (opt.rate || 1) * slowRate;
         var g = G(0), lp = F("lowpass", 11000 / (1 + d / 8), 0.5), pn = P(opt.pan || 0);
         g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + (opt.fadeIn || 0.01));
-        chain(src, g, lp, pn, B.sfx); send(pn, sample.room || (sample.room = verb(0.55, 3.2, 0.004, 5200, 0.55, B.sfx)), opt.room == null ? 0.22 : opt.room);
+        chain(src, g, lp, pn, B.sfx); send(pn, smallRoom(), opt.room == null ? 0.22 : opt.room);
         src.start(t); h.node = src; h.gain = g;
       });
       return h;
@@ -1334,8 +1334,11 @@
       if (!ctx) return { stop: function () {} };
       var t = now(), bus = G(0), nodes = [], timers = []; bus.connect(B.under); send(bus, plate, 0.2);
       bus.gain.setValueAtTime(0, t); bus.gain.linearRampToValueAtTime(1, t + 0.8);
-      var hum = function (f, v) { var o = O("sine", f, t), g = G(v); chain(o, g, bus); o.start(t); nodes.push(o); };
-      var bed = function (kind2, lo, hi, v) { var n = noise(kind2, t, 0, true), b = F("bandpass", (lo + hi) / 2, (lo + hi) / (hi - lo) * 0.5), g = G(v); chain(n, b, g, bus); nodes.push(n); return g; };
+      // the recordings of the place itself: [loop, dB, pitch, low-pass]; the radios and the club's music stay played live
+      var live = foley && (ROOMS[kind] || [["aircon", -49, 0.85, 1800]]), beds = [];
+      if (live) beds = live.map(function (q, i) { return rec(q[0], { dest: bus, gain: vol(q[1]), pitch: q[2] || 1, cutoff: q[3] || 9000, pan: i ? 0.35 : -0.2 }); });
+      var hum = live ? function () {} : function (f, v) { var o = O("sine", f, t), g = G(v); chain(o, g, bus); o.start(t); nodes.push(o); };
+      var bed = live ? function () { return G(0); } : function (kind2, lo, hi, v) { var n = noise(kind2, t, 0, true), b = F("bandpass", (lo + hi) / 2, (lo + hi) / (hi - lo) * 0.5), g = G(v); chain(n, b, g, bus); nodes.push(n); return g; };
       var every = function (ms, fn) { fn(); timers.push(setInterval(fn, ms)); };
       var taps = []; var tap = function (src, dest) { src.connect(dest); taps.push([src, dest]); };   // the drums and bass play on the (muted) music bus: borrow them
       var radio = function (lp, v) {   // a little music from somewhere: chords on the electric piano, through a small speaker
@@ -1354,14 +1357,14 @@
         bed("pink", 300, 900, 0.03);
       } else if (kind === "diner" || kind === "cafe") {
         var mur = bed("pink", 250, 1100, 0.06), lfo = O("sine", 0.7, t), lg = G(0.03); chain(lfo, lg, mur.gain); lfo.start(t); nodes.push(lfo);
-        every(1700, function () { if (rnd() < 0.6) { var t2 = now(), o = O("sine", 2400 + rnd() * 1800, t2), g = G(0); perc(g, t2, 0.001, 0.04, 0.25); chain(o, g, bus); o.start(t2); o.stop(t2 + 0.3); } });
+        every(1700, function () { if (rnd() < 0.6) { if (live) { foley("clink", ["cutlery", -41 - rnd() * 6]); return; } var t2 = now(), o = O("sine", 2400 + rnd() * 1800, t2), g = G(0); perc(g, t2, 0.001, 0.04, 0.25); chain(o, g, bus); o.start(t2); o.stop(t2 + 0.3); } });
         radio(1600, 0.35);
       } else if (kind === "hospital") {
         hum(60, 0.015); bed("pink", 1200, 3500, 0.012);
-        every(1250, function () { var t2 = now(), o = O("sine", 1046, t2), g = G(0); perc(g, t2, 0.002, 0.045, 0.08); chain(o, g, bus); o.start(t2); o.stop(t2 + 0.14); });
+        every(1250, function () { if (live) { foley("clink", ["beep", -45]); return; } var t2 = now(), o = O("sine", 1046, t2), g = G(0); perc(g, t2, 0.002, 0.045, 0.08); chain(o, g, bus); o.start(t2); o.stop(t2 + 0.14); });
       } else if (kind === "precinct") {
         hum(60, 0.014); bed("pink", 300, 1400, 0.035);
-        every(3600, function () { if (rnd() < 0.45) { var t2 = now(), n2 = noise("white", t2, 0.16), bp2 = F("bandpass", 1800, 2.5), g2 = G(0); perc(g2, t2, 0.01, 0.04, 0.12); chain(n2, bp2, g2, bus); } });
+        every(3600, function () { if (rnd() < 0.45) { if (live) { foley("clink", [rnd() < 0.5 ? "keyTap" : "paper", -44]); return; } var t2 = now(), n2 = noise("white", t2, 0.16), bp2 = F("bandpass", 1800, 2.5), g2 = G(0); perc(g2, t2, 0.01, 0.04, 0.12); chain(n2, bp2, g2, bus); } });
       } else if (kind === "baitshop") {
         hum(55, 0.018); bed("brown", 120, 480, 0.06); bed("pink", 900, 2800, 0.018);
       } else if (kind === "laundry") { hum(50, 0.03); var dr = bed("brown", 60, 260, 0.12), dl = O("sine", 0.9, t), dg = G(0.05); chain(dl, dg, dr.gain); dl.start(t); nodes.push(dl); }
@@ -1370,13 +1373,25 @@
       else if (kind === "warehouse" || kind === "garage") { hum(48, 0.03); bed("brown", 40, 180, 0.08); bed("pink", 1500, 4000, 0.008); }
       else if (kind === "home") { hum(60, 0.006); bed("pink", 180, 600, 0.008); }   // quiet at home so the live TV audio stays clear
       else { hum(60, 0.008); bed("pink", 200, 800, 0.01); if (kind === "apartment" || kind === "house" || kind === "motel") radio(1200, 0.25); }
-      return { stop: function () { var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.08); timers.forEach(clearInterval); setTimeout(function () { taps.forEach(function (q) { try { q[0].disconnect(q[1]); } catch (e) { /* */ } }); }, 600); nodes.forEach(function (n) { try { n.stop(t2 + 0.5); } catch (e) { /* */ } }); } };
+      if (live && kind === "bar") every(2900, function () { if (rnd() < 0.5) foley("clink", ["cutlery", -42 - rnd() * 6]); });
+      return { stop: function () { beds.forEach(function (h) { h.stop(0.3); }); var t2 = now(); bus.gain.cancelScheduledValues(t2); bus.gain.setTargetAtTime(0, t2, 0.08); timers.forEach(clearInterval); setTimeout(function () { taps.forEach(function (q) { try { q[0].disconnect(q[1]); } catch (e) { /* */ } }); }, 600); nodes.forEach(function (n) { try { n.stop(t2 + 0.5); } catch (e) { /* */ } }); } };
     },
     // district beds + surf-by-distance (see "the neighbourhood")
     ambience: ambience,
     // dynamic coastal rain bed (lazy-created, continuously modulated by sky.rainLevel)
     weather: function (rainLevel, indoors) {
       if (!ctx) return;
+      if (foley) {                                    // light rain, a downpour, and the roof over you
+        var k = Math.max(0, Math.min(1, rainLevel || 0)), r = this._wet;
+        if (this._rain) { this._rain.g.gain.setTargetAtTime(0, now(), 0.3); this._rain.src.stop(now() + 2); this._rain = null; }
+        if (!r) { if (k <= 0.02) return; r = this._wet = { a: rec("rain", { route: "under", pan: -0.4 }), b: rec("rainHeavy", { route: "under", pan: 0.4 }), c: rec("rainRoof", { route: "under", cutoff: 1100 }), at: 0 }; }
+        if (now() - r.at < 0.12) return; r.at = now();
+        r.a.set(k * vol(-34) * (indoors ? 0.16 : 1), slowRate, indoors ? 700 : 12000, null, 0.3);
+        r.b.set(k * k * vol(-33) * (indoors ? 0.12 : 1), slowRate, indoors ? 600 : 13000, null, 0.3);
+        r.c.set(indoors ? k * vol(-37) : 0, 1, null, null, 0.3);
+        if (k <= 0.005 && (r.dry = (r.dry || 0) + 1) > 40) { r.a.stop(1); r.b.stop(1); r.c.stop(1); this._wet = null; } else if (k > 0.005) r.dry = 0;
+        return;
+      }
       var lvl = Math.max(0, Math.min(1, rainLevel || 0)) * (indoors ? 0.24 : 1.0);
       if (!this._rain && lvl > 0.02) {
         var t = now(), src = noise("pink", t, 0, true), lp = F("lowpass", 1800, 0.7), hp = F("highpass", 280, 0.6), g = G(0.0001);
@@ -1576,12 +1591,14 @@
     citySiren: function () {
       if (!ctx) return null; var t = now(), a = O("sawtooth", 220, t), b = O("sawtooth", 223, t), lp = F("lowpass", 1400, 0.7), g = G(0);
       var sfxVol = function () { return window.LT_SET ? Math.max(0, Math.min(1, (window.LT_SET.get("sfx") ?? 100) / 100)) : 1; };
-      chain(a, lp); chain(b, lp); chain(lp, g, out); send(g, street(), 0.9); a.start(t); b.start(t);
+      var raid = rec("raid", { dest: lp, gain: vol(5), pitch: 0.6, cutoff: 3200 });
+      if (!raid) { chain(a, lp); chain(b, lp); } else lp.frequency.value = 3200; chain(lp, g, out); send(g, street(), 0.9); a.start(t); b.start(t);
+      var up = false, wind = function () { up = !up; raid.set(vol(5), up ? 1.05 : 0.62, null, null, up ? 1.5 : 1.9); }, sweepT = raid ? (wind(), setInterval(wind, 3600)) : 0;
       // over everything: the street, the engines and the guns pulled down under it while it's going
       B.sfx.gain.setTargetAtTime(0.5 * sfxVol(), t, 1.5); if (B.btrim) B.btrim.gain.setTargetAtTime(0.4, t, 1.5);
       var lfo = function () { var t2 = now(); for (var k = 0; k < 6; k++) { var s = t2 + k * 7; a.frequency.setTargetAtTime(640, s, 1.6); b.frequency.setTargetAtTime(646, s, 1.6); a.frequency.setTargetAtTime(230, s + 3.6, 1.8); b.frequency.setTargetAtTime(233, s + 3.6, 1.8); } };
       lfo(); var iv = setInterval(lfo, 40000);
-      return { set: function (v) { g.gain.setTargetAtTime(0.16 * v * sfxVol(), now(), 0.5); }, stop: function () { clearInterval(iv); var t2 = now(); g.gain.setTargetAtTime(0, t2, 1.2); a.stop(t2 + 5); b.stop(t2 + 5); B.sfx.gain.setTargetAtTime(sfxVol(), t2, 1.2); if (B.btrim) B.btrim.gain.setTargetAtTime(1, t2, 1.2); } };
+      return { set: function (v) { g.gain.setTargetAtTime(0.16 * v * sfxVol(), now(), 0.5); }, stop: function () { clearInterval(iv); clearInterval(sweepT); if (raid) raid.stop(3); var t2 = now(); g.gain.setTargetAtTime(0, t2, 1.2); a.stop(t2 + 5); b.stop(t2 + 5); B.sfx.gain.setTargetAtTime(sfxVol(), t2, 1.2); if (B.btrim) B.btrim.gain.setTargetAtTime(1, t2, 1.2); } };
     },
     // a lock-on beep (the drones), quieter with distance
     beep: function (dist, hi) {
@@ -1741,11 +1758,6 @@
     mental: function (delta, severity, score) {
       if (!ctx) return;
       var t = now(), sev = Math.max(0, Math.min(4, severity || 0));
-      // Follow mental.js tier boundaries. Severe losses can jump to the strongest cue.
-      var cue = delta > 0
-        ? (score >= 60 ? "lucid" : score >= 20 ? "composed" : "professional")
-        : (sev >= 3 || score <= -80 ? "psycho" : score <= -50 ? "unstable" : "violent");
-      if (feedback(cue, cue === "psycho" ? 0.36 : 0.46, true)) return;   // the same cues, about 4.5 dB louder so they cut through
       var dread = Math.max(0, Math.min(1, -(score || 0) / 100)); // deeper insanity amplifies the horror
       if (delta > 0) {
         // subtle, warm, grounding harmonic fifth
@@ -2360,22 +2372,38 @@
     if (!quiet) sfx.hit(t, B.sfx);
   }
 
+  var ROOMS = {
+    store: [["fridge", -42], ["aircon", -48]], pharmacy: [["fridge", -45], ["aircon", -47]], gunshop: [["aircon", -46]],
+    club: [["crowd", -36]], bar: [["murmur", -36], ["fridge", -47]], diner: [["murmur", -35], ["fan", -47]], cafe: [["murmur", -36], ["fridge", -47]],
+    hospital: [["vent", -43]], precinct: [["murmur", -44, 0.95, 2600], ["aircon", -45]], baitshop: [["fridge", -40], ["fan", -45]],
+    laundry: [["washer", -31], ["vent", -42]], hotel: [["aircon", -46], ["murmur", -50, 1, 1800]], office: [["aircon", -45]],
+    theatre: [["vent", -42, 0.8, 900], ["murmur", -48, 0.9, 1200]], warehouse: [["vent", -40, 0.7, 1500]], garage: [["vent", -42, 0.75, 1500], ["fan", -46]],
+    home: [["fridge", -50]], apartment: [["fridge", -48], ["aircon", -51]], house: [["fridge", -48]], motel: [["aircon", -43]]
+  };
   function lowAudio() {}
   function sample() {}
   var foleyURL = typeof document !== "undefined" && document.currentScript?.src
     ? new URL("foley.js?v=dev", document.currentScript.src).href : null;
   var foley, foleyReady;
   const legacy = Object.assign({}, sfx);
+  // Recordings first (js/foley.js); the synth above only stands in until they've loaded, or if they can't.
   const fallback = { npcStep:"step", rocket:"boom", blastPop:"boom", miss:"shot" };
-  for (const name of "shot boom step npcStep bodyFall impact shell dry pump shellIn reload punch chop swing glass crash explosion rocket blastPop gore listener miss".split(" ")) {
-    const synth = legacy[fallback[name] || name];
-    sfx[name] = function (...args) {
-      if (foley && foley(name, args)) return;
-      if (synth) return synth.apply(sfx, args);
+  const recorded = (table, name, key, synth) => {
+    table[name] = function (...args) {
+      if (!ctx) return synth && synth.apply(table, args);
+      const played = foley && foley(key, args);
+      if (played) return played === true ? undefined : played;
+      if (synth) return synth.apply(table, args);
     };
-  }
+  };
+  for (const name of ("shot boom step npcStep bodyFall impact shell dry pump shellIn reload draw punch chop swing glass crash explosion rocket blastPop gore listener miss " +
+    "grunt rattle meow purr taser heartbeat engine skid brakeSkid siren heli whine hiss horn door trunk pop beep drill snap key till cash cashTick cashDone sample " +
+    "alarmBell hospitalAlarm securityAlarm bankAlarm paChime thunder splash plunge stroke bubbles squirt soak plasticPump refill tung paper party " +
+    "switchHop switchRise switchLand glideWhoosh skyBed cineShot cineImpact whoosh wheel tick wantedUp wasted " +
+    "mental violinScreech violinChasePulse horrorBreath wetDrip psst ghostStep dreadSwell hallucinationSting").split(" ")) recorded(sfx, name, name, legacy[fallback[name] || name]);
+  for (const name of ["move", "tab", "select", "back", "error"]) recorded(ui, name, "ui." + name, ui[name]);
   window.LT = {
-    get effectsReady() { return foleyReady; },
+    get effectsReady() { return foleyReady; }, get effectsLoaded() { return foleyReady && foleyReady.then(() => foley && foley("ready", [])); },
     legacyEffects: legacy,
     loadBaked: loadBaked, bed: bed, playIntro: playIntro, startTitle: startTitle, cutIntro: function () { if (ctx) cutSeq(now()); },
     get baked() { return !!(BAKE.intro && BAKE.loop); },
@@ -2383,7 +2411,7 @@
     lowAudio: function (on) {
       if (!ctx || !hall) return; var key = on ? "short" : "long";
       if (lowAudio.k === key) return; lowAudio.k = key;
-      [[hall, 3.6, 2.4, 0.03, 4600], [plate, 1.3, 3.0, 0.006, 8000], [mverb, 2.8, 2.6, 0.02, 5200], [streetVerb, 1.7, 2.2, 0.055, 3600]].forEach(function (v) {
+      [[hall, 3.6, 2.4, 0.03, 4600], [plate, 1.3, 3.0, 0.006, 8000], [mverb, 2.8, 2.6, 0.02, 5200], [streetVerb, 1.7, 2.2, 0.055, 3600], [bigVerb, 1.9, 2.4, 0.018, 4200]].forEach(function (v) {
         if (v[0]) v[0].buffer = impulse(on ? Math.min(0.5, v[1]) : v[1], v[2], v[3], v[4]);
       });
     },

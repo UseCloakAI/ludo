@@ -16,35 +16,6 @@ export const HOSPITAL = HOSPITAL_POS;   // Marlowe General, authored landmark on
 const BILL = 150, BAIL = 300;
 const _hitPt = new THREE.Vector3(), _hitDir = new THREE.Vector3(0, 0, 1);
 
-// WebAudio low-health lub-dub heartbeat pulse (reuses shared LT AudioContext when available)
-let _hbAC = null;
-function playHeartbeat(intensity, sfx) {
-  try {
-    const S = window.LT_SET;
-    const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
-    if (vol <= 0.01) return;
-    let ac = (sfx && sfx.ctx) || (window.LT && window.LT.ctx) || _hbAC;
-    if (!ac) {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      ac = _hbAC = new AC();
-    }
-    if (ac.state === "suspended") ac.resume();
-    const t = ac.currentTime;
-    const thump = (at, f0, f1, amp) => {
-      const o = ac.createOscillator(), g = ac.createGain(), f = ac.createBiquadFilter();
-      o.type = "sine"; o.frequency.setValueAtTime(f0, at); o.frequency.exponentialRampToValueAtTime(f1, at + 0.12);
-      f.type = "lowpass"; f.frequency.setValueAtTime(110, at);
-      g.gain.setValueAtTime(0.0001, at);
-      g.gain.linearRampToValueAtTime(amp * vol * (0.45 + 0.55 * intensity), at + 0.018);
-      g.gain.exponentialRampToValueAtTime(0.0001, at + 0.16);
-      o.connect(f); f.connect(g); g.connect(ac.destination);
-      o.start(at); o.stop(at + 0.18);
-    };
-    thump(t, 56, 34, 0.34);           // lub
-    thump(t + 0.18, 46, 28, 0.24);    // dub
-  } catch (e) { /* audio blocked */ }
-}
-
 export class Life {
   constructor({ player, world, rig, hud, root, blit, sfx, vehicles }) {
     Object.assign(this, { player, world, rig, hud, root, blit, sfx: sfx || {}, vehicles });
@@ -225,7 +196,7 @@ export class Life {
       const bpm = 68 + this.lowHp * 42;
       const prevPh = this.beatPh;
       this.beatPh = (this.beatPh + dt * (bpm / 60)) % 1;
-      if (this.beatPh < prevPh) playHeartbeat(this.lowHp, this.sfx);
+      if (this.beatPh < prevPh) this.sfx.heartbeat?.(this.lowHp);
       // lub (0.0) + dub (0.22) double-pulse envelope
       const lub = Math.exp(-this.beatPh * 16);
       const dub = this.beatPh > 0.2 ? Math.exp(-(this.beatPh - 0.2) * 18) * 0.72 : 0;

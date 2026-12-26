@@ -225,35 +225,6 @@ function swatCarbine() {
   return g;
 }
 
-let _taseAC = null;
-function taseSound(sfx) {
-  try {
-    const S = window.LT_SET;
-    const vol = S ? ((S.get("master") ?? 100) / 100) * ((S.get("sfx") ?? 100) / 100) : 1;
-    if (vol <= 0.01) return;
-    let ac = sfx && (sfx.ctx || sfx.ac);
-    if (!ac) {
-      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
-      if (!_taseAC) _taseAC = new AC();
-      ac = _taseAC;
-    }
-    if (ac.state === "suspended") ac.resume();
-    const t = ac.currentTime;
-    const o = ac.createOscillator(), lfo = ac.createOscillator(), lg = ac.createGain(), g = ac.createGain(), f = ac.createBiquadFilter();
-    o.type = "sawtooth"; o.frequency.setValueAtTime(145, t);
-    lfo.type = "square"; lfo.frequency.setValueAtTime(42, t);
-    lg.gain.value = 0.09 * vol;
-    f.type = "bandpass"; f.frequency.setValueAtTime(1850, t); f.Q.value = 1.6;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.linearRampToValueAtTime(0.14 * vol, t + 0.02);
-    g.gain.setValueAtTime(0.12 * vol, t + 0.36);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
-    lfo.connect(lg); lg.connect(g.gain);
-    o.connect(f); f.connect(g); g.connect(ac.destination);
-    o.start(t); lfo.start(t); o.stop(t + 0.54); lfo.stop(t + 0.54);
-  } catch (e) { /* audio blocked */ }
-}
-
 function heliModel() {
   const g = new THREE.Group(), dark = new THREE.MeshLambertMaterial({ color: 0x1b1f2a }), white = new THREE.MeshLambertMaterial({ color: 0xe8e6e0 }), glass = new THREE.MeshLambertMaterial({ color: 0x223040, emissive: 0x0a1018 });
   g.add(new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.5, 3.6).translate(0, 0, 0.2), white));
@@ -1431,7 +1402,7 @@ export class Police {
           pd.h.group.rotation.y = outYaw;
           pd.h.group.visible = true;
           if (i === 0) {
-            if (this.sfx.door) this.sfx.door();
+            if (this.sfx.door) this.sfx.door("slam", source(this.world, { x: q.x, y: 1.2, z: q.z }));
             this.line(pick(["Suspect just bolted out the front door! After them!", "They're running out the exit! Stop right there!", "Suspect's outside! On foot, pursuing!"]), pd);
           }
         }
@@ -2464,7 +2435,7 @@ export class Police {
           if (pd.taseT <= 0) {
             pd.taseT = 4.2 + Math.random() * 1.8;
             this.line(pick(SAY.tase), pd);
-            taseSound(this.sfx);
+            this.sfx.taser?.(0);
             const m = pd.muzzle && pd.muzzle.lengthSq() > 0 ? pd.muzzle : _vA.set(g.position.x, g.position.y + 1.35, g.position.z);
             const tdir = _vD.set(P.x - m.x, 0, P.z - m.z).normalize();
             if (this.fx) this.fx.sparks(m, 6, tdir, 5.5, 0x66e8ff, 0.25);
@@ -2887,7 +2858,7 @@ export class Police {
       const vin = -w.vy; p.y = g + rest;
       if (vin > 2.5) {
         if (this.fx) this.fx.sparks(_vTmp.set(p.x, g + 0.2, p.z), 16, _vE.set(w.vx, 1, w.vz).normalize(), 4, 0xffc070, 0.5);
-        if (this.sfx.crash) this.sfx.crash(Math.min(1, vin / 10) / (1 + Math.hypot(p.x - P.x, p.z - P.z) / 30));
+        if (this.sfx.crash) this.sfx.crash(Math.min(1, vin / 10), source(this.world, p));
         w.rollV += (Math.random() - 0.5) * vin * 0.5;
       }
       w.vy = vin > 1.5 ? vin * 0.28 : 0;

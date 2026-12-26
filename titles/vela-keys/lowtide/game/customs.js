@@ -157,7 +157,7 @@ export class Customs {
   go(fn) {
     if (!this.fadeEl) { const el = document.createElement("div"); el.style.cssText = "position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;z-index:29;transition:opacity .28s linear"; this.root.appendChild(el); this.fadeEl = el; }
     this.fadeEl.style.opacity = "1"; this.fade = { t: 0, fn, done: false };
-    if (this.sfx.door) this.sfx.door();
+    if (this.sfx.door) this.sfx.door("garage");
   }
   stepFade(dt) {
     const F = this.fade; F.t += dt;

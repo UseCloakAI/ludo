@@ -1,140 +1,184 @@
-"""Rebuild the mono effects sprite. Python 3, numpy, scipy, soundfile, py7zr."""
-from pathlib import Path
+"""Cut the effects bank of The Vela Keys from CC0 recordings. Python 3, numpy, scipy, soundfile, ffmpeg, curl.
+
+    python3 tools/sfx/build.py          build from sources.json (checks every file's SHA-256)
+    python3 tools/sfx/build.py --pin    fetch whatever takes.py names and write sources.json again
+
+One-shots go into packs (core.flac, the others mp3) with an index, foley.json:
+  sounds: key -> [pack, [[offset, length, gain], ...]]   in 44.1 kHz samples; gain brings a take to 0 dB loudness
+Loops are a file each, padded past both ends so an encoder's edges are never heard.
+"""
 from hashlib import sha256
-import json, zipfile, subprocess, tempfile
-import numpy as np
-import soundfile as sf
-import scipy.signal as sig
-import py7zr
+from pathlib import Path
+import json, re, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+import numpy as np, scipy.signal as sig, soundfile as sf
+sys.dont_write_bytecode = True
+from takes import PACKS, LOOPS
 
 here = Path(__file__).resolve().parent
 media = here.parents[1]/'titles/vela-keys/lowtide/media/sfx'
-cache = Path.home()/'.cache/vela-foley'
-cache.mkdir(parents=True, exist_ok=True)
-R = 24000
-rng = np.random.default_rng(1911)
-samples = []
-index = {}
-cursor = 0
+cache = Path.home()/'.cache/vela-foley'; cache.mkdir(parents=True, exist_ok=True)
+BASE = 'https://huggingface.co/datasets/Fhrozen/FSD50k/resolve/main/clips/'
+R, PAD = 44100, 2205
 
 
-def sources(folder):
-    for item in json.loads((here/'sources.json').read_text()):
-        url, digest = item['url'], item['sha256']
-        path = media/item['local'] if 'local' in item else cache/digest
-        if not path.exists():
-            # Range transfers keep the firearm archive restartable on slow connections.
-            with path.with_suffix('.part').open('wb') as stream:
-                size = item.get('size', 0)
-                for start in range(0, size or 1, 4000000):
-                    segment = ['-r', f'{start}-{min(size,start+4000000)-1}'] if size else []
-                    subprocess.run(['curl','-fsSL','--retry','3',*segment,url],stdout=stream,check=True)
-            path.with_suffix('.part').replace(path)
-        if sha256(path.read_bytes()).hexdigest() != digest:
-            raise ValueError(f'Wrong checksum for {url} in {path}')
-        if url.endswith('.zip'):
-            with zipfile.ZipFile(path) as z:
-                z.extractall(folder)
-        elif url.endswith('.7z'):
-            with py7zr.SevenZipFile(path) as z:
-                z.extractall(folder)
+def wanted():
+    ids = {re.match(r'\d+', c)[0] for p in PACKS.values() for _, _, cuts in p.values() for c in cuts.split()}
+    return sorted(ids | {v[0] for v in LOOPS.values()}, key=int)
+
+
+def fetch(item):
+    path = cache/(item['id']+'.wav')
+    if not path.exists():
+        part = path.with_suffix('.part')
+        subprocess.run(['curl', '-fsSL', '--retry', '3', '-o', part, BASE+item['split']+'/'+item['id']+'.wav'], check=True)
+        part.replace(path)
+    digest = sha256(path.read_bytes()).hexdigest()
+    if item.setdefault('sha256', digest) != digest:
+        raise ValueError(f'{path} is not the file sources.json pins')
+    return item
+
+
+def highpass(x, hz):
+    return sig.sosfilt(sig.butter(2, hz, 'high', fs=R, output='sos'), x) if hz else x
+
+
+# ITU-R BS.1770 weighting at 44.1 kHz, so levels are set by how loud a take sounds and not by its peak
+def weigh(x):
+    def shelf(f0, G, Q):
+        K = np.tan(np.pi*f0/R); Vh = 10**(G/20); Vb = Vh**.4996667741545416; a0 = 1+K/Q+K*K
+        return [(Vh+Vb*K/Q+K*K)/a0, 2*(K*K-Vh)/a0, (Vh-Vb*K/Q+K*K)/a0], [1, 2*(K*K-1)/a0, (1-K/Q+K*K)/a0]
+    K = np.tan(np.pi*38.13547087602444/R); Q = .5003270373238773; a0 = 1+K/Q+K*K
+    y = sig.lfilter(*shelf(1681.974450955533, 3.999843853973347, .7071752369554196), x)
+    return sig.lfilter([1, -2, 1], [1, 2*(K*K-1)/a0, (1-K/Q+K*K)/a0], y)
+
+
+def loudness(x, window=.125):
+    e = np.concatenate([weigh(x), np.zeros(int(R*window))])**2
+    n = int(R*window)
+    c = np.cumsum(np.concatenate([[0], e]))
+    return -.691+10*np.log10(max((c[n:]-c[:-n]).max()/n, 1e-12))
+
+
+def envelope(x, hop=110):
+    n = len(x)//hop
+    return np.sqrt((x[:n*hop].reshape(n, hop)**2).mean(1))+1e-7, hop
+
+
+def onsets(x, gap):
+    """Starts of separate sounds: a rise of 9 dB over the last 60 ms, within 24 dB of the loudest."""
+    e, hop = envelope(x); db = 20*np.log10(e); top = db.max(); out = []; i = 0
+    while i < len(db):
+        before = db[max(0, i-24):max(1, i-2)].min() if i > 2 else -140
+        ahead = db[i:i+12].max()
+        if db[i]-before > 9 and ahead > top-24:
+            out.append(i*hop); i += max(1, int(gap*R/hop))
         else:
-            (folder/item.get('local','drops.mp3')).write_bytes(path.read_bytes())
+            i += 1
+    return out
 
 
-def norm(x):
-    return x/np.max(abs(x))
+def raw(cid, store={}):
+    if cid not in store:
+        x, r = sf.read(cache/(cid+'.wav'))
+        store[cid] = (x if x.ndim == 1 else x.mean(1))
+        assert r == R
+    return store[cid]
 
 
-def low(x, hz):
-    return sig.sosfilt(sig.butter(3,hz,fs=R,output='sos'),x)
+def tidy(x, length, exact):
+    """Trim a take to its own sound, fade both ends."""
+    e, hop = envelope(x); db = 20*np.log10(e); top = db.max()
+    if not exact:
+        start = max(0, int(np.argmax(db > top-18))*hop-int(.01*R)); x = x[start:]
+        x = x[:int(length*R)]
+    e, hop = envelope(x); db = 20*np.log10(e); top = db.max()
+    live = np.nonzero(db > max(top-46, np.percentile(db, 5)+3 if len(db) > 40 and np.percentile(db, 5) > top-46 else -200))[0]
+    if len(live): x = x[:min(len(x), (live[-1]+1)*hop+int(.03*R))]
+    x = x.copy(); a = min(len(x)//8, int(.0015*R)); b = min(len(x)//3, int(max(.02, min(.35, len(x)/R*.3))*R))
+    x[:a] *= np.linspace(0, 1, a); x[-b:] *= np.cos(np.linspace(0, np.pi/2, b))**2
+    return x
 
 
-def put(key, x, length=2):
-    global cursor
-    x = norm(x[:int(length*R)]).copy()
-    x[:8] *= np.linspace(0,1,8)
-    n = min(len(x)//4, round(R*.035))
-    x[-n:] *= np.linspace(1,0,n)
-    index.setdefault(key,[]).append([cursor,len(x)])
-    samples.extend([x*.9,np.zeros(120)])
-    cursor += len(x)+120
+def cut(spec, length, hp):
+    m = re.fullmatch(r'(\d+)(?:\*(\d+))?(?:@([\d.]+))?(?:\+([\d.]+))?', spec)
+    cid, many, at, exact = m.groups(); x = highpass(raw(cid), hp)
+    if many:
+        starts = onsets(x, min(length, .28)*.9); takes = []
+        for i, s in enumerate(starts):
+            end = starts[i+1]-int(.012*R) if i+1 < len(starts) else len(x)
+            if end-s > .05*R: takes.append(tidy(x[max(0, s-int(.004*R)):min(end, s+int(length*R))], length, False))
+        level = np.array([loudness(t) for t in takes]); mid = np.median(level)
+        keep = sorted(np.argsort(abs(level-mid))[:int(many)])
+        return [takes[i] for i in keep]
+    if at is not None:
+        s = int(float(at)*R)
+        return [tidy(x[s:s+int(float(exact or length)*R)], length, bool(exact))]
+    return [tidy(x, length, False)]
 
 
-def read(path):
-    a,r = sf.read(path)
-    if a.ndim == 2:
-        a = a.mean(1)
-    a = norm(sig.resample_poly(a,R,r))
-    return a[max(0,np.argmax(abs(a)>.025)-15):]
+def encode(x, path, rate='4'):
+    with tempfile.NamedTemporaryFile(suffix='.wav') as f:
+        sf.write(f.name, x, R, subtype='PCM_16')
+        subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f.name, '-map_metadata', '-1', '-fflags', '+bitexact',
+                        '-codec:a', 'libmp3lame', '-q:a', rate, path], check=True)
 
 
-def firearms(folder):
-    # Keep only clean post-transient pressure and reflections. Never mix the overloaded attack.
-    for family, close, mid in [('shot',['A_42','X_39'],['A_34','X_31']),
-                               ('boom',['K_22','O_21'],['K_17','O_17'])]:
-        for tier, files in enumerate([close,mid]):
-            for name in files:
-                stereo,r = sf.read(next(folder.glob('Prepared*/*/'+name+'P.wav')))
-                a = stereo[:,1]
-                peaks = np.where(abs(a)>.999)[0]
-                for burst in np.split(peaks,np.where(np.diff(peaks)>r)[0]+1)[:2]:
-                    first = burst[0]
-                    x = a[first:first+int(1.45*r)].copy()
-                    bad = abs(x)>.996
-                    # Remove overloaded reflections as well as the direct impulse.
-                    for group in np.split(np.flatnonzero(bad),np.where(np.diff(np.flatnonzero(bad))>.005*r)[0]+1):
-                        i,j = max(0,group[0]-96),group[-1]+192
-                        x[i:j] = 0
-                        x[j:j+96] *= np.linspace(0,1,96)
-                        if i>=96:
-                            x[i-96:i] *= np.linspace(1,0,96)
-                    x = sig.resample_poly(x,R,r)
-                    t = np.arange(len(x))/R
-                    # Short pressure front and turbulent gas venting, heavier on the 12 gauge.
-                    pump = family=='boom'
-                    air = rng.normal(size=len(t))
-                    front = norm(low(air,5200 if pump else 8700)*np.exp(-t/.009))
-                    gas = norm(low(air,650 if pump else 1100)*np.exp(-t/(.068 if pump else .035)))
-                    body = norm(front+.92*gas+norm(x)*.78)
-                    put(family+str(tier),body,.8)
-                    if tier:
-                        put(family+'2',low(body,1150),1.35)
-                    put(family+'Tail',x[int(.067*R):],1.25)
-                    put(family+'Low',low(air,93 if pump else 145)*np.exp(-t/(.095 if pump else .052)),.38)
+def pack(name, table, sounds):
+    gap = PAD if name != 'core' else 660           # an mp3 decoder may shift things by an encoder delay
+    parts, cursor = [np.zeros(gap)], gap
+    for key, (length, hp, cuts) in table.items():
+        takes = []
+        for spec in cuts.split():
+            for x in cut(spec, length, hp):
+                peak = np.abs(x).max()
+                if peak < 1e-4: raise ValueError(f'{key} {spec} is silent')
+                x = x/peak*.89
+                takes.append([cursor, len(x), round(float(10**(-loudness(x)/20)), 3)])
+                parts += [x, np.zeros(gap)]; cursor += len(x)+gap
+        sounds[key] = [name, takes]
+    data = np.concatenate(parts)
+    if name == 'core': sf.write(media/'core.flac', np.clip(sig.resample_poly(data, 320, 441), -1, 1), 32000, subtype='PCM_16')
+    else: encode(data, media/f'{name}.mp3', '3')
+    return round(len(data)/R, 1)
 
 
-def build(folder):
-    firearms(folder)
-    for key,ids in dict(hit=[3,6,7,8],metal_hit=[2,3,4,5],wood_hit=[1,2,3],
-                        wood_breaking=[1,2,3,4],rock_hit=[1],glass_breaking=[1,3,4,6],
-                        metal_falling=[1,2,3],brass=[4,5],click=[4,5,9,10]).items():
-        for i in ids:
-            src = {'brass':'metal_falling','click':'hit'}.get(key,key)
-            put(key,read(folder/f'bfh1_{src}_{i:02}.ogg'))
-    for key in ['Deep','Wet']:
-        for i in [1,2,3,4,5,7,8,9]:
-            put(key,read(folder/f'{key} Break {i}.wav'),.53)
-    for key in ['stone','mud','wood','leaves','gravel']:
-        for path in sorted(folder.glob(key+'*.ogg')):
-            put(key,read(path),.37)
-    for key,src,starts,length in [
-            ('cloth','clothes',[.08,.38,.75,1.01],.18),
-            ('shoe','fabric',[.15,.46,1.48,1.86],.16),
-            ('splash','drops',[.31,.52,.74,1.01],.28),
-            ('drop','drops',[1.3,1.51,1.75,2.03],.12),
-            ('spray','tap',[.05,.43,.81,1.1],.27),
-            ('wet','spit',[2.28,2.39,2.51],.24)]:
-        x = read(folder/(src+'.mp3'))
-        for at in starts:
-            part = x[round(at*R):round((at+length)*R)]
-            put(key,part[np.argmax(abs(part)>.09*max(abs(part))):])
-    sf.write(media/'foley.flac',np.concatenate(samples),R,subtype='PCM_16')
-    (media/'foley.json').write_text(json.dumps(dict(rate=R,sounds=index),indent=1)+'\n')
-    print(cursor/R,'seconds,',(media/'foley.flac').stat().st_size,'bytes')
+def loop(name, spec):
+    cid, a, b, hp, lp = spec
+    x = highpass(raw(cid), hp)
+    if lp: x = sig.sosfilt(sig.butter(2, lp, fs=R, output='sos'), x)
+    x = x[int(a*R):int(b*R) if b else len(x)]
+    f = int(min(1, len(x)/R*.12)*R)                # equal-power crossfade of the end into the start
+    w = np.linspace(0, np.pi/2, f); y = x[:-f].copy(); y[:f] = x[:f]*np.sin(w)+x[-f:]*np.cos(w)
+    if len(y) > 6*R:                                # a pass-by or a gust: even the bed out over a few seconds
+        n = int(1.2*R); ring = np.concatenate([y[-2*n:], y, y[:2*n]])**2
+        level = np.sqrt(sig.fftconvolve(ring, np.hanning(2*n)/n, 'same')[2*n:-2*n]+1e-12)
+        depth = {'surf': 0, 'surf2': 0, 'wail': 0, 'murmur': .4, 'crowd': .4}.get(name, .75)
+        y *= (np.sqrt((level**2).mean())/level)**depth
+    y *= .8/np.abs(y).max()
+    rms = -.691+10*np.log10((weigh(np.tile(y, 2))[len(y):]**2).mean()+1e-12)
+    pad = np.resize(y, PAD*4)
+    encode(np.concatenate([y[-PAD*4:] if len(y) >= PAD*4 else pad, y, pad]), media/'loops'/f'{name}.mp3', '4')
+    return [PAD*4, len(y), round(float(10**(-rms/20)), 3)]
 
 
-if __name__ == '__main__':
-    with tempfile.TemporaryDirectory() as tmp:
-        sources(Path(tmp))
-        build(Path(tmp))
+def main():
+    listed = here/'sources.json'
+    if '--pin' in sys.argv:
+        meta = json.loads(Path(sys.argv[sys.argv.index('--pin')+1]).read_text())
+        items = [{'id': i, **meta[i]} for i in wanted()]
+    else:
+        items = json.loads(listed.read_text())
+        assert [i['id'] for i in items] == wanted(), 'takes.py and sources.json differ: run --pin'
+    with ThreadPoolExecutor(6) as pool: items = list(pool.map(fetch, items))
+    if '--pin' in sys.argv: listed.write_text('[\n'+',\n'.join(json.dumps(i, ensure_ascii=False) for i in items)+'\n]\n')
+    (media/'loops').mkdir(exist_ok=True)
+    sounds, seconds = {}, {}
+    for name, table in PACKS.items(): seconds[name] = pack(name, table, sounds)
+    with ThreadPoolExecutor(3) as pool: loops = dict(zip(LOOPS, pool.map(lambda k: loop(k, LOOPS[k]), LOOPS)))
+    index = {'rate': R, 'sounds': sounds, 'loops': loops}
+    (media/'foley.json').write_text(json.dumps(index, separators=(',', ':'))+'\n')
+    print(seconds, {k: len(v[1]) for k, v in sounds.items()})
+
+
+if __name__ == '__main__': main()

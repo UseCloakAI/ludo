@@ -21,6 +21,7 @@ const shot = async (n) => { await p.screenshot({ path: path.join(out, n + ".jpg"
 const st = () => p.evaluate(() => { const a = window.__lowtide; return { x: a.player.pos.x, y: a.player.pos.y, z: a.player.pos.z, yaw: a.rig.yaw, driving: !!a.vehicles.driving, speed: a.vehicles.car ? a.vehicles.car.speed : a.player.speed, ammo: a.arsenal.weapon ? a.arsenal.mag?.[a.arsenal.weapon] : null, frames: a.info().frame, work: a.work() }; });
 const need = (ok, what) => { console.log(ok ? "pass" : "FAIL", what); if (!ok) fails.push(what); };
 await p.waitForTimeout(800); await shot("00-menu");
+await p.getByText("Not Now").first().click({ timeout: 2500 }).catch(() => {});   // the "moving to Ludo" notice, when it is up
 await p.locator("text=/Story Mode/i").first().click().catch(async () => { await p.keyboard.press("Enter"); });
 const t0 = Date.now();
 await p.waitForFunction(() => window.__lowtide && document.querySelector("#game.on") , null, { timeout: 180000, polling: 300 }); console.log("in game after", ((Date.now() - t0) / 1000).toFixed(1) + "s");
