@@ -42,9 +42,11 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 ## People (asked for after the 0.22.1 recording)
 - [x] Walking: real momentum (`game/stride.js`), legs match the ground, no sprinting legs at a stroll, give way, keep a lane
 - [x] Life: conversations with turns, friends walking together, phones, bystanders look, a proper cower
-- [x] Falling: `lying()` in `game/rig.js` says how a body lies, and nobody can gain speed from their own joints. `tools/fall.test.mjs` checks 60 falls on the real skeleton, `tools/fallstrip.mjs` draws them as stick figures
+- [x] Falling: `lying()` in `game/rig.js` says how a body lies, and nobody can gain speed from their own joints. `tools/fall.test.mjs` checks 147 falls on the real skeleton, each with and without the Rust muscles, `tools/fallstrip.mjs` draws them as stick figures
 - [x] Blood is dark and in small drops, wounds take the light
-- [ ] Not looked at yet: getting up again, car hits, wounds on High, fingers while walking
+- [x] Car hits and shoves: they land without the splits, get back up and walk off (`people.mjs --who car|shove --strip out.png`)
+- [ ] Not looked at yet: wounds on High, fingers while walking
+- [ ] Rare (about 1 fall in 150): a gut shot at a jog bounces the hips 25 cm
 - [ ] Far people on Low (past 12 m) still slide a little: their pose is worked out less often to save time
 - [ ] People cross beside the zebra crossing, not on it
 
@@ -63,7 +65,7 @@ Not checked yet: P2, F4 bound, F6, L2, L3, L4, G2 to G4, W1 for draw calls after
 Can't be checked here: W3, D1.
 
 ## Checks last run
-- Unit tests: 322 pass, 0 failures
+- Unit tests: 324 pass, 0 failures
 - Street check (`lowtide/tools/shots/people.mjs --hz 80`): 0 gait flips, 0% calm running, legs cover 100% of the ground, 0.23 m/s foot slide
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
 - Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play

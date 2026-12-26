@@ -1,5 +1,5 @@
 /* Do people on the street move like people? Steps the real game at a player's frame rate and measures everyone near by.
-   node lowtide/tools/shots/people.mjs [--hz 80] [--seconds 20] [--at x,z] [--jog: the player sprints up and down] [--strip <out.png>] [--who pair|talk|scare|shot:head] [--lod 0..2: how often far poses are worked out] [--root <other game folder>]
+   node lowtide/tools/shots/people.mjs [--hz 80] [--seconds 20] [--at x,z] [--jog: the player sprints up and down] [--strip <out.png>] [--who pair|talk|scare|shot:head|car|shove] [--lod 0..2: how often far poses are worked out] [--root <other game folder>]
    Fails (exit 1) if calm people run, change gait back and forth, slide on a planted foot, spin, or bunch up. */
 import { createRequire } from "node:module"; import http from "node:http"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url";
 const { chromium } = createRequire(import.meta.url)("playwright"), argv = process.argv.slice(2), flag = (k, d) => { const i = argv.indexOf("--" + k); return i < 0 ? d : argv[i + 1]; };
@@ -22,6 +22,7 @@ const res = await p.evaluate(async ([x, z, hz, seconds, strip, jog, lod, who]) =
   for (let i = 0; i < n; i++) {
     if (who === "scare" && i === Math.round(hz * .8)) { const q = subject?.h.group.position || P0; a.peds.alarm(q.x + 9, q.z + 3, 40, true, "gun"); }
     if (who.startsWith("shot") && i === Math.round(hz * .8) && subject) { const G = subject.h.group, q = G.position, y = G.rotation.y, z = who.slice(5) || "chest"; a.gore.hit(new Vector3(q.x, q.y + 1.3, q.z), new Vector3(Math.sin(y), 0, Math.cos(y)), 1); a.peds.damage(subject, { zone: z, amount: 200, damage: 200, dmg: 200, point: new Vector3(q.x, q.y + (z === "head" ? 1.6 : 1.3), q.z), dir: new Vector3(Math.sin(y), 0, Math.cos(y)), force: 4, byPlayer: true }); at0 = [q.x, q.y, q.z, y]; }
+    if ((who === "car" || who === "shove") && i === Math.round(hz * .8) && subject) { const G = subject.h.group, q = G.position, y = G.rotation.y + Math.PI / 2, d = new Vector3(Math.sin(y), 0, Math.cos(y)), hit = who === "car" ? { car: true, speed: 9, dir: d.setY(.15), force: 7, point: new Vector3(q.x, q.y + .7, q.z), zone: "pelvis" } : { dir: d, force: 5, point: new Vector3(q.x, q.y + 1.3, q.z), zone: "chest" }; a.peds.knock(subject, hit); at0 = [q.x, q.y, q.z, G.rotation.y]; }
     if (jog && i % 4 === 0) { const w = Math.floor(i / hz / 3) % 2; a.input.keys.clear(); a.input.keys.add("KeyW"); a.input.keys.add("ShiftLeft"); a.rig.yaw = 1.5 + w * Math.PI; }
     g.tick(dt); const P = a.player.pos;
     for (const pd of list) {
@@ -40,7 +41,7 @@ const res = await p.evaluate(async ([x, z, hz, seconds, strip, jog, lod, who]) =
       }
       m.last = { x: o.position.x, z: o.position.z, yaw: o.rotation.y, run: G?.running };
     }
-    if (strip && subject && pics.length < 24 && i % Math.round(hz * (who === "talk" ? .5 : who === "scare" ? .22 : who.startsWith("shot") ? .08 : 1 / 8)) === 0) { const b0 = subject.rag?.p[0], q = at0 ? { x: b0?.x ?? at0[0], y: at0[1] - .3, z: b0?.z ?? at0[2] } : subject.h.group.position, r = at0 ? at0[3] : subject.h.group.rotation.y; pics.push(SHOT.still({ pos: [q.x + Math.cos(r) * 4, q.y + 1.2, q.z - Math.sin(r) * 4], at: [q.x, q.y + .9, q.z], fov: 38 })); }
+    if (strip && subject && pics.length < 24 && i % Math.round(hz * (who === "talk" ? .5 : who === "scare" ? .22 : who.startsWith("shot") ? .08 : who === "car" || who === "shove" ? .25 : 1 / 8)) === 0) { const b0 = subject.rag?.p[0], q = at0 ? { x: b0?.x ?? at0[0], y: at0[1] - .3, z: b0?.z ?? at0[2] } : subject.h.group.position, r = at0 ? at0[3] : subject.h.group.rotation.y; pics.push(SHOT.still({ pos: [q.x + Math.cos(r) * 4, q.y + 1.2, q.z - Math.sin(r) * 4], at: [q.x, q.y + .9, q.z], fov: 38 })); }
   }
   const R = [...M.values()].filter((m) => m.t > 1), S = (k) => R.reduce((s, m) => s + m[k], 0);
   return { people: R.length, stance: S("stance"), seconds: S("t"), runningCalm: S("run") / S("calm"), flipsPerMin: S("flips") / S("t") * 60, spikesPerMin: S("spike") / S("t") * 60, slip: S("slip") / Math.max(.01, S("stance")), legs: S("legs") / S("dist"), spin: S("spin") / S("t"), vmax: Math.max(...R.map((m) => m.vmax)), ped: R.sort((q, w) => w.run - q.run).slice(0, 4).map((m) => ({ t: +m.t.toFixed(1), run: +m.run.toFixed(1), v: +(m.dist / m.t).toFixed(2), flips: m.flips })), pics, why };
