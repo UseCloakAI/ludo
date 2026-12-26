@@ -15,19 +15,22 @@ import { headgear, under } from "./hats.js?v=dev";
 /* ---- what people saved before is called something else now ---- */
 const HAIR = { bald: null, buzz01: null, short05: "short01", medium01: "bob02", long02: "long01" }, BROWS = { natural: "eyebrow001", straight: "eyebrow005", arched: "eyebrow002", angled: "eyebrow010", thick: "eyebrow008", thin: "eyebrow004" };
 const EYES = { hazel: "brownlight", amber: "brownlight" }, OUTFITS = { female_dress01: "female_elegantsuit01" };
-const TEES = ["#d9d6cf", "#23262b", "#6f7378", "#59603f", "#5a2b2e", "#26344d", "#a08d6c", "#7d94a6", "#8d4f3a", "#3f5a55", "#c9b27c", "#47414f"], DARK_HAIR = ["#14110f", "#1c1512", "#251a14", "#2f2119"];
+const TEES = ["#d9d6cf", "#23262b", "#6f7378", "#59603f", "#5a2b2e", "#26344d", "#a08d6c", "#7d94a6", "#8d4f3a", "#3f5a55", "#c9b27c", "#47414f"], TROUSERS = ["#2b3342", "#3a3d42", "#5b5347", "#1f2226", "#6b6f73", "#46402f", "#7a6b52"], DARK_HAIR = ["#14110f", "#1c1512", "#251a14", "#2f2119"];
 /* Passers-by are drawn from separate hats: a skin, some hair, some eyes, a shirt. Put them together the way people come:
    dark skin mostly with dark hair and brown eyes (some do dye it), brows a shade under the hair, and shirts in shirt colours. */
-function together(p, q) {
+function together(p, q, street) {
   let h = 5381; for (const c of JSON.stringify([p.detail, p.age, p.skinColor])) h = (h * 33 ^ c.charCodeAt(0)) >>> 0; const R = (n) => ((h = Math.imul(h ^ (h >>> 15), 2654435761) >>> 0) >>> 8) % n, c = p.skinColor ? lin(p.skinColor) : [0.6, 0.4, 0.3], l = c[0] * 0.3 + c[1] * 0.6 + c[2] * 0.1;
   const grey = p.age > 58 && lin(p.hairColor || "#000000")[1] > 0.2; if (l < 0.24 && !grey && R(100) < 90) q.hairColor = DARK_HAIR[R(4)]; if (l < 0.24 && R(100) < 94) q.eyes = R(5) ? "brown" : "brownlight";
   const hair = lin(q.hairColor || "#2a1d14"), k = grey ? 0.55 : 0.5; q.browColor = "#" + new THREE.Color(Math.max(0.008, hair[0] * k), Math.max(0.006, hair[1] * k), Math.max(0.005, hair[2] * k)).getHexString();
+  // two of the sets are loud enough to notice twice in a street: most people who'd wear them get something plainer
+  if (street && !p.uniform && R(100) < 65) { if (q.outfit === "male_casualsuit05") q.outfit = "male_casualsuit0" + [1, 2, 4, 6][R(4)]; else if (q.outfit === "female_elegantsuit01") q.outfit = "female_casualsuit0" + (1 + R(2)); }
+  if (!p.uniform && !p.pantsColor && R(100) < 55) q.pantsColor = TROUSERS[R(TROUSERS.length)];
   if (!p.uniform && !p.topColor && /casualsuit0[1246]|sportsuit/.test(q.outfit)) q.topColor = TEES[R(TEES.length)];
 }
 export function translate(p, street = false) {
   const q = { ...p, hair: p.hair in HAIR ? HAIR[p.hair] : p.hair, brows: BROWS[p.brows] || p.brows, eyes: EYES[p.eyes] || p.eyes, outfit: OUTFITS[p.outfit] || p.outfit };
   if (street && !p.african && !p.asian && p.skinColor) { const c = lin(p.skinColor), l = (c[0] + c[1] + c[2]) / 3, u = parseInt(p.skinColor.slice(3), 16) % 7 / 7; q.african = Math.max(0, Math.min(0.9, (0.3 - l) * 4)); q.asian = l > 0.3 ? u * 0.5 : 0; q.caucasian = Math.max(0.1, 1 - q.african - q.asian); }   // passers-by: a face that goes with the skin
-  if (street) { together(p, q); if (p.sex > 0.5 && q.hair === "bob02") q.hair = "short03"; if (q.hair === "bob01" && (p.age | 0) % 3) q.hair = "bob02"; }   // a fringe over one eye is a look, not the fashion
+  if (street) { together(p, q, street); if (p.sex > 0.5 && q.hair === "bob02") q.hair = "short03"; if (q.hair === "bob01" && (p.age | 0) % 3) q.hair = "bob02"; }   // a fringe over one eye is a look, not the fashion
   q.shaved = p.hair === "bald" ? 0 : p.hair === "buzz01" ? 0.8 : null; return q;
 }
 

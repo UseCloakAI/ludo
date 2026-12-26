@@ -478,7 +478,7 @@ export async function buildWorld(scene, opts = {}) {
     platforms.push({ ob: true, cx: c[0], cz: c[2], hx: (u1 - u0) / 2, hz: (v1 - v0) / 2, cs: Math.cos(ang), sn: Math.sin(ang), y: F.o[1] + topY });
   };
   const platformBox = (x0, z0, x1, z1, y) => { platforms.push({ x0, z0, x1, z1, y }); };
-  let homeLot = null;
+  let homeLot = null; const lawns = new Set();
   const lotsToPaint = [], specials = new Set(), cars = [], entrances = [], roomRows = [];
   const ROOM_KIND = {
     store: 1, liquor: 1, pharmacy: 1, hardware: 1, surf: 14, pawn: 13, checks: 17,
@@ -547,6 +547,7 @@ export async function buildWorld(scene, opts = {}) {
 
     if (!big || c.t === "house") map.buildings.push({ pts: corners4(F, W, c.t === "house" ? Math.min(D, 13) : D), h: r.h, base:F.o[1], d });
     else map.buildings.push({ pts: c.t === "motel" ? [F.p(0, D - 11, 0), F.p(W, D - 11, 0), F.p(W, D, 0), F.p(0, D, 0)].map((p) => ({ x: p[0], z: p[2] })) : corners4(F, W, D), h: r.h, base:F.o[1], d });
+    if (c.t === "house") lawns.add(map.buildings[map.buildings.length - 1]);   // stands in grass on High
     if (r.lot) lotsToPaint.push({ F, ...r.lot, cars: true });
     if (r.pool) { const P = [F.p(r.pool.u0, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v0, 0), F.p(r.pool.u1, r.pool.v1, 0), F.p(r.pool.u0, r.pool.v1, 0)].map((p) => ({ x: p[0], z: p[2] })); map.pools.push(P); addPool(P, F.o[1] + (r.pool.y ?? 0.19)); }
     if (r.yard) lotsToPaint.push({ F, u0: 0, u1: W, v0: 0, v1: D, yard: true });
@@ -833,7 +834,7 @@ export async function buildWorld(scene, opts = {}) {
       grid.obb(x, z, 1.0, 0.65, 0, ty + 1.3, ty - 1);
     }
   }
-  instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), L({ color: 0xffffff }), containers);
+  instanced(scene, new THREE.BoxGeometry(12.2, 2.59, 2.44), GFX.hd ? PROPS.containerMaterial() : L({ color: 0xffffff }), containers);
 
   const parking = [];
   // The renderer and parked cars share bay centers. Consume the same random
@@ -1123,7 +1124,7 @@ export async function buildWorld(scene, opts = {}) {
   grit.minFilter = groundT.minFilter = THREE.LinearMipmapLinearFilter;
   let yard = null;
   if (GFX.hd) {
-    yard = PROPS.yards({ X0, Z0, X1, Z1, buildings: map.buildings, lots: lotsToPaint.filter((l) => l.cars), bays, edges: roads.edges, at, districtAt: districtOf, heightAt: (x, z) => terrainY(x, z) + GROUND_Y });
+    yard = PROPS.yards({ X0, Z0, X1, Z1, buildings: map.buildings, lawns, lots: lotsToPaint.filter((l) => l.cars), bays, edges: roads.edges, at, districtAt: districtOf, heightAt: (x, z) => terrainY(x, z) + GROUND_Y });
     yard.map = new THREE.CanvasTexture(yard.canvas); yard.map.flipY = false; yard.map.generateMipmaps = true; yard.map.minFilter = THREE.LinearMipmapLinearFilter; yard.map.anisotropy = 4;
     const stone = new THREE.MeshStandardMaterial({ color: 0x9c978c, roughness: .92 }), low = instanced(scene, PROPS.kerbstone(), stone, yard.kerb), stops = instanced(scene, PROPS.kerbstone(), new THREE.MeshStandardMaterial({ color: 0xb8b2a2, roughness: .9 }), yard.stop);
     for (const im of [low, stops]) if (im) { im.userData.reach = 110; im.userData.noShadow = im === low; }
@@ -1500,7 +1501,8 @@ export async function buildWorld(scene, opts = {}) {
     const D = PROPS.dress({ entrances, dumpsters, districtAt: district, heightAt: (x, z) => heightAt(x, z), roads: covers });
     for (const k in PROPS.SETS) { const im = instanced(scene, PROPS.SETS[k](), PROPS.propMaterial(), D[k]); if (im) { im.userData.reach = 75; if (k === "manhole") im.userData.noShadow = true; } };
     const lanes = []; for (const e of roads.edges) for (let t = e.s0; t < e.s1; t += 5) { const p = at(e.pl, t); lanes.push({ x: p.x, z: p.z, r: e.w / 2 + 3.4 }); }
-    const A = PROPS.alleys({ buildings: map.buildings, entrances, roads: lanes, lots: map.lots.concat(map.pools), surfaceAt, heightAt: (x, z) => heightAt(x, z) });
+    const A = PROPS.alleys({ buildings: map.buildings, lawns, entrances, roads: lanes, lots: map.lots.concat(map.pools), surfaceAt, heightAt: (x, z) => heightAt(x, z),
+      solidAt: (x, z, y) => { let hit = false; grid.forEachNear(x - .1, z - .1, x + .1, z + .1, (o) => { if (hit || o.r || o.h < y || (o.y0 ?? -1e9) > y) return; if (o.ob) { const dx = x - o.cx, dz = z - o.cz; hit = Math.abs(dx * o.cs + dz * o.sn) < o.hx && Math.abs(-dx * o.sn + dz * o.cs) < o.hz; } else hit = x > o.x0 && x < o.x1 && z > o.z0 && z < o.z1; }); return hit; } });
     for (const k in PROPS.ALLEY) { const im = instanced(scene, PROPS.ALLEY[k](), k === "pipe" ? PROPS.drainMaterial() : PROPS.propMaterial(), A[k]); if (im) { im.userData.reach = { pipe: 160, aircon: 85, meter: 65, weeds: 34 }[k] || 48; im.userData.noShadow = k === "weeds" || k === "pipe"; } }
   }
   // Start at home: on the front walk of the player's house in Bellwether, looking at it.

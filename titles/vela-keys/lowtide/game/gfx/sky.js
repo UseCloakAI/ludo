@@ -32,6 +32,9 @@ vec3 skyCol(vec3 d,bool clouds){
     c=mix(c,cc,m*mix(.93,.98,uCloudCov));
     sunVis*=1.-m;
   }
+  // a rain sky has no holes in it: one low grey sheet, a little torn, lighter at the horizon
+  float sheet=smoothstep(.7,.92,uCloudCov); if(sheet>0.){ float w=clouds&&e>.004?cloudAt(d.xz/(max(e,0.)+.16)*.9+vec2(uTime*.006,uTime*.003)):.5; float g=dot(mix(uMid,uHor,.55),vec3(.3,.55,.15));
+    c=mix(c,g*vec3(.84,.94,1.05)*mix(.5,1.12,smoothstep(.3,.68,w))*mix(1.12,.74,smoothstep(0.,.7,e)),sheet*.94); sunVis*=1.-sheet; }
   c=mix(c,uSun*18.,smoothstep(.99990,.999965,s)*sunVis);
   c+=vec3(.75,.85,1.)*uFlash*.85;
   return c;

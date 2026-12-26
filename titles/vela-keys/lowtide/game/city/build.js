@@ -615,7 +615,7 @@ export function makeKit(R) {
   M.signs = new THREE.MeshLambertMaterial({ map: signs.map, emissiveMap: signs.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.25, vertexColors: true });
   M.blades = new THREE.MeshLambertMaterial({ map: blades.map, emissiveMap: blades.emissiveMap, emissive: 0xffffff, emissiveIntensity: 1.35, vertexColors: true });
   if (GFX.hd) M.entry = new THREE.MeshStandardMaterial({ map: T.entry.map, emissiveMap: T.entry.emissiveMap, emissive: 0xffffff, emissiveIntensity: .9, vertexColors: true, roughness: .28, metalness: .1 });
-  M.glass = GFX.hd ? glassPane() : new THREE.MeshLambertMaterial({ color: 0x7fa2ba, emissive: 0x1c2c3c, vertexColors: true });
+  M.glass = GFX.hd ? glassPane() : new THREE.MeshLambertMaterial({ color: 0x6f7f86, emissive: 0x161e22, vertexColors: true });
   M.lamp = new THREE.MeshBasicMaterial({ color: 0xffd9a0, vertexColors: true });
   M.water = GFX.hd ? waterMaterial(breeze) : new THREE.MeshLambertMaterial({ color: 0x3b8ea2, emissive: 0x0b2d38 });
   // wall-mounted decals: pulled toward the camera in depth so they win against the wall at any distance

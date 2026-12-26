@@ -123,7 +123,7 @@ export function dress({ entrances, dumpsters, districtAt, heightAt, roads }) {
 }
 /* The sides and backs of buildings, and the empty ground between them: drains, air conditioners, meter boxes, junk and weeds.
    Only where nobody drives, and off every door's path. Not solid (see DECISIONS). */
-export function alleys({ buildings, entrances, roads, lots, surfaceAt, heightAt }) {
+export function alleys({ buildings, lawns, entrances, roads, lots, surfaceAt, heightAt, solidAt }) {
   const r = seeded(9107), out = { pipe: [], aircon: [], meter: [], junk: [], tyres: [], weeds: [], trash: [], crates: [] }, cell = new Map(), C = 24, key = (x, z) => Math.floor(x / C) + "," + Math.floor(z / C);
   const put = (x, z, o) => { const k = key(x, z); let l = cell.get(k); if (!l) cell.set(k, l = []); l.push(o); }, near = (x, z, f) => { for (let i = -1; i < 2; i++) for (let j = -1; j < 2; j++) for (const o of cell.get(key(x + i * C, z + j * C)) || []) if (f(o)) return true; return false; };
   for (const p of roads) put(p.x, p.z, { x: p.x, z: p.z, r: p.r });
@@ -142,9 +142,13 @@ export function alleys({ buildings, entrances, roads, lots, surfaceAt, heightAt 
         if (blocked(g.x, g.z) || inside(g.x, g.z) || surfaceAt(g.x, g.z) === "water") continue;
         const k = r(), y = heightAt(g.x, g.z);
         if (Math.abs(y - y0) > .6) continue;
-        if (k < .16 && b.h > 4) out.pipe.push({ ...at(.09), y, sy: Math.min(b.h - 1.2, 6.3) - (y - y0) });
-        else if (k < .3 && b.h > 5) for (let h = 2.45; h < Math.min(b.h - 1.2, 9); h += 3.2) { if (r() < .7) out.aircon.push({ ...at(.2), y: y + h, s: .8 }); }
+        // a building's outline can be its whole lot: things that hang on a wall need one behind them, all the way up
+        const w = at(-.3), wall = (h) => solidAt(w.x, w.z, y + h);
+        if (k < .4 && !wall(1)) continue;
+        if (k < .16 && b.h > 4) { if (wall(3.4)) out.pipe.push({ ...at(.09), y, sy: (wall(6.2) ? Math.min(b.h - 1.2, 6.3) : 3.2) - (y - y0) }); }
+        else if (k < .3 && b.h > 5) for (let h = 2.45; h < Math.min(b.h - 1.2, 9); h += 3.2) { if (r() < .7 && wall(h + .6)) out.aircon.push({ ...at(.2), y: y + h, s: .8 }); }
         else if (k < .4) out.meter.push({ ...at(.24), y });
+        else if (lawns.has(b) && k < .63) continue;   // nobody dumps tyres on their own lawn
         else if (k < .47) out.junk.push({ ...at(.5), y, a: a + r() - .5 });
         else if (k < .52) out.tyres.push({ ...at(.5), y, a: r() * 6 });
         else if (k < .58) out.trash.push({ ...at(.6), y, a: r() * 6 });
@@ -164,7 +168,7 @@ export function alleys({ buildings, entrances, roads, lots, surfaceAt, heightAt 
 /* What the open ground between buildings is, a texel a metre: red is poured concrete (round every building, all of Downtown), green
    the tarmac that joins a car park to its street, blue rough grass, and black the bare grit of the port and the tracks people have
    worn cutting across. Also the kerbs round the car parks and the stop at the head of each bay. */
-export function yards({ X0, Z0, X1, Z1, buildings, lots, bays, edges, at, districtAt, heightAt }) {
+export function yards({ X0, Z0, X1, Z1, buildings, lawns, lots, bays, edges, at, districtAt, heightAt }) {
   const r = seeded(3301), W = Math.ceil(X1 - X0), H = Math.ceil(Z1 - Z0), cv = document.createElement("canvas"); cv.width = W; cv.height = H; const g = cv.getContext("2d", { willReadFrequently: true });
   const S = 8, KIND = { downtown: "#f00", port: "#000", beach: "#000", pier: "#000" };
   for (let j = 0; j < H; j += S) for (let i = 0; i < W; i += S) { const d = districtAt(X0 + i + S / 2, Z0 + j + S / 2); g.fillStyle = KIND[d] || "#00f"; g.fillRect(i, j, S, S); }
@@ -180,7 +184,7 @@ export function yards({ X0, Z0, X1, Z1, buildings, lots, bays, edges, at, distri
     const t = toRoad(x, z, 60).find((p) => (p[0] - x) * dx + (p[1] - z) * dz > 0 && clear(x, z, p[0], p[1])); if (!t) continue;
     const l = Math.hypot(t[0] - x, t[1] - z), px = (t[1] - z) / l, pz = -(t[0] - x) / l, k = (r() - .5) * l * .22, q = (f, o) => [x + (t[0] - x) * f + px * o, z + (t[1] - z) * f + pz * o]; line([q(0, 0), q(.3, k), q(.65, k * .8), q(1, 0)], 1.5, "#000");
   }
-  for (const b of buildings) { g.fillStyle = g.strokeStyle = "#f00"; g.lineWidth = 4.6; g.lineJoin = "miter"; g.beginPath(); b.pts.forEach((p, i) => (i ? g.lineTo(p.x - X0, p.z - Z0) : g.moveTo(p.x - X0, p.z - Z0))); g.closePath(); g.fill(); g.stroke(); }
+  for (const b of buildings) { if (lawns.has(b)) continue; g.fillStyle = g.strokeStyle = "#f00"; g.lineWidth = 4.6; g.lineJoin = "miter"; g.beginPath(); b.pts.forEach((p, i) => (i ? g.lineTo(p.x - X0, p.z - Z0) : g.moveTo(p.x - X0, p.z - Z0))); g.closePath(); g.fill(); g.stroke(); }
   const kerb = [], stop = [];
   for (const l of lots) {
     const mid = [[l.u0, (l.v0 + l.v1) / 2, 0], [l.u1, (l.v0 + l.v1) / 2, 1], [(l.u0 + l.u1) / 2, l.v1, 2]].map(([u, v, k]) => { const p = l.F.p(u, v, 0); return [p[0], p[2], k]; }); let best = null;
@@ -233,3 +237,38 @@ export const SETS = {
   crates: () => cluster([["crate", 0, 0, 0], ["crate", .02, .24, 0, .12], ["crate", .56, 0, .05, .3], ["box", .56, .25, .05, .8]]),
   board: () => prop("board"), manhole: () => prop("manhole").translate(0, -.052, 0)
 };
+
+/* Shipping containers: pressed steel ribs, corner posts, doors with locking bars at one end, faded paint, rust from the seams.
+   All of it in the shader, so a stack costs what plain boxes did. */
+export function containerMaterial() {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: .62, metalness: .1 });
+  m.onBeforeCompile = (s) => {
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec3 vO, vOn, vTx, vTz; varying float vId;")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+        vO = position; vOn = normal; vId = fract( instanceMatrix[3].x * .137 + instanceMatrix[3].z * .311 + instanceMatrix[3].y * .73 );
+        vTx = normalize( normalMatrix * mat3( instanceMatrix ) * vec3( 1., 0., 0. ) ); vTz = normalize( normalMatrix * mat3( instanceMatrix ) * vec3( 0., 0., 1. ) );`);
+    s.fragmentShader = s.fragmentShader.replace("#include <common>", `#include <common>
+      varying vec3 vO, vOn, vTx, vTz; varying float vId; float steel = 0., rib = 0.;
+      float cH( vec2 p ) { return fract( sin( dot( p, vec2( 41.3, 289.1 ) ) ) * 43758.5 ); }
+      float cN( vec2 p ) { vec2 i = floor( p ), f = fract( p ); f = f * f * ( 3. - 2. * f ); return mix( mix( cH( i ), cH( i + vec2( 1., 0. ) ), f.x ), mix( cH( i + vec2( 0., 1. ) ), cH( i + 1. ), f.x ), f.y ); }`)
+      .replace("#include <color_fragment>", `#include <color_fragment>
+        { bool side = abs( vOn.z ) > .5, end = abs( vOn.x ) > .5; float u = side ? vO.x : vO.z, hw = side ? 6.1 : 1.22, v = vO.y + 1.295, fw = fwidth( u );
+          float frame = max( smoothstep( hw - .17, hw - .15, abs( u ) ), max( smoothstep( .16, .14, v ), smoothstep( 2.46, 2.48, v ) ) ); if ( ! side && ! end ) frame = 0.;
+          float fade = 1. - smoothstep( .05, .16, fw ), door = end && vOn.x > 0. ? 1. : 0., ph = u / ( door > .5 ? .6 : .276 ), t = fract( ph );
+          float flank = smoothstep( .0, .08, t ) * smoothstep( .3, .22, t ) - smoothstep( .5, .58, t ) * smoothstep( .8, .72, t ), low = smoothstep( .22, .3, t ) * smoothstep( .58, .5, t );
+          rib = ( 1. - frame ) * fade * ( door > .5 ? 0. : flank ); float shade = mix( 1., .74, low * fade * ( 1. - frame ) * ( 1. - door ) );
+          if ( door > .5 ) { float bar = min( abs( abs( u ) - .32 ), abs( abs( u ) - .86 ) ); shade *= mix( 1., .45, smoothstep( .012 + fw, .0, abs( u ) ) ) * mix( .7, 1., smoothstep( .02, .05 + fw, bar ) ); steel = smoothstep( .025 + fw * .5, .02, bar ) * step( .1, v ) * step( v, 2.5 ); shade *= mix( 1., .6, smoothstep( .02, .0, abs( v - 1.05 ) ) * step( bar, .22 ) ); }
+          if ( ! side && ! end ) shade *= .85;
+          float n = cN( vec2( u * 1.3 + vId * 40., v * 1.1 ) ) * .6 + cN( vec2( u * 6. + vId * 90., v * 4. ) ) * .4, run = cN( vec2( u * 9. + vId * 70., v * .5 ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( dot( diffuseColor.rgb, vec3( .3, .6, .1 ) ) ) * 1.15 + .02, .18 + .3 * vId ) * shade * mix( .82, 1.1, n );
+          float rust = smoothstep( .7, .95, n + .13 * frame + .14 * smoothstep( .4, .0, v ) + .16 * vId * vId ) + .6 * smoothstep( .7, .9, run ) * smoothstep( 1.1, 2.5, v );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .15, .06, .028 ) * ( .6 + n ), clamp( rust, 0., .8 ) );
+          diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .3, .31, .32 ), steel * .8 );
+          // the number stencilled by the doors, and a line's stripe on some
+          if ( side && fade > .2 ) { vec2 q = vec2( vOn.z > 0. ? u - 4. : - u - 4., v - 2.1 ) / vec2( .13, .2 ); vec2 c = floor( q ), f = fract( q ); if ( c.y == 0. && c.x >= 0. && c.x < 11. && c.x != 4. ) { vec2 g = floor( f * vec2( 5., 6. ) ); float ink = step( .42, cH( g + c * 7. + vId * 31. ) ) * step( g.x, 3. ) * step( 1., g.y ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .72 ), ink * .75 * fade ); }
+            if ( vId > .55 ) { float b = smoothstep( .3, .29, abs( v - 1.35 ) ) * step( abs( u ), 3.4 ); diffuseColor.rgb = mix( diffuseColor.rgb, vec3( .66, .66, .62 ) * shade, b * .7 * ( 1. - clamp( rust, 0., 1. ) ) ); } } }`)
+      .replace("#include <roughnessmap_fragment>", "float roughnessFactor = roughness - steel * .3;")
+      .replace("#include <normal_fragment_maps>", "normal = normalize( normal + ( abs( vOn.z ) > .5 ? vTx : vTz ) * rib * .75 );");
+  };
+  m.customProgramCacheKey = () => "hd-container"; return m;
+}

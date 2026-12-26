@@ -54,7 +54,7 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 ## Climbing
 - [x] Hollis vaults and climbs with Space (`game/climb.js`, `tools/climb.test.mjs`)
 
-## Not started
+## Phases 3 to 6
 - [x] Phase 5, part: Chromebooks don't download High's 26.7 MB (optional pack in Ludo's installer)
 - [ ] Phase 3 gameplay, phase 4 sound and UI, phase 5 other districts and phase 6 online
 
@@ -62,11 +62,11 @@ Branch `overhaul/v1`. Read SPEC.md for what "done" means, DECISIONS.md for why, 
 
 ## SPEC status
 Pass: P1 (`layout.mjs <0.21.0 folder>`), P2 (`tools/protect.test.mjs`), P3, P4, F1, F2, F3, F5, F6 (24.6 MB of 25; Low asks for none), L1, L2 to L4 (`light.mjs`), L6, G2, G3 (all five star levels), G4 (`rules.mjs`), W1 (Low draws no more than main in the view measured), W2 (Low, High and Auto, switched both ways in play), D2 (stand-in server), D3.
-Not checked yet: F4 bound.
+F4: a simulation step takes 0.026 ms (median), 0.33 ms at p95.
 Can't be checked here: W3, D1.
 
 ## Checks last run
-- Unit tests: 326 pass, 0 failures
+- Unit tests: 327 pass, 0 failures
 - Street check (`lowtide/tools/shots/people.mjs --hz 80`): 0 gait flips, 0% calm running, legs cover 100% of the ground, 0.23 m/s foot slide
 - Real keys on Low: walk, look, jump, get in a car, drive, no console errors. Aim and fire run without errors but nothing checks the hit yet
 - Real keys on High: only boots and looks around here (about 1 fps in software), so High is unproven in play
@@ -82,3 +82,17 @@ Can't be checked here: W3, D1.
 - Cost at 800x480, software renderer (not a real GPU), before to after: car park 391 to 400 ms, beach 300 to 316, avenue 368 to 369, cars 471 to 486
 - Layout against main: everything solid, every door's place and the spawn are the same; only hotel names changed
 - 324 unit tests, `play.mjs`, `people.mjs`, `online.mjs` pass (stand-in server)
+
+## After the last review (phases 3 to 6)
+- [x] Air conditioners and drainpipes hung in the air: they now need a solid wall behind them (`solidAt`)
+- [x] Officers' arms dropped between frames while they aimed: 1,278 of 1,278 aiming frames now have the arms up
+- [x] Bystanders ignored police gunfire: `police.heard`
+- [x] Number plates were mirrored and all the same: one per model now
+- [x] The player's hedge on Low showed its box; hedges on High are planted everywhere
+- [x] Also: lawns round houses on High, containers, sacks, rain sky, Low's blue glass, old "PS1" names, basics tips wait while you're wanted
+- [x] The loading screen and the phone's Swell app: seven new pictures from the real game (`tools/loading/`)
+- [ ] People right up close: hair is stiff, some collars show the shirt through, dithered stubble looks patchy
+- [ ] Downtown's ground floors are big empty halls
+- [ ] The map: the destination panel covers the lower left, icons sit on labels
+- [ ] Panicking people slide 0.73 m/s on a planted foot (the reviewer's figure; the limit is 0.35 for calm people)
+- `play.mjs` needs a window of 640x360 or more: below that the menu has no Story Mode to click

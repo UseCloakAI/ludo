@@ -1,4 +1,4 @@
-/* Custom PS1 Character Creator. A studio at dusk with live sculpted PS1 character
+/* Custom Character Creator. A studio at dusk with live sculpted PS1 character
    preview and full facial/body/hair/clothing customization driving game/human.js.
    Two modes, saved separately:
    - Story: Protagonist look (hair, outfit, colours, shoes, hat).
@@ -23,7 +23,7 @@ const base = (o) => Object.assign(JSON.parse(JSON.stringify(HOLLIS)), o, { detai
 /* Presets showcasing full PS1 customizability — led by the 6'0" blonde blue-eyed male example */
 export const PRESETS = [
   { name: "Cole Mercer", tag: "6'0\" Blonde · Blue Eyes", p: JSON.parse(JSON.stringify(EXAMPLE_BLONDE_MALE)) },
-  { name: "June Mori", tag: "Classic PS1 Bob", p: base({
+  { name: "June Mori", tag: "Night Clerk", p: base({
     sex: 0, age: 23, muscle: 0.38, weight: 0.34, height: 0.28, skinColor: "#f1d4be", tone: 0.02,
     hair: "bob01", hairColor: "#14100d", eyes: "brown", eyeShape: "almond", brows: "natural", browColor: "#14100d",
     expression: "neutral", facialHair: "none", blush: 0.24, underEye: 0.14,
@@ -51,7 +51,7 @@ export const PRESETS = [
     outfit: "male_casualsuit06", topColor: "#ded9ce", pantsColor: "#2b3d54", shoes: "shoes01", hat: null,
     detail: { jaw: 0.35, cheekbones: 0.30, nose_bridge: 0.22, shoulders: 0.25 }
   }) },
-  { name: "Elena Vance", tag: "Retro Horror", p: base({
+  { name: "Elena Vance", tag: "Boardwalk Painter", p: base({
     sex: 0, age: 25, muscle: 0.40, weight: 0.36, height: 0.32, skinColor: "#e9c1a1", tone: 0.06,
     hair: "ponytail01", hairColor: "#8c3822", eyes: "green", eyeShape: "wide", brows: "arched", browColor: "#5e432c",
     expression: "neutral", facialHair: "none", freckles: true, blush: 0.26, underEye: 0.24,
@@ -143,7 +143,7 @@ export async function openCreator(o) {
     story: [
       { id: "looks", label: "Looks", cam: "body", rows: [
         { type: "presets", list: LOOKS },
-        { type: "note", text: "Story character preset. Switch to Online / Custom (Tab) for full PS1 face, skin, eye & body customization." }] },
+        { type: "note", text: "Story character preset. Switch to Online / Custom (Tab) for full face, skin, eye & body customization." }] },
       { id: "hair", label: "Hair", cam: "face", rows: hairRows.slice(0, 2) },
       { id: "style", label: "Clothes", cam: "body", rows: styleRows }
     ],
@@ -191,7 +191,7 @@ export async function openCreator(o) {
   function setMode(m, quiet) {
     mode = m; p = chars[m]; TABS = MODES[m];
     modeEl.querySelectorAll("button").forEach((b) => b.classList.toggle("sel", b.dataset.m === m));
-    kickerEl.textContent = m === "story" ? "Story Mode" : "Custom PS1 Character";
+    kickerEl.textContent = m === "story" ? "Story Mode" : "Custom Character";
     titleEl.textContent = m === "story" ? "Hollis Vane" : presetName.online;
     root.querySelector(".cc-random").hidden = false;
     buildTabs(); if (!quiet) schedule(true); showTab(0, quiet);

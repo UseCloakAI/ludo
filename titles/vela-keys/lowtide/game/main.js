@@ -509,7 +509,7 @@ export async function start(o) {
   let tipClock = 0;
   let tipFlip = false;
   const startTips = (dt) => {
-    const was = tipClock; tipClock += dt;
+    const was = tipClock; tipClock += police.wanted ? 0 : dt;
     if (was < 1.5 && tipClock >= 1.5) hud.tipOnce("move", TIPS.move);
     if (was < 14 && tipClock >= 14) hud.tipOnce("weapons", TIPS.weapons);
     if (was < 26 && tipClock >= 26) hud.tipOnce("phone", TIPS.phone);

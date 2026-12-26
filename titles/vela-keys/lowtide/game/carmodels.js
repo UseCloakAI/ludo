@@ -300,8 +300,10 @@ function plateText(P, S, front, y, tag, off = 0.012) {
   // (strokes are thinner than facePatch allows, which is why the letters used to be all dashes)
   const add = (x0, x1, y0, y1, c) => { const q = (x, y) => [x, y, S.faceXY(x, y, front) + zo], l = Math.min(x0 * fl, x1 * fl), h = Math.max(x0 * fl, x1 * fl), a = q(l, y0), b = q(h, y0), d = q(l, y1), e = q(h, y1); P.add(geoOf((front ? [a, b, e, a, e, d] : [a, e, b, a, d, e]).flat()), c).userData.tag = tag; };
   add(-0.145, 0.145, y + 0.031, y + 0.042, [0.1, 0.36, 0.42]);
-  const INK = [0.07, 0.1, 0.24], SEG = [[-.014, .014, .017, .025], [-.014, -.006, -.034, .025], [.006, .014, -.034, .025], [-.014, .014, -.034, -.026], [-.014, .014, -.008, 0]];
-  [[0, 1, 2, 4], [0, 1, 3, 4], [0, 2, 3, 4], [1, 2, 3], [0, 1, 2, 3], [1, 2, 4]].forEach((ch, i) => { const x = (i - 2.5) * 0.042 + (i > 2 ? .008 : -.008); for (const k of ch) { const [a, b, c, d] = SEG[k]; add(x + a, x + b, y + c, y + d, INK); } });
+  const INK = [0.07, 0.1, 0.24], SEG = { a: [-.014, .014, .017, .025], f: [-.014, -.006, -.004, .025], e: [-.014, -.006, -.034, -.004], b: [.006, .014, -.004, .025], c: [.006, .014, -.034, -.004], d: [-.014, .014, -.034, -.026], g: [-.014, .014, -.008, 0], m: [-.004, .004, -.034, .025] };
+  // every model has a number of its own, out of characters that can't be taken for each other backwards
+  const L = ["abefg", "def", "bcefg", "aefg", "am", "bcdef", "adefg"], D = ["bcfg", "abc", "abdeg", "acdefg", "abcdefg", "abcfg"]; let n = Math.floor(Math.abs(S.hw * 9973 + S.faceXY(0, .6, true) * 7919) * 10); const pickOf = (l) => { n = (Math.imul(n, 1103515245) + 12345) & 0x7fffffff; return l[(n >> 8) % l.length]; };
+  [L, L, L, D, D, D].map((l) => [...pickOf(l)]).forEach((ch, i) => { const x = (i - 2.5) * 0.042 + (i > 2 ? .008 : -.008); for (const k of ch) { const [a, b, c, d] = SEG[k]; add(x + a, x + b, y + c, y + d, INK); } });
 }
 // a band round the nose or tail at heights y0..y1 (a bumper): across the face and round each corner onto the side,
 // standing proud by out, its top and bottom edges rolled back onto the body
@@ -1271,14 +1273,14 @@ export function bodyMaterial(instanced) {
 }
 export function glassMaterial() {
   if (GFX.hd) return hdGlass();
-  const glass = new THREE.MeshLambertMaterial({ color: 0x253949, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors: true });
+  const glass = new THREE.MeshLambertMaterial({ color: 0x222c31, transparent: true, opacity: 0.72, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true, vertexColors: true });
   glass.onBeforeCompile = shader => {
     Object.assign(shader.uniforms,daylight);
     shader.fragmentShader = probe+shader.fragmentShader.replace("#include <opaque_fragment>", `
       float grazing = 1.0 - abs(dot(normal, normalize(vViewPosition)));
       vec3 reflected=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-      outgoingLight += skyProbe(reflected)*(.18+.44*grazing*grazing);
-      diffuseColor.a = .46+.48*grazing;
+      vec3 mirror=skyProbe(reflected); outgoingLight += mix(vec3(dot(mirror,vec3(.3,.59,.11))),mirror,.4)*(.1+.42*grazing*grazing);
+      diffuseColor.a = .34+.55*grazing;
       #include <opaque_fragment>`);
   };
   return glass;
