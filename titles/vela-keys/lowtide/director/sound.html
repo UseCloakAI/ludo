@@ -6,18 +6,20 @@
 <script src="../js/audio.js?v=dev"></script>
 </head><body><script type="module">
 import { wav } from "./audio.js?v=dev";
-window.renderEffects = async (log, seconds, rate = 48000) => {
+window.renderEffects = async (log, seconds, rate = 48000, original = false) => {
   const off = new OfflineAudioContext(2, Math.ceil(seconds * rate), rate);
   let vt = 0;
   const ctx = new Proxy(off, { get(t, k) { if (k === "currentTime") return vt; if (k === "resume" || k === "suspend") return () => Promise.resolve(); const v = t[k]; return typeof v === "function" ? v.bind(t) : v; }, set(t, k, v) { t[k] = v; return true; } });
   LT.init(ctx);
+  if (!original) await LT.effectsReady;
+  const effects = original ? LT.legacyEffects : LT.sfx;
   try { LT.mix(Object.assign({}, LT_SET.all(), { master: 100, sfx: 100, music: 0, voices: 100 })); } catch (e) { /* older mix */ }
   const handles = {};
   for (const e of log) {
     vt = Math.max(0, e.t);
     try {
       if (e.h) { const h = handles[e.h]; if (h && typeof h[e.name] === "function") h[e.name](...e.args); }
-      else { const f = LT.sfx[e.name]; if (typeof f === "function") { const r = f.apply(LT.sfx, e.args); if (r && typeof r === "object") handles[e.id] = r; } }
+      else { const f = effects[e.name]; if (typeof f === "function") { const r = f.apply(effects, e.args); if (r && typeof r === "object") handles[e.id] = r; } }
     } catch (err) { /* a sound that needs a live context is skipped */ }
   }
   const buf = await off.startRendering();

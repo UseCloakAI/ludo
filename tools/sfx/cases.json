@@ -1,0 +1,8 @@
+[
+ ["Pistol","shot",0,0],["Pump shotgun","boom",0,0],["Pump action","pump"],["Load shell","shellIn"],["Empty trigger","dry"],["Reload","reload"],["Casing","shell",1,0,"brass"],
+ ["Skull","gore","skull",1],["Neck","gore","neck",1],["Ribs","gore","ribs",1],["Limb","gore","limb",1],
+ ["Entry","gore","entry",1],["Exit","gore","exit",1],["Arterial pulse","gore","pulse",1],["Droplet","gore","drop",1],["Sever","gore","sever",1],["Crush","gore","crush",1],["Gib","gore","gib",1],["Pool","gore","pool",1],
+ ["Road","step",0.86,"road"],["Pavement","step",0.86,"stone"],["Pier","step",0.86,"wood"],["Sand","step",0.86,"sand"],["Grass","step",0.86,"grass"],["Water","step",0.86,"water"],["Wet ground","step",0.86,"wet"],["Tile","step",0.86,"tile"],["Carpet","step",0.86,"carpet"],["Plank","step",0.86,"plank"],["Concrete","step",0.86,"concrete"],["Metal","step",0.86,"metal"],
+ ["Landing","step",1.4,"road"],["Nearby walker","npcStep",1,"stone",0,false,{"x":2,"y":0,"z":-1}],
+ ["Hard","impact","hard"],["Metal hit","impact","metal"],["Window","impact","glass"],["Timber","impact","wood"],["Sand hit","impact","sand"],["Body hit","impact","flesh"],["Near miss","miss"],["Swing","swing","bat"],["Fist","punch","fist"],["Bat","punch","bat"],["Machete","chop",true],["Fall","bodyFall",8,"road",1],["Glass","glass",1],["Crash","crash",1],["Blast","explosion",0],["Secondary blast","blastPop",0],["Rocket","rocket",0]
+]

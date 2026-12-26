@@ -1,7 +1,5 @@
-/* Offshore audio. Everything is synthesized live with WebAudio, so there are
-   no samples and no files to license. One clock (the AudioContext) runs the
-   music, the ocean and the intro cue sheet, which keeps sound locked to
-   picture. Works the same on an OfflineAudioContext for rendering previews. */
+/* Offshore audio. The effects sprite loads in the background. The original
+   synth remains playable on first input and when the sprite is unavailable. */
 (function () {
   "use strict";
   var C = window.LT_CUE;
@@ -114,6 +112,10 @@
     plate = verb(1.3, 3.0, 0.006, 8000, 0.45, out);
 
     B.sfx = G(1); B.sfx.connect(B.world);
+    if (foleyURL) foleyReady = import(foleyURL)
+      .then(m => m.createFoley(ctx, B.sfx, () => slowRate))
+      .then(play => { foley = play; return true; })
+      .catch(() => false);
     B.seq = G(1); B.seq.connect(B.sfx);          // intro cues live here so a skip can cut them
     B.ui = G(0.75); B.ui.connect(out); send(B.ui, plate, 0.16);
     B.amb = G(0);
@@ -2360,7 +2362,21 @@
 
   function lowAudio() {}
   function sample() {}
+  var foleyURL = typeof document !== "undefined" && document.currentScript?.src
+    ? new URL("foley.js?v=dev", document.currentScript.src).href : null;
+  var foley, foleyReady;
+  const legacy = Object.assign({}, sfx);
+  const fallback = { npcStep:"step", rocket:"boom", blastPop:"boom", miss:"shot" };
+  for (const name of "shot boom step npcStep bodyFall impact shell dry pump shellIn reload punch chop swing glass crash explosion rocket blastPop gore listener miss".split(" ")) {
+    const synth = legacy[fallback[name] || name];
+    sfx[name] = function (...args) {
+      if (foley && foley(name, args)) return;
+      if (synth) return synth.apply(sfx, args);
+    };
+  }
   window.LT = {
+    get effectsReady() { return foleyReady; },
+    legacyEffects: legacy,
     loadBaked: loadBaked, bed: bed, playIntro: playIntro, startTitle: startTitle, cutIntro: function () { if (ctx) cutSeq(now()); },
     get baked() { return !!(BAKE.intro && BAKE.loop); },
     // low quality: swap every reverb for a short one (and back)
